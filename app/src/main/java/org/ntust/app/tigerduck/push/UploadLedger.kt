@@ -62,11 +62,12 @@ internal fun courseUploadFingerprint(
     courses: List<Course>,
     semester: String,
     rosterTerms: List<String> = emptyList(),
+    withdrawn: List<Course>? = null,
 ): String =
     uploadFingerprint(
         backend,
         fingerprintGson.toJson(
-            CourseUploadPayload.ledgerBody(courses.sortedBy { it.courseNo }, semester, rosterTerms.sorted()),
+            CourseUploadPayload.ledgerBody(courses.sortedBy { it.courseNo }, semester, rosterTerms.sorted(), withdrawn?.sortedBy { it.courseNo }),
         ),
     )
 

@@ -161,6 +161,7 @@ class DataCacheTest {
             },
             "ignored_courses.json" to { cache.saveIgnoredCourses(setOf("1141:CS1001"), signIn) },
             "course_rows_seen.json" to { cache.saveCourseRowsSeen(mapOf("1141:CS1001" to 1L), signIn) },
+            "withdrawn_courses.json" to { cache.saveWithdrawnRows(mapOf("1141" to listOf(Course(courseNo = "CS1001", courseName = "CS1001"))), signIn) },
             "server_known_courses.json" to { cache.updateServerKnownNos(signIn) { it + ("1141" to listOf("CS1001")) } },
         )
         val folder = File(context.filesDir, "TigerDuckData")

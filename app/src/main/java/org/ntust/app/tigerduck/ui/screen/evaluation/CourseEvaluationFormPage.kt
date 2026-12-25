@@ -42,11 +42,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.evaluation.EvaluationAnswers
 import org.ntust.app.tigerduck.evaluation.EvaluationDraft
 import org.ntust.app.tigerduck.evaluation.EvaluationForm
-import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -67,6 +65,7 @@ internal fun CourseEvaluationFormPage(
     onBack: () -> Unit,
     onSend: () -> Unit,
     onNewImage: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val state by draft.state.collectAsStateWithLifecycle()
     var confirming by remember { mutableStateOf(false) }
@@ -87,12 +86,7 @@ internal fun CourseEvaluationFormPage(
             EvaluationDraft.Phase.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            EvaluationDraft.Phase.Failed -> EmptyStateView(
-                icon = AppFeature.COURSE_EVALUATION.icon,
-                title = stringResource(R.string.course_evaluation_load_failed),
-                message = null,
-                modifier = Modifier.padding(padding).padding(top = 32.dp),
-            )
+            EvaluationDraft.Phase.Failed -> LoadFailed(onRetry, Modifier.padding(padding))
             is EvaluationDraft.Phase.Ready -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -148,7 +142,7 @@ private fun SendFailureDialog(failure: EvaluationDraft.SendFailure, onDismiss: (
                 EvaluationDraft.SendFailure.NOT_LOADED -> R.string.course_evaluation_load_failed
             },
         ),
-        confirmText = stringResource(R.string.action_ok),
+        confirmText = stringResource(R.string.action_got_it),
         onConfirm = onDismiss,
     )
 }

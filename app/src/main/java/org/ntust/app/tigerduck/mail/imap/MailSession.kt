@@ -26,6 +26,17 @@ interface MailSession : Closeable {
      */
     val logins: Int get() = 1
 
+    /**
+     * Whether what goes out now is the waiting marks alone. A further connection opened for them
+     * then sends no password while the last login went unanswered ([MailLogins]).
+     */
+    var forMarksAlone: Boolean
+        get() = false
+        set(_) = Unit
+
+    /** Whether a further connection's login went unanswered: this session then opens no other, and is of no more use. */
+    val lostLogin: Boolean get() = false
+
     /** A cheap round trip that proves the connection is still alive without SELECTing (or deselecting) any folder. */
     fun noop()
     fun listFolders(): List<String>
@@ -112,6 +123,9 @@ interface MailSession : Closeable {
 }
 
 fun interface MailSessionFactory {
+    /** What became of the logins its connections sent. A factory that keeps none, as a test's, has lost none. */
+    val logins: MailLogins get() = MailLogins()
+
     /** Connects and logs in. Throws [org.ntust.app.tigerduck.mail.MailError]. */
     fun open(credentials: MailCredentials): MailSession
 

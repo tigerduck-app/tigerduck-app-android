@@ -76,6 +76,7 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
 
     suspend fun load() {
         if (_state.value.form != null) return
+        _state.update { it.copy(phase = Phase.Loading) }
         val site = owner.site
         if (site == null) {
             _state.update { it.copy(phase = if (owner.inDemo) Phase.Ready(owner.ports.demoForm(course)) else Phase.Failed) }

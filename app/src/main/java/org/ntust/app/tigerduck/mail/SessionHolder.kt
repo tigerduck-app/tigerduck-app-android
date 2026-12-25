@@ -71,6 +71,9 @@ class SessionHolder(
      * @param onRefused runs when the server refuses the login with [credentials], before the
      *   connection's lock is let go: a caller queued behind this one then finds the refusal
      *   recorded, rather than sending the same password again (spec §7.4).
+     *
+     * A send of the waiting marks alone ([WaitingMarks.ONLY]) opens no connection while the last
+     * login went unanswered, whichever connection sent it: [MailError.LoginUnanswered].
      */
     suspend fun <T> use(
         credentials: MailCredentials,
@@ -89,14 +92,24 @@ class SessionHolder(
         val attempt = currentCoroutineContext()[PasswordAttempt]
         val held = session
         val loginsBefore = held?.logins
+        val marksAlone = currentCoroutineContext()[WaitingMarks] == WaitingMarks.ONLY
+        // Told before the probe, which can open a connection of the library's own, as [block] can.
+        session?.forMarksAlone = marksAlone
         session?.let { if (!isAlive(it)) closeLocked() }
+        if (session == null && marksAlone && factory.logins.lastWentUnanswered) throw MailError.LoginUnanswered()
         val s = session ?: try {
-            factory.open(credentials) { stillWanted().also { if (it) attempt?.sentPassword = true } }
+            factory.open(credentials) {
+                // Again as the password is about to go: another connection's login can be lost meanwhile.
+                if (marksAlone && factory.logins.lastWentUnanswered) throw MailError.LoginUnanswered()
+                stillWanted().also { if (it) attempt?.sentPassword = true }
+            }
         } catch (e: MailError.AuthFailed) {
             onRefused()
             throw e
+        } catch (e: MailError) {
+            throw if (marksAlone && factory.logins.lastWentUnanswered) MailError.LoginUnanswered(e) else e
         }.also {
-            session = it
+            session = it.apply { forMarksAlone = marksAlone }
             owner = credentials.loginName
         }
         try {
@@ -111,6 +124,8 @@ class SessionHolder(
         } finally {
             // The library opened one more connection under the held one, which logs in too.
             if (s === held && s.logins != loginsBefore) attempt?.sentPassword = true
+            // It sends no login any more, so the next request opens its own, whatever this one's error was.
+            if (s.lostLogin) closeLocked()
             // Whether block succeeded or threw something that didn't close
             // the connection, a still-released holder must keep the idle
             // close armed -- otherwise cancelling it above (to run this

@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -54,6 +53,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.courseLabelsChanged
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.MoodleCourseIds
@@ -62,6 +62,7 @@ import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.SemesterCatalog
+import org.ntust.app.tigerduck.network.lookUpAgain
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -257,6 +258,7 @@ class ClassTableViewModel @Inject constructor(
     val hasSettled: StateFlow<Boolean> = _hasSettled
 
     val isLoggedIn: StateFlow<Boolean> = authService.authState
+    private val showsWithdrawn = combine(isLoggedIn, appPreferences.showWithdrawnCourses.flow) { isSignedIn, shows -> isSignedIn && shows }
 
     /** For the sync dot's "Last synced" row; see [AppPreferences.schoolDataSyncedAtMs]. */
     val schoolDataSyncedAtMs: StateFlow<Long> = appPreferences.schoolDataSyncedAtMs
@@ -443,9 +445,8 @@ class ClassTableViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, ShownPersonActions.ownName("", studentId))
 
     /**
-     * Whose class table the page shows and on which term, set together when the store switches,
-     * so the page redraws a switch once; see [followShownTable]. The store's copy of the person
-     * carries a rename or a new lookup.
+     * Whose class table the page shows and on which term, set together when the store switches, so a switch redraws
+     * once; see [followShownTable]. The store's copy of the person carries a rename or a new lookup.
      */
     private val _displayed = MutableStateFlow(DisplayedTable(personId = null, semester = null, switches = 0))
 
@@ -455,13 +456,13 @@ class ClassTableViewModel @Inject constructor(
      * [courses] and [currentSemester] while someone else's shows, and shows again on the way back.
      */
     val shownTable: StateFlow<ShownClassTable> = combine(
-        combine(_courses, _currentSemester, ::Pair),
+        combine(_courses, _currentSemester, dataCache.withdrawnRows.shown(_currentSemester, showsWithdrawn), ::Triple),
         _availableSemesters,
         importedTables,
         _displayed,
         currentTerm,
-    ) { (courses, semester), semesters, tables, displayed, current ->
-        shownTableOf(courses, semester, semesters, tables, displayed, current)
+    ) { (courses, semester, withdrawn), semesters, tables, displayed, current ->
+        shownTableOf(courses, semester, semesters, tables, displayed, current, resolveCustomNames(withdrawn.on(semester)))
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -510,8 +511,7 @@ class ClassTableViewModel @Inject constructor(
     private var hasLoaded = false
     private var loadJob: Job? = null
 
-    // Every fetch goes through this, so launch, a sign-in and a pull that
-    // land together run the pipeline once.
+    // Every fetch goes through this, so launch, a sign-in and a pull that land together run the pipeline once.
     private val fetchFlight = SingleFlight(viewModelScope)
 
     private val refreshTriggers =
@@ -519,11 +519,10 @@ class ClassTableViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { importedClassTableStore.load() }
-        viewModelScope.launch {
-            // Another page, the tab's menu or a deletion may switch to someone else's class table.
-            importedTables.collect(::followShownTable)
-        }
+        // Another page, the tab's menu or a deletion may switch to someone else's class table.
+        viewModelScope.launch { importedTables.collect(::followShownTable) }
         viewModelScope.launch { people.lookUpShown(shownTable, ::signInNow) }
+        viewModelScope.launch { dataCache.withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, appPreferences.courseLabelsChanged, ::signInNow, courseService::lookUpAgain) }
         viewModelScope.launch {
             // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
             // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
@@ -627,11 +626,7 @@ class ClassTableViewModel @Inject constructor(
             // names from the lookup cache without a network call. Course toggle,
             // classroom toggle, and the Mandarin classroom display picker all
             // feed the same relabel pass.
-            merge(
-                appPreferences.useEnglishCourseAbbreviationChanged,
-                appPreferences.useEnglishClassroomAbbreviationChanged,
-                appPreferences.classroomMandarinDisplayChanged,
-            ).collect {
+            appPreferences.courseLabelsChanged.collect {
                 val semester = _currentSemester.value
                 val relabeled = courseService.relabelCoursesForCurrentAbbrSetting(
                     semester, _courses.value
@@ -1002,7 +997,7 @@ class ClassTableViewModel @Inject constructor(
             weekday,
             periodId,
             ClassTableCellLayout.activePeriods(
-                shownTable.value.courses,
+                shownTable.value.drawnCourses,
                 showAllPeriods = appPreferences.alwaysShowAllPeriods,
             ).map { it.id },
         )

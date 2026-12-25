@@ -244,12 +244,13 @@ class MailChecker @Inject constructor(
      */
     private suspend fun openSendingPending(signedIn: MailAccount.Snapshot, mayLogIn: () -> Boolean): MailSession {
         val session = sessions.open(signedIn.credentials, mayLogIn)
+        val logins = session.logins
         try {
             sendPending(session, signedIn)
             return session
         } catch (e: Exception) {
             val _ = runCatching { session.close() }
-            if (e !is MailError.Network) throw e
+            if (e !is MailError.Network || session.logins != logins) throw e
         }
         return sessions.open(signedIn.credentials, mayLogIn)
     }

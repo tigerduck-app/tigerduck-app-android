@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
+import org.ntust.app.tigerduck.mail.imap.MailLogins
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
@@ -61,10 +62,35 @@ class WaitingMarksTest {
     /** Runs as a STORE goes out, before [storeError]. */
     @Volatile private var onStore: () -> Unit = {}
 
-    private fun factory(online: () -> Boolean, afterFetch: () -> Unit = {}) = MailSessionFactory { creds ->
+    /** Every connection's logins, as the app's one factory keeps them. */
+    private val mailLogins = MailLogins()
+
+    /** Set, a login reaches the server and its answer is lost. */
+    @Volatile private var losesLogins = false
+
+    /** The logins each session sent for connections of its own. */
+    @Volatile private var furtherLogins = 0
+
+    /** How many logins went out, the lost ones included. */
+    @Volatile private var loginsSent = 0
+
+    private fun factory(online: () -> Boolean, afterFetch: () -> Unit = {}) = object : MailSessionFactory {
+        override val logins = mailLogins
+        override fun open(credentials: MailCredentials) = connect(credentials, online, afterFetch)
+    }
+
+    private fun connect(creds: MailCredentials, online: () -> Boolean, afterFetch: () -> Unit): MailSession {
         if (!online()) throw MailError.Network()
+        loginsSent++
+        if (losesLogins) {
+            mailLogins.lost()
+            throw MailError.Network()
+        }
         val session = server.factory().open(creds)
-        object : MailSession by session {
+        mailLogins.accepted()
+        return object : MailSession by session {
+            override val logins get() = 1 + furtherLogins
+
             override fun noop() {
                 if (!online()) throw MailError.Network()
                 session.noop()
@@ -165,6 +191,94 @@ class WaitingMarksTest {
         assertTrue(repo.sendPendingSeen())
 
         assertEquals("one at most, in place of the one the lost network dropped", opens + 1, server.opens)
+    }
+
+    /**
+     * The school may count a login whose answer was lost as a failed one: the marks alone are no
+     * reason for a second (tigerduck-app#1287), nor for a run that tries again and again.
+     */
+    @Test
+    fun `the marks alone log in no more after a login whose answer was lost, until one is accepted`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        readOffline(uid)
+        losesLogins = true
+        val before = loginsSent
+
+        assertFalse("no later try is asked for", repo.sendPendingSeen())
+        assertEquals("its own login, lost", before + 1, loginsSent)
+        assertFalse(repo.sendPendingSeen())
+        assertEquals("a second login for the marks", before + 1, loginsSent)
+        assertEquals(1, queued().size)
+
+        // A page the student opens still logs in, and takes the marks along.
+        losesLogins = false
+        repo.loadPage("INBOX", null)
+        assertEquals(before + 2, loginsSent)
+        assertTrue(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+    }
+
+    /** Its answer may be what was lost: a fresh connection for the request would send the password once more. */
+    @Test
+    fun `marks cut off once they had logged in again cost the request no further login`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        val checker = checker()
+        readOffline(uid)
+        storeError = MailError.Network()
+        onStore = { furtherLogins++ }
+        val before = loginsSent
+
+        assertTrue(checker.check(CheckSource.WORKER) is CheckOutcome.Failed)
+        assertEquals("the check's first only", before + 1, loginsSent)
+        assertTrue(runCatching { repo.loadPage("INBOX", null) }.exceptionOrNull() is MailError.Network)
+        assertEquals("and the page's first", before + 2, loginsSent)
+        assertEquals(1, queued().size)
+    }
+
+    @Test
+    fun `a login another connection lost holds the marks back too`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        val checker = checker()
+        readOffline(uid)
+        losesLogins = true
+        assertTrue(checker.check(CheckSource.WORKER) is CheckOutcome.Failed)
+        val before = loginsSent
+
+        assertFalse(repo.sendPendingSeen())
+
+        assertEquals(before, loginsSent)
+        assertEquals(1, queued().size)
+    }
+
+    /** The answer never came because no login went out: the marks still go once the network is back. */
+    @Test
+    fun `a connection that never reached the server leaves the marks to a later try`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        readOffline(uid)
+        offline = true
+        assertTrue(repo.sendPendingSeen())
+
+        offline = false
+        assertFalse(repo.sendPendingSeen())
+        assertTrue(seenOnServer(uid))
+    }
+
+    /** With a connection already logged in, the marks need no login, whatever another's came to. */
+    @Test
+    fun `the marks go on a connection that is open, though another's login was lost`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        mailLogins.lost()
+
+        repo.setSeen(account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+
+        assertTrue(seenOnServer(uid))
     }
 
     /**

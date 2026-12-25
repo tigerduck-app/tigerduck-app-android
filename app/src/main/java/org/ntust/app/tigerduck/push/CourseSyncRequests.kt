@@ -55,6 +55,8 @@ internal class CourseSyncRequests(
     private val ages: FieldAges,
     // Told of each upload that landed; none for a client a test builds alone.
     private val news: dagger.Lazy<CourseUploadListener>? = null,
+    // A term's courses withdrawn from in the second round, which an upload of it says apart while the class table shows them; null when not known.
+    private val withdrawnIn: suspend (semester: String) -> List<Course>? = { null },
 ) {
     private val gson = Gson()
     private val jsonType = "application/json".toMediaType()
@@ -130,18 +132,23 @@ internal class CourseSyncRequests(
         val sent = CourseUploadPayload.sendable(courses, semester, forceKeys, addedAt)
         // Every course left out: nothing the backend would change.
         if (sent.isEmpty() && courses.isNotEmpty()) return@withContext CourseUploadAnswer(emptyList(), emptyList())
+        suspend fun kept() = withdrawnIn(semester)?.filter { course -> sent.none { it.courseNo == course.courseNo } }
+        // None while the setting is off, said so: a roster silent of them is an older app's.
+        fun told(kept: List<Course>?) = if (prefs.showWithdrawnCourses.value) kept else emptyList()
+        var withdrawn = told(kept())
         // What the accepted list enrolled as the term's roster, for serverDropped.
         val roster = if (semester in rosterTerms) sent.map { it.courseNo } else null
         var accepted = CourseUploadAnswer(emptyList(), emptyList())
         var landed = false
         try {
             courseUploads(semester).sendIfDue(
-                fingerprint = courseUploadFingerprint(base, sent, semester, rosterTerms),
+                fingerprint = courseUploadFingerprint(base, sent, semester, rosterTerms, withdrawn),
                 // The pair in one step, so a sign-out's clear cannot fall between
                 // the check and the record; see UploadLedger.sendIfDue.
-                record = { fingerprint, atMs ->
+                record = { _, atMs ->
                     signIn.ifCurrent {
-                        prefs.recordCoursesUpload(semester, fingerprint, atMs)
+                        // Of what went, should the setting have turned while the upload waited.
+                        prefs.recordCoursesUpload(semester, courseUploadFingerprint(base, sent, semester, rosterTerms, withdrawn), atMs)
                         prefs.recordCoursesUploadRoster(semester, roster)
                     }
                 },
@@ -157,8 +164,11 @@ internal class CourseSyncRequests(
                 val timed = adds.values.any { !it.isOldest }
                 // Course sync is the upload's gate: the list's re-enable check holds nothing it sends.
                 val gate = { policies.current.uploadsCourses }
+                // Read again after the wait for the ledger, and the setting as the request is built.
+                val left = kept()
                 accepted = ages.sendEach(fields, adds.values, timed, signIn, gate, { stampOf ->
-                    service.coursesUpload(header, body(sent, semester, rosterTerms, adds.mapValues { (_, madeAt) -> stampOf(madeAt) }))
+                    withdrawn = told(left)
+                    service.coursesUpload(header, body(sent, semester, rosterTerms, adds.mapValues { (_, madeAt) -> stampOf(madeAt) }, withdrawn))
                 }, ::answered) ?: throw GateClosed()
                 landed = true
             }
@@ -186,8 +196,10 @@ internal class CourseSyncRequests(
     }
 
     // The body of an upload of [courses] with their hand-adds' stamps [adds], by course key.
-    private fun body(courses: List<Course>, semester: String, rosterTerms: List<String>, adds: Map<String, EditStamp>): RequestBody =
-        gson.toJson(CourseUploadPayload.build(courses, semester, rosterTerms, adds)).toRequestBody(jsonType)
+    private fun body(
+        courses: List<Course>, semester: String, rosterTerms: List<String>, adds: Map<String, EditStamp>, withdrawn: List<Course>?,
+    ): RequestBody =
+        gson.toJson(CourseUploadPayload.build(courses, semester, rosterTerms, adds, withdrawn)).toRequestBody(jsonType)
 
     // The courses an upload's answer took, and the timed adds it refused.
     private fun answered(response: Response): CourseUploadAnswer {

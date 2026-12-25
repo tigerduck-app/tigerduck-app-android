@@ -89,6 +89,7 @@ fun CourseEvaluationScreen(
             onBack = viewModel::close,
             onSend = { viewModel.send(current) },
             onNewImage = { viewModel.newCaptchaImage(current) },
+            onRetry = { viewModel.load(current) },
         )
     } else {
         EvaluationList(viewModel, onOpenWeb, onOpenSignInSettings)
@@ -148,7 +149,7 @@ private fun EvaluationList(viewModel: CourseEvaluationViewModel, onOpenWeb: () -
                         )
                     }
                 } else {
-                    content(state, viewModel.model, claimed, onFillAll = { confirming = it }, onOpen = viewModel::open)
+                    content(state, viewModel.model, claimed, onFillAll = { confirming = it }, onOpen = viewModel::open, onRetry = viewModel::refresh)
                 }
             }
         }
@@ -176,12 +177,13 @@ private fun LazyListScope.content(
     claimed: Set<String>,
     onFillAll: (EvaluationSection) -> Unit,
     onOpen: (EvaluationCourse) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val busy = claimed.isNotEmpty()
     when (val phase = state.phase) {
         CourseEvaluations.Phase.Idle, CourseEvaluations.Phase.Loading -> Unit
         CourseEvaluations.Phase.Closed -> item { Empty(R.string.course_evaluation_empty) }
-        CourseEvaluations.Phase.Failed -> item { Empty(R.string.course_evaluation_load_failed) }
+        CourseEvaluations.Phase.Failed -> item { LoadFailed(onRetry) }
         is CourseEvaluations.Phase.Open -> {
             if (phase.list.courses.isEmpty()) item { Empty(R.string.course_evaluation_empty) }
             for (section in EvaluationSection.entries) {
@@ -207,6 +209,19 @@ private fun Empty(title: Int) {
         title = stringResource(title),
         message = null,
         modifier = Modifier.padding(top = 32.dp),
+    )
+}
+
+/** A list or a form that could not be read, with a way to ask for it again. */
+@Composable
+internal fun LoadFailed(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyStateView(
+        icon = AppFeature.COURSE_EVALUATION.icon,
+        title = stringResource(R.string.course_evaluation_load_failed),
+        message = null,
+        modifier = modifier.padding(top = 32.dp),
+        actionLabel = stringResource(R.string.action_retry),
+        onAction = onRetry,
     )
 }
 
@@ -298,7 +313,7 @@ private fun Dialogs(viewModel: CourseEvaluationViewModel, state: CourseEvaluatio
             onDismissRequest = viewModel.model::dismissBatchResult,
             title = stringResource(R.string.course_evaluation_sent_count).replaceIosArg(1, sent.toLong()),
             message = stringResource(R.string.course_evaluation_fill_rest_yourself),
-            confirmText = stringResource(R.string.action_ok),
+            confirmText = stringResource(R.string.action_got_it),
         )
     }
     if (state.notSent) NotSentDialog(onDismiss = viewModel.model::dismissNotSent)
@@ -310,7 +325,7 @@ internal fun NotSentDialog(onDismiss: () -> Unit) {
     TigerDuckDialog(
         onDismissRequest = onDismiss,
         message = stringResource(R.string.course_evaluation_not_sent),
-        confirmText = stringResource(R.string.action_ok),
+        confirmText = stringResource(R.string.action_got_it),
     )
 }
 

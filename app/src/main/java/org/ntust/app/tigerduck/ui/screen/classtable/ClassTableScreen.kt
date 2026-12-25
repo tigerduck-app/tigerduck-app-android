@@ -185,10 +185,9 @@ fun ClassTableScreen(
     // in Settings has to invalidate this or the grid keeps the old rows
     // until the course list happens to change.
     val alwaysShowAllPeriods by viewModel.alwaysShowAllPeriods.collectAsStateWithLifecycle()
-    val activePeriods = remember(shownCourses, alwaysShowAllPeriods) {
-        ClassTableCellLayout.activePeriods(shownCourses, showAllPeriods = alwaysShowAllPeriods)
-    }
-    val activeWeekdays = remember(shownCourses) { ClassTableCellLayout.activeWeekdays(shownCourses) }
+    val drawn = shown.drawnCourses
+    val activePeriods = remember(drawn, alwaysShowAllPeriods) { ClassTableCellLayout.activePeriods(drawn, alwaysShowAllPeriods) }
+    val activeWeekdays = remember(drawn) { ClassTableCellLayout.activeWeekdays(drawn) }
     // The subscribed clubs' week on the user's own table, and a pen pal's shared clubs on theirs, for
     // the calendar's current term alone, as on iOS; the export leaves them out and keeps the table's own rows.
     val clubs: ClassTableClubsViewModel = hiltViewModel()
@@ -201,7 +200,7 @@ fun ClassTableScreen(
     // Someone else's class table is kept on the device, so no sign-in stands in front of it.
     val showsTable = isLoggedIn || shownPerson != null
     val hasGrid = showsTable && activePeriods.isNotEmpty() && activeWeekdays.isNotEmpty() &&
-        (shownCourses.isNotEmpty() || shownClubs.isNotEmpty())
+        (drawn.isNotEmpty() || shownClubs.isNotEmpty())
     val showClassroomInClassTable by viewModel.showClassroomInClassTable.collectAsStateWithLifecycle()
     val pinTodayCoursesOnClassTable by viewModel.pinTodayCoursesOnClassTable.collectAsStateWithLifecycle()
     val outlineRequiredCourses by viewModel.outlineRequiredCourses.collectAsStateWithLifecycle()
@@ -215,6 +214,7 @@ fun ClassTableScreen(
     var exporting by remember { mutableStateOf(false) }
     var courseToRename by remember { mutableStateOf<Course?>(null) }
     var courseToRecolor by remember { mutableStateOf<Course?>(null) }
+    val courseDeletion: CourseDeletionViewModel = hiltViewModel()
     var conflictPicker by remember { mutableStateOf<ConflictPickerTarget?>(null) }
     var tripleConflictError by remember { mutableStateOf<TripleConflictError?>(null) }
     val scrollState = rememberScrollState()
@@ -552,7 +552,7 @@ fun ClassTableScreen(
                 if (!hasGrid) lastRowTops[0] = null
                 if (hasGrid) CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
                     TimetableGrid(
-                        courses = shownCourses,
+                        courses = shownCourses, withdrawn = shown.withdrawn,
                         showRoomHints = showClassroomInClassTable,
                         weekdays = gridWeekdays,
                         periods = gridPeriods,
@@ -596,9 +596,7 @@ fun ClassTableScreen(
                             }
                         },
                         onRename = { course -> courseToRename = course },
-                        onDelete = { course ->
-                            viewModel.deleteCourse(course.courseNo)
-                        },
+                        onDelete = { courseDeletion.ask(it, selectedSemester) },
                         onPickColor = { course ->
                             courseToRecolor = course
                         },
@@ -642,7 +640,7 @@ fun ClassTableScreen(
             },
         ) {
             ClassTableExportCard(
-                courses = shownCourses,
+                courses = shownCourses, withdrawn = shown.withdrawn,
                 semesterLabel = semesterLabel,
                 studentId = studentId,
                 showRoomHints = showClassroomInClassTable,
@@ -666,6 +664,7 @@ fun ClassTableScreen(
         )
     }
 
+    CourseDeletionDialog(courseDeletion, selectedSemester.takeIf { isLoggedIn && shownPerson == null }) { viewModel.deleteCourse(it) }
     // In the colors the grid drew the two courses in, a pen pal's on theirs.
     conflictPicker?.let { target ->
         CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
@@ -700,7 +699,7 @@ fun ClassTableScreen(
                 err.existingA.displayName,
                 err.existingB.displayName,
             ),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
             onConfirm = { tripleConflictError = null },
         )
     }
@@ -715,7 +714,7 @@ fun ClassTableScreen(
                 viewModel.displayLabel(selectedSemester),
             ),
             message = stringResource(R.string.class_table_reset_message),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_reset),
             onConfirm = {
                 showResetConfirm = false
                 viewModel.resetCourses()
@@ -733,7 +732,7 @@ fun ClassTableScreen(
                 viewModel.displayLabel(semester),
             ),
             message = stringResource(R.string.error_network_unavailable),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
         )
     }
 
@@ -754,7 +753,7 @@ fun ClassTableScreen(
                     ImportedTableProblem.SAVE_FAILED -> R.string.bulletin_save_failed_title
                 }
             ),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
         )
     }
 

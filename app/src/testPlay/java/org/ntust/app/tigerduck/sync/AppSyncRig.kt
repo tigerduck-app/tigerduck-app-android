@@ -127,7 +127,7 @@ internal fun appSyncRig(
     lateinit var overrides: PendingCourseOverrides
     lateinit var outbox: Outbox
     val news = dagger.Lazy<CourseUploadListener> { CourseUploadNews(dagger.Lazy { overrides }, dagger.Lazy { outbox }) }
-    val pushApi = PushApiClient(client, w.appPrefs, w.tokens, clock, news, dagger.Lazy<EditFloors> { outbox })
+    val pushApi = PushApiClient(client, w.appPrefs, w.tokens, clock, news, dagger.Lazy<EditFloors> { outbox }, w.dataCache)
     val syncApi = SyncApiClient(w.tokens, w.appPrefs, client)
     val marks = UnsentMarks(w.dataCache, pushApi, w.appPrefs, policies, clock, ack, appScope, oldEntryTime)
     val adds = PendingCourseAdds(w.dataCache, pushApi, policies, ack, appScope, oldEntryTime)

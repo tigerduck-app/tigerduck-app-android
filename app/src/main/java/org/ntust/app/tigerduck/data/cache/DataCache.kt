@@ -10,6 +10,7 @@ import org.ntust.app.tigerduck.data.CourseIgnores
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.DoneMarksToIgnored
+import org.ntust.app.tigerduck.data.WithdrawnCourseRows
 import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.SelectionAnswer
 import org.ntust.app.tigerduck.data.OutstandingAssignments
@@ -56,6 +57,7 @@ class DataCache @Inject constructor(
     // User-generated state that has no remote source — stored in filesDir so the OS never evicts it.
     private val userDataDir: File = File(context.filesDir, "TigerDuckData").also { it.mkdirs() }
     private val cacheMutex = Mutex()
+    val withdrawnRows = WithdrawnCourseRows(this) // The courses withdrawn from, which no term's courses here hold.
 
     private val _syncConflict = MutableStateFlow<SyncConflict?>(null)
     val syncConflict: StateFlow<SyncConflict?> = _syncConflict.asStateFlow()
@@ -553,6 +555,7 @@ class DataCache @Inject constructor(
             if (!kept) return@withLock RecordedSelection.Refused
             liftHandAddedHides(semester, roster, signIn)
             recordDropsLocked(semester, roster, alsoListed = emptyList(), isFinal = false, signIn)
+            withdrawnRows.takeBack(semester, roster, signIn) // after the drops, which WithdrawnCourseRows.keep reads
             RecordedSelection.Kept(SelectionAnswer(roster.toSet(), answeredAt))
         }
     }
@@ -935,16 +938,15 @@ class DataCache @Inject constructor(
      * neither for a course the term hides already: that hide is a sync's,
      * for a delete elsewhere, made after the class table last read the term,
      * and a mark written after the sync let go of the ones another device's
-     * tombstone names ([commitSyncHides]) would let a course selection
-     * answer lift it. A legacy bare entry hiding it still takes the term's
-     * hide, unmarked, as it binds: a sync of another term lifts the bare
-     * entry once that term lists the course.
+     * tombstone names ([commitSyncHides]) would let a course selection answer lift it. A legacy
+     * bare entry hiding it still takes the term's hide, unmarked, as it binds: a sync of another
+     * term lifts the bare entry once that term lists the course.
      */
     suspend fun hideDeletedCourse(courseNo: String, semester: String, course: Course?, signIn: SignIn) = courseHidesMutex.withLock {
         val hides = loadDeletedCourseNos()
         val key = CourseTombstoneKeys.key(semester, courseNo)
         if (key in hides) return@withLock
-        writeDeletedCourseNos(hides + key, signIn)
+        writeDeletedCourseNos(hides + key, signIn); withdrawnRows.delete(semester, courseNo, signIn)
         if (courseNo in hides) return@withLock
         val addedHere = course != null && course.isManual && course.moodleIdNumber.isNullOrEmpty()
         val answer = loadSelectionRosters()[semester]
@@ -1252,6 +1254,11 @@ class DataCache @Inject constructor(
             .mapNotNull { (key, id) -> id?.let { key to it } }
             .toMap()
     }
+
+    // WithdrawnCourseRows is the only reader and writer.
+    internal suspend fun saveWithdrawnRows(rows: Map<String, List<Course>>, signIn: SignIn): Boolean = saveToUserData(rows, "withdrawn_courses.json", signIn)
+    internal suspend fun loadWithdrawnRows(): Map<String?, List<Course?>?>? =
+        loadFromUserData(object : TypeToken<Map<String?, List<Course?>?>>() {}.type, "withdrawn_courses.json", COURSE_NO_TOKEN)
 
     // --- Unsent assignment marks (assignmentId → status) ---
     // Marks tapped here whose PATCH the backend has not confirmed; see
@@ -1581,26 +1588,19 @@ class DataCache @Inject constructor(
             userDataMutex.withLock {
                 withContext(Dispatchers.IO) {
                     listOf(
-                        "skipped_dates.json",
-                        "ignored_assignments.json",
+                        "skipped_dates.json", "ignored_assignments.json",
                         "ignored_courses.json",
                         QueueFile.COURSE_IGNORES.fileName,
                         QueueFile.UNSENT_MARKS.fileName,
-                        QueueFile.COURSE_ADDS.fileName,
-                        QueueFile.COURSE_ADD_TIMES.fileName,
-                        QueueFile.COURSE_DELETES.fileName,
-                        QueueFile.COURSE_OVERRIDES.fileName,
+                        QueueFile.COURSE_ADDS.fileName, QueueFile.COURSE_ADD_TIMES.fileName,
+                        QueueFile.COURSE_DELETES.fileName, QueueFile.COURSE_OVERRIDES.fileName,
                         "deleted_courses.json",
                         HAND_ADDED_HIDES_FILE,
                         RESTORED_COURSES_FILE,
                         "course_custom_names.json",
-                        "selection_dropped.json",
-                        SELECTION_ROSTERS_FILE,
-                        SELECTION_ANSWERED_AT_FILE,
-                        SERVER_DROPPED_FILE,
-                        "server_known_courses.json",
-                        "semester_reset_at.json",
-                        "course_rows_seen.json",
+                        "selection_dropped.json", SELECTION_ROSTERS_FILE, SELECTION_ANSWERED_AT_FILE,
+                        SERVER_DROPPED_FILE, "server_known_courses.json", "semester_reset_at.json",
+                        "course_rows_seen.json", "withdrawn_courses.json",
                     ).forEach { name ->
                         val _ = runCatching { File(userDataDir, name).delete() }
                     }

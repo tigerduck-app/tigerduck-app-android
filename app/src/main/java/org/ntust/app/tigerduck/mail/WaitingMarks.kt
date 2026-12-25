@@ -34,7 +34,9 @@ internal enum class WaitingMarks : CoroutineContext.Element {
  * Marks that fail never fail the request behind them (iOS #1271). A busy server or a refusal leaves
  * the connection as it was, and the request goes on in the same hold. A connection the marks lost is
  * gone for the request too, which has not been sent: it runs once more, on a fresh connection and
- * without them, so a server that drops every STORE can still be read.
+ * without them, so a server that drops every STORE can still be read. Not where the marks sent the
+ * password for a connection of their own: its answer may be what was lost, and the fresh one would
+ * send it again (iOS's `signInUnanswered`).
  */
 internal suspend fun <T> sendingMarksFirst(
     send: (MailSession, PendingSeenDrops) -> Unit,
@@ -48,10 +50,11 @@ internal suspend fun <T> sendingMarksFirst(
     try {
         return try {
             request { session ->
+                val logins = session.logins
                 try {
                     send(session, drops)
                 } catch (e: MailError.Network) {
-                    cutOff = true
+                    cutOff = session.logins == logins
                     throw e
                 }
             }

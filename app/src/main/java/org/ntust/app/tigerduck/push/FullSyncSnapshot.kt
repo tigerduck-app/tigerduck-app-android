@@ -78,9 +78,14 @@ data class ServerCourse(
     val enrollmentStatus: String? = null,
     /** The clock value of the hand-add that keeps the course listed; null without one. Protocol 2. */
     val addedHlc: Long? = null,
+    /** Whether the student withdrew from the course in the second round. Null from a backend that does not send it. */
+    val withdrawn: Boolean? = null,
 ) {
     /** A roster upload dropped the course; see [enrollmentStatus]. */
     val isDropped: Boolean get() = enrollmentStatus == "dropped"
+
+    /** Dropped, and by a second-round withdrawal (二次退選), which the class table still shows. */
+    val isWithdrawn: Boolean get() = isDropped && withdrawn == true
 
     /** Added by hand, here or on another device; see [source]. A roster never drops such a row. */
     val isUserAdded: Boolean get() = source == "user_added"
@@ -315,6 +320,7 @@ internal fun parseServerCourse(row: JSONObject): ServerCourse? {
         source = nullableString(row, "source"),
         enrollmentStatus = nullableString(row, "enrollment_status"),
         addedHlc = nullableLong(row, "added_hlc"),
+        withdrawn = if (row.isNull("withdrawn")) null else row.optBoolean("withdrawn"),
     )
 }
 

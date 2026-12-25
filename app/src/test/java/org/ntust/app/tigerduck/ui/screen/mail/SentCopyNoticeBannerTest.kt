@@ -46,7 +46,7 @@ class SentCopyNoticeBannerTest {
     fun `Got it dismisses it`() {
         var dismissed = 0
         composeRule.setContent { SentCopyNoticeBanner(SentCopyNotice.NoFolder, onDismiss = { dismissed++ }) }
-        composeRule.onNodeWithText(text(R.string.settings_acknowledged)).performClick()
+        composeRule.onNodeWithText(text(R.string.action_got_it)).performClick()
         assertEquals(1, dismissed)
     }
 

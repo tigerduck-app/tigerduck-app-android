@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Numbers
@@ -58,6 +59,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
+import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -125,6 +127,11 @@ internal fun GradesList(store: MoodleCourseStore, browserPreference: String) {
             val total = MoodleGrades.total(grades)
             val items = MoodleGrades.graded(grades)
             total?.let { item(key = "total") { GradeTotalCard(it) } }
+            if (total == null && items.isEmpty()) {
+                item(key = "empty") {
+                    EmptyStateView(Icons.Outlined.BarChart, stringResource(R.string.course_moodle_grades_empty), message = null)
+                }
+            }
             if (items.isNotEmpty()) {
                 item(key = "items") {
                     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {

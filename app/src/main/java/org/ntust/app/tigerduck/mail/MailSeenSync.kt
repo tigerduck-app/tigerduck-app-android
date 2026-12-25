@@ -209,7 +209,9 @@ internal class MailSeenSync(
      * left for a later try: the network or the server out of reach, the sign-in moved meanwhile, or
      * a mark made as it went. A rejected password or certificate, or the demo, leaves it queued with
      * no try asked for, as Thunderbird keeps its commands through an authentication failure: the
-     * next sign-in sends it.
+     * next sign-in sends it. So does a login whose answer was lost, this send's own or another
+     * connection's ([MailError.LoginUnanswered]): a later try would be one more login the school may
+     * count as failed, so the marks go with the next request that connects.
      */
     suspend fun send(): Boolean {
         val owner = withContext(Dispatchers.IO) { account.snapshot()?.takeIf { queue.of(it.owner).isNotEmpty() } } ?: return false

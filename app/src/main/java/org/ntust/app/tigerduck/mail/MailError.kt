@@ -43,6 +43,11 @@ sealed class MailError(message: String, cause: Throwable? = null) : Exception(me
      */
     class Abandoned : MailError("request abandoned before it was sent")
     /**
+     * The marks that wait were not sent: they are no reason to log in while the last login's answer
+     * is lost ([org.ntust.app.tigerduck.mail.imap.MailLogins]). They go with the next request's connection.
+     */
+    class LoginUnanswered(cause: Throwable? = null) : MailError("the last login went unanswered", cause)
+    /**
      * The whole mail went to the SMTP server, whose reply never came: it may have been delivered,
      * and sending it again may deliver it twice. As the iPhone's `sendUnconfirmed`.
      */

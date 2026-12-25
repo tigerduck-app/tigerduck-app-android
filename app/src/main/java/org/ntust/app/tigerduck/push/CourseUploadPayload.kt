@@ -28,13 +28,20 @@ internal object CourseUploadPayload {
      * when empty, as an upload that is no roster changes no course's enrollment. See
      * [CourseUpload.of] for when a fetch sends one, as iOS
      * `PushAPI.CourseUploadRequest.rosterTerms` (tigerduck-app#914).
+     *
+     * [withdrawn] are the term's courses the student withdrew from in the second round, never in
+     * [courses]; null says nothing of them, as an app from before the field. A roster says the rest,
+     * none as an empty list, also with the setting that shows them off: a course it lists that is
+     * marked on the backend is then taken again, which a roster without the field would not say. A
+     * backend from before the field ignores it and drops the course, as any the roster leaves out.
      */
-    fun build(courses: List<Course>, semester: String, rosterTerms: List<String>, adds: Map<String, EditStamp>): Map<String, Any> {
+    fun build(courses: List<Course>, semester: String, rosterTerms: List<String>, adds: Map<String, EditStamp>, withdrawn: List<Course>? = null): Map<String, Any> {
         val payload = mutableMapOf<String, Any>("courses" to items(courses, semester))
         if (adds.isNotEmpty()) {
             payload["adds"] = adds.map { (courseKey, stamp) -> mapOf<String, Any>("course_key" to courseKey) + stamp.fields() }
         }
         if (rosterTerms.isNotEmpty()) payload["roster_terms"] = rosterTerms
+        if (withdrawn != null && (withdrawn.isNotEmpty() || rosterTerms.isNotEmpty())) payload["withdrawn_courses"] = items(withdrawn, semester)
         return payload
     }
 
@@ -43,14 +50,16 @@ internal object CourseUploadPayload {
      * the body the upload carried before it spoke `/v4` alone, with each course's picked color as
      * `course_overrides`, though no upload carries one now. Kept byte for byte, so a list the
      * backend accepted from an earlier build is still the same list, and goes again only once it
-     * changes (a color included), or six hours on, as before.
+     * changes (a color included), or six hours on, as before. [withdrawn] is in it only with a course
+     * in it, so a student who withdrew from none keeps the same list too.
      */
-    fun ledgerBody(courses: List<Course>, semester: String, rosterTerms: List<String>): Map<String, Any> {
+    fun ledgerBody(courses: List<Course>, semester: String, rosterTerms: List<String>, withdrawn: List<Course>? = null): Map<String, Any> {
         val colors = courses.mapNotNull { c ->
             c.customColorHex?.let { hex -> mapOf("course_key" to key(semester, c.courseNo), "color_hex" to hex) }
         }
         val payload = mutableMapOf<String, Any>("courses" to items(courses, semester), "course_overrides" to colors)
         if (rosterTerms.isNotEmpty()) payload["roster_terms"] = rosterTerms
+        if (!withdrawn.isNullOrEmpty()) payload["withdrawn_courses"] = items(withdrawn, semester)
         return payload
     }
 

@@ -76,6 +76,8 @@ internal fun TimetableGrid(
     clubs: Map<Int, List<ClubOccurrence>> = emptyMap(),
     onClubTap: (List<ClubOccurrence>) -> Unit = {},
     clubMenu: ClubBlockMenu? = null,
+    /** The courses withdrawn from, drawn grey where the [courses] leave room. */
+    withdrawn: List<Course> = emptyList(),
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // The app's own long-press vibration, through the Vibration setting; none without a menu.
@@ -84,16 +86,7 @@ internal fun TimetableGrid(
     } else {
         null
     }
-    val dayLabels = listOf(
-        "",
-        stringResource(R.string.weekday_mon_short),
-        stringResource(R.string.weekday_tue_short),
-        stringResource(R.string.weekday_wed_short),
-        stringResource(R.string.weekday_thu_short),
-        stringResource(R.string.weekday_fri_short),
-        stringResource(R.string.weekday_sat_short),
-        stringResource(R.string.weekday_sun_short),
-    )
+    val dayLabels = weekdayLabels()
     val fontScale = LocalDensity.current.fontScale
     val cellHeight = classTableCellHeight()
     val style = LocalVisualStylePolicy.current
@@ -192,6 +185,11 @@ internal fun TimetableGrid(
                     }
                 }
 
+                WithdrawnCourseBlocks(
+                    withdrawn, courses, weekdays, periods, periodColWidth, dayColWidth, cellHeight,
+                    WithdrawnBlockActions(onSelect, onLongPress, onDelete), clubs,
+                )
+
                 // The clubs' activities, in what room the courses and higher clubs leave them.
                 val clubActions = ClubBlockActions(onClubTap, clubMenu.takeIf { editable }, onLongPress)
                 weekdays.forEachIndexed { dayIndex, weekday ->
@@ -214,6 +212,19 @@ internal fun TimetableGrid(
         }
     }
 }
+
+/** The columns' weekday names, by weekday, Monday 1. */
+@Composable
+private fun weekdayLabels(): List<String> = listOf(
+    "",
+    stringResource(R.string.weekday_mon_short),
+    stringResource(R.string.weekday_tue_short),
+    stringResource(R.string.weekday_wed_short),
+    stringResource(R.string.weekday_thu_short),
+    stringResource(R.string.weekday_fri_short),
+    stringResource(R.string.weekday_sat_short),
+    stringResource(R.string.weekday_sun_short),
+)
 
 /**
  * What one slot shows: the courses that start in it, the room printed in its corner and the
