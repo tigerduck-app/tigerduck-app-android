@@ -269,6 +269,17 @@ class VisualStylePolicyTest {
     }
 
     @Test
+    fun `a cancelled class's faded pastel takes the theme's text, and TigerDuck's blocks are as they were`() {
+        assertEquals(Color.White, tat.classTableCourseTextColor(isDark = true, faded = true))
+        assertEquals(Color(0xFF1C1C1E), tat.classTableCourseTextColor(isDark = false, faded = true))
+        assertEquals(Color.White.copy(alpha = 0.6f), tat.classTableCourseSecondaryTextColor(isDark = true, faded = true))
+        listOf(false, true).forEach { isDark ->
+            assertEquals(tigerDuck.classTableCourseTextColor(isDark), tigerDuck.classTableCourseTextColor(isDark, faded = true))
+            assertEquals(tigerDuck.classTableCourseSecondaryTextColor(isDark), tigerDuck.classTableCourseSecondaryTextColor(isDark, faded = true))
+        }
+    }
+
+    @Test
     fun `a cancelled class's faded pastel is as dark as the theme behind it`() {
         assertEquals(Color(0xFFFDBA74), courseChangeInk(tat.classTableCourseFillIsDark(isDark = true, faded = true)))
         assertEquals(Color(0xFF7C2D12), courseChangeInk(tat.classTableCourseFillIsDark(isDark = false, faded = true)))

@@ -101,9 +101,9 @@ internal fun SoloCourseCell(
     val cancelled = change?.isCancelled == true
     // A cancelled class stays in place, faded and struck through, as on iOS.
     val cellBg = style.courseFill(course.courseNo, ownerCourseColor(course.courseNo)).let { if (cancelled) it.copy(alpha = it.alpha * TimetableFade.FILL) else it }
-    val cellTextColor = style.courseTextColor.let { if (cancelled) it.copy(alpha = TimetableFade.TEXT) else it }
+    val cellTextColor = style.classTableCourseTextColor(TigerDuckTheme.isDarkMode, faded = cancelled).let { if (cancelled) it.copy(alpha = TimetableFade.TEXT) else it }
     val nameDecoration = if (cancelled) TextDecoration.LineThrough else null
-    val cellSecondaryColor = style.courseSecondaryTextColor
+    val cellSecondaryColor = style.classTableCourseSecondaryTextColor(TigerDuckTheme.isDarkMode, faded = cancelled)
     val ink = courseChangeInk(style.classTableCourseFillIsDark(TigerDuckTheme.isDarkMode, faded = cancelled))
     val outline = if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo, ownerCourseColor(course.courseNo)) else null
     val blockShape = RoundedCornerShape(if (tiles) PERIOD_TILE_CORNER else 6.dp)
