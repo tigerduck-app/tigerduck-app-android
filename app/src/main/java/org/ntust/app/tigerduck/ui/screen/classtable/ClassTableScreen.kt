@@ -215,6 +215,7 @@ fun ClassTableScreen(
     var exporting by remember { mutableStateOf(false) }
     var courseToRename by remember { mutableStateOf<Course?>(null) }
     var courseToRecolor by remember { mutableStateOf<Course?>(null) }
+    val courseDeletion: CourseDeletionViewModel = hiltViewModel()
     var conflictPicker by remember { mutableStateOf<ConflictPickerTarget?>(null) }
     var tripleConflictError by remember { mutableStateOf<TripleConflictError?>(null) }
     val scrollState = rememberScrollState()
@@ -596,9 +597,7 @@ fun ClassTableScreen(
                             }
                         },
                         onRename = { course -> courseToRename = course },
-                        onDelete = { course ->
-                            viewModel.deleteCourse(course.courseNo)
-                        },
+                        onDelete = { courseDeletion.ask(it, selectedSemester) },
                         onPickColor = { course ->
                             courseToRecolor = course
                         },
@@ -666,6 +665,7 @@ fun ClassTableScreen(
         )
     }
 
+    CourseDeletionDialog(courseDeletion, selectedSemester.takeIf { isLoggedIn && shownPerson == null }) { viewModel.deleteCourse(it) }
     // In the colors the grid drew the two courses in, a pen pal's on theirs.
     conflictPicker?.let { target ->
         CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
@@ -700,7 +700,7 @@ fun ClassTableScreen(
                 err.existingA.displayName,
                 err.existingB.displayName,
             ),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
             onConfirm = { tripleConflictError = null },
         )
     }
@@ -715,7 +715,7 @@ fun ClassTableScreen(
                 viewModel.displayLabel(selectedSemester),
             ),
             message = stringResource(R.string.class_table_reset_message),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_reset),
             onConfirm = {
                 showResetConfirm = false
                 viewModel.resetCourses()
@@ -733,7 +733,7 @@ fun ClassTableScreen(
                 viewModel.displayLabel(semester),
             ),
             message = stringResource(R.string.error_network_unavailable),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
         )
     }
 
@@ -754,7 +754,7 @@ fun ClassTableScreen(
                     ImportedTableProblem.SAVE_FAILED -> R.string.bulletin_save_failed_title
                 }
             ),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
         )
     }
 
