@@ -3,16 +3,12 @@ package org.ntust.app.tigerduck.ui.screen.mail
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,14 +77,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -100,7 +92,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -124,8 +115,10 @@ import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
+import org.ntust.app.tigerduck.ui.component.RowSwipe
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
 import org.ntust.app.tigerduck.ui.component.SecureScreen
+import org.ntust.app.tigerduck.ui.component.SwipeableRow
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
@@ -141,8 +134,6 @@ import org.ntust.app.tigerduck.ui.component.searchClearIcon
 import org.ntust.app.tigerduck.ui.screen.settings.LoginSheet
 import org.ntust.app.tigerduck.ui.screen.settings.signInFieldValue
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** Spec §6.2 — the Announcements list pattern, over the school inbox. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -664,12 +655,9 @@ internal fun MailCard(
 }
 
 /**
- * The gesture of SwipeableBulletinCard (100dp threshold, 0.6× damping), split by direction as the
- * iPhone's list is: the leading swipe, a drag to the right in a left-to-right layout, toggles read,
- * and the trailing swipe, to the left, asks to delete; a right-to-left layout mirrors both. A long
- * press opens the two as a menu, with Move to… between them. Both swipes are custom accessibility
- * actions as well, under the labels their icons announce, because an accessibility service cannot
- * perform a drag.
+ * Swiped to the right it toggles read, to the left it deletes ([SwipeableRow]). A long press opens
+ * the two as a menu, with Move to… between them. Both swipes are custom accessibility actions as
+ * well, under the labels their icons announce.
  *
  * [writing] while the mail's delete or move is still out ([SchoolMailListViewModel.UiState.writing]):
  * the card is dimmed and offers nothing, not even a tap into a mail on its way out of the folder,
@@ -693,17 +681,7 @@ internal fun SwipeableMailCard(
     val latestDelete by rememberUpdatedState(onDelete)
     val latestMove by rememberUpdatedState(onMove)
     val latestFlag by rememberUpdatedState(onToggleFlag)
-    val thresholdPx = with(LocalDensity.current) { 100.dp.toPx() }
-    // Keyed on (folder, uid): two folders can hand out the same UID, and a swipe in progress
-    // must not carry over to the other mail when the list re-merges.
-    val offset = remember(row.key) { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    // The drag handler below starts again whenever `writing` changes, and a drag it was in the
-    // middle of ends without its onDragEnd or onDragCancel. So the card is put back at rest here,
-    // which also stops a fling-out still running before it acts on a card that no longer offers it.
-    LaunchedEffect(writing) { offset.snapTo(0f) }
     val isRead = message.flags.seen
-    val readIcon = readToggleIcon(isRead = isRead)
     val readDescription = stringResource(if (isRead) R.string.school_mail_mark_unread else R.string.school_mail_mark_read)
     val deleteDescription = stringResource(R.string.school_mail_delete)
     val flagDescription = stringResource(if (message.flags.flagged) R.string.school_mail_unflag else R.string.school_mail_flag).takeIf { onToggleFlag != null }
@@ -722,78 +700,34 @@ internal fun SwipeableMailCard(
 
     var menuOpen by remember { mutableStateOf(false) }
 
-    Box(modifier.fillMaxWidth().alpha(if (writing) ContentAlpha.DISABLED else 1f)) {
-        val progress = (abs(offset.value) / thresholdPx).coerceIn(0f, 1f)
-        if (offset.value != 0f) {
-            val isLeading = offset.value > 0f
-            Box(
-                Modifier.matchParentSize().padding(horizontal = 20.dp),
-                contentAlignment = if (isLeading) Alignment.CenterStart else Alignment.CenterEnd,
-            ) {
-                if (isLeading) {
-                    Icon(
-                        readIcon,
-                        readDescription,
-                        tint = Color(0xFF34C759),
-                        modifier = Modifier.size(26.dp).alpha(progress).scale(0.5f + 0.5f * progress),
-                    )
-                } else {
-                    Icon(
-                        Icons.Filled.Delete,
-                        deleteDescription,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(26.dp).alpha(progress).scale(0.5f + 0.5f * progress),
-                    )
-                }
-            }
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
-                .pointerInput(row.key, writing) {
-                    if (writing) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            scope.launch {
-                                if (abs(offset.value) >= thresholdPx) {
-                                    val isLeading = offset.value > 0f
-                                    offset.animateTo(if (isLeading) 2000f else -2000f, tween(200))
-                                    if (isLeading) latestToggle() else latestDelete()
-                                    offset.snapTo(0f)
-                                } else {
-                                    offset.animateTo(0f, spring())
-                                }
-                            }
-                        },
-                        onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
-                        onHorizontalDrag = { _, delta ->
-                            scope.launch { offset.snapTo(offset.value + delta * 0.6f) }
-                        },
-                    )
-                },
-        ) {
-            MailCard(
-                message,
-                mailDomain,
-                onClick = onClick,
-                onLongClick = { menuOpen = true },
-                // The long press opens the same actions as the mail's own ⋮ button.
-                onLongClickLabel = stringResource(R.string.school_mail_message_actions),
-                enabled = !writing,
-                modifier = Modifier.semantics { customActions = accessibilityActions },
-            )
-            MailRowMenu(
-                expanded = menuOpen && !writing,
-                onDismiss = { menuOpen = false },
-                readLabel = readDescription,
-                onToggleRead = { latestToggle() },
-                flagLabel = flagDescription,
-                onToggleFlag = { latestFlag?.invoke() },
-                onMove = { latestMove() },
-                onDelete = { latestDelete() },
-            )
-        }
+    SwipeableRow(
+        // Two folders can hand out the same UID: the folder is part of the key.
+        key = row.key,
+        leading = RowSwipe(readToggleIcon(isRead = isRead), readDescription, RowSwipe.ReadTint) { latestToggle() },
+        trailing = RowSwipe(Icons.Filled.Delete, deleteDescription, MaterialTheme.colorScheme.error) { latestDelete() },
+        modifier = modifier.alpha(if (writing) ContentAlpha.DISABLED else 1f),
+        enabled = !writing,
+    ) {
+        MailCard(
+            message,
+            mailDomain,
+            onClick = onClick,
+            onLongClick = { menuOpen = true },
+            // The long press opens the same actions as the mail's own ⋮ button.
+            onLongClickLabel = stringResource(R.string.school_mail_message_actions),
+            enabled = !writing,
+            modifier = Modifier.semantics { customActions = accessibilityActions },
+        )
+        MailRowMenu(
+            expanded = menuOpen && !writing,
+            onDismiss = { menuOpen = false },
+            readLabel = readDescription,
+            onToggleRead = { latestToggle() },
+            flagLabel = flagDescription,
+            onToggleFlag = { latestFlag?.invoke() },
+            onMove = { latestMove() },
+            onDelete = { latestDelete() },
+        )
     }
 }
 

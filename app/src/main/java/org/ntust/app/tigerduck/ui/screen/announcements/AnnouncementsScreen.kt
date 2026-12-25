@@ -1,10 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.announcements
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,21 +41,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,8 +65,10 @@ import org.ntust.app.tigerduck.network.model.localizedTagLabel
 import org.ntust.app.tigerduck.network.model.orgLabel
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.RowSwipe
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
 import org.ntust.app.tigerduck.ui.component.ServerKind
+import org.ntust.app.tigerduck.ui.component.SwipeableRow
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
@@ -90,8 +81,6 @@ import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 fun AnnouncementsScreen(
@@ -502,15 +491,11 @@ private fun BulletinCard(
 }
 
 /**
- * Bulletin row with bidirectional swipe-to-toggle-read, mirroring the
- * SwipeableAssignmentRow pattern on the home screen (100dp threshold,
- * 0.6× drag damping, fling-out + snap-reset on commit, spring-back
- * otherwise). Either swipe direction toggles read state — the leading or
- * trailing icon flips between a "mark read" envelope and a "mark unread"
- * envelope based on current state.
+ * A bulletin's card, swiped to the right to mark it read or, read already, unread, as School Mail's
+ * rows are and the iPhone's bulletins ([SwipeableRow]). TalkBack has the same as a custom action.
  */
 @Composable
-private fun SwipeableBulletinCard(
+internal fun SwipeableBulletinCard(
     item: BulletinSummary,
     taxonomy: TaxonomyResponse?,
     isRead: Boolean,
@@ -519,115 +504,21 @@ private fun SwipeableBulletinCard(
     modifier: Modifier = Modifier,
 ) {
     val latestOnToggleRead by rememberUpdatedState(onToggleRead)
-    val density = LocalDensity.current
-    val thresholdPx = with(density) { 100.dp.toPx() }
-    val swipeOffset = remember(item.id) { Animatable(0f) }
-    val coroutineScope = rememberCoroutineScope()
-    val actionColor = Color(0xFF34C759)
-    val icon = readToggleIcon(isRead = isRead)
-    val iconDesc = stringResource(
-        if (isRead) R.string.bulletin_mark_as_unread_action
-        else R.string.bulletin_mark_as_read_action
-    )
-    // The same localized label the swipe icon announces. An accessibility service cannot
-    // perform a drag, and read state is functional, not decorative, so without this custom
-    // action the card's only reachable action was opening the bulletin.
-    val readActions = remember(iconDesc) {
-        listOf(CustomAccessibilityAction(iconDesc) { latestOnToggleRead(); true })
-    }
-
-    Box(modifier = modifier.fillMaxWidth()) {
-        val progress = (abs(swipeOffset.value) / thresholdPx).coerceIn(0f, 1f)
-
-        if (swipeOffset.value > 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(start = 20.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = iconDesc,
-                    tint = actionColor,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .alpha(progress)
-                        .scale(0.5f + 0.5f * progress),
-                )
-            }
-        }
-        if (swipeOffset.value < 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(end = 20.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = iconDesc,
-                    tint = actionColor,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .alpha(progress)
-                        .scale(0.5f + 0.5f * progress),
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                .pointerInput(item.id) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            coroutineScope.launch {
-                                when {
-                                    swipeOffset.value <= -thresholdPx -> {
-                                        swipeOffset.animateTo(
-                                            -2000f,
-                                            animationSpec = tween(durationMillis = 200),
-                                        )
-                                        latestOnToggleRead()
-                                        swipeOffset.snapTo(0f)
-                                    }
-
-                                    swipeOffset.value >= thresholdPx -> {
-                                        swipeOffset.animateTo(
-                                            2000f,
-                                            animationSpec = tween(durationMillis = 200),
-                                        )
-                                        latestOnToggleRead()
-                                        swipeOffset.snapTo(0f)
-                                    }
-
-                                    else -> swipeOffset.animateTo(0f, animationSpec = spring())
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            coroutineScope.launch {
-                                swipeOffset.animateTo(0f, animationSpec = spring())
-                            }
-                        },
-                        onHorizontalDrag = { _, delta ->
-                            coroutineScope.launch {
-                                swipeOffset.snapTo(swipeOffset.value + delta * 0.6f)
-                            }
-                        },
-                    )
-                },
-        ) {
-            BulletinCard(
-                item = item,
-                taxonomy = taxonomy,
-                isRead = isRead,
-                onClick = onClick,
-                modifier = Modifier.semantics { customActions = readActions },
-            )
-        }
+    val label = stringResource(if (isRead) R.string.bulletin_mark_as_unread_action else R.string.bulletin_mark_as_read_action)
+    val readActions = remember(label) { listOf(CustomAccessibilityAction(label) { latestOnToggleRead(); true }) }
+    SwipeableRow(
+        key = item.id,
+        leading = RowSwipe(readToggleIcon(isRead = isRead), label, RowSwipe.ReadTint) { latestOnToggleRead() },
+        trailing = null,
+        modifier = modifier,
+    ) {
+        BulletinCard(
+            item = item,
+            taxonomy = taxonomy,
+            isRead = isRead,
+            onClick = onClick,
+            modifier = Modifier.semantics { customActions = readActions },
+        )
     }
 }
 
