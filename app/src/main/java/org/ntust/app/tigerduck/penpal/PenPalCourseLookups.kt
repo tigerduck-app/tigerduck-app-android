@@ -71,12 +71,12 @@ class PenPalCourseLookups internal constructor(
         val key = "$id|$semester|${person.importedAt.toEpochMilli()}"
         if (!claimed.add(key)) return
         try {
-            val listed = term.courseNos.toHashSet()
-            val held = term.courses.filter { it.courseNo in listed }
+            val listed = term.allNos.toHashSet()
+            val held = term.allCourses.filter { it.courseNo in listed }
             val heldNos = held.mapTo(HashSet()) { it.courseNo }
-            val found = lookUpTerm(semester, term.courseNos.filter { it !in heldNos })
+            val found = lookUpTerm(semester, term.allNos.filter { it !in heldNos })
             // A person read again or gone meanwhile is SKIPPED, and keeps the claim: a new read is a new key.
-            val saved = found?.let { store.updateCourses(id, semester, term.courseNos, held + it, person.importedAt, signIn) }
+            val saved = found?.let { store.updateCourses(id, semester, term.allNos, held + it, person.importedAt, signIn) }
             if (saved == null || saved == ImportedClassTableChange.FAILED) claimed.remove(key)
         } catch (e: CancellationException) {
             claimed.remove(key)

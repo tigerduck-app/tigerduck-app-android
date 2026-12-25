@@ -104,7 +104,8 @@ data class PenPalList(val penPals: List<ListedPenPal>, val lastSharingDevice: Bo
 
 /** A pen pal's class table: course numbers by term, each with the owner's color, `#RRGGBB` or null. */
 data class PenPalClassTable(val terms: List<Term>, val version: String) {
-    data class Term(val semester: String, val courses: List<Course>)
+    /** [withdrawn] are the numbers of the courses they withdrew from in the second round, none from a backend before it told them. */
+    data class Term(val semester: String, val courses: List<Course>, val withdrawn: List<String> = emptyList())
 
     data class Course(val courseNo: String, val color: String?)
 }

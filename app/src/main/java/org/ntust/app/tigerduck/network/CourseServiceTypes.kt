@@ -19,6 +19,10 @@ internal const val SHARED_ANSWER_WINDOW_MS = 60_000L
  */
 data class LookedUpCourse(val courseNo: String, val course: Course?, val answered: Boolean)
 
+/** The course as the school answers for it, with no Moodle to stand in; null without an answer. */
+suspend fun CourseService.lookUpAtSchool(semester: String, courseNo: String): Course? =
+    lookupOrFallback(semester, courseNo, moodle = null).course
+
 sealed class CourseServiceError : Exception() {
     class NotAuthenticated : CourseServiceError()
     class RedirectedToSSO : CourseServiceError()

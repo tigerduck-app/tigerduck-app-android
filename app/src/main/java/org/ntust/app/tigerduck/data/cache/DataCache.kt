@@ -10,6 +10,7 @@ import org.ntust.app.tigerduck.data.CourseIgnores
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.DoneMarksToIgnored
+import org.ntust.app.tigerduck.data.WithdrawnCourseRows
 import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.SelectionAnswer
 import org.ntust.app.tigerduck.data.OutstandingAssignments
@@ -56,6 +57,7 @@ class DataCache @Inject constructor(
     // User-generated state that has no remote source — stored in filesDir so the OS never evicts it.
     private val userDataDir: File = File(context.filesDir, "TigerDuckData").also { it.mkdirs() }
     private val cacheMutex = Mutex()
+    val withdrawnRows = WithdrawnCourseRows(this) // The courses withdrawn from, which no term's courses here hold.
 
     private val _syncConflict = MutableStateFlow<SyncConflict?>(null)
     val syncConflict: StateFlow<SyncConflict?> = _syncConflict.asStateFlow()
@@ -551,7 +553,7 @@ class DataCache @Inject constructor(
             val kept = saveToUserData(loadSelectionRosters() + (semester to roster), SELECTION_ROSTERS_FILE, signIn) &&
                 recordAnswerLocked(semester, roster, answeredAt, signIn)
             if (!kept) return@withLock RecordedSelection.Refused
-            liftHandAddedHides(semester, roster, signIn)
+            liftHandAddedHides(semester, roster, signIn); withdrawnRows.takeBack(semester, roster, signIn)
             recordDropsLocked(semester, roster, alsoListed = emptyList(), isFinal = false, signIn)
             RecordedSelection.Kept(SelectionAnswer(roster.toSet(), answeredAt))
         }
@@ -1253,6 +1255,11 @@ class DataCache @Inject constructor(
             .toMap()
     }
 
+    // WithdrawnCourseRows is the only reader and writer.
+    internal suspend fun saveWithdrawnRows(rows: Map<String, List<Course>>, signIn: SignIn): Boolean = saveToUserData(rows, "withdrawn_courses.json", signIn)
+    internal suspend fun loadWithdrawnRows(): Map<String?, List<Course?>?>? =
+        loadFromUserData(object : TypeToken<Map<String?, List<Course?>?>>() {}.type, "withdrawn_courses.json", COURSE_NO_TOKEN)
+
     // --- Unsent assignment marks (assignmentId → status) ---
     // Marks tapped here whose PATCH the backend has not confirmed; see
     // UnsentMarks, the only writer. In filesDir with the marks themselves.
@@ -1581,26 +1588,19 @@ class DataCache @Inject constructor(
             userDataMutex.withLock {
                 withContext(Dispatchers.IO) {
                     listOf(
-                        "skipped_dates.json",
-                        "ignored_assignments.json",
+                        "skipped_dates.json", "ignored_assignments.json",
                         "ignored_courses.json",
                         QueueFile.COURSE_IGNORES.fileName,
                         QueueFile.UNSENT_MARKS.fileName,
-                        QueueFile.COURSE_ADDS.fileName,
-                        QueueFile.COURSE_ADD_TIMES.fileName,
-                        QueueFile.COURSE_DELETES.fileName,
-                        QueueFile.COURSE_OVERRIDES.fileName,
+                        QueueFile.COURSE_ADDS.fileName, QueueFile.COURSE_ADD_TIMES.fileName,
+                        QueueFile.COURSE_DELETES.fileName, QueueFile.COURSE_OVERRIDES.fileName,
                         "deleted_courses.json",
                         HAND_ADDED_HIDES_FILE,
                         RESTORED_COURSES_FILE,
                         "course_custom_names.json",
-                        "selection_dropped.json",
-                        SELECTION_ROSTERS_FILE,
-                        SELECTION_ANSWERED_AT_FILE,
-                        SERVER_DROPPED_FILE,
-                        "server_known_courses.json",
-                        "semester_reset_at.json",
-                        "course_rows_seen.json",
+                        "selection_dropped.json", SELECTION_ROSTERS_FILE, SELECTION_ANSWERED_AT_FILE,
+                        SERVER_DROPPED_FILE, "server_known_courses.json", "semester_reset_at.json",
+                        "course_rows_seen.json", "withdrawn_courses.json",
                     ).forEach { name ->
                         val _ = runCatching { File(userDataDir, name).delete() }
                     }

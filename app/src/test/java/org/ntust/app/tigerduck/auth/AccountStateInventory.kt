@@ -158,6 +158,7 @@ internal class AccountStateInventory(
         "SchoolKeys.kt" to "tigerduck_prefs",
         "AccentUpgrade.kt" to "tigerduck_prefs",
         "PinMyselfPreference.kt" to "tigerduck_prefs",
+        "ShowWithdrawnPreference.kt" to "tigerduck_prefs",
         "AppIconPreference.kt" to "tigerduck_prefs",
         "MailTextSizePreference.kt" to "tigerduck_prefs",
         "TextFilePreferences.kt" to "tigerduck_prefs",

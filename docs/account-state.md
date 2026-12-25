@@ -279,6 +279,7 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `semesterCatalogSelection` | device | |
 | tigerduck_prefs | `semesterCatalogTerms` | device | |
 | tigerduck_prefs | `showClassroomInClassTable` | device | |
+| tigerduck_prefs | `showWithdrawnCourses` | device | |
 | tigerduck_prefs | `skippedUpdateVersionCode` | device | |
 | tigerduck_prefs | `ssoLoginTimestamp` | school | `AppPreferences.kt` `clearSsoTimestamp` |
 | tigerduck_prefs | `syncAssignmentReminders` | device | |
@@ -541,6 +542,7 @@ Under `cacheDir/TigerDuckCache/`, `filesDir/TigerDuckData/` and, for the downloa
 | cache | `skipped_dates.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `unsent_marks.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `*.tmp` | school | `DataCache.kt` `clearAllUserData` |
+| cache | `withdrawn_courses.json` | school | `DataCache.kt` `clearAllUserData` |
 
 `marked_completed_assignments.json` held the assignments marked done, which the app no longer offers.
 `DataMigration` moves them to `ignored_assignments.json` once and deletes the file (`migrate9to10`); only

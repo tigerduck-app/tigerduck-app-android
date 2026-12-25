@@ -133,12 +133,12 @@ class ShownPersonActions internal constructor(
                 ?: people.firstOrNull { it.penPal != null && it.studentId != null && it.studentId == pulled.studentId }
                 ?: return
             val term = person.terms.firstOrNull { it.semester == table.semester } ?: return
-            val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses, signIn)
+            val refreshed = lookUpTerm(term.semester, term.allNos, term.allCourses, signIn)
             if (refreshed == null) {
                 if (signIn.isCurrent && shown().person?.id == person.id && store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
                 return
             }
-            val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt, signIn)
+            val change = store.updateCourses(person.id, term.semester, term.allNos, refreshed, person.importedAt, signIn)
             if (change == ImportedClassTableChange.FAILED) _problems.tryEmit(ImportedTableProblem.SAVE_FAILED)
         } finally {
             _isRefreshing.value = false
