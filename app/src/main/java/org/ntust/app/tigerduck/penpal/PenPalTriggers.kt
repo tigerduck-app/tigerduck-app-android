@@ -7,11 +7,13 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.clubs.ClubFeeds
+import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.di.ApplicationScope
@@ -31,7 +33,8 @@ import javax.inject.Singleton
  * paused still, and drop what they share until the next one. A read that gives the account its
  * first reason to hold the club feed, a pen pal sharing clubs, starts the feed after it
  * (SchoolRefresh.penPalsRead). It also follows whether the device's own sync pauses the pen pals
- * ([PenPalGate.ownSyncPausesPenPals]), and draws the class tables again at each change.
+ * ([PenPalGate.ownSyncPausesPenPals]), and draws the class tables again at each change. A change
+ * of the app's language looks the courses the pen pals share up again, as the class tables' own are.
  */
 @Singleton
 class PenPalTriggers internal constructor(
@@ -54,6 +57,10 @@ class PenPalTriggers internal constructor(
     private val redraw: () -> Unit,
     /** Where a read asked for runs ([requestRead]). */
     private val scope: CoroutineScope,
+    /** Each change of the app's language ([UiLanguageMonitor.changes]). */
+    private val languageChanges: Flow<Unit> = emptyFlow(),
+    /** Looks the pen pals' courses up again in it ([PenPalCourseLookups.lookUpAgain]). */
+    private val lookUpAgain: (SignIn) -> Unit = {},
 ) {
     @Inject constructor(
         refresh: PenPalRefresh,
@@ -66,6 +73,8 @@ class PenPalTriggers internal constructor(
         registration: PushRegistrationService,
         @ApplicationContext context: Context,
         @ApplicationScope scope: CoroutineScope,
+        uiLanguage: UiLanguageMonitor,
+        lookups: PenPalCourseLookups,
     ) : this(
         refresh = refresh::refresh,
         holdsClubFeed = clubFeeds::holdsFeed,
@@ -77,6 +86,9 @@ class PenPalTriggers internal constructor(
         gate = gate,
         redraw = store::redraw,
         scope = scope,
+        languageChanges = uiLanguage.changes,
+        // Never the demo's, whose pen pal has no school to be looked up at (PenPalGate.mayRead).
+        lookUpAgain = { signIn -> lookups.lookUpAgain(signIn) { gate.mayRead(signIn) } },
     )
 
     /**
@@ -96,6 +108,7 @@ class PenPalTriggers internal constructor(
         }
         lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) startRead() })
         scope.launch { backendSignIns.collect { startRead() } }
+        scope.launch { languageChanges.collect { lookUpAgain(currentSignIn()) } }
         scope.launch { tigerSyncTakenOn.collect { signIn -> scope.launch { read(signIn) } } }
     }
 

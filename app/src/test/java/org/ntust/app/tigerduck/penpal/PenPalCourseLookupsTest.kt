@@ -92,6 +92,57 @@ class PenPalCourseLookupsTest {
         assertEquals("the details held stay", listOf(DATA), people.single().terms.single().courses.map { it.courseNo })
     }
 
+    private fun names() = people.single().terms.first { it.semester == "1151" }.courses.map { it.courseName }
+
+    private fun lookedUpAgain() = runBlocking { lookups.lookUpAgain(signIn) { true }.join() }
+
+    @Test
+    fun `a change of the language looks the whole term up again, and a course the school does not answer keeps its details`() {
+        holding(penPal(MING))
+        answer = { nos -> nos.map(::course) }
+        lookedUp()
+        answer = { nos -> nos.filter { it == DATA }.map { Course.fromSchedule(it, "English $it", schedule = mapOf(2 to listOf("3"))) } }
+
+        lookedUpAgain()
+
+        assertEquals(listOf(DATA, MATH), asked.last())
+        assertEquals(listOf("English $DATA", "Course $MATH"), names())
+        lookedUp()
+        assertEquals("once a change", 2, asked.size)
+    }
+
+    @Test
+    fun `a lookup after a language change that failed is made again at the next one of the term`() {
+        holding(penPal(MING))
+        answer = { nos -> nos.map(::course) }
+        lookedUp()
+        answer = { null }
+        lookedUpAgain()
+        assertEquals("the details held stay", listOf("Course $DATA", "Course $MATH"), names())
+        answer = { nos -> nos.map { Course.fromSchedule(it, "English $it", schedule = mapOf(2 to listOf("3"))) } }
+
+        lookedUp()
+
+        assertEquals(listOf("English $DATA", "English $MATH"), names())
+    }
+
+    @Test
+    fun `a term not on screen waits for its next drawing to be looked up in the new language`() = runBlocking {
+        val spring = penPal(MING).let { it.copy(terms = it.terms.map { term -> term.copy(semester = "1142") }) }
+        holding(spring)
+        answer = { nos -> nos.map(::course) }
+        val bySemester = mutableListOf<String>()
+        val lookups = PenPalCourseLookups(list, { semester, nos -> bySemester += semester; answer(nos) }, { "1151" }, CoroutineScope(Dispatchers.Unconfined))
+        lookups.lookUp(MING, "1142", signIn).join()
+        holding(people.single().copy(terms = people.single().terms + ImportedPerson.Term("1141", listOf(DATA), listOf(course(DATA)))))
+
+        lookups.lookUpAgain(signIn) { true }.join()
+        assertEquals("the term drawn last", listOf("1142", "1142"), bySemester)
+
+        lookups.lookUp(MING, "1141", signIn).join()
+        assertEquals(listOf("1142", "1142", "1141"), bySemester)
+    }
+
     @Test
     fun `forgetting the account looks every term up again`() {
         holding(penPal(MING))
