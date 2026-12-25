@@ -138,6 +138,12 @@ internal class FakeTigerSync : Interceptor {
         return JSONObject().put("applied", true).put("reset_hlc", stamp)
     }
 
+    /** An app from before 4.0 resets every term, which leaves its own stamp and no tombstone. */
+    fun resetAll() = synchronized(this) {
+        listOf(rows, tombstones, overrides).forEach { it.clear() }
+        fullReset = now()
+    }
+
     /** A class table reset of [term], which any device may make. */
     fun resetTerm(term: String, stamp: Long = now()) = synchronized(this) {
         resets[term] = stamp

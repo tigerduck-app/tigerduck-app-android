@@ -39,7 +39,7 @@ class HomeBackendSyncHidesTest {
 
         assertTrue("the legacy migration pins the hides as they are when it writes", "pinLegacyCourseHides(stored, rosters, signIn)" in migration)
         assertTrue("the course list pins through it", "dataCache.pinnedLegacyHides(semesters, signIn)" in roster)
-        assertTrue("so does the first course sync", "dataCache.pinnedLegacyHides(" in firstSync)
+        assertTrue("the choices sent again read them by the same rule", "dataCache.scopedHides()" in firstSync && "migrateLegacyEntries(" in legacy)
         assertFalse("nothing writes a whole older set back", "dataCache.saveDeletedCourseNos(tombstones)" in text)
         assertFalse("not even the migration", "saveDeletedCourseNos(migrated)" in text)
     }

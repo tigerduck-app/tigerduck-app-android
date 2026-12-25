@@ -36,6 +36,18 @@ class SchoolKeys internal constructor(
     )
 
     /**
+     * The backend's clock (`server_hlc`) of the last snapshot Home's full sync took the course list
+     * from, 0 before one of this build's: a reset of every term stamped later is news to this phone
+     * ([org.ntust.app.tigerduck.push.BackendSyncResult.isCoursesResetNew]). Cleared at sign-out by
+     * [AppPreferences.clearSyncStamps].
+     */
+    val coursesTakenHlc = AccountKey(
+        read = { prefs.getLong("coursesTakenHlc", 0L) },
+        write = { prefs.edit().putLong("coursesTakenHlc", it).apply() },
+        empty = 0L,
+    )
+
+    /**
      * Whether a full sync has taken the signed-in account's assignment marks
      * on this phone, or an older build sent them up as its first sync, so the
      * marks have synced here before (LWW D13): no first sync queues them as

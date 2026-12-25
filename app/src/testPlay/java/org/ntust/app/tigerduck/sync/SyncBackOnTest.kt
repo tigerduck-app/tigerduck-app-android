@@ -488,6 +488,78 @@ class SyncBackOnTest {
         assertEquals("hide", server.tombstones["client:$PAST:CD3"]?.kind)
     }
 
+    /** Not the cleanup: another device, on an app from before 4.0, resets every term, after this phone last synced. */
+    @Test
+    fun `a new reset of every term made on another device clears the choices`() = runBlocking {
+        server.resetAll()
+
+        repeat(3) { pull() }
+
+        assertCleared()
+    }
+
+    @Test
+    fun `a new reset of every term made while this phone was off clears the choices once it is back on`() = runBlocking {
+        offAndOn(meanwhile = server::resetAll)
+        // The names have always been asked about: the reset took them, and this phone has them.
+        assertEquals(1, asked.size)
+        UseServer({ w.appPrefs.syncCourses }, w.dataCache, w.semesterCatalog, rig.home.ignores, rig.home.marks, rig.home.overrides, rig.syncApi::fetchFullSync)
+            .adopt(SyncCategory.entries.map { it.stored }, rig.syncApi.fetchFullSync(signIn), signIn)
+        w.appPrefs.school.pendingConflictCategories.set(emptySet(), signIn)
+        repeat(3) { pull() }
+        assertCleared()
+    }
+
+    private suspend fun assertCleared() {
+        assertEquals("the color", null, w.dataCache.loadCourses(term).single { it.courseNo == "CA1" }.customColorHex)
+        assertEquals("the names", emptyMap<String, Map<String, String>>(), w.dataCache.loadCourseCustomNames())
+        assertEquals("the ignored courses", emptySet<String>(), w.dataCache.loadIgnoredCourses())
+        assertEquals("the hides", emptySet<String>(), w.dataCache.loadDeletedCourseNos())
+        assertTrue("and none is on the backend again", server.overrides.values.all { it.color?.value == null && it.names.isEmpty() && it.ignore?.value != true })
+        assertTrue(server.tombstones.isEmpty())
+    }
+
+    /** A hide from before hides had terms: its number alone, which each term with the course means. */
+    @Test
+    fun `a legacy hide outlives a backend that dropped everything, in Home's mode and the background's`() = runBlocking {
+        for (mode in listOf(SyncMode.BACKGROUND, SyncMode.FOREGROUND)) {
+            w.dataCache.saveDeletedCourseNos(setOf("CA1"), signIn)
+            server.dropAll()
+
+            pull(mode)
+            val hides = w.dataCache.loadDeletedCourseNos()
+            assertTrue("$mode: $hides", "CA1" in hides || setOf("$term:CA1", "$PAST:CA1").all { it in hides })
+        }
+        repeat(2) { pull() }
+        for (t in listOf(PAST, term)) assertEquals("hide", server.tombstones["client:$t:CA1"]?.kind)
+        assertTrue("client:$term:CA1" !in server.rows)
+    }
+
+    @Test
+    fun `a withdrawn course's name goes with a reset of its term made on another device`() = runBlocking {
+        withdraw()
+        server.resetTerm(term)
+
+        repeat(2) { pull() }
+
+        assertEquals(null, w.dataCache.loadCourseCustomNames()["CW5"])
+        assertEquals("the other term's stays", mapOf("en" to "Gone too"), w.dataCache.loadCourseCustomNames()["CW7"])
+    }
+
+    /** Renamed while uploads named the course, and sent once they no longer do: no row comes, so it waits for none. */
+    @Test
+    fun `a waiting name of a withdrawn course is let go once withdrawn courses are not shown`() = runBlocking {
+        withdraw()
+        server.dropAll()
+        rig.home.overrides.queueAsOldest(PendingCourseOverrides.Change("${EMPTIED}CW7", customName = "Gone too", locale = "en", semester = EMPTIED, courseNo = "CW7"), signIn)
+        w.appPrefs.showWithdrawnCourses.value = false
+
+        repeat(3) { pull() }
+
+        assertEquals(emptyList<Any>(), w.dataCache.loadPendingCourseOverrides())
+        assertEquals("it stays here", mapOf("en" to "Gone too"), w.dataCache.loadCourseCustomNames()["CW7"])
+    }
+
     @Test
     fun `clears made on another device while this phone was off arrive, over an old reset of every term too`() = runBlocking {
         // Later than it, the past term's own reset still takes what it cleared.
@@ -536,7 +608,11 @@ class SyncBackOnTest {
 
         UseServer({ w.appPrefs.syncCourses }, w.dataCache, w.semesterCatalog, home.ignores, home.marks, home.overrides, rig.syncApi::fetchFullSync)
             .adopt(SyncCategory.entries.map { it.stored }, checked, signIn)
+        // Kept by number, whatever the term, and the past term's are no copy the server has.
+        val names = mapOf("CB2" to mapOf("en" to "Mine"), "CA1" to mapOf("en" to "Both"))
+        assertEquals(names, w.dataCache.loadCourseCustomNames())
         repeat(2) { pull() }
+        assertEquals(names, w.dataCache.loadCourseCustomNames())
 
         assertEquals(setOf("$PAST:CB2"), w.dataCache.loadIgnoredCourses())
         assertTrue("$PAST:CD3" in w.dataCache.loadDeletedCourseNos())

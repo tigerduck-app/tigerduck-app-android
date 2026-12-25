@@ -128,6 +128,8 @@ data class BackendSyncResult(
     val serverHlc: Long? = null,
     /** The clock value of the last full course reset. Protocol 2. */
     val coursesResetHlc: Long? = null,
+    /** Whether [coursesResetHlc] is later than the last snapshot this phone took its courses from, so news to it. */
+    val isCoursesResetNew: Boolean = false,
     /** Each term's last course reset, as a clock value. Protocol 2. */
     val termResets: Map<String, Long>? = null,
     /**

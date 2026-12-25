@@ -279,8 +279,8 @@ class RosterReconciler @Inject constructor(
      * oldest long after the backend dropped the term ([sentAgainAt]).
      */
     private suspend fun uploadTerm(run: CourseListRun, semester: String, outcome: CourseSyncReconciler.SemesterOutcome) {
-        val at = run.result.sentAgainAt(semester, pushApiClient.editedNow())
-        val adds = if (at.isOldest) emptyMap() else outcome.toUpload.filter(CourseUploadPayload::isAddedByHand).associate { it.courseNo to at }
+        val at = run.result.sentAgainAt(pushApiClient.editedNow())
+        val adds = if (at.isOldest || run.result.clearsTerm(semester)) emptyMap() else outcome.toUpload.filter(CourseUploadPayload::isAddedByHand).associate { it.courseNo to at }
         runCatching { pushApiClient.uploadCourses(outcome.toUpload, semester, run.signIn, resend = true, addedAt = adds) }
             .onSuccess { accepted ->
                 // The server has now seen these numbers. Only what

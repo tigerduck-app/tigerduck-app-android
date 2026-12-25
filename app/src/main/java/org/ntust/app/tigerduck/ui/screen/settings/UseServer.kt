@@ -8,8 +8,10 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.reconcile.clearsTerm
 import org.ntust.app.tigerduck.sync.reconcile.holdsMarks
 import org.ntust.app.tigerduck.sync.reconcile.holdsTerm
+import org.ntust.app.tigerduck.sync.reconcile.scopedHides
 
 /**
  * Use Server, the answer to a re-enable question ([ReenableCheck]) that takes the server's copy of
@@ -32,7 +34,7 @@ internal class UseServer(
         val unstored = { term: String -> checked != null && !checked.holdsTerm(term) }
         val takesMarks = "assignments" in categories && checked?.holdsMarks != false
         if ("courses" in categories) {
-            val kept = dataCache.loadDeletedCourseNos().filterTo(mutableSetOf()) { ':' in it && unstored(it.substringBefore(':')) }
+            val kept = dataCache.scopedHides().filterTo(mutableSetOf()) { unstored(it.substringBefore(':')) }
             dataCache.saveDeletedCourseNos(kept, signIn)
         }
         if ("course_names" in categories) {
@@ -104,13 +106,13 @@ internal class UseServer(
 }
 
 /**
- * The course numbers this phone caches in terms [server] holds nothing of alone ([holdsTerm]): it
- * says nothing about their names, which are kept by number, whatever the term. Nor about those
- * of the courses withdrawn from, which no upload names while the class table does not show them.
+ * The course numbers whose names [server]'s silence does not clear (LocalChoices.kt): those this
+ * phone has in a term the server holds nothing of ([holdsTerm]), as names are kept by number,
+ * whatever the term, and those of the courses withdrawn from, which no upload names while the class
+ * table does not show them, but in a term a reset cleared ([clearsTerm]).
  */
 internal suspend fun DataCache.numbersUnstored(server: BackendSyncResult): Set<String> {
-    val (stored, unstored) = loadEveryTermCourses().entries.partition { (term, _) -> server.holdsTerm(term) }
-    val known = stored.flatMapTo(HashSet()) { (_, courses) -> courses.map { it.courseNo } }
-    val withdrawn = withdrawnRows.everyTerm().entries
-    return (unstored + withdrawn).flatMapTo(HashSet()) { (_, courses) -> courses.map { it.courseNo } } - known
+    val courses = loadEveryTermCourses().filterKeys { !server.holdsTerm(it) }.values +
+        withdrawnRows.everyTerm().filterKeys { !server.clearsTerm(it) }.values
+    return courses.flatMapTo(HashSet()) { term -> term.map { it.courseNo } }
 }
