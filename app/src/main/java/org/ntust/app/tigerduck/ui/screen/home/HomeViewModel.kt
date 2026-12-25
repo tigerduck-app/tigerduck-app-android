@@ -123,7 +123,6 @@ class HomeViewModel @Inject constructor(
     /** The school's course changes, which the time slider's classes follow. */
     val courseChanges: StateFlow<CourseChanges> get() = courseChangeStore.changes
 
-
     /**
      * Whether classes are in session, from the school's published calendar.
      *
@@ -587,14 +586,14 @@ class HomeViewModel @Inject constructor(
     }
 
     fun syncOnForeground() {
-        val now = System.currentTimeMillis()
-        if (now - lastBackendPullMs < 30_000) return
-        lastBackendPullMs = now
+        if (System.currentTimeMillis() - lastBackendPullMs >= 30_000) catchUp()
+    }
+
+    // Quiet. [sendsAfter]: what this phone kept of a course goes up once the sync's upload has made its row.
+    private fun catchUp(sendsAfter: Boolean = false) {
+        backendPullStarting()
         viewModelScope.launch {
-            if (!networkChecker.isReachable()) return@launch
-            val _ = runCatching {
-                syncAndRepublish()
-            }
+            if (networkChecker.isReachable()) { val _ = runCatching { syncAndRepublish(); if (sendsAfter) backendSync.retryUnsent(signInNow()) } }
         }
     }
 
@@ -615,6 +614,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             localEdits.edits.collect { revisionPoller.noteActivity() }
         }
+        viewModelScope.launch { localEdits.fullSyncs.collect { catchUp(sendsAfter = true) } }
     }
 
     /** The app is in the foreground again; see [RevisionPoller.start]. */

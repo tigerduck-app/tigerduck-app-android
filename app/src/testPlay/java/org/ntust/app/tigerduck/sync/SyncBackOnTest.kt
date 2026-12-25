@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -28,6 +29,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.reconcile.LocalChoices
 import org.ntust.app.tigerduck.ui.screen.home.HomeSyncState
+import org.ntust.app.tigerduck.ui.screen.home.LocalEdits
 import org.ntust.app.tigerduck.ui.screen.settings.ReenableCheck
 import org.ntust.app.tigerduck.ui.screen.settings.UseServer
 import org.ntust.app.tigerduck.ui.screen.settings.markForReenableCheck
@@ -35,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Course sync off and on again. The backend drops a student's courses, their settings, tombstones
@@ -59,6 +62,10 @@ class SyncBackOnTest {
     private lateinit var term: String
     private lateinit var check: ReenableCheck
     private val asked = mutableListOf<String>()
+    private val edits = LocalEdits()
+
+    // The full syncs asked for (ReenableCheck.askFullSync), as Home hears them.
+    private val fullSyncs = AtomicInteger()
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
@@ -92,9 +99,10 @@ class SyncBackOnTest {
         val home = rig.home
         check = ReenableCheck(
             w.appPrefs, rig.syncApi, w.dataCache, w.semesterCatalog, home.ignores, w.auth, w.sessions, appScope, context,
-            LocalChoices(w.dataCache, home.marks, home.ignores, home.overrides, home.deletes),
+            LocalChoices(w.dataCache, home.marks, home.ignores, home.overrides, home.deletes), edits,
         )
         choose()
+        appScope.launch(Dispatchers.Unconfined) { edits.fullSyncs.collect { fullSyncs.incrementAndGet() } }
     }
 
     @After
@@ -139,9 +147,10 @@ class SyncBackOnTest {
         categories.forEach { markForReenableCheck(w.appPrefs, it.stored, signedIn = true, signIn) }
         flip(true)
         assertEquals("the check holds them", categories.size, held().size)
-        check.check { asked += it.description }
+        val before = fullSyncs.get()
+        check.switchedOn { asked += it.description }
         val until = System.nanoTime() + 10_000_000_000
-        while (held().isNotEmpty() && asked.isEmpty()) {
+        while (fullSyncs.get() == before && asked.isEmpty()) {
             assertTrue("timed out", System.nanoTime() < until)
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
@@ -179,6 +188,7 @@ class SyncBackOnTest {
         offAndOn()
 
         assertEquals("nothing to ask about", emptyList<String>(), asked)
+        assertEquals("and the full sync that uploads the courses is asked for at once", 1, fullSyncs.get())
         pull()
         assertPhoneHasThem()
         pull()
@@ -211,6 +221,19 @@ class SyncBackOnTest {
 
         assertPhoneHasThem()
         assertServerHasThem()
+    }
+
+    /** A check with a question asks for no sync, which its answer does; a switch with nothing to check asks at once. */
+    @Test
+    fun `a full sync is asked for once nothing is left to ask, and at once with nothing to check`() = runBlocking {
+        offAndOn { server.overrides.getValue("client:$term:CA1").color = FakeTigerSync.Stamped("#00FF00", server.now()) }
+        assertEquals(1, asked.size)
+        assertEquals(0, fullSyncs.get())
+
+        w.appPrefs.school.pendingConflictCategories.set(emptySet(), signIn)
+        check.switchedOn { asked += it.description }
+        assertEquals(1, fullSyncs.get())
+        assertEquals(1, asked.size)
     }
 
     /** The class table's fetch may upload the term before the next pull: rows with none of its choices. */

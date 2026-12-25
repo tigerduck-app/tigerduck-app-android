@@ -14,6 +14,9 @@ import javax.inject.Singleton
  * after each, so another device's follow-up arrives quickly, as it does after
  * a mark tapped on Home. The iPhone app's poller hears of the same edits
  * (`AppState.syncCourseOverride`, `syncCourseIgnore`, `deleteBackendCourse`).
+ *
+ * And a full sync asked for from another screen ([askFullSync]): something syncs again, whose data the backend
+ * may have none of, and no revision poll would find out (iOS's `cloudSyncCoordinator.scheduleTick()`).
  */
 @Singleton
 class LocalEdits @Inject constructor() {
@@ -25,5 +28,17 @@ class LocalEdits @Inject constructor() {
 
     fun noteEdit() {
         _edits.tryEmit(Unit)
+    }
+
+    private val _fullSyncs = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** Each full sync asked for, which Home runs. */
+    val fullSyncs: SharedFlow<Unit> = _fullSyncs.asSharedFlow()
+
+    fun askFullSync() {
+        _fullSyncs.tryEmit(Unit)
     }
 }

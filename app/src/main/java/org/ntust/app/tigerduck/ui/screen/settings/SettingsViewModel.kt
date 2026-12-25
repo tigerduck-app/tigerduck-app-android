@@ -156,6 +156,8 @@ class SettingsViewModel @Inject constructor(
             // records it, before any registration crossing the PATCH ends.
             viewModelScope.launch {
                 runCatching { pushRegistration.updateCloudSyncEnabled(true) }
+                    // The check that goes with the switch may have ended before it was on.
+                    .onSuccess { reenableCheck.askFullSync() }
                     .onFailure {
                         ServerStatusTracker.setCloudSyncEnabled(false)
                         Log.w(TAG, "enabling cloud sync failed: ${it.logSummary()}")
@@ -199,7 +201,12 @@ class SettingsViewModel @Inject constructor(
 
     /** See [ReenableCheck.check]; a difference is asked about on this screen. */
     fun checkPendingConflicts() {
-        reenableCheck.check { _reenableConflict.value = it }
+        val _ = reenableCheck.check { _reenableConflict.value = it }
+    }
+
+    /** See [ReenableCheck.switchedOn]; a difference is asked about on this screen. */
+    fun checkSwitchedOn() {
+        reenableCheck.switchedOn { _reenableConflict.value = it }
     }
 
     @OptIn(StartsAccountWork::class)
@@ -248,6 +255,7 @@ class SettingsViewModel @Inject constructor(
                 if (holdsCourseIgnores) courseIgnoreSync.retryPending(signIn)
                 // Use Local queued its colours and names behind their holds, lifted just above.
                 if (keepLocal && ("course_colors" in held || "course_names" in held)) pendingCourseOverrides.drain(signIn)
+                reenableCheck.askFullSync()
             },
         )
     }

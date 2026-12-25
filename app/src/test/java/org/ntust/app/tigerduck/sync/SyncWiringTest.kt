@@ -230,6 +230,17 @@ class SyncWiringTest {
         )
     }
 
+    /** Until this phone's upload, the backend has no course to show a pen pal. The view model cannot be built here. */
+    @Test
+    fun `an answered re-enable dialog, a switch and TigerSync taken on each ask for a full sync`() {
+        val answered = body("ui/screen/settings/SettingsViewModel.kt", "resolveReenableConflict")
+        val sent = answered.indexOf("pendingCourseOverrides.drain(signIn)")
+        assertTrue("the answer's own sends go first", sent in 0 until answered.indexOf("reenableCheck.askFullSync()"))
+        assertCalls("ui/screen/settings/SettingsViewModel.kt", "pushCloudSyncEnabled", ".onSuccess { reenableCheck.askFullSync() }")
+        assertCalls("ui/screen/settings/SettingsViewModel.kt", "checkSwitchedOn", "reenableCheck.switchedOn {")
+        assertTrue(source("ui/screen/settings/SyncSwitches.kt").any { "check = viewModel::checkSwitchedOn," in it })
+    }
+
     @Test
     fun `an answered re-enable dialog keeps what it did not cover pending and checks it after`() {
         assertCalls(

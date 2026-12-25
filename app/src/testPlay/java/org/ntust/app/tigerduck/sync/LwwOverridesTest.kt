@@ -371,13 +371,13 @@ class LwwOverridesTest {
             .put("course_overrides", JSONArray().put(colorRow("C1", hex))).toString()
 
         backend.answer("GET /v4/sync/full", 200, full("#00FF00"))
-        check.check { asked += it.categories }
+        val _ = check.check { asked += it.categories }
         awaitOnMain { asked.isNotEmpty() }
         assertEquals(listOf(listOf("course_colors")), asked)
         assertFalse(policies.current.applies(SyncCategory.COURSE_COLORS))
 
         backend.answer("GET /v4/sync/full", 200, full("#FF0000"))
-        check.check { asked += it.categories }
+        val _ = check.check { asked += it.categories }
         awaitOnMain { w.appPrefs.school.pendingConflictCategories.get().isEmpty() }
         assertEquals(1, asked.size)
         assertTrue(policies.current.applies(SyncCategory.COURSE_COLORS))
@@ -402,12 +402,12 @@ class LwwOverridesTest {
 
         w.appPrefs.school.pendingConflictCategories.set(setOf("assignments"), signIn)
         backend.answer("GET /v4/sync/full", 200, full(7 to "locally_completed", 8 to "none"))
-        check.check { asked += it.categories }
+        val _ = check.check { asked += it.categories }
         awaitOnMain { asked.isNotEmpty() }
         assertEquals("the other one does differ", listOf(listOf("assignments")), asked)
 
         backend.answer("GET /v4/sync/full", 200, full(7 to "locally_completed", 8 to "ignored"))
-        check.check { asked += it.categories }
+        val _ = check.check { asked += it.categories }
         awaitOnMain { w.appPrefs.school.pendingConflictCategories.get().isEmpty() }
         assertEquals(1, asked.size)
     }

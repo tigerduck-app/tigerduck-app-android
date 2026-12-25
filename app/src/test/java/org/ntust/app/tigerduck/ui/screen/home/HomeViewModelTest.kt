@@ -119,6 +119,9 @@ class HomeViewModelTest {
     /** Settings' course color changes, such as its reset, which Home reads the courses again on. */
     private val colorChanges = MutableSharedFlow<Unit>()
 
+    /** What the other screens tell Home of: an edit, or a full sync asked for. */
+    private val localEdits = LocalEdits()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -140,7 +143,7 @@ class HomeViewModelTest {
             HomeViewModel(
                 bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
                 liveActivity(context, prefs, calendar), bare(), bare(),
-                bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
+                bare(), bare(), tokens, bare(), unsentMarks, localEdits, bare(), bare(), bare(), bare(), bare(),
             )
         }
         home = build()
@@ -363,6 +366,25 @@ class HomeViewModelTest {
             assertEquals(null, tracker.getStringSet("scheduled_ids", null))
         } finally {
             AppClock.setOverride(null)
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** Course sync back on (`ReenableCheck`): the backend may have no course of this phone's until Home's sync uploads them. */
+    @Test
+    fun `a full sync asked for from another screen starts at once, one just made or not`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            val pull = HeldPull()
+            home.set("networkChecker", online())
+            home.set("backendSync", pull.backendSync())
+            home.set("lastBackendPullMs", System.currentTimeMillis())
+
+            localEdits.askFullSync()
+            dispatcher.scheduler.runCurrent()
+
+            assertTrue("the pull is out", pull.out.isCompleted)
+        } finally {
             home.viewModelScope.cancel()
         }
     }

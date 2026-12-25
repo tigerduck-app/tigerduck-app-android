@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.reconcile.LocalChoices
 import org.ntust.app.tigerduck.sync.reconcile.holdsMarks
+import org.ntust.app.tigerduck.ui.screen.home.LocalEdits
 import org.ntust.app.tigerduck.util.logSummary
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -76,6 +77,8 @@ class ReenableCheck @Inject constructor(
     @param:ApplicationContext private val context: Context,
     /** This phone's choices, queued before a check lets their category go; none only in a test that leaves it out. */
     private val choices: LocalChoices? = null,
+    /** Where Home hears of a full sync asked for; none only in a test that leaves it out. */
+    private val localEdits: LocalEdits? = null,
 ) {
     /** The answers being applied, which every Settings screen's view model shares. */
     internal val resolutions = ReenableResolutions()
@@ -89,23 +92,39 @@ class ReenableCheck @Inject constructor(
         // Not while an answer is applied: that one settles the hold itself,
         // and a Settings screen's check waiting for it must stay the one
         // that runs after it.
-        check(waitForAnswers = false) { /* asked at the next Settings visit, whose check finds it again */ }
+        val _ = check(waitForAnswers = false) { /* asked at the next Settings visit, whose check finds it again */ }
+    }
+
+    /**
+     * Something syncs again: takes and sends it now. The backend may hold nothing of the student any
+     * more, and shows pen pals an empty class table until this phone uploads its courses.
+     */
+    fun askFullSync() {
+        localEdits?.askFullSync()
+    }
+
+    /**
+     * After a sync switch turned something on: [check], which asks for the full sync once nothing is
+     * held, or the full sync itself with nothing to check, as before the category's first sync here.
+     */
+    fun switchedOn(onConflict: (SettingsViewModel.ReenableConflict) -> Unit) {
+        if (!check(onConflict = onConflict)) askFullSync()
     }
 
     /**
      * Runs the check over the categories pending now, handing a difference to
      * [onConflict]. On the application scope: a check cut short by leaving
      * Settings would keep "assignments" pending, and the marks held, until
-     * TigerSync is opened again. On Main, like the view models' work.
+     * TigerSync is opened again. On Main, like the view models' work. False when nothing is pending.
      */
     @OptIn(StartsAccountWork::class)
-    fun check(waitForAnswers: Boolean = true, onConflict: (SettingsViewModel.ReenableConflict) -> Unit) {
+    fun check(waitForAnswers: Boolean = true, onConflict: (SettingsViewModel.ReenableConflict) -> Unit): Boolean {
         val pending = prefs.school.pendingConflictCategories.get()
         if (pending.isEmpty()) {
             Log.d(TAG, "[reenable] checkPendingConflicts skip: pending is empty")
-            return
+            return false
         }
-        val token = resolutions.checkStarting(waits = waitForAnswers) { check(onConflict = onConflict) } ?: return
+        val token = resolutions.checkStarting(waits = waitForAnswers) { val _ = check(onConflict = onConflict) } ?: return true
         Log.i(TAG, "[reenable] checkPendingConflicts start: pending=$pending")
         val signIn = sessions.school.current
         owed.started()
@@ -139,6 +158,7 @@ class ReenableCheck @Inject constructor(
                     prefs.school.pendingConflictCategories.set(prefs.school.pendingConflictCategories.get() - pending, signIn)
                     // The course ignores it held go out now, not at the next sync.
                     if ("assignments" in pending) courseIgnoreSync.retryPending(signIn)
+                    askFullSync()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "[reenable] checkPendingConflicts FAILED — pending kept for retry: ${e.logSummary()}")
@@ -146,6 +166,7 @@ class ReenableCheck @Inject constructor(
                 owed.ended(verdict)
             }
         }
+        return true
     }
 
     /** Queues this phone's choices of [categories] as the oldest, over [server]'s: each fills what the server lacks, and no more. */
