@@ -93,20 +93,23 @@ class SessionHolder(
         val held = session
         val loginsBefore = held?.logins
         val marksAlone = currentCoroutineContext()[WaitingMarks] == WaitingMarks.ONLY
-        val mayLogIn = !marksAlone || !factory.logins.lastWentUnanswered
-        // Told before the probe, which can open a connection of the library's own.
-        session?.mayLogIn = mayLogIn
+        // Told before the probe, which can open a connection of the library's own, as [block] can.
+        session?.forMarksAlone = marksAlone
         session?.let { if (!isAlive(it)) closeLocked() }
-        if (session == null && !mayLogIn) throw MailError.LoginUnanswered()
+        if (session == null && marksAlone && factory.logins.lastWentUnanswered) throw MailError.LoginUnanswered()
         val s = session ?: try {
-            factory.open(credentials) { stillWanted().also { if (it) attempt?.sentPassword = true } }
+            factory.open(credentials) {
+                // Again as the password is about to go: another connection's login can be lost meanwhile.
+                if (marksAlone && factory.logins.lastWentUnanswered) throw MailError.LoginUnanswered()
+                stillWanted().also { if (it) attempt?.sentPassword = true }
+            }
         } catch (e: MailError.AuthFailed) {
             onRefused()
             throw e
         } catch (e: MailError) {
             throw if (marksAlone && factory.logins.lastWentUnanswered) MailError.LoginUnanswered(e) else e
         }.also {
-            session = it
+            session = it.apply { forMarksAlone = marksAlone }
             owner = credentials.loginName
         }
         try {

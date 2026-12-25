@@ -184,6 +184,53 @@ class MailLoginsTest {
         holder.closeNow()
     }
 
+    /** Another connection, the background check's, loses its login while the marks are on theirs. */
+    @Test
+    fun `the marks' own command does not log in either once a login is lost, and a request's does`() = runTest {
+        val holder = SessionHolder(factory, backgroundScope)
+        val credentials = MailCredentials("b00015999", "made-up-password")
+        for (open in listOf(false, true)) {
+            if (open) holder.use(credentials) { it.status("INBOX") }
+            withContext(WaitingMarks.ONLY) {
+                holder.use(credentials) {
+                    loseConnection(it)
+                    factory.logins.lost()
+                    val sent = logins
+                    runCatching { it.status("INBOX") }
+                    assertEquals("held open before: $open", sent, logins)
+                }
+            }
+            holder.use(credentials) {
+                it.status("INBOX")
+                loseConnection(it)
+                factory.logins.lost()
+                val sent = logins
+                it.status("INBOX")
+                assertEquals("the request's own", sent + 1, logins)
+            }
+            holder.closeNow()
+        }
+    }
+
+    @Test
+    fun `a login lost while the marks' connection opens keeps their password back`() = runTest {
+        val late = object : MailSessionFactory by factory {
+            override val logins = factory.logins
+            override fun open(credentials: MailCredentials, stillWanted: () -> Boolean) =
+                factory.open(credentials) { factory.logins.lost(); stillWanted() }
+        }
+        val holder = SessionHolder(late, backgroundScope)
+        val credentials = MailCredentials("b00015999", "made-up-password")
+
+        val marks = runCatching { withContext(WaitingMarks.ONLY) { holder.use(credentials) { it.noop() } } }
+        assertTrue("$marks", marks.exceptionOrNull() is MailError.LoginUnanswered)
+        assertEquals(0, logins)
+
+        holder.use(credentials) { it.noop() }
+        assertEquals(1, logins)
+        holder.closeNow()
+    }
+
     private companion object {
         const val RESET = "RESET"
     }

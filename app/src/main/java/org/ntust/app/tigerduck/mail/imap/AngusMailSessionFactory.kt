@@ -52,14 +52,14 @@ internal interface StoreLogins {
     /** How many went out, each with the password. */
     val sent: Int
 
-    /** False keeps a further connection from logging in: its command then fails as a lost one does. */
-    var mayLogIn: Boolean
+    /** See [MailSession.forMarksAlone]. */
+    var forMarksAlone: Boolean
 }
 
 /** For a session made without a factory, as a test's. */
 internal class NoStoreLogins : StoreLogins {
     override val sent = 1
-    override var mayLogIn = true
+    override var forMarksAlone = false
 }
 
 /** Angus's IMAP store, as [Session.getStore] would make it for [protocol], asking before its first login. */
@@ -79,7 +79,7 @@ private class AskingStore(
     override val sent: Int get() = loginsSent.get()
 
     @Volatile
-    override var mayLogIn = true
+    override var forMarksAlone = false
 
     // A login of this store's went unanswered. It sends no other, whichever command asks: as iOS's
     // client, which forgets the password with it.
@@ -113,7 +113,7 @@ private class AskingStore(
         val asked = stillWanted ?: { true }
         val refusal = try {
             RequestStop.check()
-            if (lostLogin || !mayLogIn) {
+            if (lostLogin || forMarksAlone && outcomes.lastWentUnanswered) {
                 MailError.LoginUnanswered()
             } else if (asked()) {
                 loginsSent.incrementAndGet()

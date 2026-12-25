@@ -58,7 +58,7 @@ import java.util.Properties
 class AngusMailSession internal constructor(private val store: IMAPStore, private val session: Session, private val storeLogins: StoreLogins = NoStoreLogins()) :
     MailSession {
     override val logins: Int get() = storeLogins.sent
-    override var mayLogIn: Boolean by storeLogins::mayLogIn
+    override var forMarksAlone: Boolean by storeLogins::forMarksAlone
 
     private var openFolder: IMAPFolder? = null
 
