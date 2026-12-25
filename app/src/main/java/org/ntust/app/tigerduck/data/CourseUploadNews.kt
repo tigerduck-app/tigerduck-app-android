@@ -5,6 +5,7 @@ import dagger.Lazy
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import org.ntust.app.tigerduck.push.AssignmentUploadListener
 import org.ntust.app.tigerduck.push.CourseUploadAnswer
 import org.ntust.app.tigerduck.push.CourseUploadListener
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -31,10 +32,19 @@ class CourseUploadNews @Inject constructor(
     }
 }
 
-/** The client's course uploads are told to the outbox. */
+/** What every assignment upload that landed tells the marks that waited for one of its assignments ([UnsentMarks.assignmentsUploaded]). */
+@Singleton
+class AssignmentUploadNews @Inject constructor(private val marks: Lazy<UnsentMarks>) : AssignmentUploadListener {
+    override suspend fun landed(assignmentIds: Set<String>, signIn: SignIn) = marks.get().assignmentsUploaded(assignmentIds, signIn)
+}
+
+/** The client's course and assignment uploads are told to the outbox. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class CourseUploadNewsModule {
     @Binds
     abstract fun listener(news: CourseUploadNews): CourseUploadListener
+
+    @Binds
+    abstract fun assignmentListener(news: AssignmentUploadNews): AssignmentUploadListener
 }

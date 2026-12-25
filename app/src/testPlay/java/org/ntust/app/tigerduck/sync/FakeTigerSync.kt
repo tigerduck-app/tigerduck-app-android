@@ -67,6 +67,7 @@ internal class FakeTigerSync : Interceptor {
             when {
                 request.method == "GET" && path == "full" -> 200 to snapshot()
                 request.method == "POST" && path == "courses/upload" -> 200 to upload(body)
+                request.method == "POST" && path == "assignments/upload" -> 200 to uploadAssignments(body)
                 request.method == "DELETE" && path == "courses" -> 200 to reset(request)
                 request.method == "DELETE" && path.startsWith("courses/") -> 200 to delete(request, path.removePrefix("courses/"))
                 request.method == "PATCH" && path.startsWith("courses/") ->
@@ -183,6 +184,12 @@ internal class FakeTigerSync : Interceptor {
     }
 
     private fun Stamped<*>?.isBefore(stamp: Long) = this == null || hlc < stamp
+
+    private fun uploadAssignments(body: JSONObject): JSONObject {
+        val sent = body.getJSONArray("assignments")
+        for (i in 0 until sent.length()) unlistedAssignments -= sent.getJSONObject(i).getInt("moodle_assignment_id").toString()
+        return JSONObject().put("upserted", sent.length())
+    }
 
     private fun mark(id: String, body: JSONObject): Pair<Int, JSONObject> {
         if (id in unlistedAssignments) return 404 to JSONObject().put("error", "assignment_not_found").put("message", "no such assignment")

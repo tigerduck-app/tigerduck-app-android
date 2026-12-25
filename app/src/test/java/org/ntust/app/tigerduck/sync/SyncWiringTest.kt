@@ -230,6 +230,14 @@ class SyncWiringTest {
         )
     }
 
+    /** The view model cannot be built here; CourseNameOverridesTest follows the names themselves. */
+    @Test
+    fun `the class table follows the custom names a pull writes`() {
+        assertTrue(source("ui/screen/classtable/ClassTableViewModel.kt").any { "dataCache.followCourseNames({ courseCustomNames }, { courseCustomNames = it }, listOf(_courses, _liveSemesterCourses))" in it })
+        // The withdrawn courses take their names as the table is put together, so it is again for a name alone.
+        assertTrue(source("ui/screen/classtable/ClassTableViewModel.kt").any { "withdrawnRows.shown(_currentSemester, showsWithdrawn), customNames)" in it })
+    }
+
     /** The app's own language changes, and the lookups they start; PenPalTriggersTest hands both in. */
     @Test
     fun `the pen pals' courses follow the app's language`() {

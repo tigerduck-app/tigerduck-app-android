@@ -589,11 +589,11 @@ class HomeViewModel @Inject constructor(
         if (System.currentTimeMillis() - lastBackendPullMs >= 30_000) catchUp()
     }
 
-    // Quiet. [sendsAfter]: what this phone kept of a course goes up once the sync's upload has made its row.
+    // Quiet. [sendsAfter]: the assignments, then what waits, whose courses the sync's upload has made rows for.
     private fun catchUp(sendsAfter: Boolean = false) {
         backendPullStarting()
         viewModelScope.launch {
-            if (networkChecker.isReachable()) { val _ = runCatching { syncAndRepublish(); if (sendsAfter) backendSync.retryUnsent(signInNow()) } }
+            if (networkChecker.isReachable()) { val _ = runCatching { syncAndRepublish(); if (sendsAfter) schoolUploads.andWhatWaits(signInNow(), backendSync::retryUnsent) } }
         }
     }
 

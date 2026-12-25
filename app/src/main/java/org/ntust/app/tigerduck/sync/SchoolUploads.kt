@@ -140,6 +140,12 @@ class SchoolUploads internal constructor(
         later = { pinned -> sendStored(written, pinned, failed) },
     )
 
+    /** The assignments as this phone holds them, then [send], what waits to go up: a sync category back on, whose data the backend dropped. */
+    suspend fun andWhatWaits(signIn: SignIn, send: suspend (SignIn) -> Unit) {
+        dataCache.storedAssignments()?.let { assignments(it, signIn) }
+        send(signIn)
+    }
+
     // Under [assignmentSends], the assignments as stored, or [written] when their file is gone: read
     // as none, it would go up as an empty list and take every assignment off the backend.
     private suspend fun sendStored(written: List<Assignment>, signIn: SignIn, failed: (Exception) -> Unit) = assignmentSends.withLock {

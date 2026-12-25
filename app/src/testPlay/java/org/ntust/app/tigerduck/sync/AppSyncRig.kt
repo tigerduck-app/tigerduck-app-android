@@ -13,6 +13,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.json.JSONObject
 import org.ntust.app.tigerduck.auth.AccountWorld
+import org.ntust.app.tigerduck.data.AssignmentUploadNews
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseUploadNews
 import org.ntust.app.tigerduck.data.PendingCourseAdds
@@ -126,10 +127,11 @@ internal fun appSyncRig(
     val ack = AckClock()
     lateinit var overrides: PendingCourseOverrides
     lateinit var outbox: Outbox
+    lateinit var marks: UnsentMarks
     val news = dagger.Lazy<CourseUploadListener> { CourseUploadNews(dagger.Lazy { overrides }, dagger.Lazy { outbox }) }
-    val pushApi = PushApiClient(client, w.appPrefs, w.tokens, clock, news, dagger.Lazy<EditFloors> { outbox }, w.dataCache)
+    val pushApi = PushApiClient(client, w.appPrefs, w.tokens, clock, news, dagger.Lazy<EditFloors> { outbox }, w.dataCache, dagger.Lazy { AssignmentUploadNews(dagger.Lazy { marks }) })
     val syncApi = SyncApiClient(w.tokens, w.appPrefs, client)
-    val marks = UnsentMarks(w.dataCache, pushApi, w.appPrefs, policies, clock, ack, appScope, oldEntryTime)
+    marks = UnsentMarks(w.dataCache, pushApi, w.appPrefs, policies, clock, ack, appScope, oldEntryTime)
     val adds = PendingCourseAdds(w.dataCache, pushApi, policies, ack, appScope, oldEntryTime)
     val deletes = PendingCourseDeletes(w.dataCache, adds, pushApi, clock, policies, ack, appScope)
     overrides = PendingCourseOverrides(w.dataCache, pushApi, w.appPrefs, policies, clock, ack, appScope, oldEntryTime, w.semesterCatalog)

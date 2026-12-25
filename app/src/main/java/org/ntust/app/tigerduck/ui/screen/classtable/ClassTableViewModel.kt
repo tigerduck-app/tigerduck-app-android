@@ -302,9 +302,9 @@ class ClassTableViewModel @Inject constructor(
 
     // Per-locale custom course names: courseNo → locale ("zh"/"en") → display name.
     // Loaded from DataCache.courseCustomNames on init; written on every rename.
-    // The resolved value for the current locale is stamped onto
-    // Course.customCourseName when building the in-memory course list.
-    private var courseCustomNames: CustomNameMap = emptyMap()
+    // Stamped, for the current locale, onto Course.customCourseName of the in-memory courses.
+    private val customNames = MutableStateFlow<CustomNameMap>(emptyMap())
+    private var courseCustomNames: CustomNameMap by customNames::value
 
     /** Current course-API locale ("zh" or "en"), derived from the user's app language. */
     private val currentCourseLocale: String
@@ -456,7 +456,7 @@ class ClassTableViewModel @Inject constructor(
      * [courses] and [currentSemester] while someone else's shows, and shows again on the way back.
      */
     val shownTable: StateFlow<ShownClassTable> = combine(
-        combine(_courses, _currentSemester, dataCache.withdrawnRows.shown(_currentSemester, showsWithdrawn), ::Triple),
+        combine(_courses, _currentSemester, dataCache.withdrawnRows.shown(_currentSemester, showsWithdrawn), customNames) { c, s, w, _ -> Triple(c, s, w) },
         _availableSemesters,
         importedTables,
         _displayed,
@@ -524,8 +524,7 @@ class ClassTableViewModel @Inject constructor(
         viewModelScope.launch { people.lookUpShown(shownTable, ::signInNow) }
         viewModelScope.launch { dataCache.withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, appPreferences.courseLabelsChanged, ::signInNow, courseService::lookUpAgain) }
         viewModelScope.launch {
-            // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
-            // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
+            // Each minute boundary, the first at once, so a class shows as ongoing the moment it starts.
             ClassTableSelection.dayTimes(clockRestarts).collect { _currentDayTime.value = it }
         }
         viewModelScope.launch {
@@ -552,6 +551,7 @@ class ClassTableViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch { dataCache.followCourseNames({ courseCustomNames }, { courseCustomNames = it }, listOf(_courses, _liveSemesterCourses)) { currentCourseLocale } }
         viewModelScope.launch {
             dataCache.backgroundSyncVersion.drop(1).collect {
                 if (!authService.authState.value) return@collect
