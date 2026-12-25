@@ -194,12 +194,12 @@ class ImportedClassTableStore internal constructor(
         val people = tables.value.people
         val old = people.firstOrNull { it.id == id }
         if (old == null || old.importedAt != importedAt ||
-            old.terms.none { it.semester == semester && it.allNos == courseNos }
+            old.terms.none { it.semester == semester && it.courseNos == courseNos }
         ) {
             return@locked ImportedClassTableChange.SKIPPED
         }
         val terms = old.terms.map {
-            if (it.semester == semester) it.with(courses.toList()) else it
+            if (it.semester == semester) ImportedPerson.Term(semester, courseNos.toList(), courses.toList()) else it
         }
         val updated = people.map { if (it.id == id) old.copy(terms = terms) else it }
         // Atomic with a sign-out's end of [signIn], as [update]'s write is.

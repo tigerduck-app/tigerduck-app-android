@@ -25,7 +25,7 @@ data class ShownClassTable(
      * selection moves a term ahead weeks before it begins (iOS PenPalRecord.sharedClubs, 4.2.6).
      */
     val onClubTerm: Boolean = false,
-    /** The term's courses withdrawn from in the second round, drawn grey; none is in [courses]. */
+    /** The user's own courses of the term withdrawn from in the second round, drawn grey; none is in [courses], and none on someone else's. */
     val withdrawn: List<Course> = emptyList(),
 ) {
     /** Every course the page draws, for its rows, its columns and whether it has any; the rest reads [courses]. */
@@ -72,8 +72,7 @@ internal data class DisplayedTable(val personId: String?, val semester: String?,
 /**
  * Someone else's class table on [displayed], or the user's own [courses] on [semester]; [semesters]
  * are the user's own terms, newest first, and [currentTerm] the calendar's, which clubs are drawn on.
- * [withdrawn] are the user's own of [semester], and null draws nobody's: someone else's come with
- * their class table.
+ * [withdrawn] are the user's own of [semester], which no one else's class table draws.
  */
 internal fun shownTableOf(
     courses: List<Course>,
@@ -82,13 +81,13 @@ internal fun shownTableOf(
     tables: ImportedClassTables,
     displayed: DisplayedTable,
     currentTerm: String,
-    withdrawn: List<Course>? = null,
+    withdrawn: List<Course> = emptyList(),
 ): ShownClassTable {
     val person = displayed.personId?.let { id -> tables.people.firstOrNull { it.id == id } }
-        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches, semester == currentTerm, withdrawn.orEmpty())
+        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches, semester == currentTerm, withdrawn)
     // A new import of the person may have dropped the term on screen.
     val term = displayed.semester?.takeIf { it in person.semesters } ?: person.semester(keeping = semester)
-    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == currentTerm, if (withdrawn == null) emptyList() else person.withdrawnCourses(term))
+    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == currentTerm)
 }
 
 /**

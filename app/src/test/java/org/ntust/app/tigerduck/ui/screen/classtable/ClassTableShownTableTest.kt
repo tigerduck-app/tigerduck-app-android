@@ -52,14 +52,8 @@ class ClassTableShownTableTest {
         assertTrue(shown.isWithdrawn(circuits.courseNo) && shown.exportsPicture)
         assertFalse("a term of them alone is not an empty one", shown.showsNoCourses(settled = true, isLoading = false))
 
-        // The user's own never show on someone else's class table, whose own come with it.
-        val theirs = ming.copy(terms = listOf(ImportedPerson.Term("1151", emptyList(), emptyList(), listOf("MA1010001"), listOf(calculus))))
-        val someone = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(listOf(theirs), "ming"), DisplayedTable("ming", "1151", 1), "1151", listOf(circuits))
-        assertEquals(listOf(calculus), someone.withdrawn)
-        assertTrue(someone.courses.isEmpty())
-
-        val off = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(listOf(theirs), "ming"), DisplayedTable("ming", "1151", 1), "1151", withdrawn = null)
-        assertTrue("with the switch off nobody's are drawn", off.drawnCourses.isEmpty())
+        val someone = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1142", 1), "1151", listOf(circuits))
+        assertTrue("the user's own never show on someone else's class table", someone.withdrawn.isEmpty())
     }
 
     @Test

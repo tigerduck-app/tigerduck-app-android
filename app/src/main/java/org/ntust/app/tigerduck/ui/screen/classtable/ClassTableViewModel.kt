@@ -462,7 +462,7 @@ class ClassTableViewModel @Inject constructor(
         _displayed,
         currentTerm,
     ) { (courses, semester, withdrawn), semesters, tables, displayed, current ->
-        shownTableOf(courses, semester, semesters, tables, displayed, current, withdrawn.on(semester)?.let(::resolveCustomNames))
+        shownTableOf(courses, semester, semesters, tables, displayed, current, resolveCustomNames(withdrawn.on(semester)))
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,

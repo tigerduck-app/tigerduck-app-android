@@ -96,16 +96,16 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
         return withdrawn.filter { it.courseNo !in hidden }
     }
 
-    /** What the class table shows of [semester]'s: null [courses] while it shows none, anyone's. */
-    data class Shown(val semester: String, val courses: List<Course>?) {
-        fun on(semester: String): List<Course>? = courses?.takeIf { semester == this.semester } ?: courses?.let { emptyList() }
+    /** What the class table shows of [semester]'s: no [courses] while it shows none. */
+    data class Shown(val semester: String, val courses: List<Course>) {
+        fun on(semester: String): List<Course> = if (semester == this.semester) courses else emptyList()
     }
 
     /** [shownIn] of the term [semesters] is on, again as it changes, while the class table [shows] withdrawn courses. */
     fun shown(semesters: Flow<String>, shows: Flow<Boolean>): Flow<Shown> =
         combine(semesters, shows, version, dataCache.courseHidesVersion, dataCache.coursesVersion) { semester, isOn, _, _, _ ->
-            Shown(semester, if (isOn) shownIn(semester) else null)
-        }.onStart { emit(Shown("", null)) }
+            Shown(semester, if (isOn) shownIn(semester) else emptyList())
+        }.onStart { emit(Shown("", emptyList())) }
 
     private suspend fun toUploadOrMissing(semester: String): List<Course> {
         val withdrawn = stored()[semester].orEmpty()

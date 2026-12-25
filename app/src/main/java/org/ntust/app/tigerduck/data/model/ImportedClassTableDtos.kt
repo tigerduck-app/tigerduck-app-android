@@ -48,7 +48,4 @@ data class ImportedTermDto(
     val semester: String?,
     val courseNos: List<String?>?,
     val courses: List<Course?>?,
-    /** The courses withdrawn from; both null, and left out of the file, with none, as in one from before them. */
-    val withdrawnNos: List<String?>? = null,
-    val withdrawnCourses: List<Course?>? = null,
 )

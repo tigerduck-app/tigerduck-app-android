@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
@@ -101,7 +100,7 @@ class WithdrawnCourseRowsTest {
         repeat(20) { kotlinx.coroutines.yield() }
         assertEquals("while off, and while a fetch runs", emptyList<String>(), asked)
         loading.value = false
-        val _ = withTimeout(10_000) { rows.shown(MutableStateFlow(TERM), shows).first { it.on(TERM)?.isNotEmpty() == true } }
+        val _ = withTimeout(10_000) { rows.shown(MutableStateFlow(TERM), shows).first { it.on(TERM).isNotEmpty() } }
 
         assertEquals(listOf("$TERM $B"), asked)
         looking.cancel()
@@ -174,10 +173,10 @@ class WithdrawnCourseRowsTest {
         val shows = MutableStateFlow(true)
         suspend fun now() = rows.shown(MutableStateFlow(TERM), shows).first { it.semester == TERM }
 
-        assertEquals(listOf(B), now().on(TERM)?.map { it.courseNo })
+        assertEquals(listOf(B), now().on(TERM).map { it.courseNo })
         assertEquals("never on another term, which it is not read for", emptyList<Course>(), now().on("1142"))
         shows.value = false
-        assertNull(now().on(TERM))
+        assertEquals(emptyList<Course>(), now().on(TERM))
     }
 
     @Test

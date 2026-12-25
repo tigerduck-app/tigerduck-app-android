@@ -333,8 +333,7 @@ private fun ImportedPerson.takingClassTable(answer: PenPalClassTable, at: Instan
     val terms = answer.terms.map { term ->
         val courseNos = term.courses.map { it.courseNo }
         val listed = courseNos.toHashSet()
-        val held = courses(term.semester) + withdrawnCourses(term.semester)
-        ImportedPerson.Term(term.semester, courseNos, held.filter { it.courseNo in listed }, term.withdrawn, held.filter { it.courseNo in term.withdrawn })
+        ImportedPerson.Term(term.semester, courseNos, courses(term.semester).filter { it.courseNo in listed })
     }
     val colors = LinkedHashMap<String, MutableMap<String, String>>()
     for (term in answer.terms) {

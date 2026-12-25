@@ -157,17 +157,6 @@ class PenPalWireTest {
     }
 
     @Test
-    fun `the class table tells the withdrawn courses apart, a term of them alone too, and has none where the backend sends none`() {
-        val terms = PenPalWire.classTable(
-            """{"terms": [{"semester": "1151", "courses": [], "withdrawn": [{"course_no": "CS3001301", "color": "#D35400"}, {"course_no": "MA1010001"}]},
-               {"semester": "1142", "courses": [{"course_no": "EE1010002"}], "withdrawn": null}], "version": "a1"}""",
-        ).terms
-
-        assertEquals(listOf(listOf("CS3001301", "MA1010001"), emptyList()), terms.map { it.withdrawn })
-        assertEquals(listOf(emptyList(), listOf("EE1010002")), terms.map { term -> term.courses.map { it.courseNo } })
-    }
-
-    @Test
     fun `the class table keeps a color that is null`() {
         val read = PenPalWire.classTable(
             """{"terms": [{"semester": "1151", "courses": [{"course_no": "CS3001301", "color": "#D35400"},
