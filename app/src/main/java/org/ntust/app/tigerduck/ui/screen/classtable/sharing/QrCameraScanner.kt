@@ -7,16 +7,22 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.TorchState
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BarcodeFormat
@@ -66,7 +73,7 @@ import java.util.concurrent.Executors
  * which says whether the import took it; see [RepeatedQrCodeFilter] for a code kept in view. It
  * asks for the camera when the page opens, and with access refused says so, with a way to the
  * app's settings, as the iOS page does. Without a camera the area stays empty, as on iOS; a
- * camera that does not start offers Retry. Reading a code from a picture is `QrCodeImageReader`.
+ * camera that does not start, or that is taken away, offers Retry. Reading a code from a picture is `QrCodeImageReader`.
  * [torch] hears of the camera bound, for the page's flashlight toggle, which this does not draw.
  */
 @Composable
@@ -132,7 +139,8 @@ private fun CameraPreview(onScanned: (String) -> ClassTableImportModel.ScanAnswe
     val lifecycleOwner = LocalLifecycleOwner.current
     val latest by rememberUpdatedState(onScanned)
     var surfaceRequest by remember { mutableStateOf<SurfaceRequest?>(null) }
-    // A camera that did not start, as when another app holds it, offers Retry, which starts over.
+    // A camera that did not start, or that the system took away, as when its camera access is
+    // switched off, offers Retry, which starts over.
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner, attempt) {
@@ -165,6 +173,7 @@ private fun CameraPreview(onScanned: (String) -> ClassTableImportModel.ScanAnswe
                 // could not take yet, as while a dialog is over the scanner, is read again.
                 val handOff = QrCodeHandOff(RepeatedQrCodeFilter(), post = mainExecutor::execute) { text -> latest(text) }
                 val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(frameSize)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { it.setAnalyzer(executor, QrFrameReader(handOff)) }
@@ -176,20 +185,11 @@ private fun CameraPreview(onScanned: (String) -> ClassTableImportModel.ScanAnswe
                     torch.unavailable()
                     null
                 }
-                // The torch follows what the camera reports, which turns it off when the camera
-                // closes, as in the background, and opens it again with the torch off.
-                val torchState = camera?.cameraInfo?.torchState
-                val torchObserver = Observer<Int> { torch.stateChanged(on = it == TorchState.ON) }
-                if (camera != null) {
-                    torch.bound(
-                        if (camera.cameraInfo.hasFlashUnit()) { on -> camera.cameraControl.enableTorch(on) } else null,
-                    )
-                    torchState?.observe(lifecycleOwner, torchObserver)
-                }
+                val unfollow = camera?.follow(lifecycleOwner, torch) { lost -> failed = lost }
                 return@start {
                     // A frame still being read, or a code posted, must not reach the page that left.
                     handOff.close()
-                    torchState?.removeObserver(torchObserver)
+                    unfollow?.invoke()
                     // Off before the camera goes, so it never stays lit after the page.
                     torch.unbinding()
                     cameraProvider.unbind(preview, analysis)
@@ -201,6 +201,10 @@ private fun CameraPreview(onScanned: (String) -> ClassTableImportModel.ScanAnswe
             executor.shutdown()
         }
     }
+    surfaceRequest?.let { request ->
+        CameraXViewfinder(surfaceRequest = request, contentScale = ContentScale.Crop, modifier = modifier.fillMaxSize())
+    }
+    // Over the last picture, not in its place: the preview goes on there if the camera comes back by itself.
     if (failed) {
         CameraMessage(
             message = null,
@@ -210,14 +214,49 @@ private fun CameraPreview(onScanned: (String) -> ClassTableImportModel.ScanAnswe
                 surfaceRequest = null
                 attempt++
             },
-            modifier = modifier,
+            modifier = modifier.fillMaxSize().background(Color.Black),
         )
-        return
-    }
-    surfaceRequest?.let { request ->
-        CameraXViewfinder(surfaceRequest = request, contentScale = ContentScale.Crop, modifier = modifier.fillMaxSize())
     }
 }
+
+/**
+ * Tells [torch] and [onLost] what the bound camera reports, until the answer is called. The torch
+ * goes off when the camera closes, as in the background, and the camera opens again with it off.
+ */
+internal fun Camera.follow(owner: LifecycleOwner, torch: ScannerTorch, onLost: (Boolean) -> Unit): () -> Unit {
+    fun bindTorch() = torch.bound(if (cameraInfo.hasFlashUnit()) { on -> cameraControl.enableTorch(on) } else null)
+    bindTorch()
+    val torchObserver = Observer<Int> { torch.stateChanged(on = it == TorchState.ON) }
+    cameraInfo.torchState.observe(owner, torchObserver)
+    var wasLost = false
+    val stateObserver = Observer<CameraState> { state ->
+        val lost = cameraLost(state)
+        if (lost == null || lost == wasLost) return@Observer
+        wasLost = lost
+        onLost(lost)
+        if (lost) torch.unavailable() else bindTorch()
+    }
+    cameraInfo.cameraState.observe(owner, stateObserver)
+    return {
+        cameraInfo.torchState.removeObserver(torchObserver)
+        cameraInfo.cameraState.removeObserver(stateObserver)
+    }
+}
+
+/**
+ * Whether [state] says the camera is gone (true) or running (false); null for the states between,
+ * and for an error CameraX goes on trying to get past itself, such as another app holding it.
+ */
+internal fun cameraLost(state: CameraState): Boolean? = when {
+    state.error?.type == CameraState.ErrorType.CRITICAL -> true
+    state.type == CameraState.Type.OPEN && state.error == null -> false
+    else -> null
+}
+
+/** Large enough to read a small or slanted code, which CameraX's default of 640 by 480 is not. */
+private val frameSize = ResolutionSelector.Builder()
+    .setResolutionStrategy(ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+    .build()
 
 /** The back camera, or on a device without one, the front one or whichever there is. */
 private fun cameraSelector(provider: ProcessCameraProvider): CameraSelector = listOf(
@@ -234,6 +273,9 @@ private fun cameraSelector(provider: ProcessCameraProvider): CameraSelector = li
 /** Reads each frame's brightness with ZXing, and hands each code to [handOff]; see [RepeatedQrCodeFilter] for a code kept in view. */
 private class QrFrameReader(private val handOff: QrCodeHandOff) : ImageAnalysis.Analyzer {
     private val reader = QRCodeReader()
+
+    /** The last frame's brightness, over 1 MB: written over by the next, as frames come one at a time. */
+    private var luminance = ByteArray(0)
     private val hints = mapOf(
         DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
         DecodeHintType.TRY_HARDER to true,
@@ -243,9 +285,11 @@ private class QrFrameReader(private val handOff: QrCodeHandOff) : ImageAnalysis.
         image.use {
             val plane = it.planes[0]
             val buffer = plane.buffer
-            val data = ByteArray(buffer.remaining()).also { bytes -> buffer.get(bytes) }
+            val size = buffer.remaining()
+            if (luminance.size != size) luminance = ByteArray(size)
+            buffer.get(luminance)
             // The luminance plane as the sensor gives it: ZXing reads a code at any angle.
-            val source = PlanarYUVLuminanceSource(data, plane.rowStride, it.height, 0, 0, it.width, it.height, false)
+            val source = PlanarYUVLuminanceSource(luminance, plane.rowStride, it.height, 0, 0, it.width, it.height, false)
             val text = try {
                 reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text
             } catch (_: ReaderException) {
