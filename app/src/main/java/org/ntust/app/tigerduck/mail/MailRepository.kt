@@ -431,7 +431,7 @@ class MailRepository @Inject constructor(
      * Whether deleting in [folder] destroys the mail instead of moving it to trash.
      *
      * This is also where a missing trash folder gets created, because the answer decides
-     * which confirmation the user is shown, so the CREATE has to have been tried before
+     * whether the user is asked at all, so the CREATE has to have been tried before
      * that choice is made. If the server refuses, the answer is `true` and the user is
      * asked the permanent-delete question — a refused CREATE turns "move to trash" into a
      * hard delete the user confirms, never a silent one.

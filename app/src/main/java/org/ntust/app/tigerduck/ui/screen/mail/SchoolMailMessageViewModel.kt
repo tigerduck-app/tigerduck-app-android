@@ -134,7 +134,6 @@ class SchoolMailMessageViewModel @Inject constructor(
         /** Attachment part IDs currently being downloaded, open or save alike -- keyed per part so two different attachments don't clear each other's spinner. */
         val downloading: Set<String> = emptySet(),
         val savedCount: Int = 0,
-        val confirmDelete: Boolean = false,
         val confirmDeleteForever: Boolean = false,
         val actionError: MailError? = null,
         /** Moved or deleted: the screen pops. */
@@ -719,28 +718,25 @@ class SchoolMailMessageViewModel @Inject constructor(
         update { it.copy(closed = true) }
     }
 
-    /** Both confirmations funnel into the same [repository.delete] call once answered; only one of the two dialogs ever fires for a given delete. */
-    fun delete() = act {
-        if (repository.deletesPermanently(folder)) {
-            update { it.copy(confirmDeleteForever = true) }
-        } else {
-            update { it.copy(confirmDelete = true) }
-        }
-    }
+    /** The delete under way, from its look at where the mail goes to its end: a second tap starts no other. */
+    private var deleting: Job? = null
 
-    fun confirmDelete(confirm: Boolean) {
-        update { it.copy(confirmDelete = false) }
-        if (confirm) act {
-            repository.delete(folder, uid)
-            update { it.copy(closed = true) }
-        }
-    }
+    /** Moves the mail to the trash at once, as the iPhone does, and asks first where that would destroy it. */
+    fun delete() = delete(destroys = false)
 
     fun confirmDeleteForever(confirm: Boolean) {
+        val asked = _state.value.confirmDeleteForever
         update { it.copy(confirmDeleteForever = false) }
-        if (confirm) act {
-            repository.delete(folder, uid)
-            update { it.copy(closed = true) }
+        if (confirm && asked) delete(destroys = true)
+    }
+
+    private fun delete(destroys: Boolean) {
+        if (deleting?.isActive == true) return
+        val signIn = reader.signIn()
+        deleting = act {
+            val asks = !destroys && repository.deletesPermanently(folder) { signIn.isCurrent }
+            if (!asks) repository.delete(folder, uid) { signIn.isCurrent }
+            update { if (asks) it.copy(confirmDeleteForever = true) else it.copy(closed = true) }
         }
     }
 
@@ -753,9 +749,9 @@ class SchoolMailMessageViewModel @Inject constructor(
      * student, or the same one signing in again -- whose rejected password must not mark the new
      * sign-in rejected. The list drops the same ([SchoolMailListViewModel]).
      */
-    private fun act(block: suspend () -> Unit) {
+    private fun act(block: suspend () -> Unit): Job {
         val signIn = account.currentSignIn
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
