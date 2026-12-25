@@ -3,7 +3,6 @@ package org.ntust.app.tigerduck.ui.screen.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,17 +20,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.SectionHeader
-import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.SignOutDialog
+import org.ntust.app.tigerduck.ui.component.SignOutQuestion
+import org.ntust.app.tigerduck.ui.component.SignOutQuestionDialog
+import org.ntust.app.tigerduck.ui.component.rememberSignOutQuestion
 import org.ntust.app.tigerduck.ui.screen.mail.ForgotMailPasswordLink
 import org.ntust.app.tigerduck.ui.screen.mail.MailAccountViewModel
 import org.ntust.app.tigerduck.ui.screen.mail.messageRes
 
-/** Which of the Account section's sign-in sheets is open. The screen holds it: the sheets sit outside its list. */
+/**
+ * Which of the Account section's sign-in sheets is open, and which sign-out waits for its answer. The
+ * screen holds it: the sheets and questions sit outside its list.
+ */
 @Stable
-internal class AccountSheets {
+internal class AccountSheets(val librarySignOut: SignOutQuestion, val mailSignOut: SignOutQuestion) {
     var ntust by mutableStateOf(false)
     var library by mutableStateOf(false)
     var mail by mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberAccountSheets(): AccountSheets {
+    val librarySignOut = rememberSignOutQuestion()
+    val mailSignOut = rememberSignOutQuestion()
+    return remember(librarySignOut, mailSignOut) { AccountSheets(librarySignOut, mailSignOut) }
 }
 
 /** The Account section: the school system, the library and School Mail, each its own account. */
@@ -78,7 +90,7 @@ internal fun AccountSection(viewModel: SettingsViewModel, mail: MailAccountViewM
             subtitle = if (isLibraryLoggedIn) viewModel.libraryUsername else null,
             isLoggingIn = libIsLoggingIn,
             onLogin = { sheets.library = true },
-            onLogout = { viewModel.logoutLibrary() },
+            onLogout = sheets.librarySignOut::ask,
             actionMinWidth = accountButtonMinWidth,
         )
         HorizontalDivider()
@@ -93,13 +105,13 @@ internal fun AccountSection(viewModel: SettingsViewModel, mail: MailAccountViewM
                 mail.clearError()
                 sheets.mail = true
             },
-            onLogout = { mail.signOut() },
+            onLogout = sheets.mailSignOut::ask,
             actionMinWidth = accountButtonMinWidth,
         )
     }
 }
 
-/** The Account section's sign-in sheets, each closed once its sign-in lands, and the school sign-out's question. */
+/** The Account section's sign-in sheets, each closed once its sign-in lands, and the questions before the sign-outs. */
 @Composable
 internal fun AccountSheetsHost(viewModel: SettingsViewModel, mail: MailAccountViewModel, sheets: AccountSheets, browserPreference: String) {
     val isNtustLoggedIn by viewModel.isNtustLoggedIn.collectAsStateWithLifecycle()
@@ -118,19 +130,15 @@ internal fun AccountSheetsHost(viewModel: SettingsViewModel, mail: MailAccountVi
     // class tables, and this phone may also hold edits TigerSync does not keep.
     val signOutConfirmation by viewModel.signOutConfirmation.collectAsStateWithLifecycle()
     signOutConfirmation?.let { losses ->
-        TigerDuckDialog(
-            onDismissRequest = viewModel::dismissNtustSignOut,
+        SignOutDialog(
             title = stringResource(R.string.action_sign_out),
             message = losses.sortedBy { it.ordinal }.map { stringResource(it.message) }.joinToString("\n"),
-            confirmText = stringResource(R.string.action_sign_out),
-            confirmColors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-            ),
-            onConfirm = viewModel::confirmNtustSignOut,
-            dismissText = stringResource(R.string.action_cancel),
+            onSignOut = viewModel::confirmNtustSignOut,
+            onDismiss = viewModel::dismissNtustSignOut,
         )
     }
+    SignOutQuestionDialog(sheets.librarySignOut, stringResource(R.string.settings_library_sign_out), isLibraryLoggedIn, viewModel::logoutLibrary)
+    SignOutQuestionDialog(sheets.mailSignOut, stringResource(R.string.settings_mail_sign_out), isMailSignedIn, mail::signOut)
 }
 
 @Composable
