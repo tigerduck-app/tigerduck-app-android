@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -101,54 +100,6 @@ fun MoodleForumsScreen(
                 MoodleFirstLoad(failure = null, onRetry = {})
             } else {
                 ForumsList(current) { onOpenRoute(MoodleRoutes.forum(current.courseId, it.id)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ForumsList(store: MoodleCourseStore, onOpen: (MoodleForum) -> Unit) {
-    val state by store.forums.state.collectAsStateWithLifecycle()
-    val forums by store.generalForums.collectAsStateWithLifecycle()
-    MoodleAutoRefresh(store, store.forums.ttlMs, store::awaitCache, { store.forumsFetchedAtMs }) { store.refreshForums() }
-    val scope = rememberCoroutineScope()
-    val covered = state.value?.courseIds?.contains(store.courseId) == true
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (!covered) {
-            item {
-                MoodleFirstLoad(
-                    failure = if (state.isRefreshing) null else state.failure,
-                    onRetry = { scope.launch { store.refreshForums() } },
-                )
-            }
-        } else {
-            state.failureBesideCopy?.let { failure ->
-                item(key = "failure") { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshForums() } }) }
-            }
-            if (forums.isNotEmpty()) {
-                item(key = "forums") {
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                        Column {
-                            forums.forEachIndexed { index, forum ->
-                                if (index > 0) {
-                                    HorizontalDivider(Modifier.padding(start = 56.dp), color = cardDividerColor())
-                                }
-                                MoodleCountRow(
-                                    icon = Icons.AutoMirrored.Outlined.Chat,
-                                    title = forum.name,
-                                    count = forum.discussionCount,
-                                    hasUnread = forum.unreadPostCount > 0,
-                                    onClick = { onOpen(forum) },
-                                    subtitle = forum.intro,
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
     }
