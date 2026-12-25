@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -54,6 +53,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.courseLabelsChanged
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.MoodleCourseIds
@@ -62,7 +62,7 @@ import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.SemesterCatalog
-import org.ntust.app.tigerduck.network.lookUpAtSchool
+import org.ntust.app.tigerduck.network.lookUpAgain
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -522,7 +522,7 @@ class ClassTableViewModel @Inject constructor(
         // Another page, the tab's menu or a deletion may switch to someone else's class table.
         viewModelScope.launch { importedTables.collect(::followShownTable) }
         viewModelScope.launch { people.lookUpShown(shownTable, ::signInNow) }
-        viewModelScope.launch { dataCache.withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, ::signInNow, courseService::lookUpAtSchool) }
+        viewModelScope.launch { dataCache.withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, appPreferences.courseLabelsChanged, ::signInNow, courseService::lookUpAgain) }
         viewModelScope.launch {
             // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
             // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
@@ -626,11 +626,7 @@ class ClassTableViewModel @Inject constructor(
             // names from the lookup cache without a network call. Course toggle,
             // classroom toggle, and the Mandarin classroom display picker all
             // feed the same relabel pass.
-            merge(
-                appPreferences.useEnglishCourseAbbreviationChanged,
-                appPreferences.useEnglishClassroomAbbreviationChanged,
-                appPreferences.classroomMandarinDisplayChanged,
-            ).collect {
+            appPreferences.courseLabelsChanged.collect {
                 val semester = _currentSemester.value
                 val relabeled = courseService.relabelCoursesForCurrentAbbrSetting(
                     semester, _courses.value

@@ -553,8 +553,9 @@ class DataCache @Inject constructor(
             val kept = saveToUserData(loadSelectionRosters() + (semester to roster), SELECTION_ROSTERS_FILE, signIn) &&
                 recordAnswerLocked(semester, roster, answeredAt, signIn)
             if (!kept) return@withLock RecordedSelection.Refused
-            liftHandAddedHides(semester, roster, signIn); withdrawnRows.takeBack(semester, roster, signIn)
+            liftHandAddedHides(semester, roster, signIn)
             recordDropsLocked(semester, roster, alsoListed = emptyList(), isFinal = false, signIn)
+            withdrawnRows.takeBack(semester, roster, signIn) // after the drops, which WithdrawnCourseRows.keep reads
             RecordedSelection.Kept(SelectionAnswer(roster.toSet(), answeredAt))
         }
     }
@@ -937,16 +938,15 @@ class DataCache @Inject constructor(
      * neither for a course the term hides already: that hide is a sync's,
      * for a delete elsewhere, made after the class table last read the term,
      * and a mark written after the sync let go of the ones another device's
-     * tombstone names ([commitSyncHides]) would let a course selection
-     * answer lift it. A legacy bare entry hiding it still takes the term's
-     * hide, unmarked, as it binds: a sync of another term lifts the bare
-     * entry once that term lists the course.
+     * tombstone names ([commitSyncHides]) would let a course selection answer lift it. A legacy
+     * bare entry hiding it still takes the term's hide, unmarked, as it binds: a sync of another
+     * term lifts the bare entry once that term lists the course.
      */
     suspend fun hideDeletedCourse(courseNo: String, semester: String, course: Course?, signIn: SignIn) = courseHidesMutex.withLock {
         val hides = loadDeletedCourseNos()
         val key = CourseTombstoneKeys.key(semester, courseNo)
         if (key in hides) return@withLock
-        writeDeletedCourseNos(hides + key, signIn)
+        writeDeletedCourseNos(hides + key, signIn); withdrawnRows.delete(semester, courseNo, signIn)
         if (courseNo in hides) return@withLock
         val addedHere = course != null && course.isManual && course.moodleIdNumber.isNullOrEmpty()
         val answer = loadSelectionRosters()[semester]

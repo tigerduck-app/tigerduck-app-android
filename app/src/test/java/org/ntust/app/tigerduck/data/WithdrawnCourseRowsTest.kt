@@ -1,13 +1,14 @@
 package org.ntust.app.tigerduck.data
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -19,7 +20,6 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignInSeries
-import org.ntust.app.tigerduck.sync.reconcile.owesWithdrawn
 import org.ntust.app.tigerduck.util.JvmContext
 
 /** The courses [WithdrawnCourses] took off their term, kept for a class table that shows them, over the app's own files. Made-up courses. */
@@ -44,7 +44,7 @@ class WithdrawnCourseRowsTest {
         val _ = cache.recordSelectionRoster(TERM, enrolled, signIn, listed.readAtMs)
     }
 
-    private suspend fun shown() = rows.shownIn(TERM).map { it.courseNo }
+    private suspend fun shown() = rows.toUpload(TERM).map { it.courseNo }
 
     @Test
     fun `a course taken off the term is kept as the term held it, past the process`() = runBlocking {
@@ -54,8 +54,8 @@ class WithdrawnCourseRowsTest {
         takeOff(listOf(A), setOf(B))
 
         assertEquals(listOf(A), cache.loadCourses(TERM).map { it.courseNo })
-        assertEquals(listOf(course(B).copy(customColorHex = "#112233")), rows.shownIn(TERM))
-        assertEquals(listOf(B), newCache().withdrawnRows.shownIn(TERM).map { it.courseNo })
+        assertEquals(listOf(course(B).copy(customColorHex = "#112233")), rows.toUpload(TERM))
+        assertEquals(listOf(B), newCache().withdrawnRows.toUpload(TERM).map { it.courseNo })
     }
 
     @Test
@@ -78,12 +78,12 @@ class WithdrawnCourseRowsTest {
         assertEquals(emptyList<String>(), shown())
         assertEquals(emptyList<Course>(), rows.toUpload(TERM))
 
-        rows.lookUpMissing(TERM, signIn) { null }
+        rows.lookUp(TERM, signIn) { null }
         assertEquals(emptyList<String>(), shown())
-        rows.lookUpMissing(TERM, signIn, ::course)
-        rows.lookUpMissing(TERM, signIn) { error("$it is known by now") }
+        rows.lookUp(TERM, signIn) { course(it.courseNo) }
+        rows.lookUp(TERM, signIn) { null }
 
-        assertEquals(listOf(course(B)), rows.shownIn(TERM))
+        assertEquals(listOf(course(B)), rows.toUpload(TERM))
     }
 
     @Test
@@ -93,7 +93,7 @@ class WithdrawnCourseRowsTest {
         val shows = MutableStateFlow(false)
         val loading = MutableStateFlow(true)
         val asked = mutableListOf<String>()
-        val looking = launch { rows.lookUpShown(MutableStateFlow(TERM), shows, loading, { signIn }) { term, no -> asked += "$term $no"; course(no) } }
+        val looking = launch { rows.lookUpShown(MutableStateFlow(TERM), shows, loading, emptyFlow(), { signIn }) { term, row -> asked += "$term ${row.courseNo}"; course(row.courseNo) } }
 
         repeat(20) { kotlinx.coroutines.yield() }
         shows.value = true
@@ -102,7 +102,7 @@ class WithdrawnCourseRowsTest {
         loading.value = false
         val _ = withTimeout(10_000) { rows.shown(MutableStateFlow(TERM), shows).first { it.on(TERM).isNotEmpty() } }
 
-        assertEquals(listOf("$TERM $B"), asked)
+        assertEquals(listOf("$TERM $B"), asked.distinct())
         looking.cancel()
     }
 
@@ -153,17 +153,78 @@ class WithdrawnCourseRowsTest {
     }
 
     @Test
-    fun `a hidden one is shown no more and still sent, and one added again is neither`() = runBlocking {
+    fun `one deleted from the class table is neither shown nor sent, whatever lists it, until the term is reset`() = runBlocking {
+        suspend fun drawn() = rows.shown(MutableStateFlow(TERM), MutableStateFlow(true)).first { it.semester == TERM }.on(TERM).map { it.courseNo }
         holding(course(A), course(B), course(C))
         takeOff(listOf(A), setOf(B, C))
 
         cache.hideDeletedCourse(B, TERM, null, signIn)
-        assertEquals(listOf(C), shown())
-        assertEquals(listOf(B, C), rows.toUpload(TERM).map { it.courseNo })
+        assertEquals(listOf(C) to listOf(C), drawn() to shown())
+        assertEquals("its row goes with it", listOf(C), cache.loadWithdrawnRows()?.get(TERM)?.map { it?.courseNo })
 
-        holding(course(A), course(C).copy(isManual = true, moodleIdNumber = null))
+        // The school's next list still names it, and so does another device's mark.
+        takeOff(listOf(A), setOf(B, C))
+        rows.follow(TERM, listOf(course(B)), signIn)
+        assertEquals(listOf(C) to listOf(C), drawn() to shown())
+
+        val _ = org.ntust.app.tigerduck.ui.screen.classtable.ClassTableTermReset(cache).run(TERM, signIn) {}
         assertEquals(emptyList<String>(), shown())
-        assertEquals(listOf(B), rows.toUpload(TERM).map { it.courseNo })
+        takeOff(listOf(A), setOf(B, C))
+        rows.lookUp(TERM, signIn) { course(it.courseNo) }
+        assertEquals(listOf(B, C), shown())
+    }
+
+    /** One the term holds again is not withdrawn from; taken off by hand, it is as the school's list says. */
+    @Test
+    fun `one added again by hand is neither shown nor sent while the term holds it`() = runBlocking {
+        holding(course(A), course(B))
+        takeOff(listOf(A), setOf(B))
+
+        holding(course(A), course(B).copy(isManual = true, moodleIdNumber = null))
+        assertEquals(emptyList<String>() to emptyList<Course>(), shown() to rows.toUpload(TERM))
+
+        holding(course(A))
+        assertEquals(listOf(B), shown())
+    }
+
+    /** An older fetch may get to its keep once a newer list has the course taken again. */
+    @Test
+    fun `one the drop list no longer holds is not kept`() = runBlocking {
+        val held = listOf(course(A), course(B))
+        cache.saveCourses(held, TERM, signIn)
+        val _ = cache.recordSelectionRoster(TERM, listOf(A, B), signIn)
+
+        rows.keep(TERM, setOf(B), held, signIn)
+
+        holding(course(A))
+        assertEquals(emptyList<String>(), shown())
+    }
+
+    /** As a fetch does for the term's own courses, so a name follows the app's language. */
+    @Test
+    fun `the class table looks one up again after each fetch and each turn of the abbreviations, and keeps what the student picked`() = runBlocking {
+        holding(course(A), course(B).copy(customColorHex = "#112233"))
+        takeOff(listOf(A), setOf(B))
+        val loading = MutableStateFlow(false)
+        var language = "zh"
+        val labels = MutableSharedFlow<Unit>()
+        val looking = launch { rows.lookUpShown(MutableStateFlow(TERM), MutableStateFlow(true), loading, labels, { signIn }) { _, row -> row.copy(courseName = "$B $language", customColorHex = null) } }
+        suspend fun named(name: String) = withTimeout(5_000) { rows.shown(MutableStateFlow(TERM), MutableStateFlow(true)).first { it.on(TERM).singleOrNull()?.courseName == name } }
+
+        try {
+            val _ = named("$B zh")
+            language = "en"
+            loading.value = true
+            repeat(20) { kotlinx.coroutines.yield() }
+            loading.value = false
+
+            assertEquals("#112233", named("$B en").on(TERM).single().customColorHex)
+            language = "en, short"
+            labels.emit(Unit)
+            val _ = named("$B en, short")
+        } finally {
+            looking.cancel()
+        }
     }
 
     @Test
@@ -202,15 +263,7 @@ class WithdrawnCourseRowsTest {
         rows.forget(TERM, signIn)
 
         assertEquals(emptyList<String>(), shown())
-        assertEquals(listOf(C), rows.shownIn("1142").map { it.courseNo })
-    }
-
-    @Test
-    fun `a pull owes the backend nothing while the switch is off`() = runBlocking {
-        holding(course(B))
-        takeOff(listOf(A), setOf(B))
-
-        assertTrue(!cache.owesWithdrawn(TERM, emptyList(), withdrawn = emptyList()))
+        assertEquals(listOf(C), rows.toUpload("1142").map { it.courseNo })
     }
 
     private companion object {

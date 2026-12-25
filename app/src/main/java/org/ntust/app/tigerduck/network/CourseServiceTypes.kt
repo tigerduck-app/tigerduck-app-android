@@ -19,9 +19,13 @@ internal const val SHARED_ANSWER_WINDOW_MS = 60_000L
  */
 data class LookedUpCourse(val courseNo: String, val course: Course?, val answered: Boolean)
 
-/** The course as the school answers for it, with no Moodle to stand in; null without an answer. */
-suspend fun CourseService.lookUpAtSchool(semester: String, courseNo: String): Course? =
-    lookupOrFallback(semester, courseNo, moodle = null).course
+/**
+ * [course] as the school answers for it, with no Moodle to stand in, or without an answer named anew
+ * from what a lookup kept, as an abbreviation switch names the term's own; null for one known by its number alone.
+ */
+suspend fun CourseService.lookUpAgain(semester: String, course: Course): Course? =
+    lookupOrFallback(semester, course.courseNo, moodle = null).course
+        ?: course.takeIf { it.courseName.isNotEmpty() }?.let { relabelCoursesForCurrentAbbrSetting(semester, listOf(it)).single() }
 
 sealed class CourseServiceError : Exception() {
     class NotAuthenticated : CourseServiceError()

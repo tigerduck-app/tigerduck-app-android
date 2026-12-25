@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -137,12 +140,16 @@ class WithdrawnCourseGridTest {
 
     @Test
     fun `the course detail says it was withdrawn from, and no other's does`() {
+        var withdrawn by mutableStateOf(true)
         composeRule.setContent {
             CourseDetailContent(
                 course = discrete, title = "Discrete Math", classroom = "T4-501", timeRange = null, assignments = emptyList(),
-                onRename = null, onOpenInMoodle = null, isWithdrawn = true,
+                onRename = null, onOpenInMoodle = null, isWithdrawn = withdrawn,
             )
         }
         composeRule.onNodeWithText(mark).assertExists()
+        withdrawn = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(mark).assertDoesNotExist()
     }
 }

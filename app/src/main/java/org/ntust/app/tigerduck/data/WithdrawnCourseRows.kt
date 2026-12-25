@@ -33,14 +33,21 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
 
     /**
      * Keeps [withdrawn], which a fetch took off [semester], as the term [held] them. One it did not
-     * hold has its number alone until [lookUpMissing].
+     * hold has its number alone until [lookUp]. Not one the drop list holds no more, read under the
+     * lock: a newer answer listing the course clears it there first, then here ([takeBack]).
      */
     internal suspend fun keep(semester: String, withdrawn: Set<String>, held: List<Course>, signIn: SignIn) {
         if (withdrawn.isEmpty()) return
         val rows = held.filter { it.courseNo in withdrawn }.associateBy { it.courseNo }
         update(semester, signIn) { current ->
-            current.filterNot { it.isMissing && it.courseNo in rows } + withdrawn.map { rows[it] ?: Course(courseNo = it, courseName = "") }
+            val left = withdrawn intersect dataCache.loadSelectionDroppedNos()[semester].orEmpty().toSet()
+            current.filterNot { it.isMissing && it.courseNo in rows } + left.map { rows[it] ?: Course(courseNo = it, courseName = "") }
         }
+    }
+
+    /** The student deleted [courseNo] from [semester]'s class table: gone, and kept no more while the hide stands ([update]). */
+    internal suspend fun delete(semester: String, courseNo: String, signIn: SignIn) {
+        update(semester, signIn) { current -> current.filter { it.courseNo != courseNo } }
     }
 
     /** Course selection lists [roster] as [semester]'s courses, so none is withdrawn from any more; its latest answer alone says so. */
@@ -48,26 +55,34 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
         update(semester, signIn) { current -> current.filter { it.courseNo !in roster } }
     }
 
-    /** Fills in [semester]'s courses that no term held, by [lookUp]; one it has no answer for is asked for again. */
-    suspend fun lookUpMissing(semester: String, signIn: SignIn, lookUp: suspend (courseNo: String) -> Course?) {
-        val missing = toUploadOrMissing(semester).filter { it.isMissing }
-        if (missing.isEmpty()) return
-        val found = missing.mapNotNull { lookUp(it.courseNo) }.associateBy { it.courseNo }
-        update(semester, signIn) { current -> current.map { row -> found[row.courseNo]?.takeIf { row.isMissing } ?: row } }
+    /**
+     * [semester]'s courses as [lookUp] has them now, those no term held included, with the color the
+     * student picked: a fetch looks up the term's own courses alone. One it has no answer for stays as it is.
+     */
+    suspend fun lookUp(semester: String, signIn: SignIn, lookUp: suspend (course: Course) -> Course?) {
+        val found = toUploadOrMissing(semester).mapNotNull { row -> lookUp(row)?.let { row.courseNo to it } }.toMap()
+        if (found.isEmpty()) return
+        update(semester, signIn) { current ->
+            current.map { row ->
+                found[row.courseNo]?.copy(customColorHex = row.customColorHex, moodleNumericCourseId = row.moodleNumericCourseId) ?: row
+            }
+        }
     }
 
     /**
-     * [lookUpMissing] for the term [semesters] is on while the class table [shows] such courses and no
-     * fetch [isLoading]: as it is turned on, as the term changes, and after each fetch.
+     * [lookUp] for the term [semesters] is on while the class table [shows] such courses and no
+     * fetch [isLoading]: as it is turned on, as the term changes, after each fetch, a new language's
+     * too, and as the names' abbreviations turn ([labels]).
      */
     suspend fun lookUpShown(
         semesters: Flow<String>,
         shows: Flow<Boolean>,
         isLoading: Flow<Boolean>,
+        labels: Flow<Unit>,
         signIn: () -> SignIn,
-        lookUp: suspend (semester: String, courseNo: String) -> Course?,
-    ) = combine(semesters, shows, isLoading, version) { semester, isOn, loads, _ -> semester.takeIf { isOn && !loads } }
-        .collectLatest { semester -> if (semester != null) lookUpMissing(semester, signIn()) { lookUp(semester, it) } }
+        lookUp: suspend (semester: String, course: Course) -> Course?,
+    ) = combine(semesters, shows, isLoading, version, labels.onStart { emit(Unit) }) { semester, isOn, loads, _, _ -> semester.takeIf { isOn && !loads } }
+        .collectLatest { semester -> if (semester != null) lookUp(semester, signIn()) { lookUp(semester, it) } }
 
     /**
      * Adds [courses], withdrawn from by the backend's rows of [semester], but those this phone holds
@@ -85,45 +100,41 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
         update(semester, signIn) { emptyList() }
     }
 
-    /** [semester]'s for the backend, hidden ones too, but none the term holds again, as a hand-add does. */
+    /** [semester]'s for the class table and the backend alike: none the student deleted, nor one the term holds again, as a hand-add does. */
     suspend fun toUpload(semester: String): List<Course> = toUploadOrMissing(semester).filterNot { it.isMissing }
-
-    /** [semester]'s as the class table shows them: those the student has not taken off it. */
-    suspend fun shownIn(semester: String): List<Course> {
-        val withdrawn = toUpload(semester)
-        if (withdrawn.isEmpty()) return emptyList()
-        val hidden = CourseTombstoneKeys.hiddenIn(semester, dataCache.loadDeletedCourseNos())
-        return withdrawn.filter { it.courseNo !in hidden }
-    }
 
     /** What the class table shows of [semester]'s: no [courses] while it shows none. */
     data class Shown(val semester: String, val courses: List<Course>) {
         fun on(semester: String): List<Course> = if (semester == this.semester) courses else emptyList()
     }
 
-    /** [shownIn] of the term [semesters] is on, again as it changes, while the class table [shows] withdrawn courses. */
+    /** [toUpload] of the term [semesters] is on, again as it changes, while the class table [shows] withdrawn courses. */
     fun shown(semesters: Flow<String>, shows: Flow<Boolean>): Flow<Shown> =
         combine(semesters, shows, version, dataCache.courseHidesVersion, dataCache.coursesVersion) { semester, isOn, _, _, _ ->
-            Shown(semester, if (isOn) shownIn(semester) else emptyList())
+            Shown(semester, if (isOn) toUpload(semester) else emptyList())
         }.onStart { emit(Shown("", emptyList())) }
 
     private suspend fun toUploadOrMissing(semester: String): List<Course> {
         val withdrawn = stored()[semester].orEmpty()
         if (withdrawn.isEmpty()) return emptyList()
         val held = dataCache.loadCourses(semester).mapTo(mutableSetOf()) { it.courseNo }
-        return withdrawn.filter { it.courseNo !in held }
+        val hidden = hiddenIn(semester)
+        return withdrawn.filter { it.courseNo !in held && it.courseNo !in hidden }
     }
+
+    private suspend fun hiddenIn(semester: String): Set<String> = CourseTombstoneKeys.hiddenIn(semester, dataCache.loadDeletedCourseNos())
 
     private suspend fun stored(): Map<String, List<Course>> = dataCache.loadWithdrawnRows().orEmpty()
         .mapNotNull { (semester, courses) -> semester?.let { it to DataCache.usableRows(courses.orEmpty().filterNotNull()) } }
         .toMap()
 
-    // One course once, the first of two, and none of the marks a copy merged down carries, which
+    // One course once, the first of two, none the student deleted from the term, and none of the marks a copy merged down carries, which
     // say how the term came to hold it.
-    private suspend fun update(semester: String, signIn: SignIn, change: (List<Course>) -> List<Course>) = lock.withLock {
+    private suspend fun update(semester: String, signIn: SignIn, change: suspend (List<Course>) -> List<Course>) = lock.withLock {
         val stored = stored()
         val current = stored[semester].orEmpty()
-        val changed = change(current).distinctBy { it.courseNo }.map { it.copy(isManual = false, isUserAddedOnServer = null) }
+        val hidden = hiddenIn(semester)
+        val changed = change(current).filter { it.courseNo !in hidden }.distinctBy { it.courseNo }.map { it.copy(isManual = false, isUserAddedOnServer = null) }
         if (changed == current) return@withLock
         if (dataCache.saveWithdrawnRows(if (changed.isEmpty()) stored - semester else stored + (semester to changed), signIn)) version.update { it + 1 }
     }
