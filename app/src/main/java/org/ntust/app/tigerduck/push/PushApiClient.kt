@@ -41,6 +41,7 @@ class PushApiClient @Inject constructor(
     /** Where each write's end raises the floors of the edits of its key still queued: the outbox; none in tests. */
     floors: dagger.Lazy<EditFloors>? = null,
     private val dataCache: org.ntust.app.tigerduck.data.cache.DataCache? = null, // whose courses withdrawn from go with a term's upload; none in tests
+    assignmentNews: dagger.Lazy<AssignmentUploadListener>? = null,
 ) {
     // Whether a write goes, as the switches stand at each read; the re-enable hold is the callers'.
     private val policies = SyncPolicies(prefs)
@@ -79,7 +80,7 @@ class PushApiClient @Inject constructor(
     internal suspend fun withdrawnToUpload(semester: String): List<Course>? =
         if (prefs.showWithdrawnCourses.value) dataCache?.withdrawnRows?.toUpload(semester) else emptyList()
 
-    private val assignmentUploads = AssignmentUploads(api, prefs, policies, { baseUrl }, ::authHeader)
+    private val assignmentUploads = AssignmentUploads(api, prefs, policies, { baseUrl }, ::authHeader, assignmentNews)
 
     /** The time of an edit made now, by the clocks the writes read their ages by: for a caller's own adds. */
     internal fun editedNow(): EditTime = clocks.now()

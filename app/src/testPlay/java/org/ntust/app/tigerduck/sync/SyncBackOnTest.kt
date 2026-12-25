@@ -388,6 +388,30 @@ class SyncBackOnTest {
     }
 
     /**
+     * The cleanup takes the assignments too, and the first pulls come before this phone uploads them:
+     * the mark waits for that upload with no tries used up, and goes right after it.
+     */
+    @Test
+    fun `an ignored assignment waits for its assignment's upload, and goes with no pull after it`() = runBlocking {
+        val seven = Assignment(assignmentId = "7", courseNo = "CA1", courseName = "Colored", title = "Seven", dueDate = Date(0))
+        w.dataCache.saveAssignments(listOf(seven), signIn)
+        offAndOn {
+            server.dropAll()
+            server.unlistedAssignments += "7"
+        }
+        var refused = 0
+        server.before = { method, path -> if (method == "PATCH" && path == "assignments/7/override" && "7" in server.unlistedAssignments) refused++ }
+        repeat(6) { pull() }
+        assertEquals("asked once, then it waits", 1, refused)
+
+        rig.pushApi.uploadAssignments(listOf(seven), signIn)
+
+        assertEquals("ignored", server.marks["7"]?.value)
+        assertEquals(emptySet<String>(), rig.home.marks.ids())
+        assertEquals(false, rig.home.marks.holdsUnsynced())
+    }
+
+    /**
      * An ignored assignment of a term long past, which neither the backend nor this phone lists any
      * more: it can never go up, so a sign-out does not warn of it once the backend has said so.
      */
@@ -408,9 +432,7 @@ class SyncBackOnTest {
         w.dataCache.saveAssignments(listOf(Assignment(assignmentId = "7", courseNo = "CA1", courseName = "Colored", title = "Seven", dueDate = Date(0))), signIn)
         assertTrue(marks.holdsUnsynced())
         marks.send("8", "ignored", signIn)
-        server.unlistedAssignments.clear()
-        w.appPrefs.school.pendingConflictCategories.set(emptySet(), signIn)
-        repeat(2) { pull() }
+        rig.pushApi.uploadAssignments(w.dataCache.loadAssignments(), signIn)
         assertEquals("sent once the backend lists it", emptySet<String>(), marks.ids())
     }
 

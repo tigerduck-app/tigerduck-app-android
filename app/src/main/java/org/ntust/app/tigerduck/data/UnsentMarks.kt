@@ -244,7 +244,8 @@ class UnsentMarks internal constructor(
      * Sends every mark still waiting, oldest first, unless marks are not sent now. A parked mark
      * gets one more try per process, and again once [PARKED_RETRY_MS] has passed since its last
      * refusal: the backend creates an assignment's row in its own Moodle fetch, every eight hours,
-     * and the app may stay open far longer than that.
+     * and the app may stay open far longer than that. One the backend has no assignment for yet
+     * parks at once, until its upload lands ([assignmentsUploaded]).
      */
     override suspend fun drain(signIn: SignIn) {
         if (!sends()) return
@@ -254,7 +255,17 @@ class UnsentMarks internal constructor(
         lane.drain(signIn)
     }
 
-    /** Nothing: a course upload never gave a parked mark its try, which follows its own rule ([drain]). */
+    /**
+     * The backend has the assignments [ids] now: a mark that waited for one of them goes at once,
+     * one whose PATCH is out as they landed included.
+     */
+    suspend fun assignmentsUploaded(ids: Set<String>, signIn: SignIn) {
+        signIn.ifCurrent { notListed -= ids }
+        lane.requeueParked(signIn, inFlightToo = true) { it.assignmentId in ids }
+        if (sends()) lane.drain(signIn)
+    }
+
+    /** Nothing: a mark waits for its assignment's upload ([assignmentsUploaded]), never a course's. */
     override suspend fun requeueParked(signIn: SignIn) = Unit
 
     override suspend fun heldFields(): Set<String> = lane.heldFields()
@@ -284,7 +295,10 @@ class UnsentMarks internal constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "mark PATCH failed, kept for the next sync: ${e.logSummary()}")
-            if (e.backendError()?.code == ASSIGNMENT_NOT_FOUND) signIn.ifCurrent { notListed += mark.assignmentId }
+            if (e.backendError()?.code == ASSIGNMENT_NOT_FOUND) {
+                signIn.ifCurrent { notListed += mark.assignmentId }
+                return SendResult.WaitsForUpload
+            }
             return SendResult.afterFailure(e)
         }
         if (!answer.sent) return SendResult.NotSent

@@ -18,6 +18,11 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
+/** Hears each assignment upload that landed: the ids that went, under the sign-in they went with. */
+fun interface AssignmentUploadListener {
+    suspend fun landed(assignmentIds: Set<String>, signIn: SignIn)
+}
+
 /** The assignment list's upload, for [PushApiClient], which keeps it as a method of its own. */
 internal class AssignmentUploads(
     private val api: BackendServices<PushApi>,
@@ -25,6 +30,8 @@ internal class AssignmentUploads(
     private val policies: SyncPolicies,
     private val baseUrl: () -> String,
     private val authHeader: suspend (SignIn) -> String,
+    // Told of each upload that landed; none for a client a test builds alone.
+    private val news: dagger.Lazy<AssignmentUploadListener>? = null,
 ) {
     private val gson = Gson()
     private val jsonType = "application/json".toMediaType()
@@ -73,7 +80,7 @@ internal class AssignmentUploads(
         // Resolved once, for the fingerprint and the request alike, so the
         // ledger remembers what this backend accepted; see uploadFingerprint.
         val base = baseUrl()
-        try {
+        val landed = try {
             ledger.sendIfDue(
                 fingerprint = uploadFingerprint(base, json),
                 // The pair in one step, so a sign-out's clear cannot fall between the check and the
@@ -97,7 +104,9 @@ internal class AssignmentUploads(
             }
         } catch (e: SwitchedOff) {
             // Nothing went, and the ledger recorded nothing.
+            false
         }
+        if (landed) news?.get()?.landed(assignments.mapTo(HashSet()) { it.assignmentId }, signIn)
     }
 
     // Assignments went off while the upload waited: thrown so the ledger records nothing.

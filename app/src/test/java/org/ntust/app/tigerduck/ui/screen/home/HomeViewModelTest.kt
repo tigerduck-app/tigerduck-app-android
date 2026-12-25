@@ -71,6 +71,7 @@ import org.ntust.app.tigerduck.push.WriteAnswer
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.PassSteps
+import org.ntust.app.tigerduck.sync.SchoolUploads
 import org.ntust.app.tigerduck.sync.SyncPass
 import org.ntust.app.tigerduck.sync.Synchronizer
 import org.ntust.app.tigerduck.sync.reconcile.Reconciler
@@ -381,6 +382,9 @@ class HomeViewModelTest {
             val pull = HeldPull()
             home.set("networkChecker", online())
             home.set("backendSync", pull.backendSync())
+            cache.saveAssignments(listOf(assignment("7", taipei("21:00:00"))), testSignIn())
+            val uploaded = mutableListOf<List<String>>()
+            home.set("schoolUploads", SchoolUploads(null, home.viewModelScope, cache) { sent, _ -> uploaded += sent.map { it.assignmentId } })
             home.set("lastBackendPullMs", System.currentTimeMillis())
 
             localEdits.askFullSync()
@@ -388,8 +392,11 @@ class HomeViewModelTest {
 
             assertTrue("the pull is out", pull.out.isCompleted)
             assertEquals("not before the sync is done", 0, pull.drains)
+            assertEquals(emptyList<List<String>>(), uploaded)
             pull.held.complete(Unit)
             runUntil { pull.drains == 1 }
+            // The assignments too, which the marks waiting go after.
+            runUntil { uploaded == listOf(listOf("7")) }
         } finally {
             home.viewModelScope.cancel()
         }
