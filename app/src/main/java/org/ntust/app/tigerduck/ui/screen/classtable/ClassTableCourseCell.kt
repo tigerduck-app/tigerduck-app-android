@@ -104,7 +104,7 @@ internal fun SoloCourseCell(
     val cellTextColor = style.courseTextColor.let { if (cancelled) it.copy(alpha = TimetableFade.TEXT) else it }
     val nameDecoration = if (cancelled) TextDecoration.LineThrough else null
     val cellSecondaryColor = style.courseSecondaryTextColor
-    val ink = courseChangeInk()
+    val ink = courseChangeInk(style.courseFillIsDark)
     val outline = if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo, ownerCourseColor(course.courseNo)) else null
     val blockShape = RoundedCornerShape(if (tiles) PERIOD_TILE_CORNER else 6.dp)
     var showMenu by remember { mutableStateOf(false) }
@@ -421,7 +421,7 @@ internal fun ClassTableCourseNameText(
     val useMiddle = isEnglishUiLanguage()
     var displayText by remember(text, useMiddle) { mutableStateOf(text) }
     CourseName(
-        text = displayText, isAssessment = isAssessment, readsAssessment = false,
+        text = displayText, isAssessment = isAssessment, onDark = LocalVisualStylePolicy.current.courseFillIsDark, readsAssessment = false,
         style = MaterialTheme.typography.labelSmall.copy(lineHeight = classTableNameLineHeight(TigerDuckTheme.courseNameScale)),
         color = color,
         textAlign = TextAlign.Center,

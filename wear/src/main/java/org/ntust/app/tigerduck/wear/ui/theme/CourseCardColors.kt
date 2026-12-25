@@ -3,6 +3,8 @@ package org.ntust.app.tigerduck.wear.ui.theme
 import androidx.compose.ui.graphics.Color
 import org.ntust.app.tigerduck.shared.Pastel
 import org.ntust.app.tigerduck.shared.WearProtocol
+import org.ntust.app.tigerduck.wear.ui.ChangeInkOnDark
+import org.ntust.app.tigerduck.wear.ui.ChangeInkOnPastel
 
 /**
  * How the watch's course cards draw a course, following the phone's interface
@@ -34,6 +36,8 @@ data class CourseCardColors(
     val secondaryText: Color,
     /** The course's own color where it reads: Now & Next's room, the Today list's mark of the class going on. */
     val emphasis: Color,
+    /** What the school changed of the class: the phone's ink for the fill, the light one on a pastel. */
+    val changeInk: Color,
     /** The ongoing class's progress bar and its track. */
     val progress: Color,
     val progressTrack: Color,
@@ -52,6 +56,7 @@ fun courseCardColors(style: WatchCardStyle, courseColor: Color, tintAlpha: Float
             text = Color.Unspecified,
             secondaryText = Color.Unspecified,
             emphasis = courseColor,
+            changeInk = ChangeInkOnDark,
             progress = Color.Unspecified,
             progressTrack = Color.Unspecified,
         )
@@ -64,6 +69,7 @@ fun courseCardColors(style: WatchCardStyle, courseColor: Color, tintAlpha: Float
                 secondaryText = secondary,
                 // The course color itself can all but vanish on its own pastel: a yellow, say.
                 emphasis = text,
+                changeInk = ChangeInkOnPastel,
                 progress = text,
                 progressTrack = text.copy(alpha = 0.2f),
             )

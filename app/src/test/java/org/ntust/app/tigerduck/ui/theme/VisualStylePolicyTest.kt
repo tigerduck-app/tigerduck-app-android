@@ -7,6 +7,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.ui.component.AssessmentInk
+import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -240,6 +242,43 @@ class VisualStylePolicyTest {
                 assertTrue("text on $colour, muted $muted: $text", text >= 7.0)
                 assertTrue("details on $colour, muted $muted: $details", details >= 4.5)
                 assertTrue("mark on $colour, muted $muted: $mark", mark >= 4.5)
+            }
+        }
+    }
+
+    // ---- the inks of the school's changes ----
+
+    @Test
+    fun `on TigerDuck's fills the change inks follow the theme`() {
+        listOf(false, true).forEach { isDark ->
+            assertEquals(isDark, tigerDuck.classTableCourseFillIsDark(isDark))
+            assertEquals(isDark, tigerDuck.courseCardFillIsDark(isDark))
+        }
+        assertEquals(Color(0xFFFDBA74), courseChangeInk(tigerDuck.courseCardFillIsDark(isDark = true)))
+        assertEquals(Color(0xFFEFAAA2), AssessmentInk.of(tigerDuck.courseCardFillIsDark(isDark = true)))
+    }
+
+    @Test
+    fun `on TAT's pastels the change inks are the light theme's in either theme`() {
+        listOf(false, true).forEach { isDark ->
+            listOf(tat.classTableCourseFillIsDark(isDark), tat.courseCardFillIsDark(isDark)).forEach { onDark ->
+                assertEquals(Color(0xFF7C2D12), courseChangeInk(onDark))
+                assertEquals(Color(0xFFA8473F), AssessmentInk.of(onDark))
+            }
+        }
+    }
+
+    @Test
+    fun `the change ink reads at 4_5 to 1, and an assessment's dashes at 3 to 1, on the pastel of every palette color, muted too`() {
+        // A color the user picks can be darker than the palette's: the changes stand at 3.8:1 on black's pastel.
+        courseColorPalette.forEach { color ->
+            listOf(false, true).forEach { muted ->
+                val fill = tat.courseCardFill(color, 0.5f, muted, surface = Color.Black, isDark = true)
+                val onDark = tat.courseCardFillIsDark(isDark = true)
+                val change = contrast(courseChangeInk(onDark), fill)
+                val dashes = contrast(AssessmentInk.of(onDark), fill)
+                assertTrue("change on $color, muted $muted: $change", change >= 4.5)
+                assertTrue("dashes on $color, muted $muted: $dashes", dashes >= 3.0)
             }
         }
     }

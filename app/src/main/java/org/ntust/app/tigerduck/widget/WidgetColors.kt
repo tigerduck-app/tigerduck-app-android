@@ -9,8 +9,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.toned
 import org.ntust.app.tigerduck.data.preferences.AccentPolicy
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.ui.component.CourseChangeInkDark
-import org.ntust.app.tigerduck.ui.component.CourseChangeInkLight
+import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import org.ntust.app.tigerduck.ui.theme.courseColorPalette
 import org.ntust.app.tigerduck.ui.theme.readableOnGradient
 import org.ntust.app.tigerduck.data.MoodleColorBook
@@ -147,8 +146,7 @@ fun widgetColorsWithAccent(prefs: AppPreferences, isDark: Boolean): WidgetColors
 }
 
 /**
- * The ink a school's course change is marked in on a widget of [isDark]'s
- * theme: Glance takes plain colors, not the app's theme, so the light or dark
- * one of [CourseChangeInkLight] and [CourseChangeInkDark] is picked here.
+ * The ink a school's course change is marked in on a widget's surface, dark or not: Glance takes
+ * plain colors, not the app's theme.
  */
-fun widgetChangeInk(isDark: Boolean): Color = if (isDark) CourseChangeInkDark else CourseChangeInkLight
+fun widgetChangeInk(isDark: Boolean): Color = courseChangeInk(onDark = isDark)

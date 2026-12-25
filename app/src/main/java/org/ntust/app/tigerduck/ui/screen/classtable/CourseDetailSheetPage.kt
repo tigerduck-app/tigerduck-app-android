@@ -56,8 +56,8 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.sortedByDueDate
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.SheetContentScroll
-import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import org.ntust.app.tigerduck.ui.component.courseChangeWords
+import org.ntust.app.tigerduck.ui.component.pageChangeInk
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleCourseSection
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleCourseViewModel
@@ -222,7 +222,7 @@ internal fun CourseDetailContent(
         tint = courseColorThemed(course.courseNo, ownerCourseColor(course.courseNo)),
     )
     val dash = "—"
-    val ink = courseChangeInk()
+    val ink = pageChangeInk()
     val cancelledLabel = stringResource(R.string.course_card_cancelled)
     // The shown day's change takes the card's value, in the change ink, as on iOS.
     val movedRoom = meeting?.takeIf { it.hasChangedRoom }?.room(stringResource(R.string.course_change_online))

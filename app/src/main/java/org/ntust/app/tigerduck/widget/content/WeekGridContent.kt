@@ -424,7 +424,7 @@ private fun SoloCell(
     )
     when (style.classTableGridStyle) {
         ClassTableGridStyle.Blocks -> CourseTile(
-            name = course.displayName, isAssessment = change?.isAssessment == true, isDark = colors.isDark,
+            name = course.displayName, isAssessment = change?.isAssessment == true, isDark = weekCourseFillIsDark(false, colors, style),
             fill = cellBg, textColor = textColor,
             height = blockHeight, cornerRadius = 6.dp.scaled,
             maxLines = blockNameMaxLines(length, lines.count, nameLinesBeside),
@@ -446,7 +446,7 @@ private fun SoloCell(
                 val top = lines.top.takeIf { fits && index == 0 }
                 val bottom = lines.bottom.takeIf { fits && index == length - 1 }
                 CourseTile(
-                    name = course.displayName, isAssessment = change?.isAssessment == true, isDark = colors.isDark,
+                    name = course.displayName, isAssessment = change?.isAssessment == true, isDark = weekCourseFillIsDark(false, colors, style),
                     fill = cellBg, textColor = textColor,
                     height = tileHeight,
                     // A period tile's corners, tighter than a block's.
@@ -530,7 +530,7 @@ private fun ConflictCell(
             // Course A label — pinned inside A's own Box at top-right (Γ's top bar).
             ConflictLabel(
                 courseName = cell.courseA.displayName, isAssessment = changeOf(cell.courseA, cell.offsetA, cell.spanA)?.isAssessment == true,
-                textColor = weekCourseTextColor(highlightA, colors, style), isDark = colors.isDark,
+                textColor = weekCourseTextColor(highlightA, colors, style), isDark = weekCourseFillIsDark(highlightA, colors, style),
                 alignment = Alignment.TopEnd,
                 boxTopPadding = rowHeight * cell.offsetA,
                 boxBottomPadding = rowHeight * (cell.combinedSpan - cell.offsetA - cell.spanA),
@@ -540,7 +540,7 @@ private fun ConflictCell(
             // Course B label — pinned inside B's own Box at bottom-left (mirror-L's bottom bar).
             ConflictLabel(
                 courseName = cell.courseB.displayName, isAssessment = changeOf(cell.courseB, cell.offsetB, cell.spanB)?.isAssessment == true,
-                textColor = weekCourseTextColor(highlightB, colors, style), isDark = colors.isDark,
+                textColor = weekCourseTextColor(highlightB, colors, style), isDark = weekCourseFillIsDark(highlightB, colors, style),
                 alignment = Alignment.BottomStart,
                 boxTopPadding = rowHeight * cell.offsetB,
                 boxBottomPadding = rowHeight * (cell.combinedSpan - cell.offsetB - cell.spanB),
@@ -611,7 +611,7 @@ private fun MultiConflictCell(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 WidgetCourseName(
-                                    text = member.course.displayName, isDark = colors.isDark,
+                                    text = member.course.displayName, isDark = weekCourseFillIsDark(ongoing, colors, style),
                                     isAssessment = changeOf(member.course, member.offset, member.span)?.isAssessment == true,
                                     style = TextStyle(
                                         color = ColorProvider(tileTextColor),

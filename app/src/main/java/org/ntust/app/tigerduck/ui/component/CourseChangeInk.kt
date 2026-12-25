@@ -13,13 +13,20 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeWords
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 
 /** The color a school's course change is drawn in, light and dark, as the iPhone's `changeInk`. */
 val CourseChangeInkLight = Color(0xFF7C2D12)
 val CourseChangeInkDark = Color(0xFFFDBA74)
 
-/** [CourseChangeInkLight] or [CourseChangeInkDark] for the app's theme. */
-fun courseChangeInk(): Color = if (TigerDuckTheme.isDarkMode) CourseChangeInkDark else CourseChangeInkLight
+/**
+ * [CourseChangeInkDark] on a dark surface, else [CourseChangeInkLight]. [onDark] is the surface's
+ * own, not the theme's: a pastel is light in either ([VisualStylePolicy.courseCardFillIsDark]).
+ */
+fun courseChangeInk(onDark: Boolean): Color = if (onDark) CourseChangeInkDark else CourseChangeInkLight
+
+/** [courseChangeInk] on the app's own page or sheet, which is as dark as its theme. */
+fun pageChangeInk(): Color = courseChangeInk(TigerDuckTheme.isDarkMode)
 
 /** The words the course detail's 課程異動 list writes, in the app's language. */
 @Composable

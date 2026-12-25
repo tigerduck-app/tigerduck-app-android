@@ -54,6 +54,13 @@ class CourseCardColorsTest {
     }
 
     @Test
+    fun `a change is marked in the light ink on a pastel and in the dark one over the black`() {
+        val course = Color(0xFF2563EB)
+        assertEquals(Color(0xFF7C2D12), courseCardColors(WatchCardStyle.Pastel, course, tintAlpha = 0.22f, muted = false).changeInk)
+        assertEquals(Color(0xFFFDBA74), courseCardColors(WatchCardStyle.Tint, course, tintAlpha = 0.22f, muted = false).changeInk)
+    }
+
+    @Test
     fun `dark text reads on every pastel, and every pastel card stands out on the black`() {
         for (course in courseColors) for (muted in listOf(false, true)) {
             val colors = courseCardColors(WatchCardStyle.Pastel, course, tintAlpha = 0.22f, muted = muted)
