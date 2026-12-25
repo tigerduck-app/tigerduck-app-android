@@ -74,7 +74,10 @@ class PushApiClient @Inject constructor(
     private val ages = FieldAges(clocks) { floors?.get() }
     private val overrides = OverrideRequests(api, policies, { baseUrl }, ::authHeader, ages)
     private val courseSync = CourseSyncRequests(api, uploads, prefs, policies, { baseUrl }, ::authHeader, ages, uploadNews, ::withdrawnToUpload)
-    internal suspend fun withdrawnToUpload(semester: String): List<Course>? = if (prefs.showWithdrawnCourses.value) dataCache?.withdrawnRows?.toUpload(semester) else null // Null: an upload says nothing of them.
+
+    /** [semester]'s courses withdrawn from, as an upload says them: none while the class table does not show them. */
+    internal suspend fun withdrawnToUpload(semester: String): List<Course>? =
+        if (prefs.showWithdrawnCourses.value) dataCache?.withdrawnRows?.toUpload(semester) else emptyList()
 
     private val assignmentUploads = AssignmentUploads(api, prefs, policies, { baseUrl }, ::authHeader)
 

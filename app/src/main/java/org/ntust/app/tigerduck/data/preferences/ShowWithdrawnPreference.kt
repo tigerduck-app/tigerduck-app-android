@@ -7,8 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * "Show withdrawn courses": a course withdrawn from in the second round (二次退選) stays on the class
- * table, grey and marked. Off by default, and then it leaves the class table and TigerSync is told
- * nothing of it. Device-local and kept at a sign-out, in [AppPreferences]' file, whose full reset
+ * table, grey and marked. Off by default, and then it leaves the class table and each roster tells
+ * TigerSync of none. Device-local and kept at a sign-out, in [AppPreferences]' file, whose full reset
  * turns it back off ([reload]).
  */
 class ShowWithdrawnPreference internal constructor(private val prefs: SharedPreferences) {

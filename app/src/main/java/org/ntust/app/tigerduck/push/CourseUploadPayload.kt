@@ -31,7 +31,8 @@ internal object CourseUploadPayload {
      *
      * [withdrawn] are the term's courses the student withdrew from in the second round, never in
      * [courses]; null says nothing of them, as an app from before the field. A roster says the rest,
-     * none as an empty list: a course it lists that is marked on the backend is then taken again. A
+     * none as an empty list, also with the setting that shows them off: a course it lists that is
+     * marked on the backend is then taken again, which a roster without the field would not say. A
      * backend from before the field ignores it and drops the course, as any the roster leaves out.
      */
     fun build(courses: List<Course>, semester: String, rosterTerms: List<String>, adds: Map<String, EditStamp>, withdrawn: List<Course>? = null): Map<String, Any> {

@@ -590,7 +590,10 @@ class TermCourseSyncTest {
         assertEquals(mapOf(TERM to listOf(CS2)), cache.loadSelectionDroppedNos())
     }
 
-    /** The backend, and a pen pal through it, hears of a withdrawal only once the user shows them. */
+    /**
+     * The backend hears of a withdrawal only once the user shows them, and of none, said so, until then:
+     * a roster without the field reads as an older app's, whose list takes no mark back.
+     */
     @Test
     fun `an upload says what was withdrawn from only while the class table shows it`() = runTest {
         cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
@@ -601,17 +604,54 @@ class TermCourseSyncTest {
         }
 
         sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
-        assertEquals(listOf(null), said())
+        assertEquals(listOf(emptyList<String>()), said())
 
         prefs.showWithdrawnCourses.value = true
         sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
         sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
-        assertEquals("once, and never among the term's courses", listOf(null, listOf(CS2)), said())
+        assertEquals("once, and never among the term's courses", listOf(emptyList(), listOf(CS2)), said())
         assertEquals(List(2) { listOf(CS1) to listOf(TERM) }, uploads())
 
         prefs.showWithdrawnCourses.value = false
+        backend.answer(UPLOAD, 503)
         sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
-        assertEquals(listOf(null, listOf(CS2), null), said())
+        assertEquals("the next fetch says so, the list otherwise unchanged", listOf(emptyList(), listOf(CS2), emptyList<String>()), said())
+        // Past the pause a refusal makes, which ends with the process: never taken for sent.
+        api = PushApiClient(backend.client, prefs, auth, dataCache = cache)
+        sync = termSync(sources)
+        repeat(2) { sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn) }
+        assertEquals(listOf(emptyList(), listOf(CS2), emptyList(), emptyList<String>()), said())
+    }
+
+    /** The mark an earlier upload left goes: the backend enrolls the course again. */
+    @Test
+    fun `a course taken again goes among the term's, with none withdrawn from, setting on or off`() = runTest {
+        for (shows in listOf(true, false)) {
+            prefs.showWithdrawnCourses.value = shows
+            cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+            answer = listOf(CS1)
+            withdrawn = setOf(CS2)
+            sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+            answer = listOf(CS1, CS2)
+            withdrawn = emptySet()
+            sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+
+            assertEquals(listOf(CS1, CS2) to listOf(TERM), uploads().last())
+            assertEquals(0, JSONObject(backend.received(UPLOAD).last().body).getJSONArray("withdrawn_courses").length())
+        }
+    }
+
+    @Test
+    fun `with class table sync off nothing is said of a withdrawal`() = runTest {
+        prefs.showWithdrawnCourses.value = true
+        prefs.syncCourses = false
+        cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+        answer = listOf(CS1)
+        withdrawn = setOf(CS2)
+
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+
+        assertEquals(0, backend.received(UPLOAD).size)
     }
 
     /** A kept transcript is older than the list. */
