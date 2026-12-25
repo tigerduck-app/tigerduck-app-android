@@ -291,6 +291,35 @@ class PenPalCodeModelTest {
         assertEquals(listOf(signIn), refreshed)
     }
 
+    /** The request still stands on the backend, so the student can try again, until a read says otherwise. */
+    @Test
+    fun `an accept with no answer keeps the request asking, with the failure, until it goes through`() = test {
+        val model = showing()
+        val asker = PenPalStudent("B11300009", "王小明")
+        reading(Status.ASKED, asker)
+        model.poll()
+        backend.answer("accept $CODE_ID") { throw IOException("offline") }
+        model.accept()
+
+        assertEquals(asker, model.state.value.asker)
+        assertEquals(PenPalPairingFailure.UNREACHABLE, model.state.value.failure)
+        assertFalse(model.state.value.isAnswering)
+
+        // Offline still: the read changes nothing. Back online, it takes the failure away.
+        backend.answer("code $CODE_ID") { throw IOException("offline") }
+        model.poll()
+        assertEquals(PenPalPairingFailure.UNREACHABLE, model.state.value.failure)
+        reading(Status.ASKED, asker)
+        model.poll()
+        assertEquals(asker, model.state.value.asker)
+        assertNull(model.state.value.failure)
+
+        backend.answer("accept $CODE_ID") { listed() }
+        model.accept()
+        assertEquals(PairedPenPal(MING, asker), model.state.value.paired)
+        assertNull(model.state.value.failure)
+    }
+
     @Test
     fun `accept with no one asking sends nothing`() = test {
         val model = showing()

@@ -175,7 +175,8 @@ class PenPalCodeModel internal constructor(
 
     /**
      * Pairs with the student who asked. A request that left forgets the code without a word; any
-     * other refusal shows. Everything before the request runs at once, so a close right after the
+     * other refusal shows. An accept that got no answer keeps the request, with the failure, for the
+     * student to try again: it stands on the backend, and the next read says whether it still does. Everything before the request runs at once, so a close right after the
      * call already sees the accept under way.
      */
     suspend fun accept() {
@@ -183,7 +184,7 @@ class PenPalCodeModel internal constructor(
         val code = now.code ?: return
         if (now.asker == null || now.isAnswering) return
         // Busy first, then counted: a poll that read the count after it sees the accept under way.
-        _state.update { it.copy(isAnswering = true) }
+        _state.update { it.copy(isAnswering = true, failure = null) }
         answers.incrementAndGet()
         try {
             val penPal = backend.accept(code.id, signIn)
@@ -197,7 +198,11 @@ class PenPalCodeModel internal constructor(
             val failure = PenPalPairingFailure.of(e)
             // The code is spent, and the sheet shows the next one.
             _state.update {
-                if (failure == PenPalPairingFailure.CODE_GONE) it.copy(code = null, asker = null) else it.copy(asker = null, failure = failure)
+                when {
+                    failure == PenPalPairingFailure.CODE_GONE -> it.copy(code = null, asker = null)
+                    failure.mayPassByItself -> it.copy(failure = failure)
+                    else -> it.copy(asker = null, failure = failure)
+                }
             }
         } finally {
             _state.update { it.copy(isAnswering = false) }

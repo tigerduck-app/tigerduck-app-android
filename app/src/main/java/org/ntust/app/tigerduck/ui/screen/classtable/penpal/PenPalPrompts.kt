@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.classtable.penpal
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,8 +47,8 @@ internal sealed interface PenPalPrompt {
     /** The requester's request stands while the code's owner, if known, answers it. */
     data class Waiting(val owner: PenPalStudent?) : PenPalPrompt
 
-    /** Someone asked with the code shown: the owner accepts or refuses. */
-    data class Asked(val student: PenPalStudent) : PenPalPrompt
+    /** Someone asked with the code shown: the owner accepts or refuses, again after a [failure] that may pass by itself. */
+    data class Asked(val student: PenPalStudent, val failure: PenPalPairingFailure? = null) : PenPalPrompt
 
     /** A pairing made: a nickname for the pen pal, the default named in the field. */
     data class Paired(val penPal: PairedPenPal) : PenPalPrompt
@@ -75,13 +80,13 @@ internal sealed interface PenPalAnswer {
 /**
  * The dialog the code owner's [PenPalCodeModel.State] shows (iOS PenPalCodeSheet.swift:75-79): the
  * pairing, else a failure but one that may pass by itself, which the sheet shows in the code's
- * place, else a request.
+ * place and a request in its own dialog, else a request.
  */
 internal val PenPalCodeModel.State.prompt: PenPalPrompt?
     get() {
         paired?.let { return PenPalPrompt.Paired(it) }
         failure?.takeUnless { it.mayPassByItself }?.let { return PenPalPrompt.Failed(it) }
-        return asker?.let(PenPalPrompt::Asked)
+        return asker?.let { PenPalPrompt.Asked(it, failure) }
     }
 
 /** The dialog a requester's step shows (iOS PenPalPrompts.swift:53-62). */
@@ -137,8 +142,8 @@ internal val PenPalPairingFailure.closesCodeSheet: Boolean
  */
 @Composable
 internal fun PenPalPrompts(prompt: PenPalPrompt?, busy: Boolean, onAnswer: (PenPalAnswer) -> Unit) {
-    // Keyed, so the next prompt starts with fresh fields.
-    key(prompt) {
+    // Keyed, so the next prompt starts with fresh fields; a request's failure is the same prompt's.
+    key((prompt as? PenPalPrompt.Asked)?.student ?: prompt) {
         when (prompt) {
             null -> Unit
             is PenPalPrompt.Confirm -> TigerDuckDialog(
@@ -176,11 +181,24 @@ internal fun PenPalPrompts(prompt: PenPalPrompt?, busy: Boolean, onAnswer: (PenP
                 dismissText = stringResource(R.string.pen_pal_refuse),
                 onDismiss = { onAnswer(PenPalAnswer.Refuse) },
                 dismissEnabled = !busy,
+                content = prompt.failure?.let { { AnswerFailure(it) } },
             )
             is PenPalPrompt.Paired -> NicknameDialog(prompt.penPal) { onAnswer(PenPalAnswer.Name(it)) }
             is PenPalPrompt.Failed -> FailureDialog(prompt.failure, onAnswer)
         }
     }
+}
+
+/** Why the answer to a request did not go through, read aloud as it shows. */
+@Composable
+private fun AnswerFailure(failure: PenPalPairingFailure) {
+    Text(
+        text = stringResource(failure.title),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /**
