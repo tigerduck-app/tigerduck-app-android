@@ -273,6 +273,9 @@ private fun cameraSelector(provider: ProcessCameraProvider): CameraSelector = li
 /** Reads each frame's brightness with ZXing, and hands each code to [handOff]; see [RepeatedQrCodeFilter] for a code kept in view. */
 private class QrFrameReader(private val handOff: QrCodeHandOff) : ImageAnalysis.Analyzer {
     private val reader = QRCodeReader()
+
+    /** The last frame's brightness, over 1 MB: written over by the next, as frames come one at a time. */
+    private var luminance = ByteArray(0)
     private val hints = mapOf(
         DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
         DecodeHintType.TRY_HARDER to true,
@@ -282,9 +285,11 @@ private class QrFrameReader(private val handOff: QrCodeHandOff) : ImageAnalysis.
         image.use {
             val plane = it.planes[0]
             val buffer = plane.buffer
-            val data = ByteArray(buffer.remaining()).also { bytes -> buffer.get(bytes) }
+            val size = buffer.remaining()
+            if (luminance.size != size) luminance = ByteArray(size)
+            buffer.get(luminance)
             // The luminance plane as the sensor gives it: ZXing reads a code at any angle.
-            val source = PlanarYUVLuminanceSource(data, plane.rowStride, it.height, 0, 0, it.width, it.height, false)
+            val source = PlanarYUVLuminanceSource(luminance, plane.rowStride, it.height, 0, 0, it.width, it.height, false)
             val text = try {
                 reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text
             } catch (_: ReaderException) {
