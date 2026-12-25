@@ -20,6 +20,8 @@ class AngusMailSessionFactory(
     /** The app's TLS; see [MailProperties]. */
     private val tls: SSLSocketFactory? = null,
 ) : MailSessionFactory {
+    override val logins = MailLogins()
+
     constructor(config: MailServerConfig) : this(MailServerConfigSource { config })
 
     override fun open(credentials: MailCredentials): MailSession = open(credentials) { true }
@@ -38,9 +40,28 @@ class AngusMailSessionFactory(
             store.opened()
         } catch (e: Exception) {
             val _ = runCatching { store.close() }
-            throw MailErrors.classifyLogin(e)
+            val error = MailErrors.classifyLogin(e)
+            // Angus tells a connection lost under the login as a BYE of its own making, which
+            // [MailErrors] takes for the server's words.
+            val unanswered = error is MailError.Network || error.message.orEmpty().startsWith("* BYE")
+            if (unanswered && store.logins.get() > 0) logins.lost()
+            throw error
         }
-        return AngusMailSession(store, session, store.logins::get)
+        logins.accepted()
+        return AngusMailSession(store, session, store.logins::get) { failure(it, store) }
+    }
+
+    /**
+     * What a command failed of. One can open another connection of [store]'s, which logs in too, and
+     * Angus says of one it could not make only that, whatever became of its login: counted as lost.
+     */
+    private fun failure(e: Exception, store: AskingStore): MailError = MailErrors.classify(e).also {
+        if (it.message in NO_FURTHER_CONNECTION && store.logins.get() > 1) logins.lost()
+    }
+
+    private companion object {
+        /** `IMAPStore.getProtocol` and `getStoreProtocol`, for a folder's connection and the store's. */
+        val NO_FURTHER_CONNECTION = setOf("connection failure", "failed to create new store connection")
     }
 }
 

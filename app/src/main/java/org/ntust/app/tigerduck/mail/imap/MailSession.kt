@@ -112,6 +112,9 @@ interface MailSession : Closeable {
 }
 
 fun interface MailSessionFactory {
+    /** What became of the logins its connections sent. A factory that keeps none, as a test's, has lost none. */
+    val logins: MailLogins get() = MailLogins()
+
     /** Connects and logs in. Throws [org.ntust.app.tigerduck.mail.MailError]. */
     fun open(credentials: MailCredentials): MailSession
 

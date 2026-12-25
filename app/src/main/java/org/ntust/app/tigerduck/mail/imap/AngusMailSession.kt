@@ -55,7 +55,9 @@ import java.util.Properties
  * and reuses the same pooled connection. Folders are always closed without
  * expunging (Angus EXAMINEs before CLOSE when the server has no UNSELECT).
  */
-class AngusMailSession internal constructor(private val store: IMAPStore, private val session: Session, private val loginCount: () -> Int = { 1 }) : MailSession {
+class AngusMailSession internal constructor(
+    private val store: IMAPStore, private val session: Session,
+    private val loginCount: () -> Int = { 1 }, private val failed: (Exception) -> MailError = MailErrors::classify) : MailSession {
     override val logins: Int get() = loginCount()
 
     private var openFolder: IMAPFolder? = null
@@ -73,9 +75,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
     private inline fun <T> io(block: () -> T): T = try {
         RequestStop.check()
         block()
-    } catch (e: Exception) {
-        throw MailErrors.classify(e)
-    }
+    } catch (e: Exception) { throw failed(e) }
 
     private fun closeOpen() {
         val _ = openFolder?.takeIf { it.isOpen }?.let { runCatching { it.close(false) } }

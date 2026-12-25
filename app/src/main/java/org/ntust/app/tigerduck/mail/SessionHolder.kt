@@ -71,6 +71,9 @@ class SessionHolder(
      * @param onRefused runs when the server refuses the login with [credentials], before the
      *   connection's lock is let go: a caller queued behind this one then finds the refusal
      *   recorded, rather than sending the same password again (spec §7.4).
+     *
+     * A send of the waiting marks alone ([WaitingMarks.ONLY]) opens no connection while the last
+     * login went unanswered, whichever connection sent it: [MailError.LoginUnanswered].
      */
     suspend fun <T> use(
         credentials: MailCredentials,
@@ -90,11 +93,15 @@ class SessionHolder(
         val held = session
         val loginsBefore = held?.logins
         session?.let { if (!isAlive(it)) closeLocked() }
+        val marksAlone = currentCoroutineContext()[WaitingMarks] == WaitingMarks.ONLY
+        if (session == null && marksAlone && factory.logins.lastWentUnanswered) throw MailError.LoginUnanswered()
         val s = session ?: try {
             factory.open(credentials) { stillWanted().also { if (it) attempt?.sentPassword = true } }
         } catch (e: MailError.AuthFailed) {
             onRefused()
             throw e
+        } catch (e: MailError) {
+            throw if (marksAlone && factory.logins.lastWentUnanswered) MailError.LoginUnanswered(e) else e
         }.also {
             session = it
             owner = credentials.loginName
