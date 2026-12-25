@@ -326,7 +326,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/component/CourseCard.kt",
     "kind": "long-function",
     "name": "CurrentClassCard(Course, Int, Int, Int, Boolean, Int?, List<String>?, ClassSlot?, ()->Unit, Modifier)",
-    "lines": 100
+    "lines": 96
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/component/DetentSheet.kt",
@@ -651,11 +651,6 @@
     "count": 756
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/coursemoodle/MoodleFileRows.kt",
-    "kind": "long-file",
-    "count": 446
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/coursemoodle/MoodleForumScreens.kt",
     "kind": "long-file",
     "count": 521
@@ -831,7 +826,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/TimeSliderSection.kt",
     "kind": "long-file",
-    "count": 645
+    "count": 643
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/TimeSliderSection.kt",

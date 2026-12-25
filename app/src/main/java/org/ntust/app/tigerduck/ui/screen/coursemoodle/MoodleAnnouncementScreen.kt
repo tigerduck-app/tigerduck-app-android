@@ -230,6 +230,7 @@ private fun Attachments(store: MoodleCourseStore, discussion: MoodleDiscussion, 
                         state = state,
                         onTap = { files.tap(ref, state) },
                         onShare = { files.share(ref) },
+                        onDelete = { files.delete(ref) },
                         onOpenInMoodle = {
                             files.forgetPendingOpen()
                             openMoodlePage(context, MoodlePage.discussion(discussion.id))

@@ -174,6 +174,20 @@ class MoodleFileDownloads internal constructor(
         job?.cancel()
     }
 
+    /**
+     * Deletes the copy at [location] alone, for its row's menu; a tap downloads it again. Seen
+     * through once begun, though the screen that asked closes: no row may show a copy that is gone.
+     */
+    suspend fun delete(location: File) = withContext(NonCancellable) {
+        withContext(io) {
+            keeping.withLock {
+                location.delete()
+                deleteEmptyFolders(location)
+            }
+        }
+        _snapshot.update { it.copy(copies = it.copies - location.path) }
+    }
+
     /** Stops every download, so none writes for an account that left, and returns them winding down. */
     private fun stopAll(): List<Job> {
         val jobs = synchronized(running) { running.values.toList().also { running.clear() } }
@@ -303,14 +317,7 @@ class MoodleFileDownloads internal constructor(
         } finally {
             withContext(NonCancellable + io) {
                 part?.delete()
-                // Folders a failed or stopped download made, left empty.
-                var dir = location.parentFile
-                repeat(3) {
-                    if (dir?.list()?.isEmpty() == true) {
-                        dir.delete()
-                        dir = dir.parentFile
-                    }
-                }
+                deleteEmptyFolders(location)
             }
         }
     }
@@ -337,9 +344,6 @@ class MoodleFileDownloads internal constructor(
         private const val PART_PREFIX = ".dl"
         private const val PART_SUFFIX = ".part"
 
-        /** Under the 255 bytes most file systems allow a name, with room for the partial file's. */
-        private const val MAX_NAME_BYTES = 200
-
         /**
          * The folder in each account's, beside its courses, where member pictures are copied as
          * they open in another app ([MoodleCourseRepository]); Moodle's data, not a download.
@@ -348,6 +352,17 @@ class MoodleFileDownloads internal constructor(
 
         /** The folder in each account's that its course folders are in, apart from those earlier builds kept beside it. */
         const val FILES_DIR = "files"
+
+        /** The version's, file's and owner's folders of the copy at [location], those left empty. */
+        private fun deleteEmptyFolders(location: File) {
+            var dir = location.parentFile
+            repeat(3) {
+                if (dir?.list()?.isEmpty() == true) {
+                    dir.delete()
+                    dir = dir.parentFile
+                }
+            }
+        }
 
         private fun totalBytes(dir: File): Long =
             dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -364,33 +379,5 @@ class MoodleFileDownloads internal constructor(
          */
         private fun isPartial(file: File): Boolean =
             file.name.startsWith(PART_PREFIX) && file.name.endsWith(PART_SUFFIX)
-
-        /**
-         * [name] as one file name: no slash, backslash or NUL, no leading dot to hide or climb
-         * with, and at most [MAX_NAME_BYTES] bytes, its extension kept, where a file system allows
-         * 255. A cut name whose extension could not be kept has no dot left, so it cannot end in
-         * another extension that another app would open it by.
-         */
-        internal fun safeFileName(name: String): String {
-            val cleaned = name.replace(Regex("""[/\\\u0000]"""), "_").trim().trimStart('.').ifEmpty { "file" }
-            if (cleaned.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES) return cleaned
-            val dot = cleaned.lastIndexOf('.')
-            val extension = if (dot > 0 && cleaned.length - dot <= 16) cleaned.substring(dot) else ""
-            val budget = MAX_NAME_BYTES - extension.toByteArray(Charsets.UTF_8).size
-            val stem = StringBuilder()
-            var used = 0
-            var i = 0
-            val body = cleaned.substring(0, cleaned.length - extension.length)
-            while (i < body.length) {
-                val codePoint = body.codePointAt(i)
-                val bytes = String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8).size
-                if (used + bytes > budget) break
-                stem.appendCodePoint(codePoint)
-                used += bytes
-                i += Character.charCount(codePoint)
-            }
-            val cut = stem.toString().ifEmpty { "file" }
-            return if (extension.isEmpty()) cut.replace('.', '_') else cut + extension
-        }
     }
 }
