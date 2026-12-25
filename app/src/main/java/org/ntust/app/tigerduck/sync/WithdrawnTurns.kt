@@ -1,7 +1,23 @@
 package org.ntust.app.tigerduck.sync
 
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.notification.BackgroundSyncWorker
+
+/** [syncAtEachTurn] over the app's switch: the sync is the worker's, as at a push, which fetches the term and uploads its roster. */
+internal fun startWithdrawnTurns(context: Context, scope: CoroutineScope, prefs: AppPreferences, isSignedIn: () -> Boolean): Job = scope.launch {
+    syncAtEachTurn(prefs.showWithdrawnCourses.flow, { isSignedIn() && SyncPolicies(prefs).current.uploadsCourses }) {
+        // Off the main thread: it reads the queued syncs.
+        withContext(Dispatchers.IO) { BackgroundSyncWorker.requestSync(context) }
+    }
+}
 
 /**
  * A [sync] at each turn of "Show withdrawn courses" ([shows]) while this phone [uploads] its courses:

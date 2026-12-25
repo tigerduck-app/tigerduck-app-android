@@ -18,7 +18,8 @@ import org.ntust.app.tigerduck.ui.screen.home.commitReconciledTerm
  * ([RosterReconciler]), through the same [CourseMembership] so the rules cannot drift.
  *
  * Deliberately narrower than Home's (C2): only the current term, no merge of rows this device
- * lacks (that is left to Home's sync), no upload, and no pinning of legacy bare tombstones to
+ * lacks (that is left to Home's sync), no upload but of a term withdrawn from whole
+ * ([uploadOwedWithdrawn]), which no fetch's upload tells of, and no pinning of legacy bare tombstones to
  * terms (`pinnedLegacyHides`), so the cache prune ignores bare entries rather than delete a
  * retaken course on the strength of one.
  */
@@ -75,5 +76,6 @@ internal class CurrentTermCourses(
             CourseMembership.followingRows(courses, semester, rows, CourseMembership.heldIn(result, semester)) { courseSync.retoldSince(semester, it) }
         }
         dataCache.followWithdrawn(semester, rows, signIn)
+        pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows, signIn)
     }
 }

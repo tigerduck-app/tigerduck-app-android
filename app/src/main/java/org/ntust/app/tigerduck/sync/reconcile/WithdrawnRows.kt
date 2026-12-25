@@ -1,11 +1,15 @@
 package org.ntust.app.tigerduck.sync.reconcile
 
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.ServerCourse
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.screen.home.CourseMembership
 import org.ntust.app.tigerduck.ui.screen.home.CourseSyncReconciler
+import org.ntust.app.tigerduck.util.logSummary
 
 /**
  * The backend's [rows] of [semester] another device marked as withdrawn from, kept as this phone's
@@ -27,4 +31,16 @@ internal suspend fun DataCache.owesWithdrawn(semester: String, rows: List<Server
     if (withdrawn.isEmpty() || loadCourses(semester).isNotEmpty()) return false
     val told = rows.filter { it.isWithdrawn }.mapTo(mutableSetOf()) { it.courseNo }
     return withdrawn.any { it.courseNo !in told }
+}
+
+/** Sends the courses withdrawn from in [semester] when the backend is owed them ([owesWithdrawn]): with no roster, and once by the upload ledger. */
+internal suspend fun PushApiClient.uploadOwedWithdrawn(dataCache: DataCache, semester: String, rows: List<ServerCourse>, signIn: SignIn) {
+    if (!dataCache.owesWithdrawn(semester, rows, withdrawnToUpload(semester).orEmpty())) return
+    try {
+        val _ = uploadCourses(emptyList(), semester, signIn)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("HomeViewModel", "[Sync] $semester: upload of withdrawn courses failed: ${e.logSummary()}")
+    }
 }

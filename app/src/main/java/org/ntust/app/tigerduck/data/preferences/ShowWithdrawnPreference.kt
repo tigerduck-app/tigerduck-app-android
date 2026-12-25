@@ -17,6 +17,9 @@ class ShowWithdrawnPreference internal constructor(private val prefs: SharedPref
     /** For the class table, whose switch in Settings sits apart from it. */
     val flow: StateFlow<Boolean> = state.asStateFlow()
 
+    /** How many follow [flow], for a test. */
+    internal val watchers: Int get() = state.subscriptionCount.value
+
     var value: Boolean
         get() = state.value
         set(on) {

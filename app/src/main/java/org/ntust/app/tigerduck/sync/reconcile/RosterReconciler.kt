@@ -238,7 +238,7 @@ class RosterReconciler @Inject constructor(
             CourseMembership.followingRows(courses, semester, rows, held) { run.courseSync.retoldSince(semester, it) }
         }
         dataCache.followWithdrawn(semester, rows, signIn)
-        if (dataCache.owesWithdrawn(semester, rows, pushApiClient.withdrawnToUpload(semester).orEmpty())) uploadWithdrawn(semester, signIn)
+        pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows, signIn)
         if (!outcome.uploadLocal) return wrote
         pendingCourseAdds.uploading {
             // As the term is committed, read under the lock a school fetch commits and uploads under:
@@ -287,14 +287,6 @@ class RosterReconciler @Inject constructor(
             }
             .onFailure { e -> Log.w(TAG, "[Sync] $semester: auto-upload failed: ${e.logSummary()}") }
         Log.i(TAG, "[Sync] $semester: server empty, uploaded ${outcome.toUpload.size} local courses")
-    }
-
-    /** Sends the courses withdrawn from in [semester], which holds no other: with no roster, and once by the upload ledger. */
-    private suspend fun uploadWithdrawn(semester: String, signIn: SignIn) {
-        runCatching { pushApiClient.uploadCourses(emptyList(), semester, signIn) }.onFailure { e ->
-            if (e is CancellationException) throw e
-            Log.w(TAG, "[Sync] $semester: upload of withdrawn courses failed: ${e.logSummary()}")
-        }
     }
 
     private companion object {

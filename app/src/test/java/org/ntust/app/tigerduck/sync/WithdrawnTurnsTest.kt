@@ -31,4 +31,13 @@ class WithdrawnTurnsTest {
         assertEquals(2, syncs)
         following.cancel()
     }
+
+    /** `WithdrawnTurnUploadTest` follows it from there to the backend. */
+    @Test
+    fun `the app follows the switch from its launch`() {
+        val rel = "src/main/java/org/ntust/app/tigerduck/TigerDuckApp.kt"
+        val app = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.flatMap { sequenceOf(java.io.File(it, rel), java.io.File(it, "app/$rel")) }.first { it.exists() }.readText()
+        assertEquals(1, Regex("""startWithdrawnTurns\(this, appScope, appPreferences\)""").findAll(app).count())
+        assertEquals("called from onCreate", 1, Regex("""\n        startDeviceReports\(\)""").findAll(app).count())
+    }
 }

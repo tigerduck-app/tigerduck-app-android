@@ -145,7 +145,7 @@ class MembershipPullTest {
         rig.sync.pull(state, signIn)
 
         assertEquals(listOf("A"), w.dataCache.loadCourses(term).map { it.courseNo })
-        assertEquals(listOf("B", "D"), w.dataCache.withdrawnRows.shownIn(term).map { it.courseNo })
+        assertEquals(listOf("B", "D"), w.dataCache.withdrawnRows.toUpload(term).map { it.courseNo })
         // Every one is marked there already: a pull has nothing to tell.
         assertEquals(0, backend.received("POST /v4/sync/courses/upload").size)
     }

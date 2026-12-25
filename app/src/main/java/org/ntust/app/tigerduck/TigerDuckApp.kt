@@ -36,8 +36,7 @@ import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.notification.BackgroundSyncWorker
 import org.ntust.app.tigerduck.shared.RequestStop
-import org.ntust.app.tigerduck.sync.SyncPolicies
-import org.ntust.app.tigerduck.sync.syncAtEachTurn
+import org.ntust.app.tigerduck.sync.startWithdrawnTurns
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.debug.DebugClockController
 import org.ntust.app.tigerduck.di.ApplicationScope
@@ -194,14 +193,13 @@ class TigerDuckApp : Application(), Configuration.Provider {
      * What the backend learns of this device by itself, on fdroid too: this build's version after an
      * update, and the notification permission at the first start and every return to the foreground
      * when it changed, as the iPhone's scene activation reports it (`NotificationPermissionReport`). And the
-     * term's roster at each turn of "Show withdrawn courses" ([syncAtEachTurn]).
+     * term's roster at each turn of "Show withdrawn courses" ([startWithdrawnTurns]).
      */
     @OptIn(StartsAccountWork::class)
     private fun startDeviceReports() {
         pushRegistration.startVersionReport()
         inUse.atEachReturn(appScope) { permissionReport.sendIfChanged(sessions.school.current) }
-        val uploads = { authService.authState.value && SyncPolicies(appPreferences).current.uploadsCourses }
-        appScope.launch { syncAtEachTurn(appPreferences.showWithdrawnCourses.flow, uploads) { withContext(Dispatchers.IO) { BackgroundSyncWorker.requestSync(this@TigerDuckApp) } } }
+        val _ = startWithdrawnTurns(this, appScope, appPreferences) { authService.authState.value }
     }
 
     /**

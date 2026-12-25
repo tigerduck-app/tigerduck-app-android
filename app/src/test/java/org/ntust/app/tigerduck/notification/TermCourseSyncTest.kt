@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.push.RosterRequestLog
 import org.ntust.app.tigerduck.push.WriteAnswer
 import org.ntust.app.tigerduck.push.parseFullSync
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.sync.reconcile.uploadOwedWithdrawn
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableTermReset
 import org.ntust.app.tigerduck.ui.screen.home.CourseMembership
 import org.ntust.app.tigerduck.ui.screen.home.CourseSyncReconciler
@@ -621,6 +622,54 @@ class TermCourseSyncTest {
         sync = termSync(sources)
         repeat(2) { sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn) }
         assertEquals(listOf(emptyList(), listOf(CS2), emptyList(), emptyList<String>()), said())
+    }
+
+    /** A term withdrawn from whole goes in no fetch's upload, so a pull tells of it. */
+    @Test
+    fun `a pull owes the backend such a term only while the setting is on and no mark there tells it`() = runTest {
+        cache.saveCourses(listOf(fetchedRow(CS2)), TERM, testSignIn())
+        val _ = org.ntust.app.tigerduck.data.WithdrawnCourses.takeOff(cache, TERM, ListedCourses(emptyList(), setOf(CS2)), null, signIn, System.currentTimeMillis()) { emptySet() }
+
+        api.uploadOwedWithdrawn(cache, TERM, emptyList(), signIn)
+        assertEquals(0, backend.received(UPLOAD).size)
+
+        prefs.showWithdrawnCourses.value = true
+        val marked = org.ntust.app.tigerduck.push.parseServerCourse(
+            JSONObject().put("id", 1).put("semester", TERM).put("course_key", "client:$TERM:$CS2").put("course_no", CS2).put("course_name", CS2)
+                .put("enrollment_status", "dropped").put("withdrawn", true),
+        )
+        api.uploadOwedWithdrawn(cache, TERM, listOf(checkNotNull(marked)), signIn)
+        assertEquals("told already", 0, backend.received(UPLOAD).size)
+        api.uploadOwedWithdrawn(cache, TERM, emptyList(), signIn)
+        assertEquals(CS2, JSONObject(backend.received(UPLOAD).single().body).getJSONArray("withdrawn_courses").getJSONObject(0).getString("course_no"))
+    }
+
+    /** The switch may turn while an upload waits behind another of its term. */
+    @Test
+    fun `an upload says what the setting is as it goes, and is taken for that`() = kotlinx.coroutines.runBlocking {
+        cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+        val at = System.currentTimeMillis()
+        val _ = org.ntust.app.tigerduck.data.WithdrawnCourses.takeOff(cache, TERM, ListedCourses(listOf(CS1), setOf(CS2)), null, signIn, at) { emptySet() }
+        fun said(index: Int) = JSONObject(backend.received(UPLOAD)[index].body).getJSONArray("withdrawn_courses").length()
+        suspend fun send(resend: Boolean = false) = api.uploadCourses(listOf(fetchedRow(CS1)), TERM, signIn, resend = resend, rosterTerms = listOf(TERM))
+        val held = backend.hold(UPLOAD)
+        val first = launch(kotlinx.coroutines.Dispatchers.IO) { val _ = send() }
+        while (backend.received(UPLOAD).isEmpty()) kotlinx.coroutines.delay(5)
+
+        prefs.showWithdrawnCourses.value = true
+        val second = launch(kotlinx.coroutines.Dispatchers.IO) { val _ = send() }
+        // Long enough for it to come to the term's ledger; it says the same however long it takes.
+        kotlinx.coroutines.delay(300)
+        prefs.showWithdrawnCourses.value = false
+        held.release(200)
+        first.join()
+        second.join()
+        assertEquals(listOf(0, 0), listOf(said(0), said(1)))
+
+        prefs.showWithdrawnCourses.value = true
+        val _ = send()
+        assertEquals("not taken for the list that went", 3, backend.received(UPLOAD).size)
+        assertEquals(1, said(2))
     }
 
     /** The mark an earlier upload left goes: the backend enrolls the course again. */

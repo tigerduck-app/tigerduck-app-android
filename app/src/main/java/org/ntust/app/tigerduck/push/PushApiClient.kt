@@ -73,7 +73,7 @@ class PushApiClient @Inject constructor(
     // one write of a key at a time, an edit from the end of a write of its key out when it was made (FieldAges).
     private val ages = FieldAges(clocks) { floors?.get() }
     private val overrides = OverrideRequests(api, policies, { baseUrl }, ::authHeader, ages)
-    private val courseSync = CourseSyncRequests(api, uploads, prefs, policies, { baseUrl }, ::authHeader, ages, uploadNews, ::withdrawnToUpload)
+    private val courseSync = CourseSyncRequests(api, uploads, prefs, policies, { baseUrl }, ::authHeader, ages, uploadNews) { dataCache?.withdrawnRows?.toUpload(it) }
 
     /** [semester]'s courses withdrawn from, as an upload says them: none while the class table does not show them. */
     internal suspend fun withdrawnToUpload(semester: String): List<Course>? =
