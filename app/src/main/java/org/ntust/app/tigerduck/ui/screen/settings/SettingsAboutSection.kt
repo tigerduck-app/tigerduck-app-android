@@ -27,8 +27,8 @@ import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
- * The About section: the version, the update check, What's new, the website and the rest of
- * About, the services' status first there. [onWhatsNew] is there only while there is something to
+ * The About section: the version, the update check, What's new, the website, the user guide and
+ * the rest of About, the services' status first there. [onWhatsNew] is there only while there is something to
  * show.
  */
 @Composable
@@ -60,6 +60,10 @@ internal fun AboutSection(
         }
         HorizontalDivider()
         SettingsLinkRow(SettingsRow.WEBSITE.label()) { openLink(context, AppUrls.WEBSITE, browserPreference) }
+        HorizontalDivider()
+        SettingsLinkRow(SettingsRow.USER_GUIDE.label()) {
+            openLink(context, AppUrls.userGuide(context.resources.configuration.locales[0]), browserPreference)
+        }
         HorizontalDivider()
         SettingsLinkRow(SettingsRow.ABOUT_OTHERS.label()) { open(SettingsLink.ABOUT_OTHERS) }
     }

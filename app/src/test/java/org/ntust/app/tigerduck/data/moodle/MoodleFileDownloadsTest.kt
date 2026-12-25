@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -239,6 +240,81 @@ class MoodleFileDownloadsTest {
     }
 
     @Test
+    fun `deleting one downloaded file leaves the others, and a tap downloads it again`() = runTest(UnconfinedTestDispatcher()) {
+        val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined)
+        val other = File(tmp.root, "acct/5/m2/cd/1/slides.pdf")
+        var fetches = 0
+        suspend fun get(file: File) = downloads.download(file, fetch = { target, _ -> fetches++; target.writeText("x") }, isCurrent = { true })
+        get(location)
+        get(other)
+
+        downloads.delete(location)
+
+        assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
+        assertFalse(location.exists())
+        assertFalse("its version's empty folder stays", location.parentFile!!.exists())
+        assertEquals(MoodleDownloadState.Downloaded(other), downloads.state(other))
+        assertTrue(other.isFile)
+        assertEquals(location, get(location))
+        assertEquals(3, fetches)
+    }
+
+    @Test
+    fun `a deleted file nothing else in its course keeps takes only its own folders along`() = runTest(UnconfinedTestDispatcher()) {
+        val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined)
+        downloads.download(location, fetch = { target, _ -> target.writeText("x") }, isCurrent = { true })
+
+        downloads.delete(location)
+
+        assertTrue("the course's folder is gone", File(tmp.root, "acct/5").isDirectory)
+        assertFalse("the owner's empty folder stays", File(tmp.root, "acct/5/m1").exists())
+        downloads.delete(location) // a second tap finds nothing to delete
+        assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
+    }
+
+    @Test
+    fun `a file deleted as a share finds its copy does not come back as downloaded`() = runTest(UnconfinedTestDispatcher()) {
+        val disk = HeldDispatcher()
+        val screen = HeldDispatcher()
+        val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = disk)
+        location.parentFile!!.mkdirs()
+        location.writeText("x")
+        val share = launch(screen) { downloads.download(location, fetch = { _, _ -> error("not fetched") }, isCurrent = { true }) }
+        screen.runNext()
+        disk.runNext() // the copy is found; the screen has not gone on yet
+
+        val delete = launch { downloads.delete(location) }
+        disk.drain()
+        delete.join()
+        screen.drain()
+        share.join()
+
+        assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
+    }
+
+    @Test
+    fun `a file deleted as its course's copies are being learned does not come back as downloaded`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val disk = HeldDispatcher()
+            val screen = HeldDispatcher()
+            val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = disk)
+            location.parentFile!!.mkdirs()
+            location.writeText("x")
+            val index = launch(screen) { downloads.index(File(tmp.root, "acct/5")) }
+            screen.runNext()
+            disk.runNext() // the walk has found the copy; the screen has not gone on yet
+
+            val delete = launch { downloads.delete(location) }
+            disk.drain()
+            delete.join()
+            screen.drain()
+            index.join()
+
+            assertFalse(location.exists())
+            assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
+        }
+
+    @Test
     fun `a downloaded file named like a partial file is neither swept nor hidden`() = runTest(UnconfinedTestDispatcher()) {
         val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined)
         val course = File(tmp.root, "acct/5")
@@ -248,7 +324,7 @@ class MoodleFileDownloadsTest {
             parentFile!!.mkdirs()
             writeBytes(ByteArray(100))
         }
-        assertEquals("dl7.part", MoodleFileDownloads.safeFileName(".dl7.part"))
+        assertEquals("dl7.part", safeFileName(".dl7.part"))
 
         downloads.index(course)
         assertEquals(setOf(dataset.path), downloads.snapshot.value.copies)
