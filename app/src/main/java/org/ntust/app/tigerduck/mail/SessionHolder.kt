@@ -124,6 +124,8 @@ class SessionHolder(
         } finally {
             // The library opened one more connection under the held one, which logs in too.
             if (s === held && s.logins != loginsBefore) attempt?.sentPassword = true
+            // It sends no login any more, so the next request opens its own, whatever this one's error was.
+            if (s.lostLogin) closeLocked()
             // Whether block succeeded or threw something that didn't close
             // the connection, a still-released holder must keep the idle
             // close armed -- otherwise cancelling it above (to run this

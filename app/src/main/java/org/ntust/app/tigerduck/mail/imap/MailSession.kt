@@ -34,6 +34,9 @@ interface MailSession : Closeable {
         get() = false
         set(_) = Unit
 
+    /** Whether a further connection's login went unanswered: this session then opens no other, and is of no more use. */
+    val lostLogin: Boolean get() = false
+
     /** A cheap round trip that proves the connection is still alive without SELECTing (or deselecting) any folder. */
     fun noop()
     fun listFolders(): List<String>

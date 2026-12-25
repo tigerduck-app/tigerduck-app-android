@@ -54,12 +54,16 @@ internal interface StoreLogins {
 
     /** See [MailSession.forMarksAlone]. */
     var forMarksAlone: Boolean
+
+    /** See [MailSession.lostLogin]. */
+    val lostLogin: Boolean
 }
 
 /** For a session made without a factory, as a test's. */
 internal class NoStoreLogins : StoreLogins {
     override val sent = 1
     override var forMarksAlone = false
+    override val lostLogin = false
 }
 
 /** Angus's IMAP store, as [Session.getStore] would make it for [protocol], asking before its first login. */
@@ -84,7 +88,8 @@ private class AskingStore(
     // A login of this store's went unanswered. It sends no other, whichever command asks: as iOS's
     // client, which forgets the password with it.
     @Volatile
-    private var lostLogin = false
+    override var lostLogin = false
+        private set
 
     fun opened() {
         stillWanted = null

@@ -59,7 +59,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
     MailSession {
     override val logins: Int get() = storeLogins.sent
     override var forMarksAlone: Boolean by storeLogins::forMarksAlone
-
+    override val lostLogin: Boolean get() = storeLogins.lostLogin
     private var openFolder: IMAPFolder? = null
 
     /** What one MIME leaf becomes in a [MailBody]. Internal so the rules in [kindOf] are directly testable. */
