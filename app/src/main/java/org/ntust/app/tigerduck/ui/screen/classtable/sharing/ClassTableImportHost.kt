@@ -378,7 +378,7 @@ private fun ImportConfirmDialog(model: ClassTableImportModel, code: ClassTableSh
                 value = state.nickname,
                 onValueChange = model::setNickname,
                 label = { Text(stringResource(R.string.class_table_nickname)) },
-                singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
+                singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape, cursorAtEnd = true,
                 enabled = !state.isLookingUp,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { model.importPending() }),

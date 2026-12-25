@@ -225,6 +225,7 @@ private fun NicknameDialog(penPal: PairedPenPal, onDone: (String) -> Unit) {
             placeholder = { Text(default) },
             singleLine = true,
             shape = FieldShape,
+            cursorAtEnd = true,
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         // In the dialog's own window, once the field is in it.

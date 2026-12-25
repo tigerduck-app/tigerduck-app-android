@@ -47,7 +47,8 @@ import androidx.compose.ui.unit.isSpecified
  * padding with a plain String value, so its label, floated into the outline, cut the gap for
  * itself on the curve of a pill's end.
  *
- * It shows [value] and hands each edit to [onValueChange] as it is made ([rememberHeldText]).
+ * It shows [value] and hands each edit to [onValueChange] as it is made ([rememberHeldText]). A
+ * field that edits a name it starts with takes [cursorAtEnd], so typing goes on after the name.
  */
 @Composable
 fun TigerDuckTextField(
@@ -71,8 +72,9 @@ fun TigerDuckTextField(
     interactionSource: MutableInteractionSource? = null,
     shape: Shape = FieldShape,
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+    cursorAtEnd: Boolean = false,
 ) {
-    val held = rememberHeldText(value, onValueChange)
+    val held = rememberHeldText(value, cursorAtEnd, onValueChange)
     val lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minLines, maxLines)
     val field = rememberFieldLook(interactionSource, textStyle, enabled, isError, colors)
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
@@ -125,7 +127,7 @@ fun TigerDuckSecureTextField(
     shape: Shape = FieldShape,
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
 ) {
-    val held = rememberHeldText(value, onValueChange)
+    val held = rememberHeldText(value, onValueChange = onValueChange)
     val field = rememberFieldLook(interactionSource, textStyle, enabled, isError, colors)
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicSecureTextField(

@@ -78,7 +78,7 @@ private fun NicknameDialog(
             onValueChange = onDraft,
             label = { Text(stringResource(R.string.class_table_nickname)) },
             placeholder = placeholder.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-            singleLine = true, shape = FieldShape,
+            singleLine = true, shape = FieldShape, cursorAtEnd = true,
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         // As an alert's field is on the iPhone, so the placeholder shows from the start.
