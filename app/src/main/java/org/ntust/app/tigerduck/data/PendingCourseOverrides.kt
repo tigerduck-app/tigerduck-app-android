@@ -89,6 +89,7 @@ class PendingCourseOverrides internal constructor(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     private val oldEntryTime: OldEntryTime? = null,
     internal val catalogue: () -> List<String> = { emptyList() },
+    namesWithdrawn: () -> Boolean = { false },
 ) : OutboxChannel {
 
     @Inject constructor(
@@ -115,6 +116,7 @@ class PendingCourseOverrides internal constructor(
         scope = scope,
         oldEntryTime = oldEntryTime,
         catalogue = { semesterCatalog?.availableSemesters().orEmpty() },
+        namesWithdrawn = { prefs.showWithdrawnCourses.value },
     )
 
     override val id: OutboxChannelId get() = OutboxChannelId.COURSE_OVERRIDES
@@ -146,6 +148,7 @@ class PendingCourseOverrides internal constructor(
         dataCache, writer, sends, catalogue,
         waiting = { lane.entries() },
         landed = { mutex.withLock { } },
+        namesWithdrawn = namesWithdrawn,
     )
 
     // One PATCH at a time, so changes reach the backend in the order they were
