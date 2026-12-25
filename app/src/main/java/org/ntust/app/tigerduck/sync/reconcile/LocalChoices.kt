@@ -54,7 +54,7 @@ internal val BackendSyncResult.holdsMarks: Boolean get() = markRows != 0
  * The time a choice this phone held before is sent again with, read off [now], this device's
  * clocks: the oldest ([EditTime.OLDEST]), or where an old reset of every term refuses that, a
  * millisecond after the reset, as the iPhone's color fills. Both clocks are the backend's, and
- * only how long ago is counted here.
+ * only how long ago is counted here. Past a year ago it lands a year back, the most an age counts for.
  */
 internal fun BackendSyncResult.sentAgainAt(now: EditTime): EditTime {
     val reset = coursesResetHlc?.takeUnless { isCoursesResetNew } ?: return EditTime.OLDEST

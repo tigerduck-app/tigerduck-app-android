@@ -445,15 +445,20 @@ class SyncBackOnTest {
     @Test
     fun `after an old reset of every term, another device's newer edits win over each choice sent again`() = runBlocking {
         server.fullReset = server.now() - 30L * 86_400 * 1_000_000
+        // A term no other device touches, with a course added by hand.
+        w.appPrefs.semesterCatalogTerms = listOf(term, PAST, EMPTIED)
+        w.dataCache.saveCourses(listOf(Course(courseNo = "CH8", courseName = "By hand too", isManual = true)), EMPTIED, signIn)
         fun rosterRow(no: String) = JSONObject().put("semester", term).put("course_no", no).put("course_name", no)
             .put("course_key", "client:$term:$no").put("source", "roster").put("schedule_json", JSONObject())
         // The other device's edits are of the moment after each snapshot, which this phone reads a while later.
         var meanwhile = 0L
-        server.before = { method, path ->
+        server.after = { method, path ->
             if (method == "GET" && path == "full") {
                 meanwhile = server.now()
                 Thread.sleep(50)
             }
+        }
+        server.before = { method, path ->
             if (method == "DELETE" && path.endsWith("$term:CD3") && "client:$term:CD3" !in server.rows) {
                 server.rows["client:$term:CD3"] = FakeTigerSync.Row(rosterRow("CD3"), addedHlc = meanwhile)
             }
@@ -486,6 +491,7 @@ class SyncBackOnTest {
         // What no other device touched is restored all the same.
         assertEquals("#123456", server.overrides["client:$PAST:CA1"]?.color?.value)
         assertEquals("hide", server.tombstones["client:$PAST:CD3"]?.kind)
+        assertEquals("user_added", server.rows["client:$EMPTIED:CH8"]?.course?.optString("source"))
     }
 
     /** Not the cleanup: another device, on an app from before 4.0, resets every term, after this phone last synced. */

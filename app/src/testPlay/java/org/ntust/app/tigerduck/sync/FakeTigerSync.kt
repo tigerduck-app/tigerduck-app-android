@@ -41,6 +41,9 @@ internal class FakeTigerSync : Interceptor {
     /** Runs ahead of each request, by its method and path after `/v4/sync/`: what another device did meanwhile. */
     var before: (method: String, path: String) -> Unit = { _, _ -> }
 
+    /** Runs once each request is answered, before the answer leaves: what is later than the snapshot it holds. */
+    var after: (method: String, path: String) -> Unit = { _, _ -> }
+
     private val startedNs = System.nanoTime()
     private var clock = 1_793_000_000_000_000L
 
@@ -71,7 +74,7 @@ internal class FakeTigerSync : Interceptor {
                 request.method == "PATCH" && path.startsWith("assignments/") ->
                     mark(path.removePrefix("assignments/").removeSuffix("/override"), body)
                 else -> null
-            }
+            }.also { after(request.method, path) }
         } ?: return chain.proceed(request)
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(answer.first).message("")
             .header("X-TigerSync-Clock", now().toString())
