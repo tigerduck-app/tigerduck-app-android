@@ -13,7 +13,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -35,10 +34,7 @@ internal enum class AssignmentRowAction(@param:StringRes val label: Int, val ico
 
     // The class table's glyphs for the same two actions.
     IGNORE_COURSE(R.string.assignment_ignore_course, Icons.Filled.VisibilityOff),
-    UNIGNORE_COURSE(R.string.assignment_ignore_course_undo, Icons.Filled.Visibility);
-
-    /** Drawn red: it takes every assignment of the course off the list, and asks first for none of them. */
-    val isDestructive: Boolean get() = this == IGNORE_COURSE
+    UNIGNORE_COURSE(R.string.assignment_ignore_course_undo, Icons.Filled.Visibility),
 }
 
 internal object AssignmentRowActions {
@@ -136,7 +132,7 @@ internal fun AssignmentRowMenu(
     }
 }
 
-/** [actions] as the menu's items, each in red where it is [AssignmentRowAction.isDestructive]. */
+/** [actions] as the menu's items, none in red: an ignore, a whole course's too, is undone from the same menu. */
 @Composable
 private fun AssignmentRowMenuItems(
     actions: List<AssignmentRowAction>,
@@ -144,16 +140,9 @@ private fun AssignmentRowMenuItems(
     onPick: (AssignmentRowAction) -> Unit,
 ) {
     actions.forEach { action ->
-        val tint = if (action.isDestructive) MaterialTheme.colorScheme.error else null
         DropdownMenuItem(
-            text = {
-                if (tint != null) Text(stringResource(action.label), color = tint)
-                else Text(stringResource(action.label))
-            },
-            leadingIcon = {
-                if (tint != null) Icon(action.icon, contentDescription = null, tint = tint)
-                else Icon(action.icon, contentDescription = null)
-            },
+            text = { Text(stringResource(action.label)) },
+            leadingIcon = { Icon(action.icon, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onPick(action)

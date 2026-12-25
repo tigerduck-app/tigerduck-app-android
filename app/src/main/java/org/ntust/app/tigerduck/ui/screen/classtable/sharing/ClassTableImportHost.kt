@@ -427,7 +427,7 @@ private fun ImportPromptDialog(model: ClassTableImportModel, prompt: Prompt) {
             onDismissRequest = model::dismissPrompt,
             title = title,
             message = message,
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
         )
         is Prompt.Replace -> TigerDuckDialog(
             onDismissRequest = model::dismissPrompt,

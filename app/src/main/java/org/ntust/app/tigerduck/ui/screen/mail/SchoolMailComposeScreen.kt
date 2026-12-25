@@ -192,7 +192,7 @@ fun SchoolMailComposeScreen(
         onBack = leave,
         actions = {
             IconButton(onClick = pickPhotos, enabled = fieldsEnabled) {
-                Icon(Icons.Filled.Image, contentDescription = stringResource(R.string.class_table_import_choose_photo))
+                Icon(Icons.Filled.Image, contentDescription = stringResource(R.string.school_mail_add_photo))
             }
             IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = fieldsEnabled) {
                 Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.school_mail_add_attachment))
@@ -376,7 +376,7 @@ private fun ComposeErrorDialog(error: ComposeError, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = stringResource(R.string.feature_school_mail),
         message = composeErrorMessage(error),
-        confirmText = stringResource(R.string.settings_acknowledged),
+        confirmText = stringResource(R.string.action_got_it),
         onConfirm = onDismiss,
     )
 }

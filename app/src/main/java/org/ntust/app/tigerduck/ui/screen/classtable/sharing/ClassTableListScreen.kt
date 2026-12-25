@@ -94,7 +94,7 @@ fun ClassTableListScreen(
         TigerDuckDialog(
             onDismissRequest = viewModel::dismissSaveFailed,
             title = stringResource(R.string.bulletin_save_failed_title),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_got_it),
         )
     }
 }

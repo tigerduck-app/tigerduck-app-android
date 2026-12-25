@@ -252,7 +252,7 @@ internal fun SyncOffDialogs(question: SyncOffQuestion) {
             onDismissRequest = question::dismissFailure,
             title = { Text(stringResource(R.string.error_network_unavailable)) },
             confirmButton = {
-                TextButton(onClick = question::dismissFailure) { Text(stringResource(R.string.action_confirm)) }
+                TextButton(onClick = question::dismissFailure) { Text(stringResource(R.string.action_got_it)) }
             },
         )
     }

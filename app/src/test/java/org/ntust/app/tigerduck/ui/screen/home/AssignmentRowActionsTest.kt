@@ -84,11 +84,6 @@ class AssignmentRowActionsTest {
     }
 
     @Test
-    fun `only ignoring a whole course is red`() {
-        assertEquals(listOf(IGNORE_COURSE), AssignmentRowAction.entries.filter { it.isDestructive })
-    }
-
-    @Test
     fun `the left swipe ignores or undoes it`() {
         assertEquals(IGNORE, AssignmentRowActions.ignoreSwipe(AssignmentRowState.OVERDUE))
         assertEquals(UNIGNORE, AssignmentRowActions.ignoreSwipe(AssignmentRowState.IGNORED))
