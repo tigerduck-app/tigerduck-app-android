@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -174,6 +175,19 @@ class PenPalCodeSheetTest {
         composeRule.onNode(hasText("王小明"), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.class_table_nickname))).performTextInput("小明")
         composeRule.onNodeWithText(string(R.string.action_done)).performClick()
+
+        assertEquals(listOf(PenPalAnswer.Name("小明")), answers)
+    }
+
+    @Test
+    fun `the keyboard's Done names the pen pal, as the button does`() {
+        val answers = mutableListOf<PenPalAnswer>()
+        val paired = PairedPenPal("0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f", PenPalStudent("B11300009", "王小明"))
+        composeRule.setContent { PenPalPrompts(PenPalPrompt.Paired(paired), busy = false) { answers += it } }
+
+        val field = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.class_table_nickname)))
+        field.performTextInput("小明")
+        field.performImeAction()
 
         assertEquals(listOf(PenPalAnswer.Name("小明")), answers)
     }
