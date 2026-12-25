@@ -88,7 +88,7 @@ class SyncOffDialogsTest {
         composeRule.runOnIdle { question.set(PenPalPausingSwitch.COURSES, false) { on = it } }
         composeRule.onNodeWithText(string(R.string.action_turn_off)).performClick()
         composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertExists()
-        composeRule.onNodeWithText(string(R.string.action_confirm)).performClick()
+        composeRule.onNodeWithText(string(R.string.action_got_it)).performClick()
         composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertDoesNotExist()
         assertTrue(on)
     }

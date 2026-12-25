@@ -90,7 +90,7 @@ class PenPalSwitchesScreenTest {
 
             composeRule.onNodeWithText(string(titles.getValue(failure))).assertExists()
             (titles - failure).values.forEach { composeRule.onNodeWithText(string(it)).assertDoesNotExist() }
-            composeRule.onNodeWithText(string(R.string.action_confirm)).performClick()
+            composeRule.onNodeWithText(string(R.string.action_got_it)).performClick()
             composeRule.waitForIdle()
             assertNull(shown)
         }

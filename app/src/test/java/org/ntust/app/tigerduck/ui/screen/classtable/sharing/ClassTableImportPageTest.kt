@@ -161,7 +161,7 @@ class ClassTableImportPageTest {
         composeRule.runOnIdle { model.imageRead(listOf(code)) }
 
         composeRule.onNodeWithText(app.getString(R.string.pen_pal_already)).assertExists()
-        composeRule.onNodeWithText(app.getString(R.string.action_confirm)).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.action_got_it)).performClick()
         composeRule.waitForIdle()
 
         assertEquals(1, finished)
@@ -224,7 +224,7 @@ class ClassTableImportPageTest {
         composeRule.runOnIdle { linked.scanned("HTTPS://SHARE.TIGERDUCK.APP/FRIEND/1.B11300001") }
         assertEquals(0, closed)
 
-        composeRule.onNodeWithText(app.getString(R.string.action_confirm)).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.action_got_it)).performClick()
         composeRule.waitForIdle()
 
         assertEquals(1, closed)

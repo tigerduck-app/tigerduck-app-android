@@ -177,6 +177,7 @@ class SchoolMailMarkAllReadTest {
 
     @Test
     fun `a delete waiting on its question is left out of the batch, and goes out once confirmed`() {
+        repo.refusesTrash = true
         val question = CompletableDeferred<Unit>()
         repo.trashGate = question
         val batchOut = CompletableDeferred<Unit>()

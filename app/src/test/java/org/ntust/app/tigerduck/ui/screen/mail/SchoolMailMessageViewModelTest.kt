@@ -300,7 +300,7 @@ class SchoolMailMessageViewModelTest {
         val vm = vm()
         vm.load()
 
-        vm.confirmDelete(true)
+        vm.delete()
 
         assertFalse(account.authFailed.value)
     }
@@ -414,19 +414,14 @@ class SchoolMailMessageViewModelTest {
     }
 
     @Test
-    fun `delete asks first everywhere -- an ordinary confirmation outside the trash, a permanent one inside it`() {
+    fun `a delete outside the trash moves the mail there at once, and one inside it asks first`() {
         repo.add("INBOX", mailSummary(5))
         repo.bodies[5] = MailBody(null, "x", emptyList(), emptyMap())
         val inbox = vm()
         inbox.load()
         inbox.delete()
-        assertTrue(inbox.state.value.confirmDelete)
         assertFalse(inbox.state.value.confirmDeleteForever)
-        assertTrue(repo.deleted.isEmpty())
-        assertFalse(inbox.state.value.closed)
-        inbox.confirmDelete(true)
         assertEquals(listOf("INBOX" to 5L), repo.deleted)
-        assertFalse(inbox.state.value.confirmDelete)
         assertTrue(inbox.state.value.closed)
 
         repo.add("回收筒", mailSummary(9))
@@ -435,11 +430,72 @@ class SchoolMailMessageViewModelTest {
         trash.load()
         trash.delete()
         assertTrue(trash.state.value.confirmDeleteForever)
-        assertFalse(trash.state.value.confirmDelete)
         assertEquals(1, repo.deleted.size)
         trash.confirmDeleteForever(true)
         assertEquals("回收筒" to 9L, repo.deleted.last())
         assertTrue(trash.state.value.closed)
+    }
+
+    @Test
+    fun `a second tap on delete, or on the question's yes, deletes once`() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "x", emptyList(), emptyMap())
+        val gate = CompletableDeferred<Unit>()
+        repo.writeGate = gate
+        val inbox = vm()
+        inbox.load()
+        repeat(2) { inbox.delete() }
+        gate.complete(Unit)
+        repo.writeGate = null
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(listOf("INBOX" to 5L), repo.deleted)
+
+        repo.add("回收筒", mailSummary(9))
+        repo.bodies[9] = MailBody(null, "x", emptyList(), emptyMap())
+        val trash = vm("回收筒", 9)
+        trash.load()
+        trash.delete()
+        repeat(2) { trash.confirmDeleteForever(true) }
+        assertEquals(listOf("INBOX" to 5L, "回收筒" to 9L), repo.deleted)
+    }
+
+    @Test
+    fun `a yes to destroying a mail, the student having signed in again since it was asked, does nothing`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        repo.add("回收筒", mailSummary(9))
+        repo.bodies[9] = MailBody(null, "x", emptyList(), emptyMap())
+        val vm = vm("回收筒", 9)
+        vm.load()
+        vm.delete()
+        assertTrue(vm.state.value.confirmDeleteForever)
+        runBlocking { account.signIn("b10000001", "pw") }
+
+        vm.confirmDeleteForever(true)
+
+        assertTrue(repo.deleted.isEmpty())
+        assertFalse(vm.state.value.confirmDeleteForever)
+        assertFalse(vm.state.value.closed)
+        // Asked anew, it is this sign-in's.
+        vm.delete()
+        vm.confirmDeleteForever(true)
+        assertEquals(listOf("回收筒" to 9L), repo.deleted)
+    }
+
+    @Test
+    fun `a delete whose account left while the server said where it goes is not made`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "x", emptyList(), emptyMap())
+        val gate = CompletableDeferred<Unit>()
+        repo.trashGate = gate
+        val vm = vm()
+        vm.load()
+        vm.delete()
+        account.signOut(SignOutReason.MAIL)
+        gate.complete(Unit)
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue(repo.deleted.isEmpty())
+        assertNull(vm.state.value.actionError)
     }
 
     /**
@@ -458,22 +514,21 @@ class SchoolMailMessageViewModelTest {
         vm.load()
         vm.delete()
         assertTrue(vm.state.value.confirmDeleteForever)
-        assertFalse(vm.state.value.confirmDelete)
         assertTrue(repo.deleted.isEmpty())
         vm.confirmDeleteForever(true)
         assertEquals(listOf("INBOX" to 5L), repo.deleted)
     }
 
     @Test
-    fun `declining the ordinary delete confirmation leaves the mail open and deletes nothing`() {
-        repo.add("INBOX", mailSummary(5))
-        repo.bodies[5] = MailBody(null, "x", emptyList(), emptyMap())
-        val vm = vm()
+    fun `declining to destroy the mail leaves it open and deletes nothing`() {
+        repo.add("回收筒", mailSummary(9))
+        repo.bodies[9] = MailBody(null, "x", emptyList(), emptyMap())
+        val vm = vm("回收筒", 9)
         vm.load()
         vm.delete()
-        assertTrue(vm.state.value.confirmDelete)
-        vm.confirmDelete(false)
-        assertFalse(vm.state.value.confirmDelete)
+        assertTrue(vm.state.value.confirmDeleteForever)
+        vm.confirmDeleteForever(false)
+        assertFalse(vm.state.value.confirmDeleteForever)
         assertTrue(repo.deleted.isEmpty())
         assertFalse(vm.state.value.closed)
     }
@@ -1254,7 +1309,6 @@ class SchoolMailMessageViewModelTest {
         val vm = vm()
         vm.load()
         vm.delete()
-        vm.confirmDelete(true)
         assertTrue(vm.state.value.actionError is MailError.FolderChanged)
         assertFalse(vm.state.value.closed)
     }
@@ -1286,7 +1340,6 @@ class SchoolMailMessageViewModelTest {
         val vm = vm()
         vm.load()
         vm.delete()
-        vm.confirmDelete(true)
         runBlocking { account.signIn("b10000001", "pw") }
         repo.writeGate = null
         gate.complete(Unit)

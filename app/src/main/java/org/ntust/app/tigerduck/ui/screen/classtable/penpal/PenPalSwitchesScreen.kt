@@ -83,7 +83,7 @@ internal fun PenPalFailedDialog(failure: PenPalSwitchesViewModel.Failure, onDism
     TigerDuckDialog(
         onDismissRequest = onDismiss,
         title = stringResource(failure.title),
-        confirmText = stringResource(R.string.action_confirm),
+        confirmText = stringResource(R.string.action_got_it),
     )
 }
 

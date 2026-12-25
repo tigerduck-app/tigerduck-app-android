@@ -255,7 +255,7 @@ private fun ReassignCourseColors(reset: () -> Unit) {
             onDismissRequest = { confirming = false },
             title = stringResource(R.string.settings_reset_course_colors_confirm_title),
             message = stringResource(R.string.settings_reset_course_colors_confirm_message),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_reset),
             onConfirm = {
                 reset()
                 confirming = false

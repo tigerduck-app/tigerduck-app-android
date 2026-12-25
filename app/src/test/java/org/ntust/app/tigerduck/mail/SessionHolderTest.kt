@@ -313,6 +313,28 @@ class SessionHolderTest {
 
     /** On the connection a page holds open too, and with no password sent anywhere. */
     @Test
+    fun `a session whose further login was lost is not kept for the next request`() = runTest {
+        var lost = false
+        val factory = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession {
+                lost = false
+                return object : MailSession by server.factory().open(credentials) {
+                    override val lostLogin get() = lost
+                }
+            }
+        }
+        val holder = SessionHolder(factory, backgroundScope)
+        // Worded by the library as a failure that says nothing of the connection.
+        val failed = runCatching { holder.use(creds) { lost = true; throw MailError.Protocol("connection failure") } }
+        assertTrue(failed.exceptionOrNull() is MailError.Protocol)
+        assertEquals("the session is still held", 0, server.openSessions)
+
+        holder.use(creds) { it.listFolders() }
+
+        assertEquals(2, server.opens)
+    }
+
+    @Test
     fun `while requests are stopped nothing is asked, and the connection answers again after`() = runTest {
         val holder = SessionHolder(server.factory(), backgroundScope)
         holder.use(creds) { it.listFolders() }

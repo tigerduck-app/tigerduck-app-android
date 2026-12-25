@@ -144,6 +144,11 @@ class CourseEvaluationViewModel @Inject constructor(
     fun open(course: EvaluationCourse) {
         val draft = EvaluationDraft(course, model)
         _draft.value = draft
+        load(draft)
+    }
+
+    /** Reads [draft]'s form, as it opens and again from its Retry. */
+    fun load(draft: EvaluationDraft) {
         viewModelScope.launch { draft.load() }
     }
 

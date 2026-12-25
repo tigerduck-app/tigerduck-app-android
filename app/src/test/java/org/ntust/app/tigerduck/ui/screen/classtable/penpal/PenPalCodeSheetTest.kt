@@ -177,7 +177,7 @@ class PenPalCodeSheetTest {
         composeRule.runOnIdle { failure = PenPalPairingFailure.OWN_CODE }
         composeRule.onNodeWithText(string(R.string.class_table_import_failed)).assertExists()
         composeRule.onNodeWithText(string(R.string.class_table_import_own_code_message)).assertExists()
-        composeRule.onNodeWithText(string(R.string.action_confirm)).performClick()
+        composeRule.onNodeWithText(string(R.string.action_got_it)).performClick()
 
         // The one who scanned is told in a dialog.
         composeRule.runOnIdle { failure = PenPalPairingFailure.TOO_MANY_TRIES }

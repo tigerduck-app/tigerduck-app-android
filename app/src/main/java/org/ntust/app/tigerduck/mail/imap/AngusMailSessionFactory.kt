@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail.imap
 
 import jakarta.mail.Session
 import jakarta.mail.URLName
+import org.eclipse.angus.mail.iap.Response
 import org.eclipse.angus.mail.imap.IMAPStore
 import org.eclipse.angus.mail.imap.protocol.IMAPProtocol
 import org.ntust.app.tigerduck.mail.MailCredentials
@@ -20,6 +21,8 @@ class AngusMailSessionFactory(
     /** The app's TLS; see [MailProperties]. */
     private val tls: SSLSocketFactory? = null,
 ) : MailSessionFactory {
+    override val logins = MailLogins()
+
     constructor(config: MailServerConfig) : this(MailServerConfigSource { config })
 
     override fun open(credentials: MailCredentials): MailSession = open(credentials) { true }
@@ -30,7 +33,7 @@ class AngusMailSessionFactory(
         val protocol = MailProperties.imapProtocol(config)
         val store = AskingStore(
             session, URLName(protocol, null, -1, null, null, null), protocol,
-            ssl = config.imap.security == MailTransportSecurity.IMPLICIT_TLS, stillWanted,
+            ssl = config.imap.security == MailTransportSecurity.IMPLICIT_TLS, stillWanted, logins,
         )
         try {
             RequestStop.check()
@@ -40,8 +43,27 @@ class AngusMailSessionFactory(
             val _ = runCatching { store.close() }
             throw MailErrors.classifyLogin(e)
         }
-        return AngusMailSession(store, session, store.logins::get)
+        return AngusMailSession(store, session, store)
     }
+}
+
+/** The logins of an [AngusMailSession]'s store, which can open further connections, each logging in too. */
+internal interface StoreLogins {
+    /** How many went out, each with the password. */
+    val sent: Int
+
+    /** See [MailSession.forMarksAlone]. */
+    var forMarksAlone: Boolean
+
+    /** See [MailSession.lostLogin]. */
+    val lostLogin: Boolean
+}
+
+/** For a session made without a factory, as a test's. */
+internal class NoStoreLogins : StoreLogins {
+    override val sent = 1
+    override var forMarksAlone = false
+    override val lostLogin = false
 }
 
 /** Angus's IMAP store, as [Session.getStore] would make it for [protocol], asking before its first login. */
@@ -51,27 +73,59 @@ private class AskingStore(
     protocol: String,
     ssl: Boolean,
     stillWanted: () -> Boolean,
-) : IMAPStore(session, url, protocol, ssl) {
+    private val outcomes: MailLogins,
+) : IMAPStore(session, url, protocol, ssl), StoreLogins {
     // Another connection of the store's, opened later, serves another request than the one that asked.
     @Volatile
     private var stillWanted: (() -> Boolean)? = stillWanted
 
-    /** The logins let through, the later connections' included: each sends the password. */
-    val logins = AtomicInteger()
+    private val loginsSent = AtomicInteger()
+    override val sent: Int get() = loginsSent.get()
+
+    @Volatile
+    override var forMarksAlone = false
+
+    // A login of this store's went unanswered. It sends no other, whichever command asks: as iOS's
+    // client, which forgets the password with it.
+    @Volatile
+    override var lostLogin = false
+        private set
 
     fun opened() {
         stillWanted = null
     }
 
+    /**
+     * Every connection's, so each login's own answer is read, before Angus words what it became: of
+     * a further connection it says only that it could not be made.
+     */
+    override fun newIMAPProtocol(host: String, port: Int): IMAPProtocol =
+        object : IMAPProtocol(name, host, port, session.properties, isSSL, logger) {
+            override fun handleLoginResult(r: Response) {
+                when {
+                    r.isOK -> outcomes.accepted()
+                    // A refusal answers the first login. A further one's reaches nobody, so it is lost too.
+                    r.isBYE || stillWanted == null -> {
+                        lostLogin = true
+                        outcomes.lost()
+                    }
+                }
+                super.handleLoginResult(r)
+            }
+        }
+
     override fun preLogin(p: IMAPProtocol) {
         val asked = stillWanted ?: { true }
         val refusal = try {
             RequestStop.check()
-            if (asked()) {
-                logins.incrementAndGet()
+            if (lostLogin || forMarksAlone && outcomes.lastWentUnanswered) {
+                MailError.LoginUnanswered()
+            } else if (asked()) {
+                loginsSent.incrementAndGet()
                 return
+            } else {
+                MailError.Abandoned()
             }
-            MailError.Abandoned()
         } catch (e: Exception) {
             e
         }

@@ -241,7 +241,7 @@ fun SubscriptionSettingsScreen(
                         .align(Alignment.BottomCenter),
                     action = {
                         TextButton(onClick = viewModel::clearSaveState) {
-                            Text(stringResource(R.string.settings_acknowledged))
+                            Text(stringResource(R.string.action_got_it))
                         }
                     },
                 ) {

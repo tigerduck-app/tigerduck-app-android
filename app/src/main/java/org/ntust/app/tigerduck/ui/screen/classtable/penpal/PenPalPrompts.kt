@@ -246,7 +246,7 @@ private fun FailureDialog(failure: PenPalPairingFailure, onAnswer: (PenPalAnswer
         onDismissRequest = dismissed,
         title = stringResource(failure.title),
         message = failure.message?.let { stringResource(it) },
-        confirmText = stringResource(if (needsSync) R.string.action_go_to_settings else R.string.action_confirm),
+        confirmText = stringResource(if (needsSync) R.string.action_go_to_settings else R.string.action_got_it),
         onConfirm = if (needsSync) ({ onAnswer(PenPalAnswer.OpenSyncSettings) }) else dismissed,
         dismissText = if (needsSync) stringResource(R.string.action_cancel) else null,
         onDismiss = dismissed,

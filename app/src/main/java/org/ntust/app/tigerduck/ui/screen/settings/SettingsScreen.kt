@@ -82,7 +82,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val mailViewModel: MailAccountViewModel = hiltViewModel()
-    val sheets = remember { AccountSheets() }
+    val sheets = rememberAccountSheets()
     val snackbarHostState = remember { SnackbarHostState() }
     val appVersion = remember { appVersionLabel(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) }
     val browserPreference = viewModel.appState.browserPreference

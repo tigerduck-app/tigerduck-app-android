@@ -421,16 +421,6 @@ fun SchoolMailMessageScreen(
             dismissText = stringResource(R.string.action_cancel),
         )
     }
-    if (state.confirmDelete) {
-        TigerDuckDialog(
-            onDismissRequest = { viewModel.confirmDelete(false) },
-            title = stringResource(R.string.school_mail_delete_confirm_title),
-            message = stringResource(R.string.school_mail_delete_confirm_message),
-            confirmText = stringResource(R.string.school_mail_delete),
-            onConfirm = { viewModel.confirmDelete(true) },
-            dismissText = stringResource(R.string.action_cancel),
-        )
-    }
     if (state.confirmDeleteForever) {
         TigerDuckDialog(
             onDismissRequest = { viewModel.confirmDeleteForever(false) },

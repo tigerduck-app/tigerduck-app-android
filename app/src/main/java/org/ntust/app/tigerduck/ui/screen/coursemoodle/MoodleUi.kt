@@ -350,7 +350,7 @@ internal object MoodleDates {
 
     private fun calendar(ms: Long) = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { timeInMillis = ms }
 
-    /** A list's date: the time today, `MM/dd` this year, `yyyy/MM/dd` before. */
+    /** A list's date: the time today, `M/d` this year, `yyyy/MM/dd` before. */
     fun listDate(epochSeconds: Long, nowMs: Long): String {
         val ms = epochSeconds * 1000
         val date = calendar(ms)
@@ -358,7 +358,7 @@ internal object MoodleDates {
         val sameYear = date.get(Calendar.YEAR) == now.get(Calendar.YEAR)
         return when {
             sameYear && date.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) -> format("HH:mm").format(Date(ms))
-            sameYear -> format("MM/dd").format(Date(ms))
+            sameYear -> format("M/d").format(Date(ms))
             else -> format("yyyy/MM/dd").format(Date(ms))
         }
     }
@@ -385,13 +385,13 @@ internal object MoodleDates {
 
     private fun localized(pattern: String, locale: Locale) =
         SimpleDateFormat(pattern, locale).apply { timeZone = AppConstants.TAIPEI_TZ }
-    /** A file's date: `MM/dd` this year, `yyyy/MM/dd` before. */
+    /** A file's date: `M/d` this year, `yyyy/MM/dd` before. */
     fun date(epochSeconds: Long, nowMs: Long): String =
-        format(if (sameYear(epochSeconds, nowMs)) "MM/dd" else "yyyy/MM/dd").format(Date(epochSeconds * 1000))
+        format(if (sameYear(epochSeconds, nowMs)) "M/d" else "yyyy/MM/dd").format(Date(epochSeconds * 1000))
 
-    /** A reply's date: `MM/dd HH:mm` this year, `yyyy/MM/dd HH:mm` before. */
+    /** A reply's date: `M/d HH:mm` this year, `yyyy/MM/dd HH:mm` before. */
     fun postDate(epochSeconds: Long, nowMs: Long): String =
-        format(if (sameYear(epochSeconds, nowMs)) "MM/dd HH:mm" else "yyyy/MM/dd HH:mm").format(Date(epochSeconds * 1000))
+        format(if (sameYear(epochSeconds, nowMs)) "M/d HH:mm" else "yyyy/MM/dd HH:mm").format(Date(epochSeconds * 1000))
 
     private fun sameYear(epochSeconds: Long, nowMs: Long): Boolean =
         calendar(epochSeconds * 1000).get(Calendar.YEAR) == calendar(nowMs).get(Calendar.YEAR)

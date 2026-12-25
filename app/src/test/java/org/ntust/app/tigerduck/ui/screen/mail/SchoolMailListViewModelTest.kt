@@ -3195,20 +3195,11 @@ class SchoolMailListViewModelTest {
     // --- delete and move -------------------------------------------------------------------
 
     @Test
-    fun `delete in normal folder asks for confirmation and moves mail on confirm`() {
+    fun `a delete outside the trash moves the mail there at once`() {
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.load()
-        val row = vm.state.value.displayed.first { it.uid == 2L }
-        vm.delete(row)
-        assertEquals(SchoolMailListViewModel.PendingDelete(row, permanently = false, account.signInNow), vm.state.value.pendingDelete)
+        vm.delete(vm.state.value.displayed.first { it.uid == 2L })
 
-        vm.confirmDelete(false)
-        assertNull(vm.state.value.pendingDelete)
-        assertEquals(2, vm.state.value.displayed.size)
-        assertTrue(repo.deleted.isEmpty())
-
-        vm.delete(row)
-        vm.confirmDelete(true)
         assertNull(vm.state.value.pendingDelete)
         assertEquals(listOf("INBOX" to 2L), repo.deleted)
         assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
@@ -3222,7 +3213,7 @@ class SchoolMailListViewModelTest {
         vm.selectFolder(FolderSelection.Real(trash))
         val row = vm.state.value.displayed.first { it.uid == 8L }
         vm.delete(row)
-        assertEquals(SchoolMailListViewModel.PendingDelete(row, permanently = true, account.signInNow), vm.state.value.pendingDelete)
+        assertEquals(SchoolMailListViewModel.PendingDelete(row, account.signInNow), vm.state.value.pendingDelete)
 
         vm.confirmDelete(false)
         assertNull(vm.state.value.pendingDelete)
@@ -3243,7 +3234,6 @@ class SchoolMailListViewModelTest {
         val row = vm.state.value.displayed.single()
         repo.deleteError = MailError.Network()
         vm.delete(row)
-        vm.confirmDelete(true)
 
         assertTrue(vm.state.value.actionError is MailError.Network)
         assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
@@ -3352,7 +3342,6 @@ class SchoolMailListViewModelTest {
         val gate = CompletableDeferred<Unit>()
         repo.writeGate = gate
         vm.delete(vm.state.value.displayed.single())
-        vm.confirmDelete(true)
         // Another student signs in over the first, whose INBOX holds a mail under the same UID.
         signInAnotherOverThisOne()
         vm.loadIfNeeded()
@@ -3371,7 +3360,6 @@ class SchoolMailListViewModelTest {
         repo.writeGate = gate
         repo.deleteError = MailError.AuthFailed()
         vm.delete(vm.state.value.displayed.single())
-        vm.confirmDelete(true)
         signInAnotherOverThisOne()
         vm.loadIfNeeded()
         repo.writeGate = null
@@ -3417,6 +3405,7 @@ class SchoolMailListViewModelTest {
 
     @Test
     fun `a mail whose delete is still out is not deleted, moved or marked again`() {
+        repo.refusesTrash = true
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.loadIfNeeded()
         val row = vm.state.value.displayed.first { it.uid == 2L }
@@ -3459,7 +3448,6 @@ class SchoolMailListViewModelTest {
         vm.requestMove(row)
         vm.moveTo(junk)
         vm.delete(row)
-        vm.confirmDelete(true)
         repo.writeGate = null
         gate.complete(Unit)
         main.dispatcher.scheduler.runCurrent()
@@ -3475,19 +3463,18 @@ class SchoolMailListViewModelTest {
         val row = vm.state.value.displayed.single()
         repo.deleteError = MailError.Network()
         vm.delete(row)
-        vm.confirmDelete(true)
         assertTrue(vm.state.value.actionError is MailError.Network)
         assertTrue("a failed delete held its card", vm.state.value.writing.isEmpty())
         vm.dismissActionError()
         repo.deleteError = null
         vm.delete(row)
-        vm.confirmDelete(true)
         assertEquals(listOf("INBOX" to 1L), repo.deleted)
         assertTrue(vm.state.value.displayed.isEmpty())
     }
 
     @Test
     fun `a second swipe before the first delete's question is up leaves the first one asked`() {
+        repo.refusesTrash = true
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.loadIfNeeded()
         val first = vm.state.value.displayed.first { it.uid == 2L }
@@ -3508,6 +3495,7 @@ class SchoolMailListViewModelTest {
 
     @Test
     fun `nothing else is asked while a question is up, and the next can be once it is answered`() {
+        repo.refusesTrash = true
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.loadIfNeeded()
         val first = vm.state.value.displayed.first { it.uid == 2L }
@@ -3582,7 +3570,6 @@ class SchoolMailListViewModelTest {
         val gate = CompletableDeferred<Unit>()
         repo.writeGate = gate
         vm.delete(vm.state.value.displayed.single())
-        vm.confirmDelete(true)
         typeThePasswordAgain()
         repo.writeGate = null
         gate.complete(Unit)
@@ -3602,6 +3589,7 @@ class SchoolMailListViewModelTest {
 
     @Test
     fun `a delete confirmed once the sign-in it was asked under has ended is never started`() {
+        repo.refusesTrash = true
         repo.add("INBOX", mailSummary(1))
         vm.loadIfNeeded()
         val row = vm.state.value.displayed.single()
@@ -3628,7 +3616,6 @@ class SchoolMailListViewModelTest {
         val gate = CompletableDeferred<Unit>()
         repo.writeQueueGate = gate
         vm.delete(first)
-        vm.confirmDelete(true)
         vm.requestMove(second)
         vm.moveTo(repo.resolved.nameOf(SpecialFolder.JUNK)!!)
         // Another student signs in over the first, whose INBOX hands out the same UIDs.
@@ -3649,7 +3636,6 @@ class SchoolMailListViewModelTest {
         repo.writeGate = gate
         repo.deleteError = MailError.Network()
         vm.delete(vm.state.value.displayed.single())
-        vm.confirmDelete(true)
         // The same student signs in again with no sign-out between, as the sheet a rejected
         // password shows allows: the account moves, and nothing resets the list.
         runBlocking { account.signIn("b10000001", "pw") }
@@ -3661,7 +3647,7 @@ class SchoolMailListViewModelTest {
         repo.deleteError = null
         val row = vm.state.value.displayed.single()
         vm.delete(row)
-        assertEquals(row, vm.state.value.pendingDelete?.row)
+        assertEquals(listOf("INBOX" to 1L), repo.deleted)
     }
 
     @Test
@@ -3671,7 +3657,6 @@ class SchoolMailListViewModelTest {
         val first = CompletableDeferred<Unit>()
         repo.writeGate = first
         vm.delete(vm.state.value.displayed.single())
-        vm.confirmDelete(true)
         signInAnotherOverThisOne()
         vm.loadIfNeeded()
         // The second student deletes the mail under the same folder and UID in their own INBOX.
@@ -3679,7 +3664,6 @@ class SchoolMailListViewModelTest {
         repo.writeGate = second
         val row = vm.state.value.displayed.single()
         vm.delete(row)
-        vm.confirmDelete(true)
         first.complete(Unit)
         main.dispatcher.scheduler.runCurrent()
         assertEquals("the first student's write gave back the second's card", setOf(row.key), vm.state.value.writing)
@@ -3691,6 +3675,7 @@ class SchoolMailListViewModelTest {
 
     @Test
     fun `a delete or move asked before its folder was found recreated is not made`() {
+        repo.refusesTrash = true
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.selectFolder(FolderSelection.Real("INBOX"))
         vm.loadIfNeeded()
@@ -3775,6 +3760,7 @@ class SchoolMailListViewModelTest {
 
     @Test
     fun `a search row's delete carries the folder version the search read it under`() {
+        repo.refusesTrash = true
         repo.add("INBOX", mailSummary(1, subject = "期中考"))
         // The first page fails with nothing cached, so the list knows no version of the folder.
         repo.loadError = MailError.Network()
@@ -3801,7 +3787,6 @@ class SchoolMailListViewModelTest {
         vm.submitSearch()
         val row = vm.state.value.displayed.single()
         vm.delete(row)
-        vm.confirmDelete(true)
         assertTrue("a delete went out with no version to check", repo.deleted.isEmpty())
         assertTrue(vm.state.value.actionError is MailError.FolderChanged)
         vm.dismissActionError()
@@ -3827,13 +3812,13 @@ class SchoolMailListViewModelTest {
         assertEquals("the list kept the old mailbox's rows", listOf("期中考 new"), vm.state.value.messages.map { it.summary.subject })
 
         vm.delete(row)
-        vm.confirmDelete(true)
         assertEquals("a row the search read under the folder's new version was refused", listOf("INBOX" to 1L), repo.deleted)
         assertNull(vm.state.value.actionError)
     }
 
     @Test
     fun `a list row read before its folder was recreated is refused by the server, not the list`() {
+        repo.refusesTrash = true
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.selectFolder(FolderSelection.Real("INBOX"))
         vm.loadIfNeeded()
