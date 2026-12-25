@@ -45,6 +45,18 @@ class ClassTableShownTableTest {
     }
 
     @Test
+    fun `withdrawn courses are drawn, and are none of the term's courses`() {
+        val shown = shownTableOf(emptyList(), "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0), "1151", listOf(circuits))
+        assertTrue(shown.courses.isEmpty())
+        assertEquals(listOf(circuits), shown.drawnCourses)
+        assertTrue(shown.isWithdrawn(circuits.courseNo) && shown.exportsPicture)
+        assertFalse("a term of them alone is not an empty one", shown.showsNoCourses(settled = true, isLoading = false))
+
+        val someone = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1142", 1), "1151", listOf(circuits))
+        assertTrue("the user's own never show on someone else's class table", someone.withdrawn.isEmpty())
+    }
+
+    @Test
     fun `someone else's class table shows only their terms, on the one picked`() {
         val shown = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1142", 1), "1151")
 

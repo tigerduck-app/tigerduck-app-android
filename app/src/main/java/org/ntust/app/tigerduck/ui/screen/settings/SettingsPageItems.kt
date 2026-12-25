@@ -71,7 +71,7 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.OTHER_SETTINGS, SettingsRow.SCREEN_ROTATION, SettingsRow.ANALYTICS, SettingsRow.VERSION,
         SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE, SettingsRow.USER_GUIDE, SettingsRow.SERVER_STATUS,
         SettingsRow.INVERT_SLIDER, SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM,
-        SettingsRow.OUTLINE_REQUIRED_COURSES, SettingsRow.SHOW_ALL_PERIODS, SettingsRow.ENGLISH_COURSE_NAMES,
+        SettingsRow.OUTLINE_REQUIRED_COURSES, SettingsRow.SHOW_ALL_PERIODS, SettingsRow.SHOW_WITHDRAWN_COURSES, SettingsRow.ENGLISH_COURSE_NAMES,
         SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES, SettingsRow.REASSIGN_COURSE_COLORS,
         SettingsRow.BULLETIN_PUSH, SettingsRow.MAIL_DISPLAY_NAME, SettingsRow.FLIP_TO_LIBRARY, SettingsRow.LINK_OPENING_METHOD,
         SettingsRow.MOODLE_OPEN_IN, SettingsRow.PIN_MYSELF -> null

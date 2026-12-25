@@ -40,6 +40,7 @@ class PushApiClient @Inject constructor(
     uploadNews: dagger.Lazy<CourseUploadListener>? = null,
     /** Where each write's end raises the floors of the edits of its key still queued: the outbox; none in tests. */
     floors: dagger.Lazy<EditFloors>? = null,
+    private val dataCache: org.ntust.app.tigerduck.data.cache.DataCache? = null, // whose courses withdrawn from go with a term's upload; none in tests
 ) {
     // Whether a write goes, as the switches stand at each read; the re-enable hold is the callers'.
     private val policies = SyncPolicies(prefs)
@@ -72,7 +73,11 @@ class PushApiClient @Inject constructor(
     // one write of a key at a time, an edit from the end of a write of its key out when it was made (FieldAges).
     private val ages = FieldAges(clocks) { floors?.get() }
     private val overrides = OverrideRequests(api, policies, { baseUrl }, ::authHeader, ages)
-    private val courseSync = CourseSyncRequests(api, uploads, prefs, policies, { baseUrl }, ::authHeader, ages, uploadNews)
+    private val courseSync = CourseSyncRequests(api, uploads, prefs, policies, { baseUrl }, ::authHeader, ages, uploadNews) { dataCache?.withdrawnRows?.toUpload(it) }
+
+    /** [semester]'s courses withdrawn from, as an upload says them: none while the class table does not show them. */
+    internal suspend fun withdrawnToUpload(semester: String): List<Course>? =
+        if (prefs.showWithdrawnCourses.value) dataCache?.withdrawnRows?.toUpload(semester) else emptyList()
 
     private val assignmentUploads = AssignmentUploads(api, prefs, policies, { baseUrl }, ::authHeader)
 

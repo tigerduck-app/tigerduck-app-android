@@ -100,7 +100,8 @@ internal fun CourseDetailSheetPage(
     val showsMoodle = !readOnly
     // Every edit of the user's own class table waits while someone else's shows, a rename of a
     // course opened from Home included.
-    val canRename = !readOnly && shown.person == null
+    val isWithdrawn = !viewModel.selectedFromAnotherTerm && selected?.let { shown.isWithdrawn(it.courseNo) } == true
+    val canRename = !readOnly && shown.person == null && !isWithdrawn
 
     // The course as it is now, so a rename made here shows at once. Someone else's from their
     // class table, not the user's copy of a course both take.
@@ -116,10 +117,10 @@ internal fun CourseDetailSheetPage(
     val classroom = viewModel.selectedCourseClassroom
     val timeRange = viewModel.selectedCourseTimeRange
     // The school's changes are read once, as the detail opens, as on iOS.
-    val meeting = remember(course) { viewModel.selectedMeeting }
+    val meeting = remember(course, isWithdrawn) { viewModel.selectedMeeting.takeUnless { isWithdrawn } }
     val words = courseChangeWords()
     val locale = LocalConfiguration.current.locales[0]
-    val changeRows = remember(course, meeting, words, locale) { viewModel.selectedChangeRows(meeting, words, locale) }
+    val changeRows = remember(course, isWithdrawn, meeting, words, locale) { if (isWithdrawn) emptyList() else viewModel.selectedChangeRows(meeting, words, locale) }
     val assignments = sheetAssignments(viewModel, course.courseNo, readOnly)
     val moodleCourseId = remember(course.courseNo, moodleIds) { viewModel.moodleCourseIdFor(course) }
     LaunchedEffect(moodleCourseId, showsMoodle) {
@@ -157,8 +158,7 @@ internal fun CourseDetailSheetPage(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 CourseDetailContent(
-                    course = course,
-                    title = title,
+                    course = course, title = title, isWithdrawn = isWithdrawn,
                     classroom = classroom,
                     timeRange = timeRange,
                     assignments = assignments,
@@ -216,6 +216,8 @@ internal fun CourseDetailContent(
     meeting: ClassSlot? = null,
     /** The 課程異動 list's days; none for a detail opened without a date. */
     changeRows: List<CourseChangeRow> = emptyList(),
+    /** Whether the student withdrew from it in the second round, which a mark under the title says. */
+    isWithdrawn: Boolean = false,
 ) {
     val courseColor = LocalVisualStylePolicy.current.courseAccentColor(
         courseColor = courseColorVibrant(course.courseNo, ownerCourseColor(course.courseNo)),
@@ -275,13 +277,7 @@ internal fun CourseDetailContent(
                 }
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(courseColor),
-        )
+        CourseTitleBar(courseColor, isWithdrawn)
     }
 
     SideBySideOrStacked(gap = 12.dp) {

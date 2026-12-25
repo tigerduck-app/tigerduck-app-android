@@ -123,7 +123,7 @@ internal object CourseMembership {
      * point of view it did not come from the school's fetch, and a later refresh must not wipe it,
      * and saying what its row is ([Course.isUserAddedOnServer]).
      */
-    private fun toCourse(row: ServerCourse) = Course(
+    fun toCourse(row: ServerCourse) = Course(
         courseNo = row.courseNo,
         courseName = row.courseName,
         instructor = row.instructors.joinToString(", "),

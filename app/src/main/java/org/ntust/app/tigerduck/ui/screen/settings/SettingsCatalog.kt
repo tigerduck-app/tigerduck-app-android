@@ -151,6 +151,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     SHOW_CLASSROOM(R.string.settings_class_table_show_classroom),
     OUTLINE_REQUIRED_COURSES(R.string.settings_class_table_outline_required),
     SHOW_ALL_PERIODS(R.string.settings_class_table_all_periods),
+    SHOW_WITHDRAWN_COURSES(R.string.settings_class_table_show_withdrawn),
     COURSE_NAME_SIZE(R.string.settings_font_size_title),
     ENGLISH_COURSE_NAMES(R.string.settings_use_english_course_abbreviation),
     ENGLISH_CLASSROOM_NAMES(R.string.settings_use_english_classroom_abbreviation),
@@ -187,7 +188,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             SERVER_STATUS -> SettingsPlace.SubPage(SettingsSubPage.ABOUT_OTHERS)
             INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
             CLASS_TABLE_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES, SHOW_ALL_PERIODS,
-            COURSE_NAME_SIZE, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
+            SHOW_WITHDRAWN_COURSES, COURSE_NAME_SIZE, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
             REASSIGN_COURSE_COLORS, CLASS_TABLE_STORAGE -> SettingsPlace.Page(PageSettings.CLASS_TABLE)
             BULLETIN_PUSH -> SettingsPlace.Page(PageSettings.BULLETINS)
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, MAIL_STORAGE -> SettingsPlace.Page(PageSettings.MAIL)

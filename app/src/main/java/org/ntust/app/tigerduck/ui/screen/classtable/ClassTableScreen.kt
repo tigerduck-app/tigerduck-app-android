@@ -185,10 +185,9 @@ fun ClassTableScreen(
     // in Settings has to invalidate this or the grid keeps the old rows
     // until the course list happens to change.
     val alwaysShowAllPeriods by viewModel.alwaysShowAllPeriods.collectAsStateWithLifecycle()
-    val activePeriods = remember(shownCourses, alwaysShowAllPeriods) {
-        ClassTableCellLayout.activePeriods(shownCourses, showAllPeriods = alwaysShowAllPeriods)
-    }
-    val activeWeekdays = remember(shownCourses) { ClassTableCellLayout.activeWeekdays(shownCourses) }
+    val drawn = shown.drawnCourses
+    val activePeriods = remember(drawn, alwaysShowAllPeriods) { ClassTableCellLayout.activePeriods(drawn, alwaysShowAllPeriods) }
+    val activeWeekdays = remember(drawn) { ClassTableCellLayout.activeWeekdays(drawn) }
     // The subscribed clubs' week on the user's own table, and a pen pal's shared clubs on theirs, for
     // the calendar's current term alone, as on iOS; the export leaves them out and keeps the table's own rows.
     val clubs: ClassTableClubsViewModel = hiltViewModel()
@@ -201,7 +200,7 @@ fun ClassTableScreen(
     // Someone else's class table is kept on the device, so no sign-in stands in front of it.
     val showsTable = isLoggedIn || shownPerson != null
     val hasGrid = showsTable && activePeriods.isNotEmpty() && activeWeekdays.isNotEmpty() &&
-        (shownCourses.isNotEmpty() || shownClubs.isNotEmpty())
+        (drawn.isNotEmpty() || shownClubs.isNotEmpty())
     val showClassroomInClassTable by viewModel.showClassroomInClassTable.collectAsStateWithLifecycle()
     val pinTodayCoursesOnClassTable by viewModel.pinTodayCoursesOnClassTable.collectAsStateWithLifecycle()
     val outlineRequiredCourses by viewModel.outlineRequiredCourses.collectAsStateWithLifecycle()
@@ -553,7 +552,7 @@ fun ClassTableScreen(
                 if (!hasGrid) lastRowTops[0] = null
                 if (hasGrid) CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
                     TimetableGrid(
-                        courses = shownCourses,
+                        courses = shownCourses, withdrawn = shown.withdrawn,
                         showRoomHints = showClassroomInClassTable,
                         weekdays = gridWeekdays,
                         periods = gridPeriods,
@@ -641,7 +640,7 @@ fun ClassTableScreen(
             },
         ) {
             ClassTableExportCard(
-                courses = shownCourses,
+                courses = shownCourses, withdrawn = shown.withdrawn,
                 semesterLabel = semesterLabel,
                 studentId = studentId,
                 showRoomHints = showClassroomInClassTable,

@@ -197,6 +197,8 @@ private fun ClassTablePageSettings(
             SettingsToggleRow(SettingsRow.SHOW_ALL_PERIODS.label(), appState.alwaysShowAllPeriods) {
                 appState.alwaysShowAllPeriods = it
             }
+            HorizontalDivider()
+            ShowWithdrawnSetting(viewModel.prefs.showWithdrawnCourses)
         }
     }
     PageGap()

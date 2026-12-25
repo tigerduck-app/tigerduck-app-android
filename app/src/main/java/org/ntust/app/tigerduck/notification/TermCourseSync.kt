@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.push.RosterRequestLog
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SchoolUploads
+import org.ntust.app.tigerduck.sync.reconcile.uploadOwedWithdrawn
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableCourseMerge
 import org.ntust.app.tigerduck.ui.screen.home.commitFetchedTerm
 import org.ntust.app.tigerduck.util.logSummary
@@ -48,6 +49,8 @@ class TermCourseSync internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
     /** When a fetched term goes up: after this process's first pull in the app, at once unless a test says. */
     private val uploads: SchoolUploads = SchoolUploads.atOnce(dataCache),
+    /** Sends a term withdrawn from whole, which no roster tells of (`uploadOwedWithdrawn`). */
+    private val uploadOwedWithdrawn: suspend (semester: String, signIn: SignIn) -> Unit = { _, _ -> },
 ) {
     @Inject constructor(
         courseService: CourseService,
@@ -86,6 +89,8 @@ class TermCourseSync internal constructor(
         courseLocale = { AppLanguageManager.resolvedCourseApiLanguage(prefs.appLanguage) },
         uploadFailed = { prefs.setLastSyncSource(SyncSource.LOCAL) },
         uploads = schoolUploads,
+        // No snapshot to read the backend's marks off here: the upload ledger holds back one sent already.
+        uploadOwedWithdrawn = { semester, signIn -> pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows = emptyList(), signIn) },
     )
 
     /** What a term's fetch reads from the school; the services in the app. */
@@ -205,7 +210,7 @@ class TermCourseSync internal constructor(
         val report = dataCache.loadScoreReport(studentId)?.report
         val answeredAt = listed?.readAtMs ?: startedAt
         val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, answeredAt) { waitingAdds(semester) }
-        val selectionNos = listed?.enrolled
+        val selectionNos = listed?.enrolled.also { if (it.isNullOrEmpty()) sendOwedWithdrawn(semester, signIn) }
         // Nothing answered the request: the backend asks again until a roster arrives.
         if (rosterRequested && selectionNos.isNullOrEmpty()) return true
 
@@ -282,6 +287,13 @@ class TermCourseSync internal constructor(
             }
         }
         return true
+    }
+
+    // The fetch that names no course taken may be what emptied the term, after the run's pull looked. Once
+    // this process has pulled, and under the lock a reset of the term runs in, as the roster's upload.
+    private suspend fun sendOwedWithdrawn(semester: String, signIn: SignIn) {
+        val send = suspend { uploading { if (signIn.isCurrent) uploadOwedWithdrawn(semester, signIn) } }
+        uploads.afterFirstPull(signIn, "withdrawn/$semester", now = send, later = { send() })
     }
 
     private companion object {

@@ -93,6 +93,8 @@ internal fun ClassTableExportCard(
     outlineRequiredCourses: Boolean = false,
     /** A pen pal's own course colors, which their class table is drawn in ([ShownClassTable.ownerColors]). */
     ownerColors: Map<String, Int>? = null,
+    /** The courses withdrawn from, grey as on the screen. */
+    withdrawn: List<Course> = emptyList(),
 ) = CompositionLocalProvider(LocalOwnerCourseColors provides ownerColors) {
     Column(
         modifier = Modifier
@@ -129,6 +131,7 @@ internal fun ClassTableExportCard(
             periods = periods,
             courseNosWithAssignments = emptySet(),
             outlineRequiredCourses = outlineRequiredCourses,
+            withdrawn = withdrawn,
         )
     }
 }
