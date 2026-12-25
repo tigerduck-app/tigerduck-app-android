@@ -54,7 +54,20 @@ internal fun backgroundSyncWorker(
     rig: HomeSyncRig,
     settings: NotificationSettingsSync,
     idleScope: CoroutineScope,
-): BackgroundSyncWorker {
+): BackgroundSyncWorker =
+    // A periodic run's first attempt: a retry would fetch the school's data whatever is due.
+    TestListenableWorkerBuilder<BackgroundSyncWorker>(context).setRunAttemptCount(0)
+        .setWorkerFactory(backgroundSyncWorkerFactory(context, w, rig, settings, idleScope)).build()
+
+/** What builds [backgroundSyncWorker], for a WorkManager that runs it; [termSync] fetches and uploads its courses. */
+internal fun backgroundSyncWorkerFactory(
+    context: Context,
+    w: AccountWorld,
+    rig: HomeSyncRig,
+    settings: NotificationSettingsSync,
+    idleScope: CoroutineScope,
+    termSync: TermCourseSync = idleTermSync(w),
+): WorkerFactory {
     val refusing = OkHttpClient.Builder().addInterceptor { throw IOException("no network in this test") }.build()
     val sessionManager = NtustSessionManager(w.appPrefs, DemoModeInterceptor(w.fixtures), session = w.sessions.school)
     val latch = PersistedStoredPasswordLatch(context, w.credentials)
@@ -93,7 +106,7 @@ internal fun backgroundSyncWorker(
         // The notification permission, which no sync here reads.
         NotificationPermissionReport({ null }, { "device-1" }, w.pushApi, { w.tokens.isLoggedIn }, { true }),
     )
-    val factory = object : WorkerFactory() {
+    return object : WorkerFactory() {
         override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker =
             BackgroundSyncWorker(
                 appContext, workerParameters,
@@ -112,10 +125,8 @@ internal fun backgroundSyncWorker(
                 notificationSettingsSync = settings,
                 storedPasswordLatch = latch,
                 academicCalendar = w.academicCalendar,
-                termCourseSync = idleTermSync(w),
+                termCourseSync = termSync,
                 synchronizer = rig.synchronizer,
             )
     }
-    // A periodic run's first attempt: a retry would fetch the school's data whatever is due.
-    return TestListenableWorkerBuilder<BackgroundSyncWorker>(context).setRunAttemptCount(0).setWorkerFactory(factory).build()
 }

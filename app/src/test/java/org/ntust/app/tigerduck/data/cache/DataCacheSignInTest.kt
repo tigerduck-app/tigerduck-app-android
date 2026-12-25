@@ -91,6 +91,7 @@ class DataCacheSignInTest {
             Write(File(dataFolder, "deleted_courses.json")) { mark, s -> cache.saveDeletedCourseNos(setOf("$TERM:$mark"), s) },
             Write(File(dataFolder, "course_custom_names.json")) { mark, s -> cache.saveCourseCustomNames(mapOf(mark to mapOf("zh" to mark)), s) },
             Write(File(dataFolder, "selection_dropped.json")) { mark, s -> cache.saveSelectionDroppedNos(mapOf(TERM to listOf(mark)), s) },
+            Write(File(dataFolder, "withdrawn_courses.json")) { mark, s -> cache.saveWithdrawnRows(mapOf(TERM to listOf(Course(courseNo = mark, courseName = mark))), s) },
             Write(File(dataFolder, "server_known_courses.json")) { mark, s -> cache.saveServerKnownNos(mapOf(TERM to listOf(mark)), s) },
             Write(File(dataFolder, "semester_reset_at.json")) { mark, s -> cache.saveSemesterResetAt(mark, 1L, s) },
             Write(File(dataFolder, "server_dropped.json")) { mark, s -> cache.recordServerDrops(TERM, mapOf(mark to null), s) },

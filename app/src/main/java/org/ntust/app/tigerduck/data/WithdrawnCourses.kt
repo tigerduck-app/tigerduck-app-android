@@ -45,7 +45,8 @@ internal object WithdrawnCourses {
         val byList = listed?.withdrawn.orEmpty()
         val isListed = !listed?.enrolled.isNullOrEmpty()
         val withdrawn = if (isListed) byList else byList + TranscriptTerms.withdrawnNos(report, semester)
-        val byHand = byHand(dataCache.loadCourses(semester)) + waitingAdds()
+        val held = dataCache.loadCourses(semester)
+        val byHand = byHand(held) + waitingAdds()
         // The drop list as it stands, which a newer answer clears of what it lists before it commits.
         suspend fun dropped() = dataCache.loadSelectionDroppedNos()[semester].orEmpty().toSet()
         val left = withdrawn - byHand
@@ -59,7 +60,10 @@ internal object WithdrawnCourses {
             // The screens read the term again: the fetch may have nothing else to show.
             if (saved != null) dataCache.notifyBackgroundSyncComplete()
         }
-        return if (isListed) left intersect dropped() else dropped() - byHand
+        // Off the term either way; a class table set to show them reads them there.
+        val dropped = dropped()
+        dataCache.withdrawnRows.keep(semester, left, held, signIn)
+        return if (isListed) left intersect dropped else dropped - byHand
     }
 
     /** A copy merged down from the server whose row is the school's: no hand added it, here or elsewhere. */

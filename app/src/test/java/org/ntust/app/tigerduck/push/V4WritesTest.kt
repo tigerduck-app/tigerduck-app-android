@@ -186,7 +186,7 @@ class V4WritesTest {
         val sent = backend.sent.single()
         assertEquals(listOf("POST", "$v4/sync/courses/upload", listOf(bearer)), listOf(sent.method, sent.url, sent.headers))
         val body = JSONObject(sent.body!!)
-        assertEquals(setOf("courses", "adds", "roster_terms"), body.keys().asSequence().toSet())
+        assertEquals(setOf("courses", "adds", "roster_terms", "withdrawn_courses"), body.keys().asSequence().toSet())
         assertEquals(
             // The add with no time as the oldest: hlc 0, which loses to every stamp the backend holds.
             listOf(mapOf("course_key" to "client:1151:XA0000009", "age_ms" to 2500), mapOf("course_key" to "client:1151:XA0000008", "hlc" to 0)),

@@ -581,7 +581,13 @@ class ClassTableWiringTest {
             "the current term is no longer read again on Taipei's dated day, which a debug clock move changes",
             "combine(academicCalendar.calendar, ClassTableSelection.days(clockRestarts))" in text,
         )
-        assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current)" in text)
+        assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current, " in text)
+        assertTrue("the grid no longer draws the withdrawn courses of its own term, named as the others", "current, resolveCustomNames(withdrawn.on(semester)))" in text)
+        assertTrue(
+            "the withdrawn courses no longer follow the switch, the term, or the abbreviations",
+            "withdrawnRows.shown(_currentSemester, showsWithdrawn)" in text &&
+                "withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, appPreferences.courseLabelsChanged, " in text,
+        )
         val screen = source("src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt").joinToString("\n")
         assertTrue(
             "Subscribe to Clubs is no longer offered on the term clubs are drawn on alone",
