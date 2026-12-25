@@ -584,7 +584,7 @@ class PenPalRefreshTest {
     fun `a run ends with the lookups of the current term, none after a failed list, and the sign-out forgets them`() = runBlocking {
         val asked = mutableListOf<List<String>>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val lookups = PenPalCourseLookups(list, { _, nos -> asked += nos; emptyList() }, { "1151" }, scope)
+        val lookups = PenPalCourseLookups(list, { _, nos -> asked += nos; emptyList() }, { "1151" }, scope, { "zh" })
         val looking = PenPalRefresh(list, { preferences }, backend, gate, {}, { clock }, scope, lookups)
         listing("\"v1\"", listed())
         backend.answer("class-table $MING") { classTable() }

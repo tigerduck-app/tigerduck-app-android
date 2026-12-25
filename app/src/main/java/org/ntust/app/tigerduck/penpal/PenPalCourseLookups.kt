@@ -11,7 +11,9 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
@@ -36,18 +38,22 @@ class PenPalCourseLookups internal constructor(
     private val currentTerm: () -> String,
     /** Where the lookups run, on their own, so a slow school holds up no read of the pen pals. */
     private val scope: CoroutineScope,
+    /** The language the school is asked in, as course details are kept with it ([ImportedPerson.Term.language]). */
+    private val language: () -> String,
 ) {
     @Inject constructor(
         store: ImportedClassTableStore,
         lookup: ImportedCourseLookup,
         dataCache: DataCache,
+        courseService: CourseService,
         @ApplicationScope scope: CoroutineScope,
-    ) : this(store, { semester, courseNos -> lookup.coursesOrNull(semester, courseNos) }, dataCache::currentSemesterCode, scope)
+    ) : this(store, { semester, courseNos -> lookup.coursesOrNull(semester, courseNos) }, dataCache::currentSemesterCode, scope, courseService::preferredCourseApiLanguage)
 
     // Each term of a class table as read that a lookup took on: pairing id, semester and read time.
     private val claimed = ConcurrentHashMap.newKeySet<String>()
 
-    // The terms whose details are in the language before a change, by pairing id and semester, until a lookup replaces them.
+    // The terms with details of a language nobody kept (an older build's), by pairing id and semester,
+    // from a change of the language until a lookup replaces them.
     private val otherLanguage = ConcurrentHashMap.newKeySet<String>()
 
     // The class table drawn last of a pen pal's, by pairing id and semester.
@@ -74,7 +80,7 @@ class PenPalCourseLookups internal constructor(
         return scope.launch {
             val people = store.load().people.filter { it.penPal != null }
             for (person in people) {
-                for (term in person.terms) if (term.courses.isNotEmpty()) otherLanguage += termKey(person.id, term.semester)
+                for (term in person.terms) if (term.courses.isNotEmpty() && term.language == null) otherLanguage += termKey(person.id, term.semester)
             }
             val now = (people.map { it.id to current } + listOfNotNull(drawn)).distinct()
             for ((id, semester) in now) if (mayRead()) lookingUp(semester, id, signIn)
@@ -100,49 +106,46 @@ class PenPalCourseLookups internal constructor(
 
     private suspend fun lookingUp(semester: String, id: String, signIn: SignIn) =
         termLocks.getOrPut(termKey(id, semester)) { Mutex() }.withLock {
-            if (termKey(id, semester) in otherLanguage) replacingDetails(semester, id, signIn) else fillingDetails(semester, id, signIn)
+            if (!signIn.isCurrent) return@withLock
+            val person = store.load().people.firstOrNull { it.id == id } ?: return@withLock
+            val term = person.terms.firstOrNull { it.semester == semester }
+            if (person.penPal == null || term == null) return@withLock
+            if (isInOtherLanguage(term, id)) replaceDetails(person, term, signIn) else fillDetails(person, term, signIn)
         }
 
-    /** Every course of the term in the language now; one the school does not answer keeps the details held. */
-    private suspend fun replacingDetails(semester: String, id: String, signIn: SignIn) {
-        if (!signIn.isCurrent) return
-        val key = termKey(id, semester)
-        // Before the request: a change of the language meanwhile marks the term again.
-        otherLanguage -= key
-        var replaced = false
-        try {
-            val person = store.load().people.firstOrNull { it.id == id }
-            val term = person?.terms?.firstOrNull { it.semester == semester }
-            if (person?.penPal == null || term == null) {
-                replaced = true
-                return
-            }
-            val found = lookUpTerm(semester, term.courseNos)?.associateBy { it.courseNo } ?: return
-            val held = term.courses.associateBy { it.courseNo }
-            val courses = term.courseNos.mapNotNull { found[it] ?: held[it] }
-            // Read again meanwhile, the term keeps the details held, in the language before.
-            replaced = store.updateCourses(id, semester, term.courseNos, courses, person.importedAt, signIn) == ImportedClassTableChange.SAVED
-        } finally {
-            if (!replaced) otherLanguage += key
-        }
+    private fun isInOtherLanguage(term: ImportedPerson.Term, id: String): Boolean = when (term.language) {
+        null -> termKey(id, term.semester) in otherLanguage
+        else -> term.courses.isNotEmpty() && term.language != language()
+    }
+
+    /**
+     * Every course of the term in the language now; one the school does not answer keeps the details
+     * held. Failed, or the term read again meanwhile, it is as it was, for the next lookup.
+     */
+    private suspend fun replaceDetails(person: ImportedPerson, term: ImportedPerson.Term, signIn: SignIn) {
+        val asked = language()
+        val found = lookUpTerm(term.semester, term.courseNos)?.associateBy { it.courseNo } ?: return
+        val held = term.courses.associateBy { it.courseNo }
+        val courses = term.courseNos.mapNotNull { found[it] ?: held[it] }
+        val change = store.updateCourses(person.id, term.semester, term.courseNos, courses, person.importedAt, signIn, asked)
+        if (change == ImportedClassTableChange.SAVED) otherLanguage -= termKey(person.id, term.semester)
     }
 
     private fun termKey(id: String, semester: String) = "$id|$semester"
 
-    private suspend fun fillingDetails(semester: String, id: String, signIn: SignIn) {
-        if (!signIn.isCurrent) return
-        val person = store.load().people.firstOrNull { it.id == id } ?: return
-        val term = person.terms.firstOrNull { it.semester == semester }
-        if (person.penPal == null || term == null || !person.lacksDetails(semester)) return
-        val key = "$id|$semester|${person.importedAt.toEpochMilli()}"
+    private suspend fun fillDetails(person: ImportedPerson, term: ImportedPerson.Term, signIn: SignIn) {
+        if (!person.lacksDetails(term.semester)) return
+        val key = "${termKey(person.id, term.semester)}|${person.importedAt.toEpochMilli()}"
         if (!claimed.add(key)) return
         try {
             val listed = term.courseNos.toHashSet()
             val held = term.courses.filter { it.courseNo in listed }
             val heldNos = held.mapTo(HashSet()) { it.courseNo }
-            val found = lookUpTerm(semester, term.courseNos.filter { it !in heldNos })
+            // Beside details of a language nobody kept, the term's stays unknown.
+            val asked = if (held.isEmpty()) language() else term.language
+            val found = lookUpTerm(term.semester, term.courseNos.filter { it !in heldNos })
             // A person read again or gone meanwhile is SKIPPED, and keeps the claim: a new read is a new key.
-            val saved = found?.let { store.updateCourses(id, semester, term.courseNos, held + it, person.importedAt, signIn) }
+            val saved = found?.let { store.updateCourses(person.id, term.semester, term.courseNos, held + it, person.importedAt, signIn, asked) }
             if (saved == null || saved == ImportedClassTableChange.FAILED) claimed.remove(key)
         } catch (e: CancellationException) {
             claimed.remove(key)

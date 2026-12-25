@@ -34,6 +34,11 @@ data class ImportedPerson(
         val courseNos: List<String>,
         /** The courses' names, times and rooms from NTUST's course query. */
         val courses: List<Course>,
+        /**
+         * The language [courses] were looked up in, as the course query names it (`zh`, `en`). Null
+         * when not known: one kept by an older build, or an import, which follows no language.
+         */
+        val language: String? = null,
     )
 
     /**
@@ -93,7 +98,7 @@ internal fun ImportedPerson.toDto() = ImportedPersonDto(
     nickname = nickname,
     importedAtMillis = importedAt.toEpochMilli(),
     sharedAtMillis = sharedAt?.toEpochMilli(),
-    terms = terms.map { ImportedTermDto(it.semester, it.courseNos, it.courses) },
+    terms = terms.map { ImportedTermDto(it.semester, it.courseNos, it.courses, it.language) },
     placement = placement.stored,
     penPal = penPal?.let(ImportedClassTableFile::penPalJson),
 )
@@ -123,5 +128,5 @@ private fun ImportedTermDto.toTerm(): ImportedPerson.Term? {
     val semester = semester ?: return null
     val courseNos = courseNos?.map { it ?: return null } ?: return null
     val courses = courses?.filterNotNull() ?: return null
-    return ImportedPerson.Term(semester, courseNos, DataCache.usableRows(courses))
+    return ImportedPerson.Term(semester, courseNos, DataCache.usableRows(courses), language)
 }

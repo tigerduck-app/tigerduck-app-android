@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.penpal.PenPalCourseLookups
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.PenPalTriggers
+import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
@@ -58,6 +59,8 @@ class ShownPersonActions internal constructor(
     private val demo: (SignIn) -> Boolean = { false },
     /** Renames and deletes, recorded for the pen pals' document as the list's own edits are. */
     private val edits: ClassTableListEdits,
+    /** The language [lookUpTerm] asks in ([ImportedPerson.Term.language]); null in a test about something else. */
+    private val language: () -> String? = { null },
 ) {
     @Inject constructor(
         store: ImportedClassTableStore,
@@ -69,6 +72,7 @@ class ShownPersonActions internal constructor(
         refresh: PenPalRefresh,
         demo: DemoPenPals,
         edits: ClassTableListEdits,
+        courseService: CourseService,
     ) : this(
         store = store,
         lookUpTerm = lookup::refreshed,
@@ -80,6 +84,7 @@ class ShownPersonActions internal constructor(
         assignments = refresh.assignments,
         demo = demo::covers,
         edits = edits,
+        language = courseService::preferredCourseApiLanguage,
     )
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -133,12 +138,13 @@ class ShownPersonActions internal constructor(
                 ?: people.firstOrNull { it.penPal != null && it.studentId != null && it.studentId == pulled.studentId }
                 ?: return
             val term = person.terms.firstOrNull { it.semester == table.semester } ?: return
+            val language = language()
             val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses, signIn)
             if (refreshed == null) {
                 if (signIn.isCurrent && shown().person?.id == person.id && store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
                 return
             }
-            val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt, signIn)
+            val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt, signIn, language)
             if (change == ImportedClassTableChange.FAILED) _problems.tryEmit(ImportedTableProblem.SAVE_FAILED)
         } finally {
             _isRefreshing.value = false
