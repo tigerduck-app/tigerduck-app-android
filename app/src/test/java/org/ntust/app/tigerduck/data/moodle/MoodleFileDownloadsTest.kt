@@ -274,16 +274,22 @@ class MoodleFileDownloadsTest {
     @Test
     fun `a file deleted as its course's copies are being learned does not come back as downloaded`() =
         runTest(UnconfinedTestDispatcher()) {
-            val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined)
-            downloads.download(location, fetch = { target, _ -> target.writeText("x") }, isCurrent = { true })
+            val disk = HeldDispatcher()
             val screen = HeldDispatcher()
+            val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = disk)
+            location.parentFile!!.mkdirs()
+            location.writeText("x")
             val index = launch(screen) { downloads.index(File(tmp.root, "acct/5")) }
-            screen.runNext() // the walk has found the copy; what follows it waits
+            screen.runNext()
+            disk.runNext() // the walk has found the copy; the screen has not gone on yet
 
-            downloads.delete(location)
+            val delete = launch { downloads.delete(location) }
+            disk.drain()
+            delete.join()
             screen.drain()
             index.join()
 
+            assertFalse(location.exists())
             assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
         }
 
