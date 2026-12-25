@@ -62,7 +62,7 @@ class CourseEvaluationWandTest {
         form = draft.state.value.form!!
         best = form.bestAnswers("無")
         composeRule.setContent {
-            CourseEvaluationFormPage(draft, showsWebMenu = false, onOpenWeb = {}, onBack = {}, onSend = {}, onNewImage = {})
+            CourseEvaluationFormPage(draft, showsWebMenu = false, onOpenWeb = {}, onBack = {}, onSend = {}, onNewImage = {}, onRetry = {})
         }
     }
 
@@ -128,13 +128,13 @@ class CourseEvaluationWandTest {
         assertEquals(best, answers)
     }
 
-    private object NoBackend : EvaluationBackend {
+    internal object NoBackend : EvaluationBackend {
         override suspend fun readCaptcha(png: ByteArray, signIn: SignIn) = error("not here")
         override suspend fun rules(base: String, etag: String?): RulesAnswer = error("not here")
         override suspend fun report(report: EvaluationReport, signIn: SignIn) = error("not here")
     }
 
-    private companion object {
+    internal companion object {
         val DEMO = """
             {"courseEvaluations": {
               "courses": [{"courseNo": "CS2008302", "name": "計算機組織與結構", "teacher": "林建宏"}],
