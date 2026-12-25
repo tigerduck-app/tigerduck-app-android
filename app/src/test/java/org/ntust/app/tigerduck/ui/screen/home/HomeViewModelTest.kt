@@ -370,7 +370,10 @@ class HomeViewModelTest {
         }
     }
 
-    /** Course sync back on (`ReenableCheck`): the backend may have no course of this phone's until Home's sync uploads them. */
+    /**
+     * Course sync back on (`ReenableCheck`): the backend may have no course of this phone's until
+     * Home's sync uploads them, and what waited for their rows goes right after it.
+     */
     @Test
     fun `a full sync asked for from another screen starts at once, one just made or not`() = runTest {
         try {
@@ -384,6 +387,9 @@ class HomeViewModelTest {
             dispatcher.scheduler.runCurrent()
 
             assertTrue("the pull is out", pull.out.isCompleted)
+            assertEquals("not before the sync is done", 0, pull.drains)
+            pull.held.complete(Unit)
+            runUntil { pull.drains == 1 }
         } finally {
             home.viewModelScope.cancel()
         }
@@ -586,6 +592,9 @@ class HomeViewModelTest {
         val out = CompletableDeferred<Unit>()
         val held = CompletableDeferred<Unit>()
 
+        /** Each drain of the outbox: none is this pull's, which answers that it did not run. */
+        var drains = 0
+
         private val steps = object : PassSteps {
             override suspend fun mayRun(): Boolean {
                 out.complete(Unit)
@@ -614,7 +623,7 @@ class HomeViewModelTest {
             it.set(
                 "synchronizer",
                 Synchronizer(
-                    drain = {}, foreground = steps, background = steps,
+                    drain = { drains++ }, foreground = steps, background = steps,
                     marks = none, ignores = none, overrides = none, holidays = none, roster = none,
                 ),
             )

@@ -230,6 +230,14 @@ class SyncWiringTest {
         )
     }
 
+    /** The app's own language changes, and the lookups they start; PenPalTriggersTest hands both in. */
+    @Test
+    fun `the pen pals' courses follow the app's language`() {
+        val triggers = source("penpal/PenPalTriggers.kt")
+        assertTrue(triggers.any { "languageChanges = uiLanguage.changes," in it })
+        assertTrue(triggers.any { "lookUpAgain = { signIn -> lookups.lookUpAgain(signIn) { gate.mayRead(signIn) } }," in it })
+    }
+
     /** Until this phone's upload, the backend has no course to show a pen pal. The view model cannot be built here. */
     @Test
     fun `an answered re-enable dialog, a switch and TigerSync taken on each ask for a full sync`() {
