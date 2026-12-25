@@ -267,7 +267,28 @@ class MoodleFileDownloadsTest {
         downloads.delete(location)
 
         assertTrue("the course's folder is gone", File(tmp.root, "acct/5").isDirectory)
+        assertFalse("the owner's empty folder stays", File(tmp.root, "acct/5/m1").exists())
         downloads.delete(location) // a second tap finds nothing to delete
+        assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
+    }
+
+    @Test
+    fun `a file deleted as a share finds its copy does not come back as downloaded`() = runTest(UnconfinedTestDispatcher()) {
+        val disk = HeldDispatcher()
+        val screen = HeldDispatcher()
+        val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = disk)
+        location.parentFile!!.mkdirs()
+        location.writeText("x")
+        val share = launch(screen) { downloads.download(location, fetch = { _, _ -> error("not fetched") }, isCurrent = { true }) }
+        screen.runNext()
+        disk.runNext() // the copy is found; the screen has not gone on yet
+
+        val delete = launch { downloads.delete(location) }
+        disk.drain()
+        delete.join()
+        screen.drain()
+        share.join()
+
         assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
     }
 

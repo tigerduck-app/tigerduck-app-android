@@ -135,10 +135,10 @@ class MoodleFileDownloads internal constructor(
         isCurrent: () -> Boolean,
     ): File? {
         val key = location.path
-        if (withContext(io) { location.isFile }) {
-            _snapshot.update { it.copy(copies = it.copies + key) }
-            return location
+        val onDevice = withContext(io) {
+            keeping.withLock { location.isFile.also { found -> if (found) _snapshot.update { it.copy(copies = it.copies + key) } } }
         }
+        if (onDevice) return location
         val job = synchronized(running) {
             running[key]?.takeIf { it.isActive } ?: run {
                 _snapshot.update { it.copy(progress = it.progress + (key to 0f), failures = it.failures - key) }
