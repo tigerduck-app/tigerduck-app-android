@@ -385,11 +385,11 @@ private fun MoodlePostCard(
                         val ref = MoodleFileRef(file, MoodleFileOwner.Post(post.id))
                         val state = snapshot?.let { store.downloadState(ref, it) } ?: MoodleDownloadState.NotDownloaded
                         MoodleFileRow(
-                            title = file.name,
-                            file = file,
+                            title = file.name, file = file,
                             state = state,
                             onTap = { files.tap(ref, state) },
                             onShare = { files.share(ref) },
+                            onDelete = { files.delete(ref) },
                             onOpenInMoodle = {
                                 files.forgetPendingOpen()
                                 openMoodlePage(context, MoodlePage.discussion(discussion.id))

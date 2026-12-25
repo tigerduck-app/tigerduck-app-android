@@ -139,6 +139,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     CHECK_FOR_UPDATES(R.string.settings_check_for_updates),
     WHATS_NEW(R.string.settings_whats_new),
     WEBSITE(R.string.settings_official_website),
+    USER_GUIDE(R.string.settings_user_guide),
     ABOUT_OTHERS(R.string.settings_about_others),
     SERVER_STATUS(R.string.settings_check_server_status),
     INVERT_SLIDER(R.string.settings_invert_slider_direction),
@@ -182,7 +183,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             LANGUAGE -> SettingsPlace.Section(SettingsSection.LANGUAGE)
             APP_ICON, STORAGE, OTHER_SETTINGS -> SettingsPlace.Section(SettingsSection.OTHER)
             API_ENDPOINT, VIBRATION, SCREEN_ROTATION, ANALYTICS -> SettingsPlace.SubPage(SettingsSubPage.OTHER_SETTINGS)
-            VERSION, CHECK_FOR_UPDATES, WHATS_NEW, WEBSITE, ABOUT_OTHERS -> SettingsPlace.Section(SettingsSection.ABOUT)
+            VERSION, CHECK_FOR_UPDATES, WHATS_NEW, WEBSITE, USER_GUIDE, ABOUT_OTHERS -> SettingsPlace.Section(SettingsSection.ABOUT)
             SERVER_STATUS -> SettingsPlace.SubPage(SettingsSubPage.ABOUT_OTHERS)
             INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
             CLASS_TABLE_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES, SHOW_ALL_PERIODS,
