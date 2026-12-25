@@ -1,7 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.classtable
 
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -42,16 +43,17 @@ class CourseNameOverridesTest {
         val cache = DataCache(context, AcademicCalendarStore(context, OkHttpClient(), AppPreferences(context)))
         cache.saveCourseCustomNames(mapOf("CS101" to mapOf("en" to "Mine")), testSignIn())
         var held = cache.loadCourseCustomNames()
-        var shown = CourseNameOverrides.resolve(listOf(course("CS101")), held, "en")
+        val shown = MutableStateFlow(CourseNameOverrides.resolve(listOf(course("CS101")), held, "en"))
+        assertEquals("Mine", shown.value.single().customCourseName)
         val following = launch(start = CoroutineStart.UNDISPATCHED) {
-            cache.followCourseNames(held = { held }) { names -> held = names; shown = CourseNameOverrides.stamp(shown, names, "en") }
+            cache.followCourseNames({ held }, { held = it }, listOf(shown)) { "en" }
         }
 
         cache.updateCourseCustomNames(testSignIn()) { emptyMap() }
 
-        withTimeout(10_000) { while (held.isNotEmpty()) delay(5) }
+        withTimeout(10_000) { shown.first { it.single().customCourseName == null } }
+        assertTrue(held.isEmpty())
         following.cancel()
-        assertNull(shown.single().customCourseName)
     }
 
     @Test

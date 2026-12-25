@@ -524,8 +524,7 @@ class ClassTableViewModel @Inject constructor(
         viewModelScope.launch { people.lookUpShown(shownTable, ::signInNow) }
         viewModelScope.launch { dataCache.withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, appPreferences.courseLabelsChanged, ::signInNow, courseService::lookUpAgain) }
         viewModelScope.launch {
-            // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
-            // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
+            // Each minute boundary, the first at once, so a class shows as ongoing the moment it starts.
             ClassTableSelection.dayTimes(clockRestarts).collect { _currentDayTime.value = it }
         }
         viewModelScope.launch {
@@ -552,11 +551,7 @@ class ClassTableViewModel @Inject constructor(
                 }
             }
         }
-        viewModelScope.launch {
-            dataCache.followCourseNames(held = { courseCustomNames }) { names ->
-                courseCustomNames = names; for (shown in listOf(_courses, _liveSemesterCourses)) shown.update { CourseNameOverrides.stamp(it, names, currentCourseLocale) }
-            }
-        }
+        viewModelScope.launch { dataCache.followCourseNames({ courseCustomNames }, { courseCustomNames = it }, listOf(_courses, _liveSemesterCourses)) { currentCourseLocale } }
         viewModelScope.launch {
             dataCache.backgroundSyncVersion.drop(1).collect {
                 if (!authService.authState.value) return@collect

@@ -233,7 +233,7 @@ class SyncWiringTest {
     /** The view model cannot be built here; CourseNameOverridesTest follows the names themselves. */
     @Test
     fun `the class table follows the custom names a pull writes`() {
-        assertTrue(source("ui/screen/classtable/ClassTableViewModel.kt").any { "dataCache.followCourseNames(held = { courseCustomNames }) { names ->" in it })
+        assertTrue(source("ui/screen/classtable/ClassTableViewModel.kt").any { "dataCache.followCourseNames({ courseCustomNames }, { courseCustomNames = it }, listOf(_courses, _liveSemesterCourses))" in it })
     }
 
     /** The app's own language changes, and the lookups they start; PenPalTriggersTest hands both in. */
