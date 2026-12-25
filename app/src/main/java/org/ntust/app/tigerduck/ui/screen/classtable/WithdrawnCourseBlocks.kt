@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -45,7 +46,6 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
@@ -123,7 +123,7 @@ private fun WithdrawnCourseCell(block: WithdrawnBlock, periodId: String, cellHei
             .height(cellHeight * block.span)
             .padding(1.dp)
             .clip(RoundedCornerShape(corner))
-            .background(withdrawnFill())
+            .background(MaterialTheme.colorScheme.withdrawnFill)
             .combinedClickable(
                 onClick = { actions.onTap(course, block.weekday, periodId) },
                 // The app vibrates for it itself, through the Vibration setting, as the other cells do.
@@ -138,7 +138,7 @@ private fun WithdrawnCourseCell(block: WithdrawnBlock, periodId: String, cellHei
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 2.dp)) {
             ClassTableCourseNameText(
                 text = course.displayName,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+                color = MaterialTheme.colorScheme.withdrawnNameInk,
                 // A row short of the other cells', which the mark takes.
                 maxLines = if (block.span >= 2) 3 else 1,
             )
@@ -158,7 +158,7 @@ private fun WithdrawnCourseCell(block: WithdrawnBlock, periodId: String, cellHei
 private fun WithdrawnMark(mark: String) = Text(
     text = mark,
     style = MaterialTheme.typography.labelSmall,
-    color = MaterialTheme.colorScheme.error,
+    color = MaterialTheme.colorScheme.withdrawnMarkInk,
     fontWeight = FontWeight.Bold,
     fontSize = classTableHintFontSize(TigerDuckTheme.courseNameScale),
     lineHeight = classTableHintLineHeight(TigerDuckTheme.courseNameScale),
@@ -167,8 +167,13 @@ private fun WithdrawnMark(mark: String) = Text(
 )
 
 /** The grey a withdrawn course is drawn in, whatever its color was: opaque, over the grid's empty tile. */
-@Composable
-private fun withdrawnFill(): Color = MaterialTheme.colorScheme.surfaceVariant
+internal val ColorScheme.withdrawnFill: Color get() = surfaceVariant
+
+/** Its name on [withdrawnFill], quieter than a course's the student takes. */
+internal val ColorScheme.withdrawnNameInk: Color get() = onSurfaceVariant
+
+/** The 退選 mark on [withdrawnFill] and on the course detail: the theme's red for text, as [ColorScheme.error] is too close to the greys. */
+internal val ColorScheme.withdrawnMarkInk: Color get() = onErrorContainer
 
 /** The bar under a course detail's title in the course's [color]; grey, with 退選 under it, for a course [withdrawn] from. */
 @Composable
@@ -185,7 +190,7 @@ internal fun CourseTitleBar(color: Color, withdrawn: Boolean) {
             Text(
                 stringResource(R.string.score_grade_withdrew),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.withdrawnMarkInk,
                 fontWeight = FontWeight.Bold,
             )
         }
