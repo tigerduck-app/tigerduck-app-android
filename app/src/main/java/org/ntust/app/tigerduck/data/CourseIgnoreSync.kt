@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.AckClock
 import org.ntust.app.tigerduck.sync.DeviceClocks
+import org.ntust.app.tigerduck.sync.EditTime
 import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.outbox.OldEntryTime
@@ -129,12 +130,13 @@ class CourseIgnoreSync internal constructor(
 
     /**
      * Keeps [ignore] as [semester]'s [courseNo]'s setting stamped 0, the oldest, unless a change of
-     * the course waits (LWW D13), or as made now with [asNow]; see [CourseIgnoreQueue.queueAsOldest].
+     * the course waits (LWW D13), or at [madeAt]; see [CourseIgnoreQueue.queueAsOldest].
      * False once [signIn] has ended.
      */
     suspend fun queueAsOldest(
-        semester: String, courseNo: String, moodleId: String, moodleCourseId: Int?, ignore: Boolean, signIn: SignIn, asNow: Boolean = false,
-    ): Boolean = queue.queueAsOldest(queue.changeNow(semester, courseNo, moodleId, moodleCourseId, ignore), signIn, asNow)
+        semester: String, courseNo: String, moodleId: String, moodleCourseId: Int?, ignore: Boolean, signIn: SignIn,
+        madeAt: EditTime = EditTime.OLDEST,
+    ): Boolean = queue.queueAsOldest(queue.changeNow(semester, courseNo, moodleId, moodleCourseId, ignore), signIn, madeAt)
 
     /**
      * Brings the ignored courses in line with a full sync, course by course, but those this phone

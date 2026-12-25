@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.model.EditClocks
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.WriteAnswer
@@ -255,10 +256,10 @@ class PendingCourseDeletes internal constructor(
         sendHeld(semester, courseNo, signIn)
     }
 
-    /** Keeps a delete of [courseNo] in [semester] at the oldest time ([EditTime.OLDEST], LWW D13), or as asked now with
-     * [asNow], unless one waits: it fills only what the backend holds no stamp for. Sends nothing. */
-    suspend fun queueAsOldest(semester: String, courseNo: String, signIn: SignIn, asNow: Boolean = false): Boolean {
-        val asked = if (asNow) stamp().let { CourseDelete(semester, courseNo, it.at, it.clocks) } else CourseDelete(semester, courseNo, EditTime.OLDEST.wallMs)
+    /** Keeps a delete of [courseNo] in [semester] at the oldest time ([EditTime.OLDEST], LWW D13), or at [madeAt] where that is
+     * refused, unless one waits: it fills only what the backend holds no stamp for. Sends nothing. */
+    suspend fun queueAsOldest(semester: String, courseNo: String, signIn: SignIn, madeAt: EditTime = EditTime.OLDEST): Boolean {
+        val asked = CourseDelete(semester, courseNo, madeAt.wallMs, EditClocks.of(madeAt))
         return edit(signIn, asked) { if (it[semester]?.containsKey(courseNo) == true) it else it.with(semester, courseNo, asked.queuedAt) }
     }
 

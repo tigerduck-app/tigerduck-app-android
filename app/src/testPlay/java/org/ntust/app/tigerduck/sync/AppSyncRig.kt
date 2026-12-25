@@ -165,7 +165,7 @@ internal fun appSyncRig(
             idleTermSync(w), idleScope, policies,
         ),
         ack = ack,
-        firstSync = FirstSyncReconciler(w.dataCache, marks, ignores, overrides, deletes, w.appPrefs),
+        firstSync = FirstSyncReconciler(w.dataCache, marks, ignores, overrides, deletes, w.appPrefs, clock),
     )
     val sync = HomeBackendSync(synchronizer, w.auth, pushApi, w.notificationSettingsSync)
     val home = HomeSyncRig(syncApi, marks, adds, deletes, overrides, holidays, ignores, gate, synchronizer, sync)

@@ -212,13 +212,12 @@ class PendingCourseOverrides internal constructor(
     /**
      * Keeps [change] at the oldest time ([EditTime.OLDEST]) and version unless a change of its key waits (LWW D13: it fills
      * only a field the backend has no stamp for). Sends nothing; a kind's first sync queues it. Made
-     * now instead with [asNow] ([org.ntust.app.tigerduck.sync.reconcile.LocalChoices]).
+     * at [madeAt] instead where that is refused ([org.ntust.app.tigerduck.sync.reconcile.sentAgainAt]).
      */
-    suspend fun queueAsOldest(change: Change, signIn: SignIn, asNow: Boolean = false): Boolean = mutex.withLock {
-        val madeAt = if (asNow) clocks.now() else EditTime.OLDEST
+    suspend fun queueAsOldest(change: Change, signIn: SignIn, madeAt: EditTime = EditTime.OLDEST): Boolean = mutex.withLock {
         val row = PendingCourseOverride(
             change.moodleId, change.colorHex, change.customName, change.locale, clock(), change.semester, change.courseNo,
-            seq = 0L, madeAtMs = madeAt.wallMs, madeAtClocks = if (asNow) EditClocks.of(madeAt) else null,
+            seq = 0L, madeAtMs = madeAt.wallMs, madeAtClocks = EditClocks.of(madeAt),
         )
         val key = row.key ?: return@withLock false
         lane.edit(signIn) { rows -> if (rows.any { it.key == key }) rows else rows + row }

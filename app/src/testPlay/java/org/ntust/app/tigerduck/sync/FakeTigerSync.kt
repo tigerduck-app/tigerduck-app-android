@@ -38,10 +38,17 @@ internal class FakeTigerSync : Interceptor {
     /** `users.courses_reset_at`: the reset of every term, which [dropAll] leaves. */
     var fullReset: Long? = null
 
+    /** Runs ahead of each request, by its method and path after `/v4/sync/`: what another device did meanwhile. */
+    var before: (method: String, path: String) -> Unit = { _, _ -> }
+
+    private val startedNs = System.nanoTime()
     private var clock = 1_793_000_000_000_000L
 
-    /** The time now, later at each call. */
-    fun now(): Long = synchronized(this) { (++clock) }
+    /** The time now, which runs as this device's does, and later at each call. */
+    fun now(): Long = synchronized(this) {
+        clock = maxOf(clock + 1, 1_793_000_000_000_000L + (System.nanoTime() - startedNs) / 1_000)
+        clock
+    }
 
     /** No device syncs courses or assignments any more: their rows, overrides, tombstones, term resets and marks go. */
     fun dropAll() = synchronized(this) {
@@ -53,6 +60,7 @@ internal class FakeTigerSync : Interceptor {
         val path = request.url.encodedPath.removePrefix("/v4/sync/")
         val body = request.body?.let { Buffer().also(it::writeTo).readUtf8() }?.takeIf { it.isNotEmpty() }?.let(::JSONObject) ?: JSONObject()
         val answer = synchronized(this) {
+            before(request.method, path)
             when {
                 request.method == "GET" && path == "full" -> 200 to snapshot()
                 request.method == "POST" && path == "courses/upload" -> 200 to upload(body)
@@ -74,7 +82,10 @@ internal class FakeTigerSync : Interceptor {
 
     private fun covering(term: String): Long? = listOfNotNull(resets[term], fullReset).maxOrNull()
 
-    private fun stampOf(json: JSONObject): Long = if (json.has("age_ms")) now() - json.getLong("age_ms") * 1_000 else json.getLong("hlc")
+    // server/sync/merge.py `edit_time`: an age counts for a year at most.
+    private fun aged(ageMs: Long): Long = now() - ageMs.coerceIn(0, 365L * 86_400_000) * 1_000
+
+    private fun stampOf(json: JSONObject): Long = if (json.has("age_ms")) aged(json.getLong("age_ms")) else json.getLong("hlc")
 
     private fun stored(key: String): Long? = listOfNotNull(rows[key]?.addedHlc, tombstones[key]?.hlc, covering(termOf(key))).maxOrNull()
 
@@ -138,7 +149,7 @@ internal class FakeTigerSync : Interceptor {
     }
 
     private fun queryStamp(request: Request): Long =
-        request.url.queryParameter("age_ms")?.let { now() - it.toLong() * 1_000 } ?: checkNotNull(request.url.queryParameter("hlc")).toLong()
+        request.url.queryParameter("age_ms")?.let { aged(it.toLong()) } ?: checkNotNull(request.url.queryParameter("hlc")).toLong()
 
     private fun override(key: String, body: JSONObject): Pair<Int, JSONObject> {
         if (key !in rows) return 404 to JSONObject().put("error", "course_not_found").put("message", "no such course")

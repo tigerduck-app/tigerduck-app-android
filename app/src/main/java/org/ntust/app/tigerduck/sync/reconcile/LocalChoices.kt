@@ -10,6 +10,8 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.DeviceClocks
+import org.ntust.app.tigerduck.sync.EditTime
 import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler
 import javax.inject.Inject
@@ -33,7 +35,23 @@ internal fun BackendSyncResult.holdsTerm(term: String): Boolean =
 internal val BackendSyncResult.holdsMarks: Boolean get() = markRows != 0
 
 /**
- * This phone's own choices of a category, queued as the oldest there is (stamped 0, LWW D13), never
+ * The time a choice of [term] this phone held before is sent again with, read off [now], this
+ * device's clocks: the oldest ([EditTime.OLDEST]), but over a reset of every term, which only apps
+ * before 4.0 sent, and which outlives the backend's cleanup (`users.courses_reset_at`) and refuses
+ * the oldest: then a millisecond after it, as the iPhone's color fills, so any edit made since, on
+ * whatever device, still wins. Both clocks are the backend's, and only how long ago is counted here.
+ * Never past a reset of the term itself, which took the choice.
+ */
+internal fun BackendSyncResult.sentAgainAt(term: String, now: EditTime): EditTime {
+    val reset = coursesResetHlc ?: return EditTime.OLDEST
+    val snapshotAt = serverHlc ?: return EditTime.OLDEST
+    if (termResets?.containsKey(term) == true) return EditTime.OLDEST
+    val agoMs = maxOf(0L, (snapshotAt - reset) / 1_000 - 1)
+    return EditTime(now.wallMs - agoMs, now.elapsedMs?.minus(agoMs), now.boot)
+}
+
+/**
+ * This phone's own choices of a category, queued as the oldest there is (stamped 0, LWW D13, or just after an old reset, [sentAgainAt]), never
  * over an edit that waits: each fills only a field the backend holds no stamp for, so a change made
  * on another device wins over it, and the pull keeps it while it waits. The outbox sends
  * them, those of a course the backend does not have yet once its term's upload lands.
@@ -54,6 +72,7 @@ class LocalChoices @Inject constructor(
     private val pendingCourseDeletes: PendingCourseDeletes,
     /** Whether uploads name the courses withdrawn from (Show withdrawn courses); none only in a test that leaves it out. */
     private val prefs: AppPreferences? = null,
+    private val clocks: DeviceClocks = DeviceClocks.WALL,
 ) {
     /** Queues every choice of [category], over the backend's snapshot [server]. */
     suspend fun queue(category: SyncCategory, server: BackendSyncResult, signIn: SignIn) =
@@ -75,17 +94,16 @@ class LocalChoices @Inject constructor(
         marks: Boolean,
         terms: (String) -> Boolean,
     ) {
-        // A reset of every term, which only apps before 4.0 sent, outlives the backend's cleanup
-        // (`users.courses_reset_at`) and refuses the oldest: over a term it holds nothing of, made now.
-        val asNow = { term: String -> server.coursesResetHlc != null && !server.holdsTerm(term) }
+        val now = clocks.now()
+        val madeAt = { term: String -> server.sentAgainAt(term, now) }
         when (category) {
             SyncCategory.ASSIGNMENTS -> {
                 if (marks) queueMarks(server.markedDoneIds, signIn)
-                queueIgnores(signIn, terms, asNow)
+                queueIgnores(signIn, terms, madeAt)
             }
-            SyncCategory.COURSE_COLORS -> queueColors(signIn, terms, asNow)
-            SyncCategory.COURSE_NAMES -> queueNames(signIn, terms, asNow)
-            SyncCategory.COURSES -> queueHides(signIn, pinsHides, terms, asNow)
+            SyncCategory.COURSE_COLORS -> queueColors(signIn, terms, madeAt)
+            SyncCategory.COURSE_NAMES -> queueNames(signIn, terms, madeAt)
+            SyncCategory.COURSES -> queueHides(signIn, pinsHides, terms, madeAt)
         }
     }
 
@@ -94,7 +112,7 @@ class LocalChoices @Inject constructor(
         for (id in dataCache.loadIgnoredAssignments() - markedDone) unsentMarks.queueAsOldest(id, AssignmentOverrideReconciler.STATUS_IGNORED, signIn)
     }
 
-    private suspend fun queueIgnores(signIn: SignIn, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+    private suspend fun queueIgnores(signIn: SignIn, terms: (String) -> Boolean, madeAt: (String) -> EditTime) {
         val withdrawn = withdrawn()
         for (key in dataCache.loadIgnoredCourses()) {
             val term = CourseIgnores.semesterOf(key)
@@ -105,21 +123,21 @@ class LocalChoices @Inject constructor(
             val course = (held + withdrawn[term].orEmpty()).find { it.courseNo == courseNo }
             if (course == null && held.isNotEmpty()) continue
             val moodleId = course?.moodleIdNumber?.takeIf { it.isNotEmpty() } ?: "$term$courseNo"
-            courseIgnoreSync.queueAsOldest(term, courseNo, moodleId, course?.moodleNumericCourseId, ignore = true, signIn = signIn, asNow = asNow(term))
+            courseIgnoreSync.queueAsOldest(term, courseNo, moodleId, course?.moodleNumericCourseId, ignore = true, signIn = signIn, madeAt = madeAt(term))
         }
     }
 
-    private suspend fun queueColors(signIn: SignIn, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+    private suspend fun queueColors(signIn: SignIn, terms: (String) -> Boolean, madeAt: (String) -> EditTime) {
         for ((term, course) in coursesOf(terms)) {
             val hex = course.customColorHex ?: continue
             val moodleId = course.moodleIdNumber ?: continue
             pendingCourseOverrides.queueAsOldest(
-                PendingCourseOverrides.Change(moodleId, colorHex = hex, semester = term, courseNo = course.courseNo), signIn, asNow(term),
+                PendingCourseOverrides.Change(moodleId, colorHex = hex, semester = term, courseNo = course.courseNo), signIn, madeAt(term),
             )
         }
     }
 
-    private suspend fun queueNames(signIn: SignIn, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+    private suspend fun queueNames(signIn: SignIn, terms: (String) -> Boolean, madeAt: (String) -> EditTime) {
         val names = dataCache.loadCourseCustomNames()
         if (names.isEmpty()) return
         for ((term, course) in coursesOf(terms)) {
@@ -127,13 +145,13 @@ class LocalChoices @Inject constructor(
             for ((locale, name) in names[course.courseNo].orEmpty()) {
                 pendingCourseOverrides.queueAsOldest(
                     PendingCourseOverrides.Change(moodleId, customName = name, locale = locale, semester = term, courseNo = course.courseNo),
-                    signIn, asNow(term),
+                    signIn, madeAt(term),
                 )
             }
         }
     }
 
-    private suspend fun queueHides(signIn: SignIn, pins: Boolean, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+    private suspend fun queueHides(signIn: SignIn, pins: Boolean, terms: (String) -> Boolean, madeAt: (String) -> EditTime) {
         // A hide is its term and course number (CourseTombstoneKeys.key). A bare one, from before
         // hides had terms, is pinned first to each term here whose courses carry it, by the rule the
         // course list pins it by later in this pass, so it goes as that term's delete and the pull
@@ -142,7 +160,7 @@ class LocalChoices @Inject constructor(
         for (hide in hides) {
             val term = hide.substringBefore(':')
             if (':' !in hide || !terms(term)) continue
-            pendingCourseDeletes.queueAsOldest(term, hide.substringAfter(':'), signIn, asNow(term))
+            pendingCourseDeletes.queueAsOldest(term, hide.substringAfter(':'), signIn, madeAt(term))
         }
     }
 

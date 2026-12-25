@@ -438,8 +438,60 @@ class SyncBackOnTest {
         assertServerHasThem()
     }
 
+    /**
+     * The choices are old, whatever refuses the oldest stamp: an edit another device makes between
+     * this phone's snapshot and its sends is newer than each of them.
+     */
     @Test
-    fun `clears made on another device while this phone was off arrive`() = runBlocking {
+    fun `after an old reset of every term, another device's newer edits win over each choice sent again`() = runBlocking {
+        server.fullReset = server.now() - 30L * 86_400 * 1_000_000
+        fun rosterRow(no: String) = JSONObject().put("semester", term).put("course_no", no).put("course_name", no)
+            .put("course_key", "client:$term:$no").put("source", "roster").put("schedule_json", JSONObject())
+        // The other device's edits are of the moment after each snapshot, which this phone reads a while later.
+        var meanwhile = 0L
+        server.before = { method, path ->
+            if (method == "GET" && path == "full") {
+                meanwhile = server.now()
+                Thread.sleep(50)
+            }
+            if (method == "DELETE" && path.endsWith("$term:CD3") && "client:$term:CD3" !in server.rows) {
+                server.rows["client:$term:CD3"] = FakeTigerSync.Row(rosterRow("CD3"), addedHlc = meanwhile)
+            }
+            if (method == "PATCH" && path.contains("$term:") && "client:$term:CA1" !in server.rows) {
+                for (no in listOf("CA1", "CB2")) server.rows["client:$term:$no"] = FakeTigerSync.Row(rosterRow(no), addedHlc = null)
+                server.overrides["client:$term:CA1"] = FakeTigerSync.Override().apply { color = FakeTigerSync.Stamped("#00FF00", meanwhile) }
+                server.overrides["client:$term:CB2"] = FakeTigerSync.Override().apply {
+                    ignore = FakeTigerSync.Stamped(false, meanwhile)
+                    names["en"] = FakeTigerSync.Stamped("Theirs", meanwhile)
+                }
+            }
+            // The past term's upload names its hand-added course, which the other device has just removed.
+            if (method == "POST" && path == "courses/upload" && "client:$PAST:CH4" !in server.tombstones) {
+                server.tombstones["client:$PAST:CH4"] = FakeTigerSync.Tombstone("remove", meanwhile)
+            }
+        }
+        offAndOn()
+
+        repeat(3) { pull() }
+
+        assertEquals("#00FF00", server.overrides["client:$term:CA1"]?.color?.value)
+        assertEquals(false, server.overrides["client:$term:CB2"]?.ignore?.value)
+        assertEquals("Theirs", server.overrides["client:$term:CB2"]?.names?.get("en")?.value)
+        assertTrue("the hide lost to the add", "client:$term:CD3" in server.rows && "client:$term:CD3" !in server.tombstones)
+        assertTrue("the hand-add lost to the removal", "client:$PAST:CH4" !in server.rows)
+        val here = w.dataCache.loadCourses(term).associateBy { it.courseNo }
+        assertEquals("#00FF00", here.getValue("CA1").customColorHex)
+        assertTrue("$term:CB2" !in w.dataCache.loadIgnoredCourses())
+        assertTrue("$term:CD3" !in w.dataCache.loadDeletedCourseNos())
+        // What no other device touched is restored all the same.
+        assertEquals("#123456", server.overrides["client:$PAST:CA1"]?.color?.value)
+        assertEquals("hide", server.tombstones["client:$PAST:CD3"]?.kind)
+    }
+
+    @Test
+    fun `clears made on another device while this phone was off arrive, over an old reset of every term too`() = runBlocking {
+        // Later than it, the past term's own reset still takes what it cleared.
+        server.fullReset = server.now() - 30L * 86_400 * 1_000_000
         offAndOn {
             val now = server.now()
             server.overrides.getValue("client:$term:CA1").color = FakeTigerSync.Stamped(null, now)
