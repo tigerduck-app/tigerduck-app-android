@@ -334,7 +334,7 @@ class HomeViewModel @Inject constructor(
                 val signIn = signInNow()
                 val fresh = dataCache.loadCourses()
                 if (fresh.isNotEmpty() && authService.authState.value && signIn.isCurrent) {
-                    TigerDuckTheme.buildCourseColorMap(fresh)
+                    TigerDuckTheme.redrawCourseColors(fresh)
                     updateCoursesAndAssignments(fresh, _allAssignments.value, signIn = signIn)
                 }
             }

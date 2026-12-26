@@ -665,6 +665,16 @@ class SyncWiringTest {
         assertCalls("ui/screen/classtable/ClassTableViewModel.kt", "wipeTerm", "map { it.overrideId(semester) }")
     }
 
+    /** Greptile on #1018: the list read again may be equal, and an equal list draws nothing anew. */
+    @Test
+    fun `Home and the class table draw the colors again when they are told the colors changed`() {
+        for (name in listOf("home/HomeViewModel.kt", "classtable/ClassTableViewModel.kt")) {
+            val told = source("ui/screen/$name").joinToString("\n").substringAfter("courseColorStore.changeEvent.collect {").substringBefore("viewModelScope.launch")
+            assertTrue("$name no longer draws the colors again", "TigerDuckTheme.redrawCourseColors(fresh)" in told)
+        }
+        assertCalls("data/CourseColorStore.kt", "saveMoodleIds", "TigerDuckTheme.redrawCourseColors(courses)")
+    }
+
     /** An automatic color is no edit: queued as one, it would win over a pick made before it (`AutomaticColors`). */
     @Test
     fun `both pulls run the automatic colors around the colors they apply`() {

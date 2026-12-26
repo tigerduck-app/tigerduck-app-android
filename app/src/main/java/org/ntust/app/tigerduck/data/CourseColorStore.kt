@@ -70,7 +70,7 @@ class CourseColorStore @Inject constructor(
         val book = MoodleColorBook.shared
         book.setIds(ids)
         if (!book.reconcile(courses)) return
-        TigerDuckTheme.buildCourseColorMap(courses)
+        TigerDuckTheme.redrawCourseColors(courses)
         widgetUpdater.requestUpdate()
     }
 
