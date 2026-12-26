@@ -1,5 +1,8 @@
-• Pen pals (Google Play): scan each other's QR code to keep your class tables, clubs and assignments up to date; choose what each one sees.
-• Export class table, in class table settings, shows your share code. On Google Play, Share class table shows your pen pal QR code instead.
-• Course changes load with your sign-in, and so do bulletins on Google Play.
-• Long-press Home to scan, or More to open Settings.
-• TigerSync stays on when all synced content is off (Google Play); plus fixes.
+• Pen pals (Google Play): scan QR codes to share live class tables, clubs and assignments. Your share code moved to Export class table.
+• Course evaluations in the app.
+• Fewer new-device emails from the school.
+• Home assignments show their state by color; Mark as done is gone.
+• Moodle: search materials, view text files, delete downloads.
+• Drag features onto the bottom bar.
+• Withdrawn courses are hidden unless you turn them on.
+• Course colors stay when sync goes off and on (Google Play).
