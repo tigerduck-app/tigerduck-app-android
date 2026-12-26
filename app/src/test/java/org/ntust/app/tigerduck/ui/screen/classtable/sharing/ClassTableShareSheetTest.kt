@@ -212,6 +212,22 @@ class ClassTableShareSheetTest {
         assertTrue(copy.right <= done.left)
     }
 
+    /** As iOS's inline title: in the middle of the sheet, whatever the buttons at either side take. */
+    @Test
+    @Config(qualifiers = "zh-rTW-w411dp-h900dp")
+    fun `the title of Share and of Export stands in the middle of the sheet`() {
+        var exported by mutableStateOf(false)
+        composeRule.setContent {
+            ClassTableShareSheet(ClassTableShare(share.studentId, share.terms, exported), labelFor = { it }, onDismiss = {}, onScan = {})
+        }
+        for (title in listOf(R.string.class_table_share, R.string.class_table_export)) {
+            exported = title == R.string.class_table_export
+            composeRule.waitForIdle()
+            val at = composeRule.onNodeWithText(app.getString(title)).getUnclippedBoundsInRoot()
+            assertEquals(411f / 2, (at.left + at.right).value / 2, 1f)
+        }
+    }
+
     @Test
     fun `the sheet Export opens is titled Export class table, as iOS's export page is`() {
         composeRule.setContent { ClassTableShareSheet(ClassTableShare(share.studentId, share.terms, exported = true), labelFor = { it }, onDismiss = {}, onScan = {}) }

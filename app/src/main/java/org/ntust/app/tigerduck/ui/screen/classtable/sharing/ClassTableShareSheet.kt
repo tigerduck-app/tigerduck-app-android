@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -60,6 +59,7 @@ import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare.Selection
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareQrCode
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.CenteredTitleRow
 import org.ntust.app.tigerduck.ui.component.CopyLinkButton
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
@@ -121,32 +121,30 @@ internal fun ClassTableShareSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onClick@{
-                        // Once: a second request would cancel the first's close, whose clean-up
-                        // would then clear the flag for both.
-                        if (scanOnceClosed) return@onClick
-                        scanOnceClosed = true
-                        scope.launch {
-                            try {
-                                sheetState.hide()
-                            } finally {
-                                // Caught on its way down and pulled back up: a later Done only closes it.
-                                if (!sheetState.isClosed) scanOnceClosed = false
+            CenteredTitleRow(
+                title = stringResource(if (share.exported) R.string.class_table_export else R.string.class_table_share),
+                start = {
+                    IconButton(
+                        onClick = onClick@{
+                            // Once: a second request would cancel the first's close, whose clean-up
+                            // would then clear the flag for both.
+                            if (scanOnceClosed) return@onClick
+                            scanOnceClosed = true
+                            scope.launch {
+                                try {
+                                    sheetState.hide()
+                                } finally {
+                                    // Caught on its way down and pulled back up: a later Done only closes it.
+                                    if (!sheetState.isClosed) scanOnceClosed = false
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier.size(HEADER_BUTTON_SIZE),
-                ) {
-                    Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.action_scan))
-                }
-                Text(
-                    text = stringResource(if (share.exported) R.string.class_table_export else R.string.class_table_share),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+                        },
+                        modifier = Modifier.size(HEADER_BUTTON_SIZE),
+                    ) {
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.action_scan))
+                    }
+                },
+            ) {
                 CopyLinkButton(link = code?.let(ClassTableShare::link))
                 TextButton(onClick = close) { Text(stringResource(R.string.action_done)) }
             }

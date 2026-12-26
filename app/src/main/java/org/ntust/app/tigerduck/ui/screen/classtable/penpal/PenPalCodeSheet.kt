@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -55,6 +54,7 @@ import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.CenteredTitleRow
 import org.ntust.app.tigerduck.ui.component.CopyLinkButton
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
@@ -203,16 +203,14 @@ private fun KeepsGestureClose(sheetState: DetentSheetState, leaving: () -> Leavi
 /** The scanner at the start, the title, then Copy link beside Done at the end, as the share sheet's. */
 @Composable
 private fun CodeHeader(link: String?, onScan: () -> Unit, onDone: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onScan, modifier = Modifier.size(HEADER_BUTTON_SIZE)) {
-            Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.action_scan))
-        }
-        Text(
-            text = stringResource(R.string.class_table_share),
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
+    CenteredTitleRow(
+        title = stringResource(R.string.class_table_share),
+        start = {
+            IconButton(onClick = onScan, modifier = Modifier.size(HEADER_BUTTON_SIZE)) {
+                Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.action_scan))
+            }
+        },
+    ) {
         // The code is a secret for its 10 minutes.
         CopyLinkButton(link = link, secret = true)
         TextButton(onClick = onDone) { Text(stringResource(R.string.action_done)) }

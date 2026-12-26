@@ -111,6 +111,17 @@ class PenPalCodeSheetTest {
         assertEquals(listOf("dismiss", "scan"), calls)
     }
 
+    /** As iOS's inline title: in the middle of the sheet, whatever the buttons at either side take. */
+    @Test
+    @Config(qualifiers = "zh-rTW-w411dp-h900dp")
+    fun `the title stands in the middle of the sheet`() {
+        composeRule.setContent {
+            PenPalCodeSheet(demoModel(), AppIcon.DEFAULT, onAnswer = { false }, onDismiss = {}, onScan = {}, onOpenSyncSettings = {}, clock = { NOW })
+        }
+        val title = composeRule.onNodeWithText(string(R.string.class_table_share)).getUnclippedBoundsInRoot()
+        assertEquals(411f / 2, (title.left + title.right).value / 2, 1f)
+    }
+
     @Test
     fun `a close under way when the activity is made again still finishes, then opens the scanner`() {
         val calls = mutableListOf<String>()
