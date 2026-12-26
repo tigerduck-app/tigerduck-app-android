@@ -32,6 +32,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.reconcile.ColorFill
 import org.ntust.app.tigerduck.sync.reconcile.LocalChoices
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
 import org.ntust.app.tigerduck.ui.screen.home.HomeSyncState
@@ -331,6 +332,25 @@ class AutomaticColorsSyncTest {
         assertEquals("#AF8C4C", shown().getValue("CA1"))
         assertEquals("#AF8C4C", serverColors().getValue("CA1"))
         assertEquals(emptyMap<String, String>(), book.late())
+    }
+
+    /** The move hid the very color another device then chose: the stored list stays as it is, and the screens hear of it all the same. */
+    @Test
+    fun `a fill's answer that uncovers the color stored already is told to the screens`() = runBlocking {
+        book.load(saved = null, legacyIdents = emptySet())
+        show(term, course(term, "CA1"))
+        repeat(2) { pull() }
+        val stored = serverColors().getValue("CA1")
+        book.setIds(mapOf("${term}CA1" to 4127))
+        book.reconcile(w.dataCache.loadCourses(term))
+        assertEquals("#AF8C4C", shown().getValue("CA1"))
+        setOnServer(term, "CA1", stored, server.now())
+        var told = 0
+
+        testAutomaticColors(w, rig.home.overrides, rig.pushApi, appScope) { told++ }.send(listOf(ColorFill(term, "CA1", "#AF8C4C", 2_000L)), signIn)
+
+        assertEquals(stored, shown().getValue("CA1"))
+        assertEquals(1, told)
     }
 
     /** Greptile on #1016: the answer's color for one course is the very one the student just gave another. */
