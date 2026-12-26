@@ -58,14 +58,6 @@ class NotificationAskAfterPrivacyPageTest {
         assertAsked(1)
     }
 
-    /** Back is Later (PrivacyPageAgainTest). */
-    @Test
-    fun `Later asks too`() {
-        show()
-        composeRule.runOnIdle { page.postpone() }
-        assertAsked(1)
-    }
-
     @Test
     fun `What's New, which opens as the page closes, comes first`() {
         whatsNew = true
@@ -105,7 +97,7 @@ class NotificationAskAfterPrivacyPageTest {
         whatsNew = true
         show()
         composeRule.runOnIdle {
-            page.postpone()
+            page.agree()
             page.notificationAskDone()
         }
         whatsNew = false

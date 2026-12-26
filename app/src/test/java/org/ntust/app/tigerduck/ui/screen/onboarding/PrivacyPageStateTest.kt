@@ -40,12 +40,10 @@ class PrivacyPageStateTest {
     }
 
     @Test
-    fun `Later closes it until the next start and keeps nothing`() {
+    fun `it is asked at each start until it is agreed to`() {
         onboardedBefore()
-        val page = start()
-        page.postpone()
+        assertTrue(start().isDue)
 
-        assertFalse(page.isDue)
         assertEquals(0, prefs.privacyPageVersion)
         assertTrue(start().isDue)
     }
@@ -86,12 +84,10 @@ class PrivacyPageStateTest {
 
     /** What waits for the wizard, crash reports first (CrashReports), goes on as it did while this page waits. */
     @Test
-    fun `the page due or put off leaves the wizard finished`() {
+    fun `the page due leaves the wizard finished`() {
         onboardedBefore()
         val page = start()
         assertTrue(page.isDue && prefs.finishedCurrentOnboarding)
-        page.postpone()
-        assertTrue(prefs.finishedCurrentOnboarding)
     }
 
     /** AppState and the Activity take the app's whole graph, so their use of it is read from the source. */

@@ -23,7 +23,6 @@ class PrivacyPageState internal constructor(
     private val mayShow: () -> Boolean,
 ) {
     private var agreedTo by mutableIntStateOf(prefs.privacyPageVersion)
-    private var postponed by mutableStateOf(false)
 
     /**
      * Whether this run still owes the launch's notification prompt, which waited for this page to
@@ -37,7 +36,7 @@ class PrivacyPageState internal constructor(
         owesNotificationAsk = false
     }
 
-    val isDue: Boolean get() = agreedTo < current && !postponed && mayShow()
+    val isDue: Boolean get() = agreedTo < current && mayShow()
 
     /** The student agreed, here or on the wizard's page. A newer version agreed to before a downgrade stays. */
     fun agree() {
@@ -47,16 +46,9 @@ class PrivacyPageState internal constructor(
         prefs.privacyPageVersion = current
     }
 
-    /** Later: closed for this process, and nothing stored, so the next start asks again. */
-    fun postpone() {
-        if (isDue) owesNotificationAsk = true
-        postponed = true
-    }
-
     /** Reads the stored version again, after a full reset. */
     fun reload() {
         agreedTo = prefs.privacyPageVersion
-        postponed = false
         owesNotificationAsk = false
     }
 }
