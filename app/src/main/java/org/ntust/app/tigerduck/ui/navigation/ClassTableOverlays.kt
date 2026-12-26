@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +32,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
 import org.ntust.app.tigerduck.ui.screen.settings.ClassTableExportRow
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 
 /**
  * The class table's sheets that are no page's, held at the activity so a link can close them
@@ -151,7 +153,8 @@ internal fun rememberClassTableSheets(classTable: ClassTableViewModel, codes: Pe
  * them, the share its QR button hands over to ([ClassTableSheets.scannerShare]), the pairing code
  * ([sheets]), and the dialogs of a pairing code the import read, which stand over the class table
  * once the scanner has closed. [onImported] hears a person saved or a pairing code read, and
- * opens the class table; [onOpenSyncSettings] opens TigerSync's page.
+ * opens the class table. Go to settings opens TigerSync's page with [navController], and on the way
+ * back from it the pairing code shows again, but not a request's dialog, as on iOS.
  */
 @Composable
 internal fun ClassTableOverlays(
@@ -159,7 +162,7 @@ internal fun ClassTableOverlays(
     classTable: ClassTableViewModel,
     imports: ClassTableImportViewModel,
     signedIn: Boolean,
-    onOpenSyncSettings: () -> Unit,
+    navController: NavController,
     onImported: () -> Unit,
 ) {
     // What a build that cannot pair shares from the scanner, read again as the class table's courses load.
@@ -188,8 +191,11 @@ internal fun ClassTableOverlays(
     val request by imports.pairing.collectAsStateWithLifecycle()
     // A dialog of a pairing code read, as a link opens one, stands in the code's place too.
     val requestShown = request?.let { it.step.collectAsStateWithLifecycle().value != null } == true
-    PairingCode(sheets.codes, importOpen = importSession != null || requestShown, onScan = imports::start, onOpenSyncSettings)
-    request?.let { PairingRequest(it, imports, onOpenSyncSettings) }
+    PairingCode(sheets.codes, importOpen = importSession != null || requestShown, onScan = imports::start) {
+        sheets.codes.tripStarted(navController.startSyncSettingsTrip())
+    }
+    EndsSyncSettingsTrip(navController, sheets.codes)
+    request?.let { PairingRequest(it, imports) { navController.openSettings(SettingsLink.CLOUD_SYNC) } }
 }
 
 /** The dialogs of [request], the pairing code the import read last ([ClassTableImportViewModel.pairing]). */
@@ -215,6 +221,8 @@ private fun PairingCode(codes: PenPalCodeViewModel, importOpen: Boolean, onScan:
     val icon by codes.icon.collectAsStateWithLifecycle()
     val closes = model != null && importOpen
     LaunchedEffect(closes) { if (closes) codes.dismiss() }
+    // Nor does one opened from TigerSync's page let the code come back after it.
+    LaunchedEffect(importOpen) { if (importOpen) codes.tripStarted(null) }
     val shown = model?.takeUnless { closes } ?: return
     key(shown) {
         PenPalCodeSheet(

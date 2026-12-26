@@ -89,7 +89,7 @@ private enum class Leaving { DONE, SCAN, SETTINGS }
  * code, which only the sheet's dismissal ([onDismiss]) takes back.
  *
  * The prompts stand over it. [onAnswer] says whether an answer closes the sheet; Go to settings
- * opens TigerSync's page ([onOpenSyncSettings]) once it has.
+ * opens TigerSync's page ([onOpenSyncSettings]) once it has, whose way back opens the sheet again.
  */
 @Composable
 internal fun PenPalCodeSheet(
