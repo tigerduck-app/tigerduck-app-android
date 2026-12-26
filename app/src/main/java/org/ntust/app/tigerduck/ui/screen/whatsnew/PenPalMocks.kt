@@ -179,11 +179,10 @@ internal fun MockPairingCodeSheet(owner: String, qr: Dp, modifier: Modifier = Mo
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.QrCodeScanner, contentDescription = null, tint = colors.primary, modifier = Modifier.size(12.dp))
-            Spacer(Modifier.width(4.dp))
-            MockText(stringResource(R.string.class_table_share), Modifier.weight(1f), size = titleSize, weight = FontWeight.Bold)
-            MockText(stringResource(R.string.action_done), Modifier.tapTarget("code done"), size = 8.sp, color = colors.primary)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            MockText(stringResource(R.string.class_table_share), size = titleSize, weight = FontWeight.Bold)
+            Icon(Icons.Filled.QrCodeScanner, null, Modifier.align(Alignment.CenterStart).size(12.dp), tint = colors.primary)
+            MockText(stringResource(R.string.action_done), Modifier.align(Alignment.CenterEnd).tapTarget("code done"), size = 8.sp, color = colors.primary)
         }
         Spacer(Modifier.height(2.dp))
         MockPairingQr(qr)
