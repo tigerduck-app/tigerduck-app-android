@@ -225,6 +225,17 @@ class TabLongPressTest {
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
     }
 
+    @Test
+    fun `a link that opens another page puts the menu away`() {
+        longPress(AppFeature.HOME)
+        composeRule.onNodeWithText(text(R.string.action_scan)).assertExists()
+
+        step { navigate(Screen.LanguagePicker.route) }
+
+        composeRule.onNodeWithText(text(R.string.action_scan)).assertDoesNotExist()
+        assertEquals(0, scans)
+    }
+
     /** A page that asks before it is left, as a mail being written does, over Home; its answer held. */
     private fun askingPage(): MutableList<() -> Unit> {
         step { navigate(Screen.LanguagePicker.route) }

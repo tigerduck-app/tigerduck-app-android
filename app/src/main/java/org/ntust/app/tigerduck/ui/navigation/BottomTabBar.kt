@@ -140,7 +140,8 @@ private fun RowScope.Tab(
     val context = LocalContext.current
     val route = feature.toRoute()
     val quick = quickAction(route, actions)
-    var quickOpen by remember { mutableStateOf(false) }
+    // Put away as the page changes under it, by a link or a widget.
+    var quickOpen by remember(currentRoute) { mutableStateOf(false) }
     NavigationBarItem(
         icon = {
             Box {
