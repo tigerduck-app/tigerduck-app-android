@@ -556,7 +556,7 @@ class SyncWiringTest {
             assertFalse("the apply reads or saves the names outside the update", call in names)
         }
         // What waits is read where the names are merged, not before the pass.
-        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "pendingCourseOverrides::heldFields")
+        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "{ pendingCourseOverrides.heldFields() + leaves }")
 
         assertCalls("notification/BackgroundCourseOverrides.kt", "apply", "dataCache.updateCoursesIfChanged(semester, signIn) { cached ->")
         for ((rel, name) in listOf(
@@ -634,9 +634,9 @@ class SyncWiringTest {
         // Both modes: sent before the fetch, held in a step after it (SynchronizerOrderTest), by
         // what waits as each merge runs.
         for (name in listOf("applyStamped", "reconcileCachedTerm")) {
-            assertCalls("sync/reconcile/OverridesReconciler.kt", name, "stamped(result, holds, term)")
+            assertCalls("sync/reconcile/OverridesReconciler.kt", name, "result, holds, term, leaves)")
         }
-        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "pendingCourseOverrides::heldFields")
+        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "{ pendingCourseOverrides.heldFields() + leaves }")
     }
 
     /** tigerduck-app-android#380: sent directly, a reset's or a sync's colour races the outbox, and an older queued one lands over it. */
@@ -656,6 +656,16 @@ class SyncWiringTest {
             .map { it.name }
             .toSortedSet()
         assertEquals(setOf("KeepLocalCourses.kt", "PendingCourseOverrides.kt"), callers)
+    }
+
+    /** An automatic color is no edit: queued as one, it would win over a pick made before it (`AutomaticColors`). */
+    @Test
+    fun `both pulls run the automatic colors around the colors they apply`() {
+        assertCalls("sync/reconcile/OverridesReconciler.kt", "reconcile", "automaticColors.beforeColors(", "applyStamped(", "automaticColors.afterColors(pass)")
+        assertCalls(
+            "sync/reconcile/OverridesReconciler.kt", "reconcileCachedTerm",
+            "automaticColors.beforeColors(", "BackgroundCourseOverrides.apply(", "automaticColors.afterColors(pass)",
+        )
     }
 
     /** tigerduck-app-android#380: queued one by one as each is sent, a reset's older colour replaced a pick made meanwhile. */
