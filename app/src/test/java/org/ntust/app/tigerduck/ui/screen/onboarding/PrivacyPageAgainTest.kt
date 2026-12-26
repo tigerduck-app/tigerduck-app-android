@@ -27,7 +27,7 @@ import org.ntust.app.tigerduck.util.JvmContext
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The privacy page shown again (#877): agreed to with both boxes, or put off. */
+/** The privacy page shown again (#877): agreed to with both boxes, and with no way past it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "en")
 class PrivacyPageAgainTest {
@@ -64,19 +64,19 @@ class PrivacyPageAgainTest {
     }
 
     @Test
-    fun `Later puts it off`() {
+    fun `nothing on the page puts it off`() {
         show()
-        composeRule.onNodeWithText("Later").performScrollTo().performClick()
-        composeRule.runOnIdle { assertPutOff() }
+        composeRule.onAllNodesWithText("Later").assertCountEquals(0)
     }
 
     @Test
-    fun `back puts it off too, and leaves the app open`() {
+    fun `back leaves the app, and the page is still to be agreed to`() {
         show()
+        composeRule.runOnIdle { assertFalse(composeRule.activity.onBackPressedDispatcher.hasEnabledCallbacks()) }
         composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.runOnIdle {
-            assertPutOff()
-            assertFalse(composeRule.activity.isFinishing)
+            assertTrue(state.isDue)
+            assertEquals("nothing kept", 0, prefs.privacyPageVersion)
         }
     }
 
@@ -97,13 +97,10 @@ class PrivacyPageAgainTest {
         composeRule.onAllNodesWithText("Update required").assertCountEquals(0)
         composeRule.onAllNodesWithText("What's New").assertCountEquals(0)
 
-        composeRule.onNodeWithText("Later").performScrollTo().performClick()
+        val boxes = composeRule.onAllNodes(isToggleable())
+        boxes[0].performScrollTo().performClick()
+        boxes[1].performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue").performScrollTo().performClick()
         composeRule.onAllNodesWithText("What's New").assertCountEquals(1)
-    }
-
-    private fun assertPutOff() {
-        assertFalse("closed", state.isDue)
-        assertEquals("nothing kept", 0, prefs.privacyPageVersion)
-        assertTrue("asked at the next start", PrivacyPageState(prefs, current = 1) { true }.isDue)
     }
 }

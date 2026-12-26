@@ -67,7 +67,6 @@ class PrivacyPageNoteTest {
         assertWhole(note)
 
         for (box in 0..1) composeRule.onAllNodes(isToggleable())[box].performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithText(string(R.string.update_action_later)).performScrollTo().assertIsDisplayed()
         assertWhole(string(R.string.action_continue))
         composeRule.onNodeWithText(string(R.string.action_continue)).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(PrivacyPageBuild.VERSION, prefs.privacyPageVersion) }
