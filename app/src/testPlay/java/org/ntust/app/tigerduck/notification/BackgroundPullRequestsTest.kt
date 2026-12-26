@@ -302,12 +302,12 @@ class BackgroundPullRequestsTest {
 
     /**
      * The color fill check parked to phase 3 (iOS, Telegram 1488): a color the background's pass
-     * sends, refused as ahead of the backend's clock, goes again only past the gate the first
-     * request passed, read again: the class table switched off while it was out, it is kept, unsent.
-     * Colors no longer ride the course upload on `/v4`, so this PATCH is the one way a fill goes.
+     * sends, refused, is not sent again, and it is no edit, so nothing of it is kept: the next pull
+     * works it out anew, past the gate as it is then. Colors no longer ride the course upload on
+     * `/v4`, so this PATCH is the one way a fill goes.
      */
     @Test
-    fun `a color the background moved, refused with a 409 once its switch went off, is kept and not sent again`() {
+    fun `a color the background moved, refused with a 409 once its switch went off, is neither kept nor sent again`() {
         val first = Course(courseNo = COURSE, courseName = "Kept", moodleIdNumber = moodleId())
         val second = Course(courseNo = OTHER, courseName = "Other", moodleIdNumber = "$term$OTHER")
         runBlocking { w.dataCache.saveCourses(listOf(first, second), term, signIn) }
@@ -338,14 +338,14 @@ class BackgroundPullRequestsTest {
             listOf("GET /sync/full | Bearer access-1 | null | ", MOVED_COLOR.replace("{key}", "client:$term:$COURSE")) + SETTINGS_PULL,
             sentSince(from),
         )
-        assertEquals("kept while its switch is off", 1, runBlocking { rig.overrides.heldFields() }.size)
+        assertEquals("no edit waits", 0, runBlocking { rig.overrides.heldFields() }.size)
     }
 
     private companion object {
         const val OTHER = "CS1002"
 
-        /** The color the course that moved takes, as the class table's pick gives it one. */
-        const val MOVED_COLOR = """PATCH /sync/courses/{key}/override | Bearer access-1 | null | {"color_hex":"#DDA0DD","age_ms":<age>}"""
+        /** The color the course that moved takes, as the class table's pick gives it one, stamped just after the backend's, which has no stamp. */
+        const val MOVED_COLOR = """PATCH /sync/courses/{key}/override | Bearer access-1 | null | {"color_hex":"#DDA0DD","hlc":1000}"""
 
         const val STUDENT = "B00015999"
 

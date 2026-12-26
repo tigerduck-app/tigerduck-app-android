@@ -339,7 +339,10 @@ internal fun parseCourseOverrides(json: JSONObject, courseMoodleIdToNo: Map<Stri
     val overrides = mutableListOf<CourseOverrideResult>()
     for (i in 0 until rows.length()) {
         val co = rows.optJSONObject(i) ?: continue
-        val moodleId = nullableString(co, "moodle_id") ?: continue
+        val semester = nullableString(co, "semester")
+        // A course with no Moodle id, as one added by hand, is its term and number, as on the iPhone.
+        val moodleId = nullableString(co, "moodle_id")
+            ?: nullableString(co, "course_no")?.let { no -> semester?.let { it + no } } ?: continue
         val namesObj = co.optJSONObject("custom_names")
         val names = mutableMapOf<String, String>()
         // Kept when empty: "" is a name the user cleared (tigerduck-backend#122),
@@ -358,7 +361,7 @@ internal fun parseCourseOverrides(json: JSONObject, courseMoodleIdToNo: Map<Stri
                 courseNo = resolvedNo,
                 colorHex = colorHex,
                 customNames = names,
-                semester = nullableString(co, "semester"),
+                semester = semester,
                 ignoreAssignments = if (co.isNull("ignore_assignments")) {
                     null
                 } else {

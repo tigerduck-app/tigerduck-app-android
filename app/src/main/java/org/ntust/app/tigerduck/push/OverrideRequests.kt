@@ -104,6 +104,21 @@ internal class OverrideRequests(
     }
 
     /**
+     * PATCH the automatic color of the course [target]. It is no edit made at a time, so it goes with
+     * the clock value its snapshot named ([hlc]), the same on every device, rather than an age, and
+     * ends no write span that a later edit would age from. Not sent when [patchCourse]'s color would not be.
+     */
+    suspend fun fillColor(target: CourseRef, colorHex: String, hlc: Long, signIn: SignIn, allowed: () -> Boolean): WriteAnswer =
+        withContext(Dispatchers.IO) {
+            if (!policies.current.syncsOverride(color = true, name = false)) return@withContext WriteAnswer.NOT_SENT
+            val course = target.named("a course color fill")
+            val service = api.at(baseUrl())
+            val header = authHeader(signIn)
+            if (!policies.current.syncsOverride(color = true, name = false) || !allowed() || !signIn.isCurrent) return@withContext WriteAnswer.NOT_SENT
+            service.courseOverride(header, course, mapOf("color_hex" to colorHex, HLC to hlc)).execute().use { answerOf(it, "fillCourseColor") }
+        }
+
+    /**
      * PATCH whether every assignment of the course [target] is ignored,
      * through the same override as its color and name. [moodleCourseId] is
      * the course's numeric Moodle id, which the backend's reminder scan

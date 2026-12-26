@@ -16,6 +16,8 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -256,6 +258,21 @@ class SyncBackOnTest {
 
         assertPhoneHasThem()
         assertServerHasThem()
+    }
+
+    /** The backend holds the automatic colors too, of the past term as well: this phone shows the same, and asks nothing about them. */
+    @Test
+    fun `automatic colors on the backend are no difference to ask about`() = runBlocking {
+        rig.home.synchronizer.sync(SyncMode.BACKGROUND, signIn, null)
+        assertNotNull(server.overrides["client:$PAST:CB2"]?.color)
+        assertNotNull(server.overrides["client:$term:CB2"]?.color)
+
+        // Another device picked one in the past term, whose colors no pull takes here.
+        offAndOn(categories = listOf(SyncCategory.COURSE_COLORS)) {
+            server.overrides.getValue("client:$PAST:CB2").color = FakeTigerSync.Stamped("#00FF00", server.now())
+        }
+
+        assertEquals(emptyList<String>(), asked)
     }
 
     /** Another device back on first, whose upload has the courses and none of the choices this phone alone has. */
@@ -561,11 +578,11 @@ class SyncBackOnTest {
     }
 
     private suspend fun assertCleared() {
-        assertEquals("the color", null, w.dataCache.loadCourses(term).single { it.courseNo == "CA1" }.customColorHex)
+        assertNotEquals("the color", "#123456", w.dataCache.loadCourses(term).single { it.courseNo == "CA1" }.customColorHex)
         assertEquals("the names", emptyMap<String, Map<String, String>>(), w.dataCache.loadCourseCustomNames())
         assertEquals("the ignored courses", emptySet<String>(), w.dataCache.loadIgnoredCourses())
         assertEquals("the hides", emptySet<String>(), w.dataCache.loadDeletedCourseNos())
-        assertTrue("and none is on the backend again", server.overrides.values.all { it.color?.value == null && it.names.isEmpty() && it.ignore?.value != true })
+        assertTrue("and none is on the backend again", server.overrides.values.all { it.color?.value != "#123456" && it.names.isEmpty() && it.ignore?.value != true })
         assertTrue(server.tombstones.isEmpty())
     }
 
@@ -625,7 +642,7 @@ class SyncBackOnTest {
 
         assertEquals(null, w.dataCache.loadCourses(term).single { it.courseNo == "CA1" }.customColorHex)
         assertEquals("the reset takes the past term's ignore", setOf("$term:CB2"), w.dataCache.loadIgnoredCourses())
-        assertTrue("$PAST has its reset, not the old color", server.overrides["client:$PAST:CA1"]?.color?.value == null)
+        assertTrue("$PAST has its reset, not the old color", server.overrides["client:$PAST:CA1"]?.color?.value != "#123456")
     }
 
     @Test
@@ -667,7 +684,7 @@ class SyncBackOnTest {
         assertEquals(setOf("$PAST:CB2"), w.dataCache.loadIgnoredCourses())
         assertTrue("$PAST:CD3" in w.dataCache.loadDeletedCourseNos())
         assertEquals("#123456", w.dataCache.loadCourses(PAST).single { it.courseNo == "CA1" }.customColorHex)
-        assertEquals(null, w.dataCache.loadCourses(term).single { it.courseNo == "CA1" }.customColorHex)
+        assertNotEquals("#123456", w.dataCache.loadCourses(term).single { it.courseNo == "CA1" }.customColorHex)
         assertEquals("no mark is stored, so none is cleared", setOf("7"), w.dataCache.loadIgnoredAssignments())
     }
 

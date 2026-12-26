@@ -432,15 +432,14 @@ class CourseSyncReconcilerTest {
     @Test
     fun `a colour override matches by courseNo and reports the change`() {
         val updated = colors(listOf(local("A")), listOf(CourseOverrideResult("m1", "A", "#FF0000", semester = "1141")))
-        assertEquals("#FF0000", updated!!.courses.single().customColorHex)
-        assertEquals(emptyMap<String, String>(), updated.moved)
+        assertEquals("#FF0000", updated!!.single().customColorHex)
     }
 
     @Test
     fun `a colour override falls back to matching on Moodle id`() {
         val course = Course(courseNo = "A", courseName = "A", moodleIdNumber = "m9")
         val updated = colors(listOf(course), listOf(CourseOverrideResult("m9", courseNo = null, colorHex = "#00FF00")))
-        assertEquals("#00FF00", updated!!.courses.single().customColorHex)
+        assertEquals("#00FF00", updated!!.single().customColorHex)
     }
 
     /**
@@ -457,7 +456,7 @@ class CourseSyncReconcilerTest {
                 CourseOverrideResult("m1141", "A", "#00FF00", semester = "1141"),
             ),
         )
-        assertEquals("#00FF00", updated!!.courses.single().customColorHex)
+        assertEquals("#00FF00", updated!!.single().customColorHex)
     }
 
     @Test
@@ -482,10 +481,9 @@ class CourseSyncReconcilerTest {
         // Picked red for B on another device, while this phone's red for A waits to go up.
         val rows = listOf(colorRow("A", "#0000FF", 1L), colorRow("B", "#FF0000", 2L))
         val outcome = colors(listOf(a, b), rows, kept = setOf(colorField("A")))!!
-        assertEquals("#FF0000", outcome.courses.single { it.courseNo == "A" }.customColorHex)
-        val movedTo = outcome.courses.single { it.courseNo == "B" }.customColorHex
+        assertEquals("#FF0000", outcome.single { it.courseNo == "A" }.customColorHex)
+        val movedTo = outcome.single { it.courseNo == "B" }.customColorHex
         assertTrue("B left red: $movedTo", movedTo != null && movedTo.uppercase() != "#FF0000")
-        assertEquals(mapOf("B" to movedTo), outcome.moved)
     }
 
     @Test
@@ -494,10 +492,9 @@ class CourseSyncReconcilerTest {
         val b = Course(courseNo = "B", courseName = "B", moodleIdNumber = "1141B", customColorHex = "#00FF00")
         // The server never had a colour for A; B's red there would move A off the red it has waiting.
         val outcome = colors(listOf(a, b), listOf(colorRow("B", "#FF0000", null)), kept = setOf(colorField("A")))!!
-        assertEquals("#FF0000", outcome.courses.single { it.courseNo == "A" }.customColorHex)
-        val movedTo = outcome.courses.single { it.courseNo == "B" }.customColorHex
+        assertEquals("#FF0000", outcome.single { it.courseNo == "A" }.customColorHex)
+        val movedTo = outcome.single { it.courseNo == "B" }.customColorHex
         assertTrue("B left red: $movedTo", movedTo != null && movedTo.uppercase() != "#FF0000")
-        assertEquals(mapOf("B" to movedTo), outcome.moved)
     }
 
     // 1141's course [no]'s row, its color [hex] set by an edit stamped [hlc].
@@ -513,11 +510,10 @@ class CourseSyncReconcilerTest {
             rows = listOf(colorRow("B", "#FF6B6B", 2L), colorRow("A", "#FF6B6B", 1L)),
         )!!
 
-        val byNo = outcome.courses.associateBy { it.courseNo }
+        val byNo = outcome.associateBy { it.courseNo }
         assertEquals("#FF6B6B", byNo.getValue("B").customColorHex)
         val moved = byNo.getValue("A").customColorHex
         assertTrue("A moved to a colour of its own", moved != null && moved != "#FF6B6B")
-        assertEquals("the server is told where A went", mapOf("A" to moved), outcome.moved)
         assertNull(byNo.getValue("C").customColorHex)
     }
 
@@ -533,11 +529,10 @@ class CourseSyncReconcilerTest {
             ),
         )!!
 
-        val byNo = outcome.courses.associateBy { it.courseNo }
+        val byNo = outcome.associateBy { it.courseNo }
         assertEquals("#FF6B6B", byNo.getValue("A").customColorHex)
         assertEquals("#4ECDC4", byNo.getValue("D").customColorHex)
-        assertEquals(setOf("B", "C"), outcome.moved.keys)
-        for ((no, hex) in outcome.moved) assertEquals(hex, byNo.getValue(no).customColorHex)
+        assertEquals("each on a color of its own", 4, outcome.mapNotNull { it.customColorHex }.toSet().size)
     }
 
     @Test
@@ -549,8 +544,8 @@ class CourseSyncReconcilerTest {
         val backward = colors(courses, rows.reversed())!!
 
         assertEquals(forward, backward)
-        assertEquals(setOf("A", "B"), forward.moved.keys)
-        assertEquals(3, forward.courses.map { it.customColorHex }.toSet().size)
+        assertEquals("the latest pick keeps it", "#FF6B6B", forward.single { it.courseNo == "C" }.customColorHex)
+        assertEquals(3, forward.map { it.customColorHex }.toSet().size)
     }
 
     @Test
@@ -560,9 +555,9 @@ class CourseSyncReconcilerTest {
             rows = listOf(colorRow("A", "#FF6B6B", 1L)),
         )!!
 
-        val byNo = outcome.courses.associateBy { it.courseNo }
+        val byNo = outcome.associateBy { it.courseNo }
         assertEquals("#FF6B6B", byNo.getValue("A").customColorHex)
-        assertEquals(setOf("B"), outcome.moved.keys)
+        assertTrue(byNo.getValue("B").customColorHex != "#FF6B6B")
     }
 
     @Test

@@ -273,16 +273,6 @@ object CourseSyncReconciler {
         addAll(catalogue.filter(String::isNotBlank))
         removeAll(excluding)
     }.sorted()
-
-    /**
-     * [courses] with the server's colours applied, and the courses that had
-     * to move off a colour a later pick took ([moved], by course number, with
-     * the colour each moved to), for the caller to send to the server.
-     */
-    data class ColorOutcome(
-        val courses: List<Course>,
-        val moved: Map<String, String>,
-    )
 }
 
 /**

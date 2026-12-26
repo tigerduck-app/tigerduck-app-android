@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.RefreshTriggers
 import org.ntust.app.tigerduck.data.WithdrawnCourses
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.overrideId
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
@@ -1259,7 +1260,6 @@ class ClassTableViewModel @Inject constructor(
     fun deleteCourse(courseNo: String, tombstone: Boolean = true) {
         if (isShowingSomeoneElse) return
         val deletedCourse = _courses.value.firstOrNull { it.courseNo == courseNo }
-        val moodleId = deletedCourse?.moodleIdNumber
         val updated = _courses.value.filter { it.courseNo != courseNo }
         val semester = _currentSemester.value
         val listEdit = showEdit(updated, semester)
@@ -1298,7 +1298,7 @@ class ClassTableViewModel @Inject constructor(
             saveEdit(updated, semester, listEdit)
             // A colour or name of it still waiting to go up goes with it; see
             // PendingCourseOverrides.forget.
-            pendingCourseOverrides.forget(listOfNotNull(moodleId), signIn = signIn)
+            pendingCourseOverrides.forget(listOfNotNull(deletedCourse?.overrideId(semester)), signIn = signIn)
             widgetUpdater.requestUpdate()
             // Kept and sent again by every full sync until it lands, which keeps the course out of
             // the term meanwhile, and sent after an add of it already under way, which landing
@@ -1325,7 +1325,7 @@ class ClassTableViewModel @Inject constructor(
      */
     fun updateCourseColor(courseNo: String, newHex: String?) {
         if (isShowingSomeoneElse) return
-        val pick = CourseColorPick.assign(
+        val pick = CourseColorPick.choose(
             courses = _courses.value,
             courseNo = courseNo,
             hex = newHex,
@@ -1366,7 +1366,7 @@ class ClassTableViewModel @Inject constructor(
         locale: String? = null,
     ): CompletableDeferred<Unit> {
         val kept = CompletableDeferred<Unit>()
-        val moodleId = course.moodleIdNumber ?: return kept.apply { complete(Unit) }
+        val moodleId = if (colorHex != null) course.overrideId(semester) else course.moodleIdNumber ?: return kept.apply { complete(Unit) }
         appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 pendingCourseOverrides.send(
@@ -1526,7 +1526,7 @@ class ClassTableViewModel @Inject constructor(
         // Read before the wipe takes the term's cache: the colours and names
         // still waiting to go up for its courses go with it below.
         val signIn = signInNow()
-        val moodleIds = dataCache.loadCourses(semester).mapNotNull { it.moodleIdNumber }
+        val moodleIds = dataCache.loadCourses(semester).map { it.overrideId(semester) }
         // With no course add sent between the DELETE and the wipe, and the term's waiting school uploads let go with it; see TermResets.
         val held = termResets.run(semester) {
             termReset.run(semester, signIn) { pushApiClient.deleteAllCoursesAnswered(semester, signIn, resetAt = null) }

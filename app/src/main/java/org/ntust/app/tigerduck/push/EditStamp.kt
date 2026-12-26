@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** The field, or the query parameter, an edit's age goes in, where `hlc` went (backend 4.3.0). */
 internal const val AGE_MS = "age_ms"
 
-/** The field, or the query parameter, the oldest value's stamp 0 goes in ([EditStamp.Oldest]). */
+/** The field, or the query parameter, the oldest value's stamp 0 goes in ([EditStamp.Oldest]), or an automatic color's stamp. */
 internal const val HLC = "hlc"
 
 /** [this] stamp as a write's fields: `age_ms`, or the oldest's `hlc: 0`, exactly one of them. */
