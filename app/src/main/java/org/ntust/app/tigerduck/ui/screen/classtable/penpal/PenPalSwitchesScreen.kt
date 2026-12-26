@@ -163,7 +163,7 @@ private fun PenPalEndRow(enabled: Boolean, onClick: () -> Unit) {
 
 /** Asks before the pairing with [nickname] ends. */
 @Composable
-private fun PenPalEndDialog(nickname: String, onEnd: () -> Unit, onDismiss: () -> Unit) {
+internal fun PenPalEndDialog(nickname: String, onEnd: () -> Unit, onDismiss: () -> Unit) {
     TigerDuckDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.pen_pal_end_confirm).replaceIosArg(1, nickname),
