@@ -26,8 +26,8 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonDelete
 import javax.inject.Inject
 
 /**
- * The end of a pairing from the class table's ⋮ (iOS ShownPersonModel.endPenPalInAlert): one at a
- * time, on [scope], so leaving the page drops none. The list lets the pen pal go once the backend
+ * The end of a pairing from the class table's ⋮ (iOS ShownPersonModel.endPenPalInAlert), once for
+ * each pen pal, on [scope], so leaving the page drops none; [PenPalChanges] sends them in turn. The list lets the pen pal go once the backend
  * did, and the page shows the student's own class table again.
  */
 @HiltViewModel
@@ -47,16 +47,15 @@ class PenPalEndViewModel internal constructor(
         @ApplicationScope scope: CoroutineScope,
     ) : this(changes, { sessions.school.current }, network::isAvailable, scope)
 
-    private var ending = false
+    private val ending = mutableSetOf<String>()
     private val _failure = MutableStateFlow<Failure?>(null)
 
     /** An end that did not go through, told until dismissed. */
     val failure: StateFlow<Failure?> = _failure.asStateFlow()
 
-    /** Ends the pairing with the pen pal [id]; null, with nothing sent, while another end is out. */
+    /** Ends the pairing with the pen pal [id]; null, with nothing sent, while theirs is out already. */
     fun end(id: String): Job? {
-        if (ending) return null
-        ending = true
+        if (!ending.add(id)) return null
         val signIn = signIn()
         return scope.launch(Dispatchers.Main.immediate) {
             try {
@@ -66,7 +65,7 @@ class PenPalEndViewModel internal constructor(
             } catch (e: Exception) {
                 _failure.value = penPalFailure(e, Failure.END, hasNetwork)
             } finally {
-                ending = false
+                ending -= id
             }
         }
     }

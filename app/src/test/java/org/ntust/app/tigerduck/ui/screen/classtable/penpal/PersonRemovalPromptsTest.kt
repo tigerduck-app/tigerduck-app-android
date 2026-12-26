@@ -101,6 +101,7 @@ class PersonRemovalPromptsTest {
         assertHeld(MING)
         composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertExists()
         composeRule.onNodeWithText(string(R.string.action_got_it)).performClick()
+        composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertDoesNotExist()
 
         backend.answer("end $MING") { throw BackendException(BackendError(503, null), "pen pal request failed: HTTP 503") }
         asking = penPal(MING, nickname = "阿明")
@@ -127,15 +128,21 @@ class PersonRemovalPromptsTest {
     }
 
     @Test
-    fun `one end goes at a time`() {
+    fun `a pen pal's end goes once, and another's asked meanwhile goes after it`() {
         val answer = CompletableDeferred<Unit>()
         backend.answer("end $MING") { answer.await() }
+        backend.answer("end other") { }
         show()
+        runBlocking { list.update(signIn) { listOf(penPal(MING), penPal("other")) } }
         composeRule.runOnIdle {
             assertNotNull(viewModel.end(MING))
             assertNull(viewModel.end(MING))
-            answer.complete(Unit)
         }
+        asking = penPal("other", nickname = "小華")
+        composeRule.onNodeWithText(string(R.string.action_remove)).performClick()
+        assertHeld(MING, "other")
+
+        composeRule.runOnIdle { answer.complete(Unit) }
         assertHeld()
     }
 }
