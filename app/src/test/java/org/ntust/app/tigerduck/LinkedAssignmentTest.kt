@@ -72,4 +72,13 @@ class LinkedAssignmentTest {
         assertEquals(Screen.ClassTable.route, linkedStartRoute(linkIntent("tigerduck://classtable"), restored = false))
         assertEquals(Screen.AnnouncementDetail.route(42), linkedStartRoute(linkIntent("tigerduck://announcement/42"), restored = false))
     }
+
+    @Test
+    fun `a route not opened yet comes back with an Activity rebuilt from saved state`() {
+        val page = Screen.Assignment.route("900002")
+
+        assertEquals("as behind the privacy page", page, linkedStartRoute(linkIntent(), restored = true, waiting = page))
+        assertEquals(page, linkedStartRoute(Intent(Intent.ACTION_MAIN), restored = true, waiting = page))
+        assertEquals("a link opened since goes first", Screen.Assignment.route("7"), linkedStartRoute(linkIntent("tigerduck://assignment/7"), restored = false, waiting = page))
+    }
 }

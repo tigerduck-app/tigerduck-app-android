@@ -1,8 +1,10 @@
 // Whose class table the page shows: the user's own, or someone else's imported from a share
-// code, which is read-only and shows only the terms they shared.
+// code or a pen pal's, which is read-only and shows only the terms they shared.
 
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import org.ntust.app.tigerduck.clubs.ClubColors
+import org.ntust.app.tigerduck.clubs.SubscribedClub
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.shared.Course
@@ -17,8 +19,43 @@ data class ShownClassTable(
     val courses: List<Course>,
     /** Counts the switches between class tables, for the page to keep its rows in place on one. */
     val switches: Int,
+    /**
+     * Whether [semester] is the term clubs are drawn on: the calendar's current term, on the user's
+     * class table and on a pen pal's alike, not the newest the term picker offers, which course
+     * selection moves a term ahead weeks before it begins (iOS PenPalRecord.sharedClubs, 4.2.6).
+     */
+    val onClubTerm: Boolean = false,
+    /** The user's own courses of the term withdrawn from in the second round, drawn grey; none is in [courses], and none on someone else's. */
+    val withdrawn: List<Course> = emptyList(),
 ) {
+    /** Every course the page draws, for its rows, its columns and whether it has any; the rest reads [courses]. */
+    val drawnCourses: List<Course> = if (withdrawn.isEmpty()) courses else courses + withdrawn
+
+    /** Whether the page draws [courseNo] as withdrawn from. */
+    fun isWithdrawn(courseNo: String): Boolean = withdrawn.any { it.courseNo == courseNo }
+
     val isSomeoneElses: Boolean get() = person != null
+
+    /**
+     * A pen pal's own colors of [semester]'s courses, `0xRRGGBB` by course number, which their
+     * class table is drawn in ([LocalOwnerCourseColors]); null on anyone else's, drawn in the user's.
+     */
+    val ownerColors: Map<String, Int>? = person?.takeIf { it.penPal != null }?.ownerColors(semester)
+
+    /**
+     * The clubs a pen pal's class table draws on [onClubTerm]: those they share, highest priority
+     * first, in their colors, or the default color of a club they gave none.
+     */
+    val sharedClubs: List<SubscribedClub>
+        get() = if (!onClubTerm) emptyList() else person?.penPal?.clubs.orEmpty().map { club ->
+            SubscribedClub(club.id, club.color?.let(ClubColors::parse) ?: ClubColors.defaultColor(club.id))
+        }
+
+    /**
+     * Whether the screenshot export is offered: with a course to draw, as the exported picture
+     * leaves the clubs out (iOS ClassTableView.swift:143, canExportPicture).
+     */
+    val exportsPicture: Boolean get() = drawnCourses.isNotEmpty()
 
     /**
      * Whether the page says the term has no courses. Someone else's says so whenever it is empty.
@@ -26,25 +63,31 @@ data class ShownClassTable(
      * before, the list is one not read yet, and the state would flash ahead of the courses.
      */
     fun showsNoCourses(settled: Boolean, isLoading: Boolean): Boolean =
-        courses.isEmpty() && (person != null || (settled && !isLoading))
+        drawnCourses.isEmpty() && (person != null || (settled && !isLoading))
 }
 
 /** Whose class table the page shows and on which term, which a switch sets together. */
 internal data class DisplayedTable(val personId: String?, val semester: String?, val switches: Int)
 
-/** Someone else's class table on [displayed], or the user's own [courses] on [semester]. */
+/**
+ * Someone else's class table on [displayed], or the user's own [courses] on [semester]; [semesters]
+ * are the user's own terms, newest first, and [currentTerm] the calendar's, which clubs are drawn on.
+ * [withdrawn] are the user's own of [semester], which no one else's class table draws.
+ */
 internal fun shownTableOf(
     courses: List<Course>,
     semester: String,
     semesters: List<String>,
     tables: ImportedClassTables,
     displayed: DisplayedTable,
+    currentTerm: String,
+    withdrawn: List<Course> = emptyList(),
 ): ShownClassTable {
     val person = displayed.personId?.let { id -> tables.people.firstOrNull { it.id == id } }
-        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches)
+        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches, semester == currentTerm, withdrawn)
     // A new import of the person may have dropped the term on screen.
     val term = displayed.semester?.takeIf { it in person.semesters } ?: person.semester(keeping = semester)
-    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches)
+    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == currentTerm)
 }
 
 /**

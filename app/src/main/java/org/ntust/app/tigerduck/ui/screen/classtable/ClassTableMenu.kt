@@ -7,8 +7,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.DropdownMenuItem
@@ -24,17 +24,18 @@ import org.ntust.app.tigerduck.ui.component.PageSettingsItem
 
 /**
  * The ⋮ menu's items on the user's own class table, in the iPhone's order:
- * adding to it and subscribing to clubs, sharing it and taking in someone else's, exporting it as
+ * adding to it and subscribing to clubs (greyed out, [onSubscribeClubs] null, off the term clubs are
+ * drawn on, as iOS), sharing it ([onShare], the pairing code), exporting it as
  * a screenshot or an ICS file, then the page's settings right above resetting it, in red. Each
- * action closes the menu itself before it acts; [close] is for the settings.
+ * action closes the menu itself before it acts; [close] is for the settings. Taking in someone
+ * else's class table is the tab's Scan, and the pairing code's.
  */
 @Composable
 internal fun ColumnScope.OwnClassTableMenuItems(
     onAddCourse: () -> Unit,
-    onSubscribeClubs: () -> Unit,
+    onSubscribeClubs: (() -> Unit)?,
     shareEnabled: Boolean,
     onShare: () -> Unit,
-    onImport: () -> Unit,
     exports: ClassTableExports,
     onReset: () -> Unit,
     close: () -> Unit,
@@ -48,7 +49,8 @@ internal fun ColumnScope.OwnClassTableMenuItems(
     DropdownMenuItem(
         text = { Text(stringResource(R.string.class_table_subscribe_clubs)) },
         leadingIcon = { Icon(Icons.Filled.Groups, contentDescription = null) },
-        onClick = onSubscribeClubs,
+        onClick = { onSubscribeClubs?.invoke() },
+        enabled = onSubscribeClubs != null,
     )
     HorizontalDivider()
     DropdownMenuItem(
@@ -56,11 +58,6 @@ internal fun ColumnScope.OwnClassTableMenuItems(
         leadingIcon = { Icon(Icons.Filled.QrCode, contentDescription = null) },
         onClick = onShare,
         enabled = shareEnabled,
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.class_table_import)) },
-        leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-        onClick = onImport,
     )
     HorizontalDivider()
     ClassTableExportItems(exports)
@@ -74,25 +71,20 @@ internal fun ColumnScope.OwnClassTableMenuItems(
 }
 
 /**
- * The ⋮ menu over someone else's class table, which is read-only: export and import as on the
- * user's own, then what applies to the person, with the page's settings right above its delete,
- * as on the iPhone.
+ * The ⋮ menu over someone else's class table, which is read-only: export as on the user's own,
+ * then what applies to the person, with the page's settings right above its delete, as on the
+ * iPhone (ClassTableSwitcher.swift:117-125). For a pen pal ([isPenPal]) the delete is the end of
+ * the pairing, as on their page in the class table list.
  */
 @Composable
 internal fun ColumnScope.PersonClassTableMenuItems(
     exports: ClassTableExports,
-    onImport: () -> Unit,
     onRename: () -> Unit,
+    isPenPal: Boolean,
     onDelete: () -> Unit,
     close: () -> Unit,
 ) {
     ClassTableExportItems(exports)
-    HorizontalDivider()
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.class_table_import)) },
-        leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-        onClick = onImport,
-    )
     HorizontalDivider()
     DropdownMenuItem(
         text = { Text(stringResource(R.string.class_table_rename_title)) },
@@ -101,9 +93,17 @@ internal fun ColumnScope.PersonClassTableMenuItems(
     )
     PageSettingsItem(PageSettings.CLASS_TABLE, close)
     DropdownMenuItem(
-        text = { Text(stringResource(R.string.class_table_delete_user), color = MaterialTheme.colorScheme.error) },
+        text = {
+            Text(
+                stringResource(if (isPenPal) R.string.pen_pal_end else R.string.class_table_remove),
+                color = MaterialTheme.colorScheme.error,
+            )
+        },
         leadingIcon = {
-            Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Icon(
+                if (isPenPal) Icons.Filled.PersonRemove else Icons.Filled.Delete,
+                contentDescription = null, tint = MaterialTheme.colorScheme.error,
+            )
         },
         onClick = onDelete,
     )

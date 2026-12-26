@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -85,7 +86,7 @@ class SyncApiClient @Inject constructor(
         val authHeader = authTokenManager.requireAuthHeader(signIn)
         api.at(baseUrl).revision(authHeader).execute().use { response ->
             if (!response.isSuccessful) {
-                throw PushApiException("sync/revision failed: HTTP ${response.code}", response.code)
+                throw PushApiException("sync/revision failed: HTTP ${response.code}", response.code, response.retryAfterMs())
             }
             val json = JSONObject(response.body.string())
             json.optLong("revision", 0)
@@ -106,7 +107,7 @@ class SyncApiClient @Inject constructor(
                 if (response.code == HTTP_CONFLICT && BackendError.of(response).isRevisionExpired) {
                     return@withContext null
                 }
-                throw PushApiException("sync changes failed: HTTP ${response.code}", response.code)
+                throw PushApiException("sync changes failed: HTTP ${response.code}", response.code, response.retryAfterMs())
             }
             val body = response.body.string()
             readingAnswer { parseChangesPage(JSONObject(body)) }
@@ -119,12 +120,17 @@ class SyncApiClient @Inject constructor(
         val fetchedAtMs = System.currentTimeMillis()
         api.at(baseUrl).full(authHeader).execute().use { response ->
             if (!response.isSuccessful) {
-                throw PushApiException("sync/full failed: HTTP ${response.code}", response.code)
+                throw PushApiException("sync/full failed: HTTP ${response.code}", response.code, response.retryAfterMs())
             }
             val body = response.body.string()
             readingAnswer {
                 val json = JSONObject(body)
-                parseFullSync(json).copy(fetchedAtMs = fetchedAtMs, rosterRequests = parseRosterRequests(json))
+                val snapshot = parseFullSync(json)
+                val takenAt = prefs.school.coursesTakenHlc.get()
+                snapshot.copy(
+                    fetchedAtMs = fetchedAtMs, rosterRequests = parseRosterRequests(json),
+                    isCoursesResetNew = takenAt != 0L && (snapshot.coursesResetHlc ?: 0L) > takenAt,
+                )
             }
         }
     }
@@ -140,7 +146,7 @@ class SyncApiClient @Inject constructor(
         val report = if (code == null) mapOf("result" to "applied") else mapOf("result" to "failed", "code" to code)
         api.at(baseUrl).applied(authHeader, report).execute().use { response ->
             if (!response.isSuccessful) {
-                throw PushApiException("sync/applied failed: HTTP ${response.code}", response.code)
+                throw PushApiException("sync/applied failed: HTTP ${response.code}", response.code, response.retryAfterMs())
             }
         }
     }

@@ -56,9 +56,20 @@ class SyncWiringTest {
         return true
     }
 
+    /**
+     * Each of [calls] in [name]'s code, its comments left out: a call commented out is no call.
+     * Block comments go innermost first, as Kotlin's nest.
+     */
     private fun assertCalls(rel: String, name: String, vararg calls: String) {
-        val body = body(rel, name)
-        for (call in calls) assertTrue("$rel $name no longer calls $call", call in body)
+        val code = withoutComments(body(rel, name))
+        for (call in calls) assertTrue("$rel $name no longer calls $call", call in code)
+    }
+
+    private fun withoutComments(text: String): String {
+        var code = text
+        val innermost = Regex("""/\*(?:(?!/\*|\*/)[\s\S])*\*/""")
+        while (innermost.containsMatchIn(code)) code = code.replace(innermost, "")
+        return code.replace(Regex("""(?<!:)//.*"""), "")
     }
 
     /**
@@ -192,13 +203,17 @@ class SyncWiringTest {
     /** The notifier cannot be held open here: one step with the sign-in's end, by reading it. */
     @Test
     fun `the Live Update's post lands in one step with the sign-in's end`() {
-        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) }")
+        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet) }")
     }
 
-    /** What a push it queues would do takes a running queue: nothing starts for a login that landed nothing. */
+    /**
+     * What a push it queues would do takes a running queue: nothing starts for a login that landed
+     * nothing. One that landed a session tells it gained too, so the pen pals are read.
+     */
     @Test
     fun `a login cut off starts the copy only with a session`() {
-        assertCalls("auth/AuthService.kt", "login", "if (authTokenManager.isLoggedIn) notificationSettingsSync.pushIfUnconfirmed()")
+        assertCalls("auth/AuthService.kt", "login", "if (authTokenManager.isLoggedIn) followCutOffSignIn()")
+        assertCalls("auth/AuthService.kt", "followCutOffSignIn", "notificationSettingsSync.pushIfUnconfirmed()", "_backendSignIns.tryEmit(Unit)")
     }
 
     /** What stops them is RunRefreshesTest's; the worker cannot be built here. */
@@ -215,6 +230,33 @@ class SyncWiringTest {
         )
     }
 
+    /** The view model cannot be built here; CourseNameOverridesTest follows the names themselves. */
+    @Test
+    fun `the class table follows the custom names a pull writes`() {
+        assertTrue(source("ui/screen/classtable/ClassTableViewModel.kt").any { "dataCache.followCourseNames({ courseCustomNames }, { courseCustomNames = it }, listOf(_courses, _liveSemesterCourses))" in it })
+        // The withdrawn courses take their names as the table is put together, so it is again for a name alone.
+        assertTrue(source("ui/screen/classtable/ClassTableViewModel.kt").any { "withdrawnRows.shown(_currentSemester, showsWithdrawn), customNames)" in it })
+    }
+
+    /** The app's own language changes, and the lookups they start; PenPalTriggersTest hands both in. */
+    @Test
+    fun `the pen pals' courses follow the app's language`() {
+        val triggers = source("penpal/PenPalTriggers.kt")
+        assertTrue(triggers.any { "languageChanges = uiLanguage.changes," in it })
+        assertTrue(triggers.any { "lookUpAgain = { signIn -> lookups.lookUpAgain(signIn) { gate.mayRead(signIn) } }," in it })
+    }
+
+    /** Until this phone's upload, the backend has no course to show a pen pal. The view model cannot be built here. */
+    @Test
+    fun `an answered re-enable dialog, a switch and TigerSync taken on each ask for a full sync`() {
+        val answered = body("ui/screen/settings/SettingsViewModel.kt", "resolveReenableConflict")
+        val sent = answered.indexOf("pendingCourseOverrides.drain(signIn)")
+        assertTrue("the answer's own sends go first", sent in 0 until answered.indexOf("reenableCheck.askFullSync()"))
+        assertCalls("ui/screen/settings/SettingsViewModel.kt", "pushCloudSyncEnabled", ".onSuccess { reenableCheck.askFullSync() }")
+        assertCalls("ui/screen/settings/SettingsViewModel.kt", "checkSwitchedOn", "reenableCheck.switchedOn {")
+        assertTrue(source("ui/screen/settings/SyncSwitches.kt").any { "check = viewModel::checkSwitchedOn," in it })
+    }
+
     @Test
     fun `an answered re-enable dialog keeps what it did not cover pending and checks it after`() {
         assertCalls(
@@ -223,6 +265,61 @@ class SyncWiringTest {
             "prefs.school.pendingConflictCategories.set(held + left, signIn)",
             "if (left.isNotEmpty()) checkPendingConflicts()",
         )
+    }
+
+    /**
+     * The view model cannot be built here. A turn-off a pen pal's question let go may reach a screen
+     * that has gone, whose own scope would never send it: the PATCH goes on the application's scope,
+     * numbered at the tap, so a turn-on still out cannot record itself over it. On the main thread,
+     * as every flip: its check of being the latest and its write are one step there.
+     */
+    @Test
+    fun `TigerSync turned off on its screen is sent past it`() {
+        assertCalls(
+            "ui/screen/settings/SettingsViewModel.kt", "pushCloudSyncEnabled",
+            "appScope.launch(Dispatchers.Main.immediate) {\n                runCatching { pushRegistration.updateCloudSyncEnabled(false) }",
+        )
+    }
+
+    /**
+     * The screen cannot be built here. TigerSync stays as the student set it, as on iOS
+     * (CloudSyncSettingsView.swift): returning to its screen with every 同步內容 switch off used to
+     * turn it off, store it and PATCH it, which paused and hid every pen pal. The switch's own tap
+     * is the one place the screen stores TigerSync or sends it; the stored switch a pen pal's
+     * question confirmed off is followed into the shown state too.
+     */
+    @Test
+    fun `returning to the TigerSync screen leaves TigerSync as the student set it`() {
+        val rel = "ui/screen/settings/CloudSyncSettingsScreen.kt"
+        val code = withoutComments(source(rel).joinToString("\n"))
+        val tap = "syncOff.set(PenPalPausingSwitch.TIGER_SYNC, on) {"
+        val followed = "syncOff.stored(PenPalPausingSwitch.TIGER_SYNC).collect {"
+        val writes = mapOf(
+            Regex("""\bcloudSyncEnabled\s*=(?!=)|::cloudSyncEnabled\b""") to listOf(tap),
+            // Any mention: a call spaced from its parentheses or a reference sends it as well.
+            Regex("""\bpushCloudSyncEnabled\b""") to listOf(tap),
+            Regex("""\bsyncEnabled\s*=(?!=)""") to listOf(tap, followed),
+        )
+        for ((write, homes) in writes) {
+            val at = write.findAll(code).map { it.range.first }.toList()
+            assertTrue("$rel no longer has ${write.pattern} at all", at.isNotEmpty())
+            for (i in at) {
+                assertTrue(
+                    "$rel has ${write.pattern} outside ${homes.joinToString(" and ")}",
+                    homes.any { insideBlock(code, it, i) },
+                )
+            }
+        }
+        assertTrue("$rel no longer follows the stored TigerSync switch", "$followed syncEnabled = it }" in code)
+        assertTrue(
+            "$rel's switch no longer runs the tap itself",
+            Regex("""onCheckedChange = \{ on ->\s*""" + Regex.escape(tap)).containsMatchIn(code),
+        )
+        // On return the screen runs the pending re-enable check, and nothing else.
+        val resume = "if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {"
+        val onResume = Regex(Regex.escape(resume) + """\s*([^{}]*?)\s*\}""").find(code)?.groupValues?.get(1)
+        assertEquals("$rel's resume", "viewModel.checkPendingConflicts()", onResume)
+        assertTrue("$rel no longer observes its resume", "lifecycleOwner.lifecycle.addObserver(observer)" in code)
     }
 
     @Test
@@ -236,10 +333,11 @@ class SyncWiringTest {
 
     @Test
     fun `the assignment upload goes through the ledger`() {
-        assertCalls("push/PushApiClient.kt", "uploadAssignments", "assignmentUploads.sendIfDue(")
+        assertCalls("push/PushApiClient.kt", "uploadAssignments", "assignmentUploads.upload(")
+        assertCalls("push/AssignmentUploads.kt", "upload", "ledger.sendIfDue(")
         // The fingerprint and its time in one step a sign-out waits for: a clear between the two
         // would leave half a record for the next account's upload to read.
-        val upload = body("push/PushApiClient.kt", "uploadAssignments")
+        val upload = body("push/AssignmentUploads.kt", "upload")
         assertTrue("the upload's record is no longer one step", Regex("""signIn\.ifCurrent \{\s*prefs\.school\.assignmentsUploadFingerprint\.set""").containsMatchIn(upload))
     }
 
@@ -250,21 +348,21 @@ class SyncWiringTest {
     }
 
     /**
-     * The club document syncs after every full sync, Home's and the worker's, and a run of it that
-     * did not land goes again at a poll that finds nothing new, or moves the watermark without a
-     * full sync, as on the iPhone.
+     * The stamped documents (the club document's) sync after every full sync, Home's and the
+     * worker's, and a run that did not land goes again at a poll that finds nothing new, or moves
+     * the watermark without a full sync, as on the iPhone.
      */
     @Test
-    fun `a full sync runs the club document's sync, and a poll runs one that is owed`() {
+    fun `a full sync runs the stamped documents' syncs, and a poll runs one that is owed`() {
         for (rel in listOf("sync/ForegroundSteps.kt", "sync/BackgroundSteps.kt")) {
-            assertCalls(rel, "afterSync", "clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)")
+            assertCalls(rel, "afterSync", "documents?.afterFullSync(pass.signIn, pass.result.currentRevision)")
         }
         assertCalls("ui/screen/home/HomeViewModel.kt", "pollRevision", "backendSync.retryOwedSettings(signInNow())")
         assertCalls("ui/screen/home/HomeBackendSync.kt", "sendWhatWaits", "retryOwedSettings(signIn)")
-        assertCalls("ui/screen/home/HomeBackendSync.kt", "retryOwedSettings", "clubSubscriptionsSync?.retryIfOwed(signIn)")
+        assertCalls("ui/screen/home/HomeBackendSync.kt", "retryOwedSettings", "documents?.retryIfOwed(signIn)")
         val synchronizer = source("sync/Synchronizer.kt").joinToString("\n")
-        assertTrue("the synchronizer no longer hands the steps the club sync", "notificationSettingsSync, appScope, clubs," in synchronizer)
-        assertTrue("the synchronizer no longer hands the worker's steps the club sync", "pendingCourseAdds, firstPullGate, clubs," in synchronizer)
+        assertTrue("the synchronizer no longer hands the steps the documents' syncs", "notificationSettingsSync, appScope, documents," in synchronizer)
+        assertTrue("the synchronizer no longer hands the worker's steps the documents' syncs", "pendingCourseAdds, firstPullGate, documents," in synchronizer)
     }
 
     /**
@@ -283,16 +381,16 @@ class SyncWiringTest {
 
     /**
      * Each sync answer's report (`POST /v4/sync/applied`): a full sync's says `settings` when the
-     * notification settings pull or the club document's run after it failed, Home's and the
+     * notification settings pull or a stamped document's run after it failed, Home's and the
      * worker's, and Home's poll reports the feed it applied. SynchronizerApplyReportTest and
      * PollRevisionOnceTest hold what each reports.
      */
     @Test
     fun `a full sync and the poll report their answers, and the settings after a snapshot count`() {
-        assertCalls("sync/ForegroundSteps.kt", "afterSync", "pull.join()", "clubRun?.join()", "!notificationSettingsSync.owesPull", "clubs?.owesRun != true")
-        assertCalls("sync/BackgroundSteps.kt", "afterSync", "clubRun?.join()", "!notificationsOwed()", "clubs?.owesRun != true")
+        assertCalls("sync/ForegroundSteps.kt", "afterSync", "pull.join()", "documentRuns?.join()", "!notificationSettingsSync.owesPull", "documents?.owesRun != true")
+        assertCalls("sync/BackgroundSteps.kt", "afterSync", "documentRuns?.join()", "!notificationsOwed()", "documents?.owesRun != true")
         val synchronizer = source("sync/Synchronizer.kt").joinToString("\n")
-        assertTrue("the worker's steps no longer hear the settings pull", "pendingCourseAdds, firstPullGate, clubs, notificationSettingsSync::owesPull," in synchronizer)
+        assertTrue("the worker's steps no longer hear the settings pull", "pendingCourseAdds, firstPullGate, documents, notificationSettingsSync::owesPull," in synchronizer)
         assertTrue("the synchronizer no longer reports", "firstSync ?: NO_FIRST_SYNC, ack, report," in synchronizer)
         assertCalls("ui/screen/home/HomeViewModel.kt", "pollRevision", "report = backendSync.applyReport,")
     }
@@ -458,7 +556,7 @@ class SyncWiringTest {
             assertFalse("the apply reads or saves the names outside the update", call in names)
         }
         // What waits is read where the names are merged, not before the pass.
-        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "pendingCourseOverrides::heldFields")
+        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "{ pendingCourseOverrides.heldFields() + leaves }")
 
         assertCalls("notification/BackgroundCourseOverrides.kt", "apply", "dataCache.updateCoursesIfChanged(semester, signIn) { cached ->")
         for ((rel, name) in listOf(
@@ -488,12 +586,12 @@ class SyncWiringTest {
         }
         val main = root?.let { listOf(File(it, "app/src/main/java"), File(it, "src/main/java")).first(File::isDirectory) }
             ?: throw AssertionError("Could not locate app/src/main/java from ${File("").absolutePath}")
-        // Outside DataCache, only a save that replaces them all, Use Server's clear, saves them whole.
+        // Outside DataCache nothing saves them whole.
         val saves = main.walkTopDown()
             .filter { it.isFile && it.extension == "kt" && it.name != "DataCache.kt" }
             .flatMap { file -> file.readLines().filter { ".saveCourseCustomNames(" in it }.map { "${file.name}: ${it.trim()}" } }
             .toList()
-        assertEquals(listOf("SettingsViewModel.kt: dataCache.saveCourseCustomNames(emptyMap(), signIn)"), saves)
+        assertEquals(emptyList<String>(), saves)
     }
 
     /** tigerduck-app-android#404: the switches kept the set they were built with. */
@@ -536,9 +634,9 @@ class SyncWiringTest {
         // Both modes: sent before the fetch, held in a step after it (SynchronizerOrderTest), by
         // what waits as each merge runs.
         for (name in listOf("applyStamped", "reconcileCachedTerm")) {
-            assertCalls("sync/reconcile/OverridesReconciler.kt", name, "stamped(result, holds, term)")
+            assertCalls("sync/reconcile/OverridesReconciler.kt", name, "result, holds, term, leaves)")
         }
-        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "pendingCourseOverrides::heldFields")
+        assertCalls("sync/reconcile/OverridesReconciler.kt", "stamped", "{ pendingCourseOverrides.heldFields() + leaves }")
     }
 
     /** tigerduck-app-android#380: sent directly, a reset's or a sync's colour races the outbox, and an older queued one lands over it. */
@@ -558,6 +656,33 @@ class SyncWiringTest {
             .map { it.name }
             .toSortedSet()
         assertEquals(setOf("KeepLocalCourses.kt", "PendingCourseOverrides.kt"), callers)
+    }
+
+    /** A color of a course with no Moodle id went nowhere, and an automatic one came back over it (#1016). */
+    @Test
+    fun `a picked color goes up whatever the course has for an id, and goes with the course`() {
+        assertCalls("ui/screen/classtable/ClassTableViewModel.kt", "syncCourseOverride", "if (colorHex != null) course.overrideId(semester)")
+        assertCalls("ui/screen/classtable/ClassTableViewModel.kt", "wipeTerm", "map { it.overrideId(semester) }")
+    }
+
+    /** Greptile on #1018: the list read again may be equal, and an equal list draws nothing anew. */
+    @Test
+    fun `Home and the class table draw the colors again when they are told the colors changed`() {
+        for (name in listOf("home/HomeViewModel.kt", "classtable/ClassTableViewModel.kt")) {
+            val told = source("ui/screen/$name").joinToString("\n").substringAfter("courseColorStore.changeEvent.collect {").substringBefore("viewModelScope.launch")
+            assertTrue("$name no longer draws the colors again", "TigerDuckTheme.redrawCourseColors(fresh)" in told)
+        }
+        assertCalls("data/CourseColorStore.kt", "saveMoodleIds", "TigerDuckTheme.redrawCourseColors(courses)")
+    }
+
+    /** An automatic color is no edit: queued as one, it would win over a pick made before it (`AutomaticColors`). */
+    @Test
+    fun `both pulls run the automatic colors around the colors they apply`() {
+        assertCalls("sync/reconcile/OverridesReconciler.kt", "reconcile", "automaticColors.beforeColors(", "applyStamped(", "automaticColors.afterColors(pass)")
+        assertCalls(
+            "sync/reconcile/OverridesReconciler.kt", "reconcileCachedTerm",
+            "automaticColors.beforeColors(", "BackgroundCourseOverrides.apply(", "automaticColors.afterColors(pass)",
+        )
     }
 
     /** tigerduck-app-android#380: queued one by one as each is sent, a reset's older colour replaced a pick made meanwhile. */
@@ -618,7 +743,7 @@ class SyncWiringTest {
     /** tigerduck-app-android#380: the answer decides the waiting colours and names too. */
     @Test
     fun `Use Server drops the waiting colours and names of its categories, and Use Local sends its own once the hold is lifted`() {
-        assertCalls("ui/screen/settings/SettingsViewModel.kt", "resolve", "pendingCourseOverrides.adoptServer(conflict.categories, signIn)")
+        assertCalls("ui/screen/settings/UseServer.kt", "adopt", "pendingCourseOverrides.adoptServer(categories, signIn, unstored)")
         val body = body("ui/screen/settings/SettingsViewModel.kt", "resolveReenableConflict")
         val lifted = body.indexOf("prefs.school.pendingConflictCategories.get() - held")
         val retry = body.indexOf("pendingCourseOverrides.drain(signIn)")
@@ -696,9 +821,11 @@ class SyncWiringTest {
      */
     @Test
     fun `a tap's save and a lookup's write hold the sign-in of their start`() {
-        val tap = body("ui/screen/home/HomeViewModel.kt", "toggleOverride")
-        assertTrue("Home's tap no longer reads its sign-in first", tap.indexOf("val signIn = signInNow()") in 0 until tap.indexOf("markSaves.trySend"))
-        assertCalls("ui/screen/home/HomeViewModel.kt", "toggleOverride", "markSaves.trySend(Triple(id, status, signIn))", "unsentMarks.send(id, status, signIn)")
+        // A tap reads its sign-in at the tap and hands it to the write, which saves and sends with it.
+        assertCalls("ui/screen/home/HomeViewModel.kt", "toggleIgnore", "markWrites.toggle(", "signInNow())")
+        assertCalls("ui/screen/home/HomeMarkWrites.kt", "write", "saves.trySend(Triple(id, status, signIn))", "send(id, status, signIn)")
+        val home = source("ui/screen/home/HomeViewModel.kt").joinToString("\n")
+        assertTrue("Home's mark writes no longer save on markSaves and send through UnsentMarks", "pendingOverrides, markSaves, unsentMarks::send" in home)
         val edit = body("ui/screen/classtable/ClassTableViewModel.kt", "showEdit")
         assertTrue("an edit of the class table no longer holds the tap's sign-in", "UnsavedEdit(nextUnsavedEdit++, signInNow(), before = _courses.value)" in edit)
         val lookup = body("network/CourseService.kt", "fetchLookup")

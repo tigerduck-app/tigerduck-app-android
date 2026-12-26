@@ -13,8 +13,9 @@ import javax.inject.Singleton
  * A class table share code opened as a link rather than scanned in the app. A share code is a
  * URL on the share host, `HTTPS://SHARE.TIGERDUCK.APP/CLASSTABLE/<code>`, which App Links hand to
  * the app when the camera, Google Lens or another QR app reads one, or when one is tapped as a
- * link (the manifest's autoVerify filter); the share page's "Open in TigerDuck" button opens
- * `tigerduck://share/<type>/<code>`, the same path on the custom scheme.
+ * link (the manifest's autoVerify filter). The share page's "Open in TigerDuck" button hands
+ * Android that same https URL, naming this app's package; the iPhone's button and older share
+ * pages open `tigerduck://share/<type>/<code>`, the same path on the custom scheme.
  *
  * Any web page or app can open either, not only a QR code, so a link does no more than a scan:
  * the import reads it as the camera's code, and nothing is saved before its confirm step.

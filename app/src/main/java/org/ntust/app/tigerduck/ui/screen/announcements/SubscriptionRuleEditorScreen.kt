@@ -77,7 +77,7 @@ fun SubscriptionRuleEditorScreen(
             if (isNew) R.string.bulletin_rule_add_title
             else R.string.bulletin_rule_edit_title
         ),
-        onBack = onCancel,
+        navigationIcon = { TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) } },
         actions = {
             TextButton(onClick = {
                 onDone(

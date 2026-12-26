@@ -1,8 +1,13 @@
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.academic.AcademicCalendar
+import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
+import org.ntust.app.tigerduck.shared.timeline.CourseChange
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.shared.Course
@@ -24,8 +29,9 @@ object ClassTableThisWeek {
         feedTerm.isNotEmpty() && tableSemester == currentSemester
 
     /**
-     * The week from [today] while [showsThisWeek] holds, with the term's week from [calendar];
-     * null for a plain timetable.
+     * The week from [today] while [showsThisWeek] holds, with the term's week from [calendar] and
+     * its [holidayWeekdays], under the holidays the user still has class on ([optedIn]) on their
+     * own table ([ownTable]) alone; null for a plain timetable.
      */
     fun weekOf(
         today: LocalDate,
@@ -33,10 +39,43 @@ object ClassTableThisWeek {
         tableSemester: String,
         currentSemester: String,
         calendar: AcademicCalendar,
+        optedIn: Set<Int>,
+        ownTable: Boolean,
     ): ClassTableWeek? = if (showsThisWeek(changes.term, tableSemester, currentSemester)) {
-        ClassTableWeek(today, changes, calendar.week(of = tableSemester, on = today))
+        val term = ClassTableCalendarFile.term(currentSemester, ownTable, calendar, optedIn)
+        ClassTableWeek(today, changes, calendar.week(of = tableSemester, on = today), holidayWeekdays(1..7, today, term))
     } else {
         null
+    }
+
+    /**
+     * The weekdays among [weekdays] whose date in the week from [today] ([columnDate]) falls on a
+     * holiday that takes its classes under [term]'s choices: the user's own on their table, none on
+     * someone else's. None when the academic calendar lacks the term. As iOS
+     * `ClassTableToday.holidayWeekdays` (tigerduck-app#1231).
+     */
+    fun holidayWeekdays(weekdays: Iterable<Int>, today: LocalDate, term: ClassTableCalendarFile.Term?): Set<Int> {
+        term ?: return emptySet()
+        return weekdays.filterTo(HashSet()) { term.quietDays.suppressesClasses(columnDate(it, today)) }
+    }
+
+    /**
+     * [weekOf] for the table [shown] draws from the latest of [days], Taipei's date on the app's
+     * clock ([ClassTableSelection.days]), which a debug clock moved a whole week on still changes.
+     * Again as the feed, the table, the day, the minute ([ticks]), the academic calendar or the
+     * user's holiday choices change, as iOS reads the choices again each minute and as they change.
+     */
+    fun weeks(
+        changes: Flow<CourseChanges>,
+        shown: Flow<ShownClassTable>,
+        days: Flow<LocalDate>,
+        ticks: Flow<*>,
+        calendar: AcademicCalendarStore,
+        currentSemester: () -> String,
+    ): Flow<ClassTableWeek?> = combine(
+        changes, shown, combine(days, ticks) { day, _ -> day }, calendar.calendar, calendar.changes.onStart { emit(Unit) },
+    ) { feed, table, today, academic, _ ->
+        weekOf(today, feed, table.semester, currentSemester(), academic, calendar.optedInHolidayIds, ownTable = !table.isSomeoneElses)
     }
 
     /**
@@ -76,7 +115,16 @@ internal const val NOW_LINE_TAG = "class-table-now-line"
  * [termWeek], the term's week its header shows, null outside the term. As the iPhone's
  * `showsThisWeek` mode.
  */
-data class ClassTableWeek(val today: LocalDate, val changes: CourseChanges, val termWeek: Int? = null) {
+data class ClassTableWeek(
+    val today: LocalDate,
+    val changes: CourseChanges,
+    val termWeek: Int? = null,
+    /**
+     * The weekdays on a holiday that takes their classes, drawn faded whole with no cancellation;
+     * see [ClassTableThisWeek.holidayWeekdays].
+     */
+    val holidays: Set<Int> = emptySet(),
+) {
     val todayWeekday: Int get() = today.dayOfWeek.value
 
     /** The date the [weekday] column stands for. */
@@ -90,30 +138,50 @@ data class ClassTableWeek(val today: LocalDate, val changes: CourseChanges, val 
      * What the slot of [role] on [weekday] shows of the school's changes, [periods] being the
      * table's periods from the slot's own. A solo block shows its changed meeting; a 衝堂 cluster,
      * whose lanes follow the timetable's spans, keeps the weekly look but for its courses'
-     * assessments, as on iOS.
+     * assessments, as on iOS. A slot on one of the [holidays] says so, and its block shows no
+     * cancellation.
      */
     fun marks(role: CellRole, weekday: Int, periods: List<String>): SlotMarks {
+        val holiday = weekday in holidays
         // A block's meetings whole, as one over hidden period 5 is two.
         fun assessed(course: Course, offset: Int, span: Int): Boolean =
             periods.drop(offset).take(span).let { it.isNotEmpty() && meeting(course, weekday, it)?.assessment != null }
         return when (role) {
-            is CellRole.SoloStart -> SlotMarks(change = meeting(role.course, weekday, periods.take(role.spanCount)))
+            is CellRole.SoloStart -> SlotMarks(
+                change = meeting(role.course, weekday, periods.take(role.spanCount)).let { if (holiday) it?.withoutCancellation() else it },
+                holiday = holiday,
+            )
             is CellRole.ConflictStart -> SlotMarks(
                 assessed = listOf(Triple(role.courseA, role.offsetA, role.spanA), Triple(role.courseB, role.offsetB, role.spanB))
                     .filter { (course, offset, span) -> assessed(course, offset, span) }
                     .mapTo(HashSet()) { (course, offset) -> course.courseNo to offset },
+                holiday = holiday,
             )
             is CellRole.MultiConflictStart -> SlotMarks(
                 assessed = role.members.filter { assessed(it.course, it.offset, it.span) }.mapTo(HashSet()) { it.course.courseNo to it.offset },
+                holiday = holiday,
             )
-            CellRole.Empty, CellRole.Skip -> SlotMarks()
+            CellRole.Empty, CellRole.Skip -> SlotMarks(holiday = holiday)
         }
     }
 }
 
 /**
+ * This block without the school's cancellation, as a holiday's day shows it; null when the
+ * cancellation was its only change. As iOS `CourseTimeSlot.withoutCancellation`.
+ */
+internal fun ClassSlot.withoutCancellation(): ClassSlot? =
+    copy(changes = changes.filter { it.kind != CourseChange.Kind.CANCELLED }).takeIf { it.changes.isNotEmpty() }
+
+/**
  * A class table slot's course changes: a solo block's changed meeting, or the blocks of a 衝堂
  * cluster with an assessment, by course number and the row the block starts at in the cluster, as
- * a course can meet twice in one.
+ * a course can meet twice in one. [holiday] is whether its day is a holiday, which fades the slot
+ * ([holidayFade]); kept with the rest, so a block leaving in a switch fades as its own table
+ * decided, with its own marks.
  */
-data class SlotMarks(val change: ClassSlot? = null, val assessed: Set<Pair<String, Int>> = emptySet())
+data class SlotMarks(
+    val change: ClassSlot? = null,
+    val assessed: Set<Pair<String, Int>> = emptySet(),
+    val holiday: Boolean = false,
+)

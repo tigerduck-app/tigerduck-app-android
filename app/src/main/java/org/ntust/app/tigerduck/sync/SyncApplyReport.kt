@@ -64,7 +64,7 @@ class SyncApplyReport internal constructor(
 
     /**
      * A snapshot applied, which counts once the settings after it settle: [taken] waits for the
-     * club document's run and the notification settings pull, and says whether both were taken.
+     * stamped documents' runs and the notification settings pull, and says whether all were taken.
      */
     fun afterSettings(signIn: SignIn, taken: suspend () -> Boolean) {
         if (!signIn.isCurrent) return

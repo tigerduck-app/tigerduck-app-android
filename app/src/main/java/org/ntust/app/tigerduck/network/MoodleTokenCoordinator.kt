@@ -6,6 +6,8 @@ import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.auth.PasswordPosting
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.auth.guardAutomaticHarvest
+import org.ntust.app.tigerduck.network.moodle.moodleSignIn
+import org.ntust.app.tigerduck.network.moodle.orStop
 
 /**
  * When [MoodleTokenService] signs in to SSO for a token, and where it keeps it. Apart from the
@@ -59,6 +61,8 @@ internal class MoodleTokenCoordinator(
         },
         harvest = { rejected ->
             mutex.withLock {
+                // It may have waited behind another sign-in past the end of its own.
+                moodleSignIn()?.orStop()
                 val stored = tokens.token
                 if (!stored.isNullOrEmpty() && stored != rejected) stored else harvestUnlocked()
             }
@@ -117,6 +121,8 @@ internal class MoodleTokenCoordinator(
                 override suspend fun <T> post(send: suspend () -> T): T = posting.post { posted = true; send() }
             })
         }
+        // The same student may have signed out and in again: the token is the sign-in's before.
+        moodleSignIn()?.orStop()
         // Signed out while it ran: the token is the departing account's, and stored it would
         // answer for whoever signs in next.
         if (!tokens.storeIfSignedIn(sid, token)) throw MoodleWebserviceError.MissingStoredCredentials()
@@ -133,6 +139,7 @@ internal class MoodleTokenCoordinator(
  */
 internal class LatchedRefusal(private val latch: StoredPasswordLatch) : StoredPasswordRefusal {
     override fun isRefused(fingerprint: String): Boolean = latch.postMustWait()
+    override fun waitError(): Exception = MoodleWebserviceError.storedPasswordWait(latch.rejection.value)
     override fun markRefused(fingerprint: String) = Unit
     override fun clear() = latch.clear()
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.StoredPasswordSchedule
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -64,6 +65,8 @@ internal suspend fun retryWhenDue(
                 wait = at - now()
                 continue
             }
+            // A try now would only be called off, and count as a miss.
+            RequestStop.awaitLifted()
             // Not cut short when a refusal it gets moves the count, which starts the next wait.
             if (withContext(NonCancellable) { retry() }) return@collectLatest
             misses++

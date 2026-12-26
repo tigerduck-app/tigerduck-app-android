@@ -25,7 +25,7 @@ class SettingsSearchTest {
     private val label: (Int) -> String = context::getString
 
     private val everyRowShown = SettingsState(
-        librarySignedIn = true, coursesInEnglish = true, usesEnglishClassroomNames = true, hasFlipToLibrary = true,
+        schoolSignedIn = true, librarySignedIn = true, coursesInEnglish = true, usesEnglishClassroomNames = true, hasFlipToLibrary = true,
         hasWatch = true, hasLiveUpdateGradient = true, hasUpdateCheck = true, hasWhatsNew = true, hasMoodleApp = true,
         hasImportedClassTables = true, hasMoodleNotifications = true,
     )

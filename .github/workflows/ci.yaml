@@ -15,15 +15,28 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older push's run, which nobody waits
+# for any more and whose jobs hold the runners the new one queues for. The
+# group is the pull request's alone, so no other one's run is touched. Safe
+# because this workflow only checks: it writes to no branch and fills no cache
+# others restore. Only a newer run cancels one, and it runs every check, with
+# no path filter, so a canceled run leaves no check missing on the newest
+# commit. Rerunning an older commit's run would cancel the newest
+# one's: rerun only the newest.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     # One runner per leg. The three used to run back to back in a single job
     # (~7 min), yet none of them needs another's output, so the gate now takes
     # as long as its slowest leg. The phone's two release builds are a leg each
     # for the same reason: together, R8 over both flavors took ~13 min, twice
-    # any other leg. Every leg restores the same dependency and transform
-    # caches the release workflow writes on main, so the split does not mean
-    # downloading the world once per leg.
+    # any other leg. Every leg restores the dependency and transform caches
+    # dependency-cache.yaml writes on dev (or, into main, the release
+    # workflow's), so the split does not mean downloading the world once per
+    # leg.
     name: build-and-test (${{ matrix.leg }})
     runs-on: ubuntu-latest
     strategy:
@@ -36,17 +49,19 @@ jobs:
           # so the test tasks cover the flavor compiles on their own.
           - leg: play
             tasks: :shared:test :app:testPlayDebugUnitTest
-          - leg: fdroid + wear
-            tasks: :app:testFdroidDebugUnitTest :wear:testDebugUnitTest
+          - leg: fdroid
+            tasks: :app:testFdroidDebugUnitTest
           # :wear's release build is minified with its own proguard-rules.pro,
           # and nothing else in the PR gate runs R8 over it — a keep-rule gap
           # would otherwise surface for the first time on release day, which is
           # exactly the failure mode this workflow exists to prevent. Unsigned
           # on purpose: PRs from forks cannot read KEYSTORE_* secrets, and
           # signing is the release workflow's job. Output lands as
-          # wear-release-unsigned.apk.
-          - leg: wear release
-            tasks: :wear:assembleRelease :wear:bundleRelease
+          # wear-release-unsigned.apk. The watch's unit tests run here too: they
+          # took a minute or more of the fdroid leg, one of the two slowest,
+          # while the watch's own release builds were done in about 200 s.
+          - leg: wear
+            tasks: :wear:testDebugUnitTest :wear:assembleRelease :wear:bundleRelease
           # The phone's release builds, minified like the watch's, so a missing
           # keep rule shows up here and not on release day: the last two
           # upgrade crashes came from R8 renaming what Gson reads. Unsigned for

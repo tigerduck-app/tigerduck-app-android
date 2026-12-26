@@ -33,7 +33,7 @@ class ClassTableImportColorsTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val model = ClassTableImportModel(
         ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { "B11300000" }, Dispatchers.Unconfined),
-        { "B11300000" }, { true }, { _, _ -> emptyList() }, scope,
+        { "B11300000" }, { true }, { _, _ -> emptyList() }, scope, onPairing = {},
     )
 
     @After

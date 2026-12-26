@@ -114,7 +114,9 @@ class SignOutClearingTest {
         val app = File(appDir(), "src/main/java/org/ntust/app/tigerduck/TigerDuckApp.kt").readText()
         val onCreate = app.substringAfter("override fun onCreate() {")
         val afterSuper = onCreate.substringAfter("super.onCreate()\n").lines().map { it.trim() }.filterNot { it.startsWith("//") }
-        assertTrue(afterSuper.first(), afterSuper.first().startsWith("val signOutCutShort = signOutPlans.finishOwedSignOut()"))
+        // Only the check of a required update goes first, so nothing the sign-out sends gets past it.
+        assertTrue(afterSuper[0], afterSuper[0].startsWith("requiredUpdate.start()"))
+        assertTrue(afterSuper[1], afterSuper[1].startsWith("val signOutCutShort = signOutPlans.finishOwedSignOut()"))
         val at = listOf(
             "dataMigration.run()",
             "if (signOutCutShort) signOutPlans.finishOwedWipe()",

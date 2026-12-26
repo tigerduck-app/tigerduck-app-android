@@ -50,7 +50,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.data.moodle.MoodleAccountAssignments
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
@@ -64,7 +63,6 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
@@ -79,8 +77,7 @@ internal object AssignmentPageRules {
      */
     fun moodlePath(entry: MoodleAssignmentEntry): String? {
         if (entry.record.cmid > 0) return MoodlePage.assignment(entry.record.cmid)
-        val url = entry.listed?.moodleUrl?.takeIf { it.startsWith(MoodleWebservice.SITE + "/") } ?: return null
-        return url.removePrefix(MoodleWebservice.SITE)
+        return MoodlePage.pathOf(entry.listed?.moodleUrl)
     }
 
     /**
@@ -104,17 +101,6 @@ internal object AssignmentPageRules {
         if (submission != null) return submission.submittedAt
         val listed = entry.listed ?: return null
         return if (listed.isCompleted) listed.submittedAt?.let { it.time / 1000 } else null
-    }
-
-    /**
-     * The course's name for the page's header: Home's row's, else that of any row of the same
-     * course, for an assignment Home leaves out; empty while no row names it.
-     */
-    fun courseName(entry: MoodleAssignmentEntry, assignments: MoodleAccountAssignments?): String {
-        entry.listed?.courseName?.takeIf { it.isNotEmpty() }?.let { return it }
-        val courseId = entry.record.courseId.takeIf { it > 0 } ?: return ""
-        val siblings = assignments?.records?.value.orEmpty().filter { it.courseId == courseId }.map { it.assignId.toString() }.toSet()
-        return assignments?.listed?.value.orEmpty().firstOrNull { it.assignmentId in siblings }?.courseName.orEmpty()
     }
 }
 
@@ -224,6 +210,7 @@ fun MoodleAssignmentScreen(
     MoodleSignedOutEffect(viewModel.signedIn, held = assignments, isCurrent = { it.isCurrent() }, onClose = onBack)
     val lookup by viewModel.lookup.collectAsStateWithLifecycle()
     val store by viewModel.store.collectAsStateWithLifecycle()
+    val courses by viewModel.courses.collectAsStateWithLifecycle()
     val entry = (lookup as? MoodleAssignmentLookup.Found)?.entry
     // An id the cache does not know is not this account's homework, so a link from elsewhere opens nothing.
     if (lookup == MoodleAssignmentLookup.Missing) LaunchedEffect(Unit) { onBack() }
@@ -262,7 +249,7 @@ fun MoodleAssignmentScreen(
             } else {
                 AssignmentPageBody(
                     entry = entry,
-                    courseName = AssignmentPageRules.courseName(entry, assignments),
+                    courseName = AssignmentCourseName.of(entry, assignments, courses),
                     submission = submission,
                     store = store,
                     browserPreference = browserPreference,
@@ -592,8 +579,7 @@ private fun AssignmentFileRows(
         val ref = MoodleFileRef(file, owner)
         val state = if (store != null && snapshot != null) store.downloadState(ref, snapshot) else MoodleDownloadState.NotDownloaded
         MoodleFileRow(
-            title = file.name,
-            file = file,
+            title = file.name, file = file,
             state = state,
             onTap = {
                 if (opener != null) {
@@ -606,6 +592,7 @@ private fun AssignmentFileRows(
                 if (opener != null) opener.share(ref) else shareMoodleLink(context, file.name, MoodleFileUrls.webUrl(file.url) ?: file.url)
             },
             onOpenInMoodle = openInMoodle,
+            onDelete = { opener?.delete(ref) },
         )
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.AppState
@@ -44,14 +47,23 @@ enum class SettingsLink(val debugOnly: Boolean = false) {
     ASSIGNMENT_REMINDERS, LIVE_ACTIVITY, COURSE_NAME_SIZE, MAIL_NOTIFICATIONS, MOODLE_NOTIFICATIONS, CLASS_TABLE_LIST,
     DEBUG_TIME(true), DEBUG_NOTIFICATION(true), DEBUG_TRIGGERS(true), DEBUG_SERVER_FAILURE(true),
     DEBUG_OUTSIDE_APPS(true), DEBUG_MAIL_SERVER(true), DEBUG_BROWSER_ALLOWLIST(true), DEBUG_VIEWER_SAMPLES(true),
+    DEBUG_MOODLE_BACKEND(true),
 }
 
 /**
+ * Settings' Export class table: whether the user has a class table a share code can carry, as last
+ * read, [follow] to read it again as the class table changes while the page shows, as iOS reads it
+ * on appear (ClassTablePageSettingsView.swift:23-29), and [open] to show the share sheet over it.
+ */
+class ClassTableExportRow(val available: StateFlow<Boolean>, val follow: suspend () -> Unit, val open: () -> Unit)
+
+/**
  * [page]'s settings, opened from Settings' Pages or Other settings section, a search result, or
- * the page's own ⋮. It closes once it has no row left to show, as iOS's page leaves.
+ * the page's own ⋮. It closes once it has no row left to show, as iOS's page leaves. The class
+ * table's Export class table is [exportClassTable].
  */
 @Composable
-fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLink) -> Unit) {
+fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLink) -> Unit, exportClassTable: ClassTableExportRow) {
     val state = settingsState()
     ClosesWhenEmpty(page, state, onBack)
     when (page) {
@@ -69,7 +81,7 @@ fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLi
                         Column {
                             when (page) {
                                 PageSettings.HOME -> HomePageSettings(viewModel.appState, state, open)
-                                PageSettings.CLASS_TABLE -> ClassTablePageSettings(viewModel, state, open)
+                                PageSettings.CLASS_TABLE -> ClassTablePageSettings(viewModel, state, open, exportClassTable)
                                 PageSettings.BROWSER -> BrowserPageSettings(viewModel.appState)
                                 else -> MoodlePageSettings(viewModel, state, open)
                             }
@@ -95,10 +107,10 @@ internal fun ClosesWhenEmpty(page: PageSettings, state: SettingsState, onBack: (
     }
 }
 
-/** A row that opens a page of its own, dimmed while its gate is closed. */
+/** A row that opens a page of its own, dimmed while its gate is closed, or while it is not [enabled]. */
 @Composable
-internal fun PageLinkRow(row: SettingsRow, state: SettingsState, onClick: () -> Unit) {
-    SettingsLinkRow(row.label(), closedReason = row.closedText(state), onClick = onClick)
+internal fun PageLinkRow(row: SettingsRow, state: SettingsState, enabled: Boolean = true, onClick: () -> Unit) {
+    SettingsLinkRow(row.label(), enabled = enabled, closedReason = row.closedText(state), onClick = onClick)
 }
 
 @Composable
@@ -115,17 +127,13 @@ internal fun PageFootnote(text: String) {
 }
 
 /**
- * Home's: how a due date reads and which way the time slider runs, then its reminders and Live
- * Updates, which the phone runs itself, TigerSync on or off.
+ * Home's: which way the time slider runs, then its reminders and Live Updates, which the phone
+ * runs itself, TigerSync on or off.
  */
 @Composable
 private fun HomePageSettings(appState: AppState, state: SettingsState, open: (SettingsLink) -> Unit) {
     ContentCard {
         Column {
-            SettingsToggleRow(SettingsRow.SHOW_FULL_DUE_DATE.label(), appState.showAbsoluteAssignmentTime) {
-                appState.showAbsoluteAssignmentTime = it
-            }
-            HorizontalDivider()
             SettingsToggleRow(SettingsRow.INVERT_SLIDER.label(), appState.invertSliderDirection) {
                 appState.invertSliderDirection = it
             }
@@ -142,15 +150,34 @@ private fun HomePageSettings(appState: AppState, state: SettingsState, open: (Se
 }
 
 /**
- * The class table's: the list of imported class tables while there is one, today's courses above
- * the grid and what each cell shows, the course name's size, the English abbreviations where
- * course names come in English, new colors for every course, and the images made for sharing.
+ * The class table's: the list of class tables while anyone is on it and the share code's export
+ * while signed in, as iOS's first section (ClassTablePageSettingsView.swift:10-31), today's
+ * courses above the grid and what each cell shows, the course name's size, the English
+ * abbreviations where course names come in English, new colors for every course, and the images
+ * made for sharing.
  */
 @Composable
-private fun ClassTablePageSettings(viewModel: SettingsViewModel, state: SettingsState, open: (SettingsLink) -> Unit) {
+private fun ClassTablePageSettings(
+    viewModel: SettingsViewModel,
+    state: SettingsState,
+    open: (SettingsLink) -> Unit,
+    export: ClassTableExportRow,
+) {
     val appState = viewModel.appState
-    if (SettingsRow.CLASS_TABLE_LIST.isShown(state)) {
-        ContentCard { PageLinkRow(SettingsRow.CLASS_TABLE_LIST, state) { open(SettingsLink.CLASS_TABLE_LIST) } }
+    val sharing = listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT).filter { it.isShown(state) }
+    // Dimmed while no term has a course a share code can carry.
+    val canExport by export.available.collectAsStateWithLifecycle()
+    LaunchedEffect(export) { export.follow() }
+    if (sharing.isNotEmpty()) {
+        ContentCard {
+            Column {
+                sharing.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider()
+                    val isList = row == SettingsRow.CLASS_TABLE_LIST
+                    PageLinkRow(row, state, enabled = isList || canExport) { if (isList) open(SettingsLink.CLASS_TABLE_LIST) else export.open() }
+                }
+            }
+        }
         PageGap()
     }
     ContentCard {
@@ -170,6 +197,8 @@ private fun ClassTablePageSettings(viewModel: SettingsViewModel, state: Settings
             SettingsToggleRow(SettingsRow.SHOW_ALL_PERIODS.label(), appState.alwaysShowAllPeriods) {
                 appState.alwaysShowAllPeriods = it
             }
+            HorizontalDivider()
+            ShowWithdrawnSetting(viewModel.prefs.showWithdrawnCourses)
         }
     }
     PageGap()
@@ -226,7 +255,7 @@ private fun ReassignCourseColors(reset: () -> Unit) {
             onDismissRequest = { confirming = false },
             title = stringResource(R.string.settings_reset_course_colors_confirm_title),
             message = stringResource(R.string.settings_reset_course_colors_confirm_message),
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(R.string.action_reset),
             onConfirm = {
                 reset()
                 confirming = false

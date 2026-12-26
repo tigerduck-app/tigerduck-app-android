@@ -19,11 +19,14 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.files.ScriptedFiles
 import org.ntust.app.tigerduck.mail.resolveAttachmentMimeType
 import org.ntust.app.tigerduck.network.moodle.MoodleAutologin
+import org.ntust.app.tigerduck.network.moodle.MoodleCredentialScrub
 import org.ntust.app.tigerduck.files.FileViewer
-import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
@@ -42,6 +45,9 @@ import java.net.URLEncoder
  */
 object MoodlePage {
     fun course(courseId: Int) = "/course/view.php?id=$courseId"
+
+    /** The course page at [anchor], such as `module-5` or `section-3`; the top of it without one. */
+    fun course(courseId: Int, anchor: String?) = course(courseId) + anchor?.let { "#$it" }.orEmpty()
     fun forum(cmid: Int) = "/mod/forum/view.php?id=$cmid"
     fun forums(courseId: Int) = "/mod/forum/index.php?id=$courseId"
 
@@ -58,8 +64,9 @@ object MoodlePage {
     const val PROFILE_EDITOR = "/user/edit.php"
 
     /**
-     * The Moodle app's link to [path]. The page goes in `redirect` with `=`, `&` and `+` escaped,
-     * as iOS escapes it, so a page with two parameters does not split the link's own query.
+     * The Moodle app's link to [path] on the site in use, its port included. The page goes in
+     * `redirect` with `=`, `&` and `+` escaped, as iOS escapes it, so a page with two parameters
+     * does not split the link's own query.
      */
     fun deepLink(path: String): String {
         val escaped = buildString {
@@ -71,10 +78,14 @@ object MoodlePage {
                 }
             }
         }
-        return "moodlemobile://https://${MoodleWebservice.SITE_HOST}?redirect=$escaped"
+        return "moodlemobile://${MoodleSite.origin}?redirect=$escaped"
     }
 
-    fun webUrl(path: String) = MoodleWebservice.SITE + path
+    fun webUrl(path: String) = MoodleSite.origin + path
+
+    /** [url]'s page, site-relative, when it is one on the site in use; null for any other link, or none. */
+    fun pathOf(url: String?): String? =
+        url?.takeIf { it.startsWith(MoodleSite.origin + "/") }?.removePrefix(MoodleSite.origin)
 }
 
 /**
@@ -164,7 +175,7 @@ internal class InAppFirstMoodleWebPages(
     }
 
     private fun isMoodleSite(url: String): Boolean =
-        url.toHttpUrlOrNull()?.host?.equals(MoodleWebservice.SITE_HOST, ignoreCase = true) == true
+        MoodleSite.isHost(url.toHttpUrlOrNull()?.host)
 }
 
 /**
@@ -237,10 +248,10 @@ internal interface MoodleLinksEntryPoint {
 }
 
 /**
- * Opens a link from Moodle content, such as an announcement's message: a page on the Moodle site
- * as [openMoodleWebPage] opens it, signed in where it may be, with a `webservice/pluginfile.php`
- * link rewritten to the web path and its token dropped, so no key leaves the app; any other web
- * page as the Browser setting asks; mail as a new message.
+ * Opens a link from Moodle content, such as an announcement's message: a page on the Moodle site,
+ * by the host a browser reads, as [openMoodleWebPage] opens it, signed in where it may be, scrubbed
+ * ([moodleWebLink]) with a `webservice/pluginfile.php` link rewritten to the web path, so no key
+ * leaves the app; any other web page as the Browser setting asks; mail as a new message.
  */
 fun openMoodleContentLink(
     context: Context,
@@ -249,10 +260,13 @@ fun openMoodleContentLink(
     pages: () -> MoodleWebPages = { MoodleWebPages.of(context) },
 ) {
     val uri = url.toUri()
+    // The host a browser reads, as OkHttp reads it: past extra slashes or backslashes after the
+    // scheme, where Android's Uri reads none.
+    val host = url.toHttpUrlOrNull()?.host ?: uri.host
     when {
         // openLink makes it a new message, and says so when no mail app can.
         uri.scheme.equals("mailto", ignoreCase = true) -> openLink(context, url, browserPreference)
-        uri.host.equals(MoodleWebservice.SITE_HOST, ignoreCase = true) ->
+        host != null && pinHostName(host) == pinHostName(MoodleSite.host) ->
             openMoodleWebPage(context, moodleWebLink(url), browserPreference, pages)
         else -> openLink(context, url, browserPreference)
     }
@@ -279,7 +293,7 @@ fun moodleFileIntent(
     val extension = file.extension.lowercase()
     val nameType = extension.takeIf { it.isNotEmpty() }?.let(extensionLookup)
     val sharedType = listOfNotNull(mimeType, nameType).firstOrNull(::isSharedNotViewed)
-        ?: mimeType.takeIf { share || extension in SHARED_NOT_VIEWED_EXTENSIONS }
+        ?: mimeType.takeIf { share || extension in ScriptedFiles.EXTENSIONS }
     val intent = if (sharedType != null) {
         Intent(Intent.ACTION_SEND).setTypeAndNormalize(sharedType).putExtra(Intent.EXTRA_STREAM, uri)
     } else {
@@ -312,11 +326,11 @@ fun launchMoodleFile(context: Context, file: File, mimeType: String, share: Bool
     false
 }
 
-/** A link from a course's materials in the share sheet, as text. It never carries a key. */
+/** A link from a course's materials in the share sheet, as text. It never carries a key ([MoodleFileUrls.shareable]). */
 fun shareMoodleLink(context: Context, title: String, url: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, url)
+        .putExtra(Intent.EXTRA_TEXT, MoodleFileUrls.shareable(url))
         .putExtra(Intent.EXTRA_TITLE, title)
     runCatching { context.startActivity(Intent.createChooser(send, null)) }
         .onFailure { Log.w(TAG, "link not shared: ${it.logSummary()}") }
@@ -326,10 +340,10 @@ private const val TAG = "MoodleLinks"
 
 private fun isSharedNotViewed(mimeType: String): Boolean {
     val base = mimeType.substringBefore(';').trim().lowercase()
-    return base in SHARED_NOT_VIEWED || base.endsWith("+xml")
+    return ScriptedFiles.isScriptedType(base) || base in XML_TYPES || base.endsWith("+xml")
 }
 
-private val SHARED_NOT_VIEWED = setOf("text/html", "text/xml", "application/xml")
+private val XML_TYPES = setOf("text/xml", "application/xml")
 
 /**
  * The type to open a Moodle file as: the one Moodle lists, unless that is its `document/unknown`
@@ -344,15 +358,18 @@ fun moodleFileType(
     return resolveAttachmentMimeType(declared.orEmpty(), fileName, extensionLookup)
 }
 
-/** [url] as the website serves it: the web-service file path becomes the web one, without a token. */
+/**
+ * [url], a link of the Moodle site's host, as the website serves it: without what the scrub takes
+ * off the site's links, on any scheme or port of its host and on the host a browser reads
+ * ([MoodleCredentialScrub.strippedLeaving]: a `token` or `wstoken` item in any case or escape, a
+ * `/wstoken/` segment, the access key's path, user information), and the web-service file path as
+ * the web one, written as OkHttp and a browser read it.
+ */
 internal fun moodleWebLink(url: String): String {
-    val uri = url.toUri()
-    val path = uri.encodedPath.orEmpty()
-    if (!path.startsWith("/webservice/pluginfile.php/")) return url
-    val builder = uri.buildUpon().encodedPath(path.removePrefix("/webservice")).clearQuery()
-    for (name in uri.queryParameterNames) {
-        if (name == "token") continue
-        uri.getQueryParameters(name).forEach { builder.appendQueryParameter(name, it) }
-    }
-    return builder.build().toString()
+    val scrubbed = MoodleCredentialScrub.strippedLeaving(url)
+    // As a browser reads it, extra slashes or backslashes included, so the browser opens no other.
+    val read = scrubbed.toHttpUrlOrNull() ?: return scrubbed
+    val path = read.encodedPath
+    if (!path.startsWith("/webservice/pluginfile.php/")) return read.toString()
+    return read.newBuilder().encodedPath(path.removePrefix("/webservice")).build().toString()
 }

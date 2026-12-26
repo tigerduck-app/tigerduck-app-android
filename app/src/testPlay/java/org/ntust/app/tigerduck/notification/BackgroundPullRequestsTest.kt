@@ -276,16 +276,15 @@ class BackgroundPullRequestsTest {
 
     /**
      * T0.3's parked window, a worker-level seam for the background's gating: driven through the
-     * worker the app builds ([backgroundSyncWorker]), not pinned only in its source. With [colors]
-     * switched on and names off, or the other way round, the category whose switch is off takes
-     * nothing of the snapshot, and the one whose switch is on takes it. A switch is only turned off:
-     * one turned back on waits for the re-enable check.
+     * worker the app builds ([backgroundSyncWorker]), not pinned only in its source. With names held
+     * for the re-enable check and [colors] not, or the other way round, the held category takes
+     * nothing of the snapshot, and the other takes it, as after an update that found one's switch off.
      */
     private fun workerTakesOnly(colors: Boolean) {
         runBlocking { w.dataCache.saveCourses(listOf(Course(courseNo = COURSE, courseName = "Kept", moodleIdNumber = moodleId())), term, signIn) }
         // Both have synced here before, so the background takes what their switches let through (C2).
         assertTrue(w.appPrefs.school.syncedCategories.set(setOf("course_colors", "course_names"), signIn))
-        if (colors) w.appPrefs.syncCourseNames = false else w.appPrefs.syncCourseColors = false
+        assertTrue(w.appPrefs.school.pendingConflictCategories.set(setOf(if (colors) "course_names" else "course_colors"), signIn))
         backend.answer("GET /sync/full", 200, overriddenSnapshot())
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
@@ -296,19 +295,19 @@ class BackgroundPullRequestsTest {
     }
 
     @Test
-    fun `the worker takes the snapshot's colors with their switch on, and no names with theirs off`() = workerTakesOnly(colors = true)
+    fun `the worker takes the snapshot's colors, and no names while the re-enable check holds them`() = workerTakesOnly(colors = true)
 
     @Test
-    fun `the worker takes the snapshot's names with their switch on, and no colors with theirs off`() = workerTakesOnly(colors = false)
+    fun `the worker takes the snapshot's names, and no colors while the re-enable check holds them`() = workerTakesOnly(colors = false)
 
     /**
      * The color fill check parked to phase 3 (iOS, Telegram 1488): a color the background's pass
-     * sends, refused as ahead of the backend's clock, goes again only past the gate the first
-     * request passed, read again: course colors switched off while it was out, it is kept, unsent.
-     * Colors no longer ride the course upload on `/v4`, so this PATCH is the one way a fill goes.
+     * sends, refused, is not sent again, and it is no edit, so nothing of it is kept: the next pull
+     * works it out anew, past the gate as it is then. Colors no longer ride the course upload on
+     * `/v4`, so this PATCH is the one way a fill goes.
      */
     @Test
-    fun `a color the background moved, refused with a 409 once its switch went off, is kept and not sent again`() {
+    fun `a color the background moved, refused with a 409 once its switch went off, is neither kept nor sent again`() {
         val first = Course(courseNo = COURSE, courseName = "Kept", moodleIdNumber = moodleId())
         val second = Course(courseNo = OTHER, courseName = "Other", moodleIdNumber = "$term$OTHER")
         runBlocking { w.dataCache.saveCourses(listOf(first, second), term, signIn) }
@@ -329,8 +328,8 @@ class BackgroundPullRequestsTest {
         backend.answer("GET /sync/full", 200, snapshot.toString())
         val patch = "/v4/sync/courses/client:$term:$COURSE/override"
         backend.answer("PATCH /sync/courses/client:$term:$COURSE/override", 409, syncFixture("v4/error-clock-ahead.json"))
-        // The student turns course colors off while the PATCH is out.
-        duringRequest = { path -> if (path == patch) w.appPrefs.syncCourseColors = false }
+        // The student turns the class table off while the PATCH is out.
+        duringRequest = { path -> if (path == patch) w.appPrefs.syncCourses = false }
         val from = backend.endpoints().size
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
@@ -339,14 +338,14 @@ class BackgroundPullRequestsTest {
             listOf("GET /sync/full | Bearer access-1 | null | ", MOVED_COLOR.replace("{key}", "client:$term:$COURSE")) + SETTINGS_PULL,
             sentSince(from),
         )
-        assertEquals("kept while its switch is off", 1, runBlocking { rig.overrides.heldFields() }.size)
+        assertEquals("no edit waits", 0, runBlocking { rig.overrides.heldFields() }.size)
     }
 
     private companion object {
         const val OTHER = "CS1002"
 
-        /** The color the course that moved takes, as the class table's pick gives it one. */
-        const val MOVED_COLOR = """PATCH /sync/courses/{key}/override | Bearer access-1 | null | {"color_hex":"#DDA0DD","age_ms":<age>}"""
+        /** The color the course that moved takes, as the class table's pick gives it one, stamped just after the backend's, which has no stamp. */
+        const val MOVED_COLOR = """PATCH /sync/courses/{key}/override | Bearer access-1 | null | {"color_hex":"#DDA0DD","hlc":1000}"""
 
         const val STUDENT = "B00015999"
 

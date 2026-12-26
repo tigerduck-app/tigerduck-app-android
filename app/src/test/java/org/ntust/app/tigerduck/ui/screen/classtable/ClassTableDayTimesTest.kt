@@ -12,6 +12,7 @@ import org.junit.Test
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
@@ -87,5 +88,33 @@ class ClassTableDayTimesTest {
         AppClock.setOverride(ClockOverride(taipei("11:20:00"), frozen = true, savedAtRealMillis = 0L))
         assertEquals(listOf(minutes(11, 19), minutes(11, 20)), mins(seen))
         job.cancel()
+    }
+
+    /**
+     * The calendar's current term is read again on [ClassTableSelection.days], dated, not on the
+     * DayTimes: a debug clock moved to the same weekday and minute in another term leaves the
+     * DayTime as it was, so a StateFlow of it would never say the move.
+     */
+    @Test
+    fun `a frozen clock moved to the same weekday and minute in another term says the new day`() = runTest(UnconfinedTestDispatcher()) {
+        AppClock.setOverride(ClockOverride(taipei("11:19:59"), frozen = true, savedAtRealMillis = 0L))
+        val times = mutableListOf<ClassTableSelection.DayTime>()
+        val days = mutableListOf<LocalDate>()
+        val jobs = listOf(
+            launch { ClassTableSelection.dayTimes(MutableStateFlow(0)).toList(times) },
+            launch { ClassTableSelection.days(MutableStateFlow(0)).toList(days) },
+        )
+
+        // Later the same day: the day stays.
+        AppClock.setOverride(ClockOverride(taipei("15:00:00"), frozen = true, savedAtRealMillis = 0L))
+        assertEquals(listOf(LocalDate.of(2026, 11, 5)), days)
+
+        // A Thursday 16 weeks on, in the next term, at the first clock's minute.
+        val nextTerm = LocalDateTime.parse("2027-02-25T11:19:59").atZone(AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
+        AppClock.setOverride(ClockOverride(nextTerm, frozen = true, savedAtRealMillis = 0L))
+
+        assertEquals("the DayTime is the same as before the moves", times.first(), times.last())
+        assertEquals(listOf(LocalDate.of(2026, 11, 5), LocalDate.of(2027, 2, 25)), days)
+        jobs.forEach { it.cancel() }
     }
 }

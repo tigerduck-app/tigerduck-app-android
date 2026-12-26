@@ -69,3 +69,15 @@ data class SourceCacheDto(
     val uid: Long,
     val source: String?,
 )
+
+/**
+ * The folders the last LIST of [owner], the account's address in lower case, resolved: what the
+ * mail screens show before the server answers on a cold start. [special] is keyed by the role's
+ * enum name; a role this build does not know, and a null anywhere, is left out on reading.
+ */
+data class FolderListCacheDto(
+    val version: Int,
+    val owner: String?,
+    val special: Map<String, String?>?,
+    val others: List<String?>?,
+)

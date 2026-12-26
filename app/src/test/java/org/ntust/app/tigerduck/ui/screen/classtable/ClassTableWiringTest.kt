@@ -62,6 +62,22 @@ class ClassTableWiringTest {
         assertFalse("a delay() poll is back in the view model", Regex("""\bdelay\(""").containsMatchIn(text))
     }
 
+    /**
+     * tigerduck-app-android#951: the page's week from today is the tested one, whose holidays
+     * follow the store's choices on the user's own table, and whose dates follow the app clock's
+     * day, not only its weekday and minute (ClassTableHolidayWeeksTest).
+     */
+    @Test
+    fun `the week from today follows the academic calendar store`() {
+        val text = source().joinToString("\n")
+        val weeks = Regex(
+            """val thisWeek: StateFlow<ClassTableWeek\?> = ClassTableThisWeek\.weeks\(\s*""" +
+                """courseChangeStore\.changes, shownTable, ClassTableSelection\.days\(clockRestarts\), _currentDayTime, academicCalendar,\s*""" +
+                """courseService::currentSemesterCode,""",
+        )
+        assertTrue("thisWeek is no longer ClassTableThisWeek.weeks over the store", weeks.containsMatchIn(text))
+    }
+
     /** A resume realigns the ticks, and nothing else: no fetch, no guard. */
     @Test
     fun `coming back to the page only realigns the clock`() {
@@ -169,7 +185,7 @@ class ClassTableWiringTest {
     /** The list on screen moves with its tag, so a reader can tell the list from the picker. */
     @Test
     fun `the list on screen is swapped together with the term it belongs to`() {
-        for (name in listOf("setSemester", "followNewestSemesterIfUnpicked", "loadNow")) {
+        for (name in listOf("setSemester", "followCurrentSemesterIfUnpicked", "loadNow")) {
             assertCalls(name, "showCourses(")
             assertTrue("$name still swaps the list without its tag", "_courses.value = " !in body(name))
         }
@@ -244,7 +260,7 @@ class ClassTableWiringTest {
     /** A warm's older rows must not land over a reset of the term, or a fetch the user asked for. */
     @Test
     fun `a warm result superseded by a pick, a fetch or a reset is discarded, its upload included`() {
-        for (name in listOf("setSemester", "followNewestSemesterIfUnpicked", "fetchData", "resetCourses")) {
+        for (name in listOf("setSemester", "followCurrentSemesterIfUnpicked", "fetchData", "resetCourses")) {
             assertCalls(name, "termWarm.supersede(")
         }
         val reset = body("resetCourses")
@@ -339,7 +355,7 @@ class ClassTableWiringTest {
     @Test
     fun `a fetch or warm of a refused course selection answer looks up, saves and uploads nothing`() {
         for (name in listOf("fetchData", "warmTerm")) {
-            assertCalls(name, "val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)")
+            assertCalls(name, "val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)")
         }
         assertCalls("fetchData", "fetchTermCourses(semester, source, moodleByNo, recorded, signIn, countsAsUse = true)")
         assertCalls("warmTerm", "fetchTermCourses(semester, source, moodleByNo, recorded, signIn)")
@@ -386,7 +402,7 @@ class ClassTableWiringTest {
     fun `the transcript is asked for only when course selection gave nothing, and handed to the warm`() {
         assertCalls(
             "fetchData",
-            "if (selectionDef.await().isEmpty()) transcript.fetched() else transcript.cachedOnly()",
+            "if (selectionDef.await().enrolled.isEmpty()) transcript.fetched() else transcript.cachedOnly()",
             "scoreService.fetchScoreReport(studentId, password, signIn)",
             "ServerStatusTracker.set(it, ServerKind.SCORE_SYSTEM)",
             "warmTerms(studentId, password, moodleAll, transcript, signIn)",
@@ -397,6 +413,33 @@ class ClassTableWiringTest {
         assertCalls("warmTerm", "ClassTableTermSource.of(semester, selectionNos, report, servesSelection,")
     }
 
+    /** What was withdrawn from (二次退選) leaves the term before its answer is recorded; see WithdrawnCoursesTest. */
+    @Test
+    fun `a withdrawn course leaves before the answer is recorded, and the widget and the Live Update follow`() {
+        for (name in listOf("fetchData", "warmTerm")) {
+            val body = body(name)
+            val taken = body.indexOf("WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, listed.readAtMs) { pendingCourseAdds.waitingIn(semester) }")
+            val listed = body.indexOf("val selectionNos = listed.enrolled")
+            val recorded = body.indexOf("dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)")
+            assertTrue("$name records an answer before the withdrawn courses leave", taken in 0 until listed && listed < recorded)
+        }
+        assertCalls("fetchData", "if (withdrawn.isNotEmpty()) { widgetUpdater.requestUpdate(); liveActivityManager.refresh() }")
+        val commit = body("fetchTermCourses")
+        assertTrue(
+            "a committed term no longer reaches the Live Update",
+            commit.indexOf("dataCache.updateCourses(") in 0 until commit.indexOf("if (semester == liveSemesterCode) liveActivityManager.refresh()"),
+        )
+    }
+
+    /** A list that could not be had is as old as its fetch: another fetch may have kept a newer one while it failed. */
+    @Test
+    fun `a failed course selection fetch is dated by its start`() {
+        val body = body("fetchData")
+        val started = body.indexOf("val startedAt = System.currentTimeMillis()")
+        assertTrue("not dated before the fetch", started in 0 until body.indexOf("courseService.fetchEnrolledCourseNos("))
+        assertCalls("fetchData", "ListedCourses(emptyList(), readAtMs = startedAt)")
+    }
+
     /** Moodle's sites add no course to any term; they still decide whose assignments are asked for. */
     @Test
     fun `Moodle's sites are no term's roster`() {
@@ -404,6 +447,8 @@ class ClassTableWiringTest {
             assertFalse("$name still takes Moodle's sites for a roster", "rosterOrder" in body(name))
         }
         assertCalls("fetchData", "rosterCourseNos = assignmentNos.toSet()")
+        // A co-listed course goes by the code kept: see AssignmentCoursesTest.
+        assertCalls("fetchData", "CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo })")
         assertFalse("the warm asks for assignments", "assignmentCourseNos" in body("warmTerm"))
     }
 
@@ -486,13 +531,77 @@ class ClassTableWiringTest {
     /** Someone else's class table is looked up as shared; only the user's own terms are rebuilt. */
     @Test
     fun `someone else's class table is never rebuilt from a transcript`() {
-        val shown = body("refreshShownPerson")
+        assertCalls("refresh", "people.refresh(")
+        val shown = source("src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ShownPersonActions.kt").joinToString("\n")
         for (call in listOf("ClassTableTermSource", "recordFinalRoster", "transcript", "fetchTermCourses")) {
-            assertFalse("refreshShownPerson reaches $call", call in shown)
+            assertFalse("ShownPersonActions reaches $call", call in shown)
         }
         val lookup = source("src/main/java/org/ntust/app/tigerduck/data/sharing/ImportedCourseLookup.kt").joinToString("\n")
         for (call in listOf("TranscriptTerms", "recordFinalRoster", "ScoreReport", "ClassTableTermSource")) {
             assertFalse("ImportedCourseLookup reaches $call", call in lookup)
         }
+    }
+
+    /**
+     * The calendar's current term, not course selection's newest, which runs a term ahead: the
+     * table opens on it, an unpicked one follows it as the calendar loads, at each load and fetch
+     * and as a term begins, and a pick of the term the calendar says has begun is dropped then
+     * and never stored, so the table follows the calendar into the next term (iOS 4.2.6,
+     * tigerduck-app#1200, #1202). The rules are ClassTableTermPick's, under ClassTableTermPickTest.
+     */
+    @Test
+    fun `the class table keeps to the calendar's current term and drops a pick of the begun one on each reload`() {
+        val text = source().joinToString("\n")
+        assertTrue(
+            "the table no longer opens on the stored pick, else the calendar's current term",
+            "ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode())" in text,
+        )
+        assertFalse("the table reads course selection's newest term again", "availableSemesters().firstOrNull()" in text)
+        assertCalls(
+            "followCurrentSemesterIfUnpicked",
+            "ClassTableTermPick.stored(pick.get(), courseService.confirmedSemesterCode())",
+            "ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value)",
+        )
+        for (name in listOf("loadNow", "fetchData")) assertCalls(name, "followCurrentSemesterIfUnpicked()")
+        assertTrue(
+            "a new current term no longer moves an unpicked table once the page's load is done",
+            Regex("""currentTerm\.drop\(1\)\.collect \{\s*loadJob\?\.join\(\)\s*if \(hasLoaded && authService\.authState\.value && followCurrentSemesterIfUnpicked\(\)\)""")
+                .containsMatchIn(text),
+        )
+        val pick = body("setSemester")
+        val stores = pick.indexOf("classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())")
+        assertTrue("setSemester no longer stores a pick of the term on screen", stores in 0 until pick.indexOf("if (code == _currentSemester.value) return"))
+        assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), courseService.currentSemesterCode(), selected)")
+        val follow = body("followCurrentSemesterIfUnpicked")
+        assertTrue(
+            "a reload no longer puts the current term in the picker whether the table moves or not",
+            follow.indexOf("_availableSemesters.value = semesterOptions(") in 0 until follow.indexOf("?: return false"),
+        )
+        assertTrue(
+            "the current term is no longer read again on Taipei's dated day, which a debug clock move changes",
+            "combine(academicCalendar.calendar, ClassTableSelection.days(clockRestarts))" in text,
+        )
+        assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current, " in text)
+        assertTrue("the grid no longer draws the withdrawn courses of its own term, named as the others", "current, resolveCustomNames(withdrawn.on(semester)))" in text)
+        assertTrue(
+            "the withdrawn courses no longer follow the switch, the term, or the abbreviations",
+            "withdrawnRows.shown(_currentSemester, showsWithdrawn)" in text &&
+                "withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, appPreferences.courseLabelsChanged, " in text,
+        )
+        val screen = source("src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt").joinToString("\n")
+        assertTrue(
+            "Subscribe to Clubs is no longer offered on the term clubs are drawn on alone",
+            "onSubscribeClubs = { close(); clubSheets.subscribing = true }.takeIf { shown.onClubTerm }," in screen,
+        )
+    }
+
+    /** As iOS ClassTableShareModel(selecting:): the share sheet opens on the user's own term on screen. */
+    @Test
+    fun `the share sheet opens on the term the class table shows`() {
+        val overlays = source("src/main/java/org/ntust/app/tigerduck/ui/navigation/ClassTableOverlays.kt").joinToString("\n")
+        assertTrue(
+            "the share sheet no longer opens on the class table's term",
+            "ClassTableShare(studentId, terms, exported, shown = classTable.currentSemester.value)" in overlays,
+        )
     }
 }

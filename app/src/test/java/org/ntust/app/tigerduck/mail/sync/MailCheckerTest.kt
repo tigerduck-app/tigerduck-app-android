@@ -18,6 +18,7 @@ import org.ntust.app.tigerduck.mail.FakeMailServer
 import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
 import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
 import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MailCredentials
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.signInDuringRefusal
@@ -43,8 +44,11 @@ import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 class MailCheckerTest {
+    @get:Rule val stop = RequestStopRule()
     @get:Rule val tmp = TemporaryFolder()
 
     // What the account and the notices launch, joined before TemporaryFolder deletes the cache
@@ -217,6 +221,29 @@ class MailCheckerTest {
         assertEquals(1, scheduler.cancelled)
         assertEquals(CheckOutcome.Disabled, checker().check(CheckSource.ALARM))
         assertEquals(1, notifier.authFailures)
+    }
+
+    /** The page's own login can be refused while the check's connection is still being made. */
+    @Test
+    fun `a check that reaches the server as the password is rejected does not send it again`() = runTest {
+        account.signIn("b10000001", "pw")
+        var logins = 0
+        val reached = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession {
+                logins++
+                return server.factory().open(credentials)
+            }
+
+            override fun open(credentials: MailCredentials, stillWanted: () -> Boolean): MailSession {
+                state.authFailed = true
+                return super.open(credentials, stillWanted)
+            }
+        }
+
+        assertEquals(CheckOutcome.Disabled, checker(reached).check(CheckSource.ALARM))
+
+        assertEquals(0, logins)
+        assertEquals("the login that was refused tells of it", 0, notifier.authFailures)
     }
 
     @Test
@@ -688,5 +715,22 @@ class MailCheckerTest {
         checker(cache = cache).check(CheckSource.ALARM)
 
         assertEquals(0, server.bodyFetches)
+    }
+
+    /** Nothing is asked, and the return to the app that frees it checks at once rather than wait a minute. */
+    @Test
+    fun `while requests are stopped a check opens nothing, tells no failure and starts no wait`() = runTest {
+        account.signIn("b10000001", "pw")
+        checker().check(CheckSource.ALARM)
+        server.deliver("new one")
+        val opens = server.opens
+        RequestStop.set(true)
+        assertTrue(checker().check(CheckSource.FOREGROUND) is CheckOutcome.Failed)
+        assertEquals(opens, server.opens)
+        assertFalse(state.authFailed)
+        assertTrue(notifier.posted.isEmpty())
+
+        RequestStop.set(false)
+        assertEquals(CheckOutcome.NewMail(1), checker().check(CheckSource.FOREGROUND))
     }
 }

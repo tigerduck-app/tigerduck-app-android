@@ -22,7 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
 /**
  * The dashed underline of a class with an assessment, as the iPhone's `AssessmentInk`: a muted red,
@@ -41,22 +40,22 @@ object AssessmentInk {
     /** How far below a line's baseline the dashes start. */
     val drop = 1.5.dp
 
-    fun of(isDark: Boolean): Color = Color(if (isDark) DARK else LIGHT)
+    /** The ink on a surface that is dark or not, whatever the theme: a pastel is light in either. */
+    fun of(onDark: Boolean): Color = Color(if (onDark) DARK else LIGHT)
 }
-
-/** [AssessmentInk] for the app's theme. */
-fun assessmentInk(): Color = AssessmentInk.of(TigerDuckTheme.isDarkMode)
 
 /**
  * A course name; for a class with an assessment ([isAssessment]), a dashed line in [AssessmentInk]
  * under each of its lines, and TalkBack reads `course_change_assessment` right after it, adding
  * no other text to the screen. As the iPhone's `CourseName`. [readsAssessment] false leaves the
- * reading to a label of the caller's own, which already names the assessment.
+ * reading to a label of the caller's own, which already names the assessment. [onDark] is whether the
+ * name is on a dark surface, as [courseChangeInk] takes it.
  */
 @Composable
 fun CourseName(
     text: String,
     isAssessment: Boolean,
+    onDark: Boolean,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
     style: TextStyle = LocalTextStyle.current,
@@ -72,7 +71,7 @@ fun CourseName(
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val marked = if (isAssessment) {
         val spoken = "$text, ${stringResource(R.string.course_change_assessment)}"
-        val ink = assessmentInk()
+        val ink = AssessmentInk.of(onDark)
         (if (readsAssessment) modifier.semantics { contentDescription = spoken } else modifier)
             .drawWithContent {
                 drawContent()

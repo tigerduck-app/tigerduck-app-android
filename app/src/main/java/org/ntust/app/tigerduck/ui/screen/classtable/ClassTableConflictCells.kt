@@ -95,9 +95,9 @@ internal fun ConflictCourseCell(
     val style = LocalVisualStylePolicy.current
     val textColor = style.courseTextColor
     val markColor = style.courseSecondaryTextColor
-    fun bgFor(course: Course) = style.courseFill(course.courseNo)
-    fun outlineFor(course: Course) =
-        if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo) else null
+    @Composable fun bgFor(course: Course) = style.courseFill(course.courseNo, ownerCourseColor(course.courseNo))
+    @Composable fun outlineFor(course: Course) =
+        if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo, ownerCourseColor(course.courseNo)) else null
 
     val overlapStart = maxOf(cellRole.offsetA, cellRole.offsetB)
     val overlapEnd = minOf(cellRole.offsetA + cellRole.spanA, cellRole.offsetB + cellRole.spanB)
@@ -347,9 +347,9 @@ internal fun MultiConflictCourseCell(
     val style = LocalVisualStylePolicy.current
     val textColor = style.courseTextColor
     val markColor = style.courseSecondaryTextColor
-    fun bgFor(course: Course) = style.courseFill(course.courseNo)
-    fun outlineFor(course: Course) =
-        if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo) else null
+    @Composable fun bgFor(course: Course) = style.courseFill(course.courseNo, ownerCourseColor(course.courseNo))
+    @Composable fun outlineFor(course: Course) =
+        if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo, ownerCourseColor(course.courseNo)) else null
     val labels = classTableCellLabels()
 
     var menuForCourse by remember { mutableStateOf<Course?>(null) }

@@ -45,6 +45,30 @@ class LeaveGuardTest {
     }
 
     @Test
+    fun `a move over the page, as the scanner's, closes no page that did not ask, or let go at once`() {
+        var closes = 0
+        guard.leaveOver(closeAsker = { closes++ }, move = move)
+        guard.register { proceed -> proceed() }
+        guard.leaveOver(closeAsker = { closes++ }, move = move)
+
+        assertEquals(2, moves)
+        assertEquals(0, closes)
+    }
+
+    @Test
+    fun `a move over the page closes a page that asked and then let go, before it moves`() {
+        val done = mutableListOf<String>()
+        var held: (() -> Unit)? = null
+        guard.register { proceed -> held = proceed }
+
+        guard.leaveOver(closeAsker = { done += "close" }) { done += "move" }
+        assertEquals("waits on Save draft or Discard", emptyList<String>(), done)
+
+        held!!()
+        assertEquals(listOf("close", "move"), done)
+    }
+
+    @Test
     fun `a page that keeps its user, as Keep editing does, drops the move`() {
         composeRule.setContent { AskBeforeLeaving(guard) { } }
         composeRule.waitForIdle()

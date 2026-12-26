@@ -425,8 +425,8 @@ class WriteSpanQueuesTest {
         val picked = backgroundScope.launch { overrides.send("M1", colorHex = "#00FF00", semester = term, courseNo = "CS1", signIn = signIn) }
         // Its gate passed; it waits for the term's lock the hide holds.
         withContext(Dispatchers.Default) { delay(200) }
-        prefs.syncCourseColors = false
-        prefs.syncCourseColors = true
+        prefs.syncCourses = false
+        prefs.syncCourses = true
         assertTrue(prefs.school.pendingConflictCategories.set(setOf("course_colors"), signIn))
         held.release()
         hide.join()

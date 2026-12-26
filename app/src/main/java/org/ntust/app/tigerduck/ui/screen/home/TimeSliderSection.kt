@@ -87,7 +87,6 @@ import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.CancelledLine
 import org.ntust.app.tigerduck.ui.component.CourseName
 import org.ntust.app.tigerduck.ui.component.JumpToNowChip
-import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import org.ntust.app.tigerduck.ui.component.courseNameForDisplay
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClubActivityDetailSheet
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -329,11 +328,10 @@ internal fun SlotCard(
             time = { ink ->
                 val metaBoldStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                 if (slot.hasChangedTime && !slot.isCancelled) {
-                    val changeInk = courseChangeInk()
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Schedule, contentDescription = null, tint = changeInk, modifier = Modifier.size(11.dp))
+                        Icon(Icons.Filled.Schedule, contentDescription = null, tint = ink.change, modifier = Modifier.size(11.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text(timeRange, style = metaBoldStyle, color = changeInk)
+                        Text(timeRange, style = metaBoldStyle, color = ink.change)
                     }
                 } else {
                     Text(timeRange, style = metaBoldStyle, color = ink.meta, textDecoration = strike)
@@ -342,7 +340,7 @@ internal fun SlotCard(
         ) { ink ->
             val metaStyle = MaterialTheme.typography.labelSmall
             CourseName(
-                courseNameForDisplay(slot.course.displayName, maxChars = 30), isAssessment = slot.isAssessment,
+                courseNameForDisplay(slot.course.displayName, maxChars = 30), isAssessment = slot.isAssessment, onDark = ink.onDark,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = if (isSkipped) Color(0xFFFF2D55) else ink.name,
                 textDecoration = strike,
@@ -354,10 +352,11 @@ internal fun SlotCard(
             } else {
                 InlineOrStackText(
                     primary = slot.classroom(stringResource(R.string.course_change_online))
-                        .let { if (slot.hasChangedRoom) movedRoomText(it, courseChangeInk()) else AnnotatedString(it) },
+                        .let { if (slot.hasChangedRoom) movedRoomText(it, ink.change) else AnnotatedString(it) },
                     secondary = slot.course.instructor,
                     style = metaStyle,
                     color = ink.meta,
+                    changeInk = ink.change,
                 )
             }
         }
@@ -393,18 +392,13 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                 contentDescription = "$a11yLabel. $a11ySwipeHint"
                 stateDescription = selectedTimeLabel
             }
-            .pointerInput(invertDirection) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        viewModel.onDragStarted()
-                    },
-                    onDragEnd = { viewModel.onDragEnded() },
-                    onDragCancel = { viewModel.onDragEnded() },
-                    onHorizontalDrag = { _, dragAmount ->
-                        viewModel.onDragChanged(dragAmount / pxPerDp, invertDirection, context)
-                    }
-                )
-            }
+            .timeSliderGestures(
+                key = invertDirection,
+                onDragStart = viewModel::onDragStarted,
+                onDrag = { dx -> viewModel.onDragChanged(dx / pxPerDp, invertDirection, context) },
+                onDragEnd = viewModel::onDragEnded,
+                onDoubleTap = viewModel::returnToNow,
+            )
             .drawBehind {
                 val centerX = size.width / 2
                 val trackH = size.height
@@ -584,20 +578,18 @@ private const val MOVED_ROOM_ICON = "moved-room"
 
 /** The `⇄` of [movedRoomText], drawn as the class table draws it. */
 @Composable
-private fun movedRoomIcon(style: TextStyle): Map<String, InlineTextContent> {
-    val ink = courseChangeInk()
-    return mapOf(
+private fun movedRoomIcon(style: TextStyle, ink: Color): Map<String, InlineTextContent> =
+    mapOf(
         MOVED_ROOM_ICON to InlineTextContent(
             Placeholder(style.fontSize, style.fontSize, PlaceholderVerticalAlign.TextCenter),
         ) {
             Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = ink, modifier = Modifier.fillMaxSize())
         },
     )
-}
 
 /**
- * Renders `"$primary $separator $secondary"` on a single line when it fits;
- * otherwise stacks [primary] above [secondary] without the separator.
+ * Renders `"$primary $separator $secondary"` on a single line when it fits, otherwise [primary] above
+ * [secondary] without the separator; a blank [secondary], a course with no teacher, leaves [primary] alone.
  */
 @Composable
 private fun InlineOrStackText(
@@ -605,16 +597,17 @@ private fun InlineOrStackText(
     secondary: String,
     style: TextStyle,
     color: Color,
+    changeInk: Color,
     separator: String = " · ",
     modifier: Modifier = Modifier,
 ) {
-    val inlineContent = movedRoomIcon(style)
+    val inlineContent = movedRoomIcon(style, changeInk)
     SubcomposeLayout(modifier) { constraints ->
         val unbounded = Constraints()
         val bounded = constraints.copy(minWidth = 0, maxHeight = Constraints.Infinity)
         val inline = subcompose("inline") {
             Text(
-                primary + AnnotatedString(separator + secondary),
+                if (secondary.isBlank()) primary else primary + AnnotatedString(separator + secondary),
                 style = style,
                 color = color,
                 maxLines = 1,
@@ -636,14 +629,14 @@ private fun InlineOrStackText(
                 )
             }.first().measure(bounded)
             val s = subcompose("secondary") {
-                Text(
+                if (secondary.isNotBlank()) Text(
                     secondary, style = style, color = color,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-            }.first().measure(bounded)
-            layout(constraints.maxWidth, p.height + s.height) {
+            }.firstOrNull()?.measure(bounded)
+            layout(constraints.maxWidth, p.height + (s?.height ?: 0)) {
                 p.place(0, 0)
-                s.place(0, p.height)
+                s?.place(0, p.height)
             }
         }
     }

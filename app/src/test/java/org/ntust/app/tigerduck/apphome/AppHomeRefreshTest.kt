@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.appicon.showKeptIcon
@@ -24,12 +25,14 @@ import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.preferences.finishedCurrentOnboarding
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.ui.FullReset
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /**
  * A launch or a return to the app: the app-home answer revalidated, then the Default icon handed a
@@ -37,6 +40,8 @@ import java.util.concurrent.TimeUnit
  * onboarding ends, nor after a full reset that came while the answer was on its way.
  */
 class AppHomeRefreshTest {
+    @get:Rule val stop = RequestStopRule()
+
 
     private val context = JvmContext()
     private val prefs = context.getSharedPreferences("app_home_refresh_test", 0)
@@ -132,6 +137,54 @@ class AppHomeRefreshTest {
     }
 
     /**
+     * The wizard's end brings no return to the app, so it asks itself (#611): the first one's, a
+     * rerun's, and one after a full reset. The icon order waits for the next return, as a new icon
+     * could close the window the wizard ended in.
+     */
+    @Test
+    fun `the wizard's end fetches the answer at once, and leaves the icon to the next return`() = runTest {
+        val app = AppPreferences(context)
+        val refresh = AppHomeRefresh(store, app)
+        refresh.afterWizard()
+        assertEquals("never before it is finished", 0, calls)
+
+        app.hasCompletedOnboarding = true
+        app.onboardingVersion = AppPreferences.ONBOARDING_VERSION - 1
+        refresh.run()
+        refresh.afterWizard()
+        assertEquals("nor while it is shown again", 0, calls)
+
+        app.onboardingVersion = AppPreferences.ONBOARDING_VERSION
+        refresh.afterWizard()
+        assertEquals(1, calls)
+        assertEquals("fetched", listOf("TigerDuckChristmas"), store.fresh()?.iconOrder)
+        assertNull("not followed", app.appIcon.appliedOrder.value)
+
+        refresh.run()
+        assertEquals(listOf("TigerDuckChristmas"), app.appIcon.appliedOrder.value)
+    }
+
+    @Test
+    fun `the end of the wizard a full reset sent the student back to fetches again`() = runBlocking {
+        val app = finishedApp()
+        val refresh = AppHomeRefresh(store, app)
+        refresh.run()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            fullReset(app).start(scope) {}.join()
+        } finally {
+            scope.cancel()
+        }
+        refresh.afterWizard()
+        assertEquals("back in the wizard", 1, calls)
+
+        val finished = finishedApp()
+        AppHomeRefresh(store, finished).afterWizard()
+        assertEquals(2, calls)
+        assertNull(finished.appIcon.appliedOrder.value)
+    }
+
+    /**
      * A full reset while the answer is on its way: the reset clears the pick and the order and
      * sends the student back to the wizard. The answer that lands after it applies nothing, so the
      * launcher stays on the build's own icon and the wizard's window stays open.
@@ -218,5 +271,21 @@ class AppHomeRefreshTest {
     private companion object {
         const val SEVEN_DAYS = 7L * 24 * 60 * 60 * 1000
         const val ANSWER = """{"greetings":[],"icon_order":["TigerDuckChristmas"],"fetched_at":"2026-12-02T00:00:00Z"}"""
+    }
+
+    /**
+     * A wizard shown again by an update over a stored minimum (#611): the page that blocks the app
+     * covers the wizard, so without this nothing could free it but the store. The device asked this
+     * backend before, or nothing would block it.
+     */
+    @Test
+    fun `while the app is blocked the answer that can free it is asked for, wizard or not, and no icon follows`() = runTest {
+        onboarded = false
+        RequestStop.set(true)
+
+        refresh().run()
+
+        assertEquals(1, calls)
+        assertNull(icon.appliedOrder.value)
     }
 }

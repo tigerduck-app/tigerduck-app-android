@@ -3,8 +3,6 @@ package org.ntust.app.tigerduck.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwitchColors
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -14,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
@@ -85,7 +84,16 @@ val courseColorPaletteDark: List<Color> = listOf(
 object TigerDuckTheme {
     private val courseColorMapRef =
         java.util.concurrent.atomic.AtomicReference<Map<String, Color>>(emptyMap())
-    private val courseColorMap get() = courseColorMapRef.get()
+
+    // Counts [redrawCourseColors]. The map itself is no Compose state: a view model may lay it out
+    // while it composes and a sync while anything does, and two such writes would clash.
+    private val courseColorRevision = mutableIntStateOf(0)
+
+    private val courseColorMap: Map<String, Color>
+        get() {
+            val _ = courseColorRevision.intValue
+            return courseColorMapRef.get()
+        }
 
     // Compose-observable so course tiles recompose when the app switches theme.
     private val _isDarkMode = mutableStateOf(false)
@@ -128,7 +136,7 @@ object TigerDuckTheme {
      * is a Moodle color, return its dark variant when dark mode is active.
      * Custom HSV picks have none, so they're returned as-is.
      */
-    private fun resolveForMode(stored: Color): Color {
+    internal fun resolveForMode(stored: Color): Color {
         if (!_isDarkMode.value) return stored
         val argb = stored.toArgb()
         val idx = courseColorPalette.indexOfFirst { it.toArgb() == argb }
@@ -143,6 +151,15 @@ object TigerDuckTheme {
     fun buildCourseColorMap(courses: List<Course>) {
         MoodleColorBook.shared.reconcile(courses)
         courseColorMapRef.set(courseColorMapRef.get() + buildCourseColorAssignments(courses))
+    }
+
+    /**
+     * [buildCourseColorMap], and whatever shows a course's color draws again, for colors that changed
+     * while the courses did not: an equal list redraws nothing. Never while composing.
+     */
+    fun redrawCourseColors(courses: List<Course>) {
+        buildCourseColorMap(courses)
+        courseColorRevision.intValue++
     }
 
     fun clearCourseColorMap() {
@@ -186,7 +203,7 @@ fun buildCourseColorAssignments(courses: List<Course>): Map<String, Color> {
     val taken = mutableSetOf<Color>()
     val moodle = MoodleColorBook.shared.colorsFor(courses)
     courses.forEach { course ->
-        val pinned = parseHexOrNull(course.customColorHex) ?: moodle[course.courseNo]?.let { Color(0xFF000000L or it.toLong()) } ?: return@forEach
+        val pinned = parseHexOrNull(MoodleColorBook.shared.pinOf(course)) ?: moodle[course.courseNo]?.let { Color(0xFF000000L or it.toLong()) } ?: return@forEach
         map[course.courseNo] = pinned
         taken.add(pinned)
     }
@@ -249,29 +266,6 @@ private fun parseHexOrNull(hex: String?): Color? {
     } catch (_: IllegalArgumentException) {
         null
     }
-}
-
-// The default M3 unchecked thumb is `outline`, which collapses to near-invisible
-// dark gray on the dark track in dark mode — so we force a white thumb and a
-// neutral track. The dark unchecked track has to be noticeably darker than the
-// card surface (#3A3A3C) so the off-state still reads as a control; using
-// #39393D made it disappear into the card. The checked thumb is onPrimary,
-// white on every swatch, and the wallpaper's own pair for its colors, whose
-// dark primary is too light for a white thumb to stand out on.
-private val SwitchUncheckedTrackLight = Color(0xFFD1D1D6)
-private val SwitchUncheckedTrackDark = Color(0xFF1C1C1E)
-
-@Composable
-fun tigerDuckSwitchColors(): SwitchColors {
-    val isDark = TigerDuckTheme.isDarkMode
-    return SwitchDefaults.colors(
-        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-        checkedTrackColor = MaterialTheme.colorScheme.primary,
-        checkedBorderColor = Color.Transparent,
-        uncheckedThumbColor = Color.White,
-        uncheckedTrackColor = if (isDark) SwitchUncheckedTrackDark else SwitchUncheckedTrackLight,
-        uncheckedBorderColor = Color.Transparent,
-    )
 }
 
 object ContentAlpha {

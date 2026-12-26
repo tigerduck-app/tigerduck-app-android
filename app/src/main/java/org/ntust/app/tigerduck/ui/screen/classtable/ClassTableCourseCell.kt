@@ -100,12 +100,12 @@ internal fun SoloCourseCell(
     val tiles = style.drawsPeriodTiles
     val cancelled = change?.isCancelled == true
     // A cancelled class stays in place, faded and struck through, as on iOS.
-    val cellBg = style.courseFill(course.courseNo).let { if (cancelled) it.copy(alpha = it.alpha * TimetableFade.FILL) else it }
-    val cellTextColor = style.courseTextColor.let { if (cancelled) it.copy(alpha = TimetableFade.TEXT) else it }
+    val cellBg = style.courseFill(course.courseNo, ownerCourseColor(course.courseNo)).let { if (cancelled) it.copy(alpha = it.alpha * TimetableFade.FILL) else it }
+    val cellTextColor = style.classTableCourseTextColor(TigerDuckTheme.isDarkMode, faded = cancelled).let { if (cancelled) it.copy(alpha = TimetableFade.TEXT) else it }
     val nameDecoration = if (cancelled) TextDecoration.LineThrough else null
-    val cellSecondaryColor = style.courseSecondaryTextColor
-    val ink = courseChangeInk()
-    val outline = if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo) else null
+    val cellSecondaryColor = style.classTableCourseSecondaryTextColor(TigerDuckTheme.isDarkMode, faded = cancelled)
+    val ink = courseChangeInk(style.classTableCourseFillIsDark(TigerDuckTheme.isDarkMode, faded = cancelled))
+    val outline = if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo, ownerCourseColor(course.courseNo)) else null
     val blockShape = RoundedCornerShape(if (tiles) PERIOD_TILE_CORNER else 6.dp)
     var showMenu by remember { mutableStateOf(false) }
     val cancelledLabel = stringResource(R.string.course_card_cancelled)
@@ -388,9 +388,9 @@ internal fun IgnoreAssignmentsMenuItem(ignored: Boolean, onClick: () -> Unit) {
             Text(
                 stringResource(
                     if (ignored) {
-                        R.string.class_table_ignore_assignments_undo
+                        R.string.assignment_ignore_course_undo
                     } else {
-                        R.string.class_table_ignore_assignments
+                        R.string.assignment_ignore_course
                     }
                 )
             )
@@ -421,7 +421,7 @@ internal fun ClassTableCourseNameText(
     val useMiddle = isEnglishUiLanguage()
     var displayText by remember(text, useMiddle) { mutableStateOf(text) }
     CourseName(
-        text = displayText, isAssessment = isAssessment, readsAssessment = false,
+        text = displayText, isAssessment = isAssessment, onDark = LocalVisualStylePolicy.current.courseFillIsDark, readsAssessment = false,
         style = MaterialTheme.typography.labelSmall.copy(lineHeight = classTableNameLineHeight(TigerDuckTheme.courseNameScale)),
         color = color,
         textAlign = TextAlign.Center,

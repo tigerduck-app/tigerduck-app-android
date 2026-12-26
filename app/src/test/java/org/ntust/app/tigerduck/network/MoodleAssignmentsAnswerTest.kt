@@ -72,16 +72,18 @@ class MoodleAssignmentsAnswerTest {
 
     // --- not answers ------------------------------------------------------
 
+    /** A 200 the app cannot read: the server away for a moment, asked again, never a credentials problem (#928). */
     @Test
-    fun `a challenge page from the NTUST edge throws`() {
+    fun `a challenge page from the NTUST edge throws as an answer that cannot be read`() {
         val page = """
             <!DOCTYPE html>
             <html><head><title>Checking your browser</title></head>
             <body><script>document.cookie = "NSC_challenge=1";</script></body></html>
         """.trimIndent()
-        assertThrows(MoodleWebserviceError.MalformedResponse::class.java) {
+        val error = assertThrows(UnreadableAnswerException::class.java) {
             fetch(answering(page, type = "text/html"))
         }
+        assertTrue(isTransientFailure(error))
     }
 
     @Test

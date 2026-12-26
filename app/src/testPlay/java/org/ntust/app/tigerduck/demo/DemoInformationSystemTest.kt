@@ -27,7 +27,7 @@ import org.ntust.app.tigerduck.auth.accountWorld
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
-import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.networkChecker
 import org.ntust.app.tigerduck.network.NtustPortalService
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.network.SsoLoginService
@@ -80,7 +80,7 @@ class DemoInformationSystemTest {
     private fun AccountWorld.page(): InformationSystemViewModel {
         val school = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school)
         val portal = NtustPortalService(school, SsoLoginService(school, PersistedStoredPasswordLatch(context, credentials)), portalLinksCache)
-        return InformationSystemViewModel(context, auth, portal, NetworkChecker(context), sessions)
+        return InformationSystemViewModel(context, auth, portal, networkChecker(context), sessions)
     }
 
     private fun network(on: Boolean) {
@@ -91,7 +91,7 @@ class DemoInformationSystemTest {
             shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
         shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, capabilities)
-        assertEquals(on, NetworkChecker(context).isAvailable())
+        assertEquals(on, networkChecker(context).isAvailable())
     }
 
     /**

@@ -231,7 +231,7 @@ fun SchoolMailMessageScreen(
                 seen = ready?.summary?.flags?.seen,
                 flagged = ready?.summary?.flags?.flagged?.takeIf { canFlag },
                 onToggle = { close(); viewModel.toggle(it) },
-                onMove = { close(); showMove = true },
+                onMove = { close(); showMove = true }.takeIf { viewModel.moveTargets().isNotEmpty() },
                 onDelete = { close(); viewModel.delete() },
             )
         },
@@ -418,16 +418,6 @@ fun SchoolMailMessageScreen(
             message = stringResource(R.string.school_mail_risky_message).replaceIosArg(1, pending.attachment.fileName),
             confirmText = stringResource(R.string.action_confirm),
             onConfirm = { viewModel.confirmAttachment(true) },
-            dismissText = stringResource(R.string.action_cancel),
-        )
-    }
-    if (state.confirmDelete) {
-        TigerDuckDialog(
-            onDismissRequest = { viewModel.confirmDelete(false) },
-            title = stringResource(R.string.school_mail_delete_confirm_title),
-            message = stringResource(R.string.school_mail_delete_confirm_message),
-            confirmText = stringResource(R.string.school_mail_delete),
-            onConfirm = { viewModel.confirmDelete(true) },
             dismissText = stringResource(R.string.action_cancel),
         )
     }

@@ -10,6 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.ui.component.LocalOpenPageSettings
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.screen.settings.ClassTableExportRow
 import org.ntust.app.tigerduck.ui.screen.settings.MoodleNotificationSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.PageSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
@@ -58,6 +59,7 @@ internal val SettingsLink.route: String
         SettingsLink.DEBUG_MAIL_SERVER -> Screen.MailDevServerDebug.route
         SettingsLink.DEBUG_BROWSER_ALLOWLIST -> Screen.BrowserAllowlistDebug.route
         SettingsLink.DEBUG_VIEWER_SAMPLES -> Screen.ViewerSamplesDebug.route
+        SettingsLink.DEBUG_MOODLE_BACKEND -> Screen.MoodleBackendDebug.route
     }
 
 /**
@@ -68,15 +70,18 @@ internal fun NavController.openSettings(link: SettingsLink) {
     if (!link.debugOnly || BuildConfig.DEBUG) navigate(link.route)
 }
 
-/** Settings, a page of settings for each page that has them, and the sub-pages of its sections. */
-internal fun NavGraphBuilder.settingsPages(navController: NavController) {
+/**
+ * Settings, a page of settings for each page that has them, and the sub-pages of its sections.
+ * [exportClassTable] is the class table's Export class table, which opens the share sheet over them.
+ */
+internal fun NavGraphBuilder.settingsPages(navController: NavController, exportClassTable: ClassTableExportRow) {
     val openPage = { page: PageSettings -> navController.navigate(page.route) }
     page(Screen.Settings.route) {
         SettingsScreen(open = navController::openSettings, openPage = openPage)
     }
     PageSettings.entries.forEach { settings ->
         page(settings.route) { entry ->
-            PageSettingsScreen(settings, onBack = { navController.popIfTop(entry) }, open = navController::openSettings)
+            PageSettingsScreen(settings, onBack = { navController.popIfTop(entry) }, open = navController::openSettings, exportClassTable)
         }
     }
     SettingsSubPage.entries.forEach { subPage ->

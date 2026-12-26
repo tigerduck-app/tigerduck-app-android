@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.auth.ScriptedBackend
 import org.ntust.app.tigerduck.auth.accountWorld
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.RecordedSelection
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.notification.TermCourseSync
@@ -64,7 +65,6 @@ class FirstPullAbsenceTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -94,7 +94,7 @@ class FirstPullAbsenceTest {
             w.dataCache,
             sources = object : TermCourseSync.Sources {
                 override fun servesSelection(semester: String) = semester == term
-                override suspend fun selection(studentId: String, password: String, fresh: Boolean) = listOf(OLD, NEW)
+                override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = ListedCourses(listOf(OLD, NEW))
                 override suspend fun moodle(): List<MoodleEnrolledCourse> = emptyList()
                 override suspend fun lookUp(semester: String, courseNo: String, moodle: MoodleEnrolledCourse?, kept: Course?) =
                     Course(courseNo = courseNo, courseName = "School $courseNo", moodleIdNumber = "$semester$courseNo")

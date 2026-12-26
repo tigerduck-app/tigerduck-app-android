@@ -141,7 +141,7 @@ internal fun FlipToLibraryEffect(
     val currentOnNavigated by rememberUpdatedState(onNavigated)
     val currentOfferUnanswered by rememberUpdatedState(offerUnanswered)
     val currentOnOffer by rememberUpdatedState(onOffer)
-    // The app window's; a dialog or sheet is a window of its own.
+    // The app window's; a dialog or sheet is a window of its own, but for the course sheet.
     val windowInfo by rememberUpdatedState(LocalWindowInfo.current)
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -160,7 +160,7 @@ internal fun FlipToLibraryEffect(
             // drops what the user was in the middle of. Nothing is consumed,
             // so the next flip with nothing open works.
             if (!FlipToLibraryGate.mayNavigate(
-                    windowFocused = windowInfo.isWindowFocused,
+                    windowFocused = windowInfo.isWindowFocused && !CourseSheetPresence.isUp,
                     currentRoute = navController.currentDestination?.route,
                 )
             ) return@onFaceDown
@@ -306,7 +306,9 @@ internal object FlipToLibraryGate {
      * dialog, a bottom sheet, a dropdown menu, a system permission prompt
      * and the pulled-down notification shade are each a window of their
      * own that takes it, so this one check covers them all, the way the
-     * iPhone asks UIKit whether anything is presented.
+     * iPhone asks UIKit whether anything is presented. The course sheet
+     * alone is in the app's own window, and counts as taking the focus
+     * ([CourseSheetPresence]).
      */
     fun mayNavigate(windowFocused: Boolean, currentRoute: String?): Boolean =
         windowFocused && currentRoute !in SHEET_ROUTES
@@ -320,8 +322,8 @@ private fun flipDetectorIfSupported(context: Context, onFaceDown: () -> Unit): F
 private fun navigateToLibrary(navController: NavController): Boolean {
     val currentRoute = navController.currentDestination?.route
     if (currentRoute == Screen.Library.route) return false
-    navController.navigate(Screen.Library.route) {
-        launchSingleTop = true
+    navController.openLink(Screen.Library.route) {
+        navController.navigate(Screen.Library.route) { launchSingleTop = true }
     }
     return true
 }

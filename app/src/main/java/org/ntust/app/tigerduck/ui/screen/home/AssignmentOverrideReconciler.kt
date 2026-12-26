@@ -2,9 +2,10 @@
 // sync, given what the server has and what this device has on disk.
 //
 // An "override" is the user saying something about an assignment that Moodle
-// does not know: 已忽略 (ignored) or 標示為完成 (locally_completed). Both are
-// per-device gestures that sync across a user's devices through the backend,
-// which settles each by its stamp (LWW D12).
+// does not know: 已忽略 (ignored). It is a per-device gesture that syncs across a
+// user's devices through the backend, which settles each by its stamp (LWW D12).
+// The done mark apps set before (標示為完成, `locally_completed`) reads as ignored
+// (BackendSyncResult.ignoredIds), so the two never differ here.
 //
 // Extracted from HomeViewModel.syncOverridesFromBackend so the decisions are
 // reachable without a network, a database, or a ViewModel. The rules here are
@@ -12,8 +13,6 @@
 // stay pure: no I/O, no clock, no Android types.
 
 package org.ntust.app.tigerduck.ui.screen.home
-
-import org.ntust.app.tigerduck.data.cache.AssignmentMarks
 
 /**
  * One assignment whose local override disagrees with the server's.
@@ -40,9 +39,6 @@ object AssignmentOverrideReconciler {
     /** Ignored: hidden from the main list, and no longer reminded. */
     const val STATUS_IGNORED = "ignored"
 
-    /** 標示為完成 — user says done, distinct from Moodle's own isCompleted. */
-    const val STATUS_COMPLETED = "locally_completed"
-
     /** The re-enable conflict category these overrides belong to. */
     private const val REENABLE_CATEGORY = "assignments"
 
@@ -53,17 +49,17 @@ object AssignmentOverrideReconciler {
      * as another device's mark and bring back. With empty server sets only
      * this device's overrides go, so Use Local falls back to the re-enable
      * check's snapshot when it cannot read the server again (see
-     * `serverForUseLocal`).
+     * `serverForUseLocal`). An id the server holds as marked done
+     * ([serverDone]) is ignored there already, and nothing goes for it; see
+     * `BackendSyncResult.markedDoneIds`.
      */
     fun keepLocal(
         localIgnored: Set<String>,
-        localCompleted: Set<String>,
         serverIgnored: Set<String>,
-        serverCompleted: Set<String>,
+        serverDone: Set<String>,
     ): Map<String, String> =
-        localIgnored.associateWith { STATUS_IGNORED } +
-            localCompleted.associateWith { STATUS_COMPLETED } +
-            (serverIgnored + serverCompleted - localIgnored - localCompleted).associateWith { STATUS_NONE }
+        (localIgnored - serverDone).associateWith { STATUS_IGNORED } +
+            (serverIgnored - localIgnored).associateWith { STATUS_NONE }
 
     /**
      * Whether a full sync leaves this device's overrides as they are: from
@@ -77,7 +73,7 @@ object AssignmentOverrideReconciler {
     /**
      * Why a full sync leaves this device's marks as they are, or null to sync
      * them. [syncsMarks] is the Assignments sync switch: with it off, the
-     * done and ignored marks are this device's own, as on iOS. The re-enable
+     * marks are this device's own, as on iOS. The re-enable
      * check holds them too, while [held], the categories it holds, names
      * them; see [isHeldForReenable].
      */
@@ -87,31 +83,18 @@ object AssignmentOverrideReconciler {
         else -> null
     }
 
-    /** [id]'s mark in [marks]. */
-    fun statusIn(marks: AssignmentMarks, id: String): String = statusOf(id, marks.ignored, marks.completed)
-
-    /** [marks] with [id] at [status]: in the set it names and out of the other, or out of both for [STATUS_NONE]. */
-    fun withStatus(marks: AssignmentMarks, id: String, status: String): AssignmentMarks = AssignmentMarks(
-        ignored = if (status == STATUS_IGNORED) marks.ignored + id else marks.ignored - id,
-        completed = if (status == STATUS_COMPLETED) marks.completed + id else marks.completed - id,
-    )
+    /** [ignored] with [id] at [status]: in it for [STATUS_IGNORED], out of it for [STATUS_NONE]. */
+    fun withStatus(ignored: Set<String>, id: String, status: String): Set<String> =
+        if (status == STATUS_IGNORED) ignored + id else ignored - id
 
     /**
-     * Each id whose mark [to] gives otherwise than [from], at [to]'s: what a sync's result changes
+     * Each id ignored in only one of [from] and [to], at [to]'s status: what a sync's result changes
      * of the marks it read, written one assignment at a time onto the marks as they stand then.
      */
-    fun changes(from: AssignmentMarks, to: AssignmentMarks): Map<String, String> =
-        (from.ignored + from.completed + to.ignored + to.completed)
-            .filter { statusIn(from, it) != statusIn(to, it) }
-            .associateWith { statusIn(to, it) }
+    fun changes(from: Set<String>, to: Set<String>): Map<String, String> =
+        (from - to).associateWith { STATUS_NONE } + (to - from).associateWith { STATUS_IGNORED }
 
-    /** [marks] with each of [changes] made, but those of [held], whose mark this phone keeps as it stands. */
-    fun applied(marks: AssignmentMarks, changes: Map<String, String>, held: Set<String>): AssignmentMarks =
-        changes.entries.fold(marks) { m, (id, status) -> if (id in held) m else withStatus(m, id, status) }
-
-    private fun statusOf(id: String, ignored: Set<String>, completed: Set<String>): String = when (id) {
-        in ignored -> STATUS_IGNORED
-        in completed -> STATUS_COMPLETED
-        else -> STATUS_NONE
-    }
+    /** [ignored] with each of [changes] made, but those of [held], whose mark this phone keeps as it stands. */
+    fun applied(ignored: Set<String>, changes: Map<String, String>, held: Set<String>): Set<String> =
+        changes.entries.fold(ignored) { ids, (id, status) -> if (id in held) ids else withStatus(ids, id, status) }
 }

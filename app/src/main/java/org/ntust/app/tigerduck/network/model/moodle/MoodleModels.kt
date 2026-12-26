@@ -12,6 +12,8 @@
 
 package org.ntust.app.tigerduck.network.model.moodle
 
+import java.security.MessageDigest
+
 /**
  * A course's forum, from `mod_forum_get_forums_by_courses`. Every course has one `news` forum,
  * which holds its announcements.
@@ -41,7 +43,18 @@ data class MoodleFile(
     val modified: Long?,
     /** The folder it is in, such as `/week1/`, which tells apart two files of one name. */
     val path: String?,
-)
+    /** [downloadDigest] of the file as Moodle sent it, where the name or path here was changed; else null. */
+    val digest: String? = null,
+) {
+    /** Tells the file from every other of its owner, by its link, place and name as Moodle sent them. */
+    val downloadDigest: String
+        get() = digest ?: MessageDigest.getInstance("SHA-256").digest("$url|${path ?: "/"}|$name".toByteArray())
+            .take(8).joinToString("") { "%02x".format(it) }
+
+    /** Under another [name] and [path], still told apart as before, from a file that ends up with the same ones too. */
+    fun renamed(name: String, path: String?): MoodleFile =
+        if (name == this.name && path == this.path) this else copy(name = name, path = path, digest = downloadDigest)
+}
 
 /**
  * A discussion as `mod_forum_get_forum_discussions` lists it: its first post, with the
@@ -284,11 +297,32 @@ data class MoodleDiscussionThread(
 
 /**
  * A course's materials as its Moodle page lists them, from `core_course_get_contents`: the
- * sections in Moodle's order, each with its files, folders and links. Other activities have
- * screens of their own or open in Moodle.
+ * sections in Moodle's order, each with its summary, files, folders, links and labels. Other
+ * activities have screens of their own or open in Moodle.
  */
 data class MoodleCourseMaterials(
     val sections: List<MoodleMaterialSection>,
+    /**
+     * Every section Moodle listed, those with nothing to show included, which the week is dated
+     * among (MoodleCurrentWeek); null in a copy made without them.
+     */
+    val sectionNames: List<MoodleSectionName>? = null,
+    /**
+     * True for an answer whose page text could not be checked against the account's private access
+     * key, Moodle having named none: shown, never kept ([org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable]).
+     * Transient, so Gson neither writes nor reads it.
+     */
+    @Transient val pageTextUnchecked: Boolean = false,
+    /** True when Moodle's private access key is one the app cannot use, which keeps the whole answer off the device. */
+    @Transient val staysInMemory: Boolean = false,
+)
+
+/** A section as Moodle listed it, for dating: its name entities decoded, whitespace collapsed and credentials removed. */
+data class MoodleSectionName(
+    val id: Int,
+    /** Moodle's section number, 0 for the general section, which is never dated. */
+    val number: Int?,
+    val name: String,
 )
 
 data class MoodleMaterialSection(
@@ -298,28 +332,34 @@ data class MoodleMaterialSection(
     val materials: List<MoodleMaterial>,
     /** Moodle's section number, 0 for the general section. */
     val number: Int?,
+    /** The text the teacher put atop the section; null without any. */
+    val summary: MoodlePageText? = null,
 )
 
-/** A file, a folder of files or a link on a course's page. */
+/** A file, a folder of files, a link or a label (text the teacher put among them) on a course's page. */
 data class MoodleMaterial(
     /** The course module, which Moodle's pages take as `id`. */
     val id: Int,
     /** The resource, folder or URL the module shows, which its view call takes. */
     val instance: Int,
-    /** Moodle's name for the kind of module: `resource`, `folder` or `url`. */
+    /** Moodle's name for the kind of module: `resource`, `folder`, `url` or `label`. */
     val module: String,
     val name: String,
-    /** A resource's file, or a folder's files; none for a link. */
+    /** A resource's file, or a folder's files; none for a link or a label. */
     val files: List<MoodleFile>,
-    /** A link's http or https address; null for a file or a folder. */
+    /** A link's http or https address; null for anything else. */
     val link: String?,
+    /** A label's text; null for anything else. */
+    val text: MoodlePageText? = null,
 ) {
     val isFolder: Boolean get() = module == FOLDER
     val isLink: Boolean get() = module == URL
+    val isLabel: Boolean get() = module == LABEL
 
     companion object {
         const val RESOURCE = "resource"
         const val FOLDER = "folder"
         const val URL = "url"
+        const val LABEL = "label"
     }
 }

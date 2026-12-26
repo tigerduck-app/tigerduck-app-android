@@ -8,8 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -42,10 +40,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -57,7 +53,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -90,6 +85,7 @@ import org.ntust.app.tigerduck.browser.BrowserSignIns
 import org.ntust.app.tigerduck.browser.BrowserSiteSignIn
 import org.ntust.app.tigerduck.browser.BrowserUpload
 import org.ntust.app.tigerduck.browser.BrowserUserAgent
+import org.ntust.app.tigerduck.ui.screen.update.closesForRequiredUpdate
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.CertificateInfo
@@ -106,8 +102,6 @@ import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.BrowserPreference
 import org.ntust.app.tigerduck.ui.component.AppProcessingHost
 import org.ntust.app.tigerduck.ui.openLink
-import org.ntust.app.tigerduck.ui.theme.DarkColorScheme
-import org.ntust.app.tigerduck.ui.theme.LightColorScheme
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import java.io.ByteArrayInputStream
@@ -240,14 +234,14 @@ class InAppBrowserActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         anyPage = BuildConfig.DEBUG && intent.getBooleanExtra(InAppBrowser.EXTRA_ANY_PAGE, false)
         val target = InAppBrowser.startPage(intent.getStringExtra(InAppBrowser.EXTRA_URL), anyPage)
-        if (target == null || !takeOpening()) {
+        if (target == null || closesForRequiredUpdate() || !takeOpening()) {
             finish()
             return
         }
         appearance = settings.appearance
         // Before Compose draws, the window and the system bars are all there is: as light or dark as
         // the bars will be, not as the phone's night mode, so a dark phone doesn't flash dark first.
-        paintWindow(BrowserColors.barsDark(appearance, pageDark = null))
+        paintBrowserWindow(BrowserColors.barsDark(appearance, pageDark = null))
         pageTheme = ContextThemeWrapper(this, R.style.Theme_TigerDuck)
         tellPage(BrowserColors.pageToldDark(appearance, appIsDark(systemDark = isNight(resources.configuration))))
         loads = BrowserLoads(state, signIns)
@@ -266,10 +260,9 @@ class InAppBrowserActivity : AppCompatActivity() {
 
         pendingPage = SavedPage.readFrom(savedInstanceState)
         loads.signInTarget = pendingPage?.signInTarget
-        // The first WebView in a process loads the WebView provider, and making one takes the main
-        // thread for a while even then. Made here, it held the window's first frame back, and the
-        // opening animation waited for it: the browser felt slow to open. Made after the first
-        // frame, the bars are on screen from the start, over a light page area.
+        // The first WebView in a process loads the WebView provider, and making one holds the main
+        // thread for a while even then. Made here, it held the window's first frame and its opening
+        // animation back. Made after it, the bars are on screen from the start, over a light page area.
         afterFirstFrame(window.decorView) {
             if (isFinishing || isDestroyed) return@afterFirstFrame
             webView = createWebView() ?: return@afterFirstFrame finish()
@@ -292,7 +285,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             LaunchedEffect(appDark, appearance) { tellPage(BrowserColors.pageToldDark(appearance, appDark)) }
             val barsDark = BrowserColors.barsDark(appearance, state.pageDark)
             LaunchedEffect(barsDark) {
-                paintWindow(barsDark)
+                paintBrowserWindow(barsDark)
                 web?.setBackgroundColor(BrowserColors.webBackground(appearance, state.pageDark))
             }
             TigerDuckAppTheme(
@@ -359,13 +352,6 @@ class InAppBrowserActivity : AppCompatActivity() {
         riskProfile = profile
         state.atRisk = true
         return profile != null && InAppBrowser.riskProfiles.isMadeHere(profile)
-    }
-
-    /** The system bars' icons and the window behind Compose, light or [dark] as the bars are. */
-    private fun paintWindow(dark: Boolean) {
-        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-        window.setBackgroundDrawable(ColorDrawable((if (dark) DarkColorScheme else LightColorScheme).surface.toArgb()))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -479,7 +465,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         webViewClient = Client()
         webChromeClient = Chrome()
-        setDownloadListener { url, _, contentDisposition, mimeType, _ -> onDownload(url, contentDisposition, mimeType) }
+        setDownloadListener { url, _, contentDisposition, mimeType, length -> onDownload(url, contentDisposition, mimeType, length) }
         setOnLongClickListener { onLongPress() }
         setOnScrollChangeListener { _, _, scrollY, _, _ ->
             chrome.scrolled(scrollY, leftBelow = scrollLeftBelow, contentWidth = contentWidth)
@@ -518,6 +504,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             NavigationDecision.Load -> {
                 val web = web ?: return
                 state.error = null
+                loads.navigating(url, redirect = false)
                 loads.requested(url)
                 web.loadUrl(url)
             }
@@ -528,10 +515,11 @@ class InAppBrowserActivity : AppCompatActivity() {
     }
 
     /**
-     * What a main-frame navigation to [url] does, one the student [tapped] or a script's; true when the
-     * browser takes it over and the page does not go.
+     * What a main-frame navigation to [url] does, one the student [tapped] or a script's, or a server's
+     * [redirect] of the one under way; true when the browser takes it over and the page does not go.
      */
-    private fun handleNavigation(url: String, tapped: Boolean): Boolean {
+    private fun handleNavigation(url: String, tapped: Boolean, redirect: Boolean = false): Boolean {
+        loads.navigating(url, redirect)
         val provider = signIns.forUrl(url)?.takeIf { risk == null }
         if (provider != null && provider.isSignInPage(url)) {
             signInFlow.signInPageReached(provider, url, from = state.url)
@@ -653,11 +641,13 @@ class InAppBrowserActivity : AppCompatActivity() {
         return true
     }
 
-    private fun onDownload(url: String, contentDisposition: String?, mimeType: String?) {
+    private fun onDownload(url: String, contentDisposition: String?, mimeType: String?, length: Long) {
+        loads.downloaded(url)
         val plan = BrowserDownloadPlans.plan(
             url = url,
             contentDisposition = contentDisposition,
             mimeType = mimeType,
+            contentLength = length,
             allowlist = allowlist,
             guessFileName = URLUtil::guessFileName,
             mimeOfExtension = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
@@ -666,6 +656,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             // The page's own session: a page from before a clearing, not yet gone, starts nothing. Off the app's own profile, it waits for Save.
             is DownloadPlan.Save -> loadedSession?.let { session -> dialogs.offerDownload(plan.copy(withCookies = risk == null, cookies = opening.downloadCookies(webView)), asks = opening.asksBeforeDownloads) { downloads.start(it, session) } }
             DownloadPlan.Refused -> Toast.makeText(this, R.string.browser_download_refused, Toast.LENGTH_SHORT).show()
+            DownloadPlan.Empty -> Unit
         }
     }
 
@@ -801,14 +792,14 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun findNext(forward: Boolean) = findFlow.next(forward)
         override fun endFind() = findFlow.end()
         override fun share(url: String) {
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url))
             state.title?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
             val _ = runCatching { startActivity(Intent.createChooser(send, null)) }
         }
-        override fun copy(url: String) = copyText(url, url, R.string.browser_copied)
-        override fun openExternal(url: String) = openOutside(url)
+        override fun copy(url: String) = org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url).let { copyText(it, it, R.string.browser_copied) }
+        override fun openExternal(url: String) = openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url))
         override fun openCurrentExternal() {
-            (loads.loadingUrl ?: state.url)?.let(::openOutside)
+            (loads.loadingUrl ?: state.url)?.let { openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(it)) }
         }
         override fun open(url: String) {
             if (!handleNavigation(url, tapped = true)) load(url)
@@ -861,7 +852,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun leaveFor(url: String) {
             state.outsideUrl = null
             // As the student's setting opens a link: in app, that is the links browser, signed in to nothing.
-            openLink(this@InAppBrowserActivity, url, appState.browserPreference)
+            openLink(this@InAppBrowserActivity, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url), appState.browserPreference)
         }
         override fun stayHere() { state.outsideUrl = null }
         override fun closeLinkMenu() { state.linkMenuUrl = null }
@@ -886,7 +877,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         // unless it is a logout, which would end the SSO session the browser holds. The main frame's
         // gesture tells a mail link the student tapped from a script's, which opens nothing.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = if (request.isForMainFrame) {
-            handleNavigation(request.url.toString(), tapped = request.hasGesture())
+            handleNavigation(request.url.toString(), tapped = request.hasGesture(), redirect = request.isRedirect)
         } else {
             BrowserRouting.isRefusedLogout(request.url.toString(), allowlist)
         }
@@ -930,14 +921,14 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            // Never past a bad certificate, but at risk, for the host and the leaf accepted. This is asked
-            // about an image or a script too, and does not say which; the page's own is told by its address
-            // (BrowserLoads.certificateFailed). The one it cannot tell is a POST's 307/308 redirect, which no
-            // callback names before it starts (see shouldInterceptRequest): refused all the same, it is
-            // cancelled without the certificate page.
+            // Never past a bad certificate, but at risk, for the host and the leaf accepted, or at a debug build's
+            // local Moodle origin, whose certificate goes unverified (MoodleSite.mayProceedPast). This is asked about
+            // an image or a script too, and does not say which; the page's own is told by its address
+            // (BrowserLoads.certificateFailed). The one it cannot tell is a POST's 307/308 redirect, which no callback
+            // names before it starts (see shouldInterceptRequest): refused all the same, it is cancelled without the page.
             val url = error.url
             val leaf = runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull()?.let(CertificateRefusal::leafOf)
-            if (risk?.allows(url, leaf) == true) return handler.proceed()
+            if (risk?.allows(url, leaf) == true || org.ntust.app.tigerduck.network.moodle.MoodleSite.run { mayProceedPast(url, unverifiedOrigin()) { pinManager.state.policy.setFor(it, java.time.Instant.now()) != null } }) return handler.proceed()
             handler.cancel()
             val refused = runCatching { error.certificate?.let(CertificateInfo::of) }.getOrNull()
             val refusal = if (url != null && leaf != null && InAppBrowser.riskProfiles.supported()) CertificateRefusal(url, leaf) else null

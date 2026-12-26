@@ -134,8 +134,9 @@ class SubscriptionSettingsViewModel @Inject constructor(
     }
 
     private suspend fun fetchTaxonomy() {
+        val signIn = signInNow()
         val tax = repository.getOrFetchTaxonomy {
-            runCatching { api.fetchTaxonomy() }.getOrNull()
+            runCatching { api.fetchTaxonomy(signIn) }.getOrNull()
         } ?: return
         _state.update { it.copy(taxonomy = tax) }
     }

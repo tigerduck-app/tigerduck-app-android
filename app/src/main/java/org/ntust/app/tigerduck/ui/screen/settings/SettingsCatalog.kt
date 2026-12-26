@@ -139,17 +139,19 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     CHECK_FOR_UPDATES(R.string.settings_check_for_updates),
     WHATS_NEW(R.string.settings_whats_new),
     WEBSITE(R.string.settings_official_website),
+    USER_GUIDE(R.string.settings_user_guide),
     ABOUT_OTHERS(R.string.settings_about_others),
     SERVER_STATUS(R.string.settings_check_server_status),
-    SHOW_FULL_DUE_DATE(R.string.settings_home_full_due_date),
     INVERT_SLIDER(R.string.settings_invert_slider_direction),
     ASSIGNMENT_REMINDERS(R.string.settings_assignment_due_reminder),
     LIVE_ACTIVITY(R.string.live_activity_channel_name),
     CLASS_TABLE_LIST(R.string.class_table_list_title),
+    CLASS_TABLE_EXPORT(R.string.class_table_export),
     PIN_TODAY_COURSES(R.string.settings_class_table_pin_today),
     SHOW_CLASSROOM(R.string.settings_class_table_show_classroom),
     OUTLINE_REQUIRED_COURSES(R.string.settings_class_table_outline_required),
     SHOW_ALL_PERIODS(R.string.settings_class_table_all_periods),
+    SHOW_WITHDRAWN_COURSES(R.string.settings_class_table_show_withdrawn),
     COURSE_NAME_SIZE(R.string.settings_font_size_title),
     ENGLISH_COURSE_NAMES(R.string.settings_use_english_course_abbreviation),
     ENGLISH_CLASSROOM_NAMES(R.string.settings_use_english_classroom_abbreviation),
@@ -182,11 +184,11 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             LANGUAGE -> SettingsPlace.Section(SettingsSection.LANGUAGE)
             APP_ICON, STORAGE, OTHER_SETTINGS -> SettingsPlace.Section(SettingsSection.OTHER)
             API_ENDPOINT, VIBRATION, SCREEN_ROTATION, ANALYTICS -> SettingsPlace.SubPage(SettingsSubPage.OTHER_SETTINGS)
-            VERSION, CHECK_FOR_UPDATES, WHATS_NEW, WEBSITE, ABOUT_OTHERS -> SettingsPlace.Section(SettingsSection.ABOUT)
+            VERSION, CHECK_FOR_UPDATES, WHATS_NEW, WEBSITE, USER_GUIDE, ABOUT_OTHERS -> SettingsPlace.Section(SettingsSection.ABOUT)
             SERVER_STATUS -> SettingsPlace.SubPage(SettingsSubPage.ABOUT_OTHERS)
-            SHOW_FULL_DUE_DATE, INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
-            CLASS_TABLE_LIST, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES, SHOW_ALL_PERIODS, COURSE_NAME_SIZE,
-            ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
+            INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
+            CLASS_TABLE_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES, SHOW_ALL_PERIODS,
+            SHOW_WITHDRAWN_COURSES, COURSE_NAME_SIZE, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
             REASSIGN_COURSE_COLORS, CLASS_TABLE_STORAGE -> SettingsPlace.Page(PageSettings.CLASS_TABLE)
             BULLETIN_PUSH -> SettingsPlace.Page(PageSettings.BULLETINS)
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, MAIL_STORAGE -> SettingsPlace.Page(PageSettings.MAIL)
@@ -218,6 +220,8 @@ internal enum class SettingsRow(@StringRes val title: Int) {
         FLIP_TO_LIBRARY -> state.hasFlipToLibrary
         MOODLE_OPEN_IN -> state.hasMoodleApp
         CLASS_TABLE_LIST -> state.hasImportedClassTables
+        // The share code names the student signed in, as iOS's row (SettingsPlace.swift:97).
+        CLASS_TABLE_EXPORT -> state.schoolSignedIn
         MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE -> state.hasMoodleNotifications
         else -> true
     }

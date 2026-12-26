@@ -4,8 +4,12 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusRoutes
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentScreen
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAnnouncementScreen
@@ -20,16 +24,20 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleGradesScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMaterialsScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMemberScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMembersScreen
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePageTextScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 
 /**
- * The Moodle pages the course sheet opens, full screen in the app's navigation, over the page the
- * sheet is on (see CourseDetailSheet). A member's email opens the School Mail compose, a page of
- * the same navigation.
+ * The pages the course sheet opens, full screen in the app's navigation, over the page the sheet is
+ * on (see CourseDetailSheet): the syllabus, a pen pal's assignment, of those the class table shows
+ * ([penPalAssignments]), and the Moodle pages. A member's email opens the School Mail compose, a
+ * page of the same navigation.
  */
-internal fun NavGraphBuilder.coursePages(navController: NavController, browserPreference: () -> String) {
-    val openRoute: (String) -> Unit = { navController.navigate(it) }
-    val moodleCourseArg = navArgument(MoodleCourseViewModel.ARG_COURSE_ID) { type = NavType.IntType }
+internal fun NavGraphBuilder.coursePages(
+    navController: NavController,
+    penPalAssignments: StateFlow<ShownPenPalAssignments>,
+    browserPreference: () -> String,
+) {
     page(
         CourseSyllabusRoutes.SYLLABUS,
         arguments = listOf(
@@ -39,6 +47,34 @@ internal fun NavGraphBuilder.coursePages(navController: NavController, browserPr
     ) { entry ->
         CourseSyllabusScreen(browserPreference = browserPreference(), onBack = { navController.popIfTop(entry) })
     }
+    page(
+        PenPalAssignmentRoutes.ASSIGNMENT,
+        arguments = listOf(
+            navArgument(PenPalAssignmentRoutes.ARG_PERSON_ID) { type = NavType.StringType },
+            navArgument(PenPalAssignmentRoutes.ARG_SEMESTER) { type = NavType.StringType },
+            navArgument(PenPalAssignmentRoutes.ARG_COURSE_NO) { type = NavType.StringType },
+            navArgument(PenPalAssignmentRoutes.ARG_ASSIGNMENT_ID) { type = NavType.LongType },
+        ),
+    ) { entry ->
+        PenPalAssignmentScreen(
+            personId = entry.arguments?.getString(PenPalAssignmentRoutes.ARG_PERSON_ID).orEmpty(),
+            semester = entry.arguments?.getString(PenPalAssignmentRoutes.ARG_SEMESTER).orEmpty(),
+            courseNo = entry.arguments?.getString(PenPalAssignmentRoutes.ARG_COURSE_NO).orEmpty(),
+            assignmentId = entry.arguments?.getLong(PenPalAssignmentRoutes.ARG_ASSIGNMENT_ID) ?: 0,
+            onBack = { navController.popIfTop(entry) },
+            assignments = penPalAssignments,
+        )
+    }
+    moodleReadingPages(navController, browserPreference)
+    moodleRecordPages(navController, browserPreference)
+}
+
+private fun moodleCourseArg() = navArgument(MoodleCourseViewModel.ARG_COURSE_ID) { type = NavType.IntType }
+
+/** The course's posts and files on Moodle: its announcements, materials and forums. */
+private fun NavGraphBuilder.moodleReadingPages(navController: NavController, browserPreference: () -> String) {
+    val openRoute: (String) -> Unit = { navController.navigate(it) }
+    val moodleCourseArg = moodleCourseArg()
     page(MoodleRoutes.ANNOUNCEMENTS, arguments = listOf(moodleCourseArg)) { entry ->
         MoodleAnnouncementsScreen(
             onBack = { navController.popIfTop(entry) },
@@ -61,6 +97,22 @@ internal fun NavGraphBuilder.coursePages(navController: NavController, browserPr
     }
     page(MoodleRoutes.MATERIALS, arguments = listOf(moodleCourseArg)) { entry ->
         MoodleMaterialsScreen(
+            browserPreference = browserPreference(),
+            onBack = { navController.popIfTop(entry) },
+            onOpenRoute = openRoute,
+        )
+    }
+    page(
+        MoodleRoutes.PAGE_TEXT,
+        arguments = listOf(
+            moodleCourseArg,
+            navArgument(MoodleRoutes.ARG_SECTION_ID) { type = NavType.IntType },
+            navArgument(MoodleRoutes.ARG_MODULE_ID) { type = NavType.IntType },
+        ),
+    ) { entry ->
+        MoodlePageTextScreen(
+            sectionId = entry.arguments?.getInt(MoodleRoutes.ARG_SECTION_ID) ?: 0,
+            moduleId = entry.arguments?.getInt(MoodleRoutes.ARG_MODULE_ID) ?: 0,
             browserPreference = browserPreference(),
             onBack = { navController.popIfTop(entry) },
         )
@@ -94,6 +146,12 @@ internal fun NavGraphBuilder.coursePages(navController: NavController, browserPr
             onBack = { navController.popIfTop(entry) },
         )
     }
+}
+
+/** What Moodle keeps of the student in the course: their assignments, their grades and the course's members. */
+private fun NavGraphBuilder.moodleRecordPages(navController: NavController, browserPreference: () -> String) {
+    val openRoute: (String) -> Unit = { navController.navigate(it) }
+    val moodleCourseArg = moodleCourseArg()
     page(MoodleRoutes.ASSIGNMENTS, arguments = listOf(moodleCourseArg)) { entry ->
         MoodleAssignmentsScreen(
             onBack = { navController.popIfTop(entry) },

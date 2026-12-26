@@ -5,8 +5,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onSubscription
@@ -14,6 +16,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Marks the calls that start account work. The work reads its [SignIn] where it starts and
@@ -63,6 +66,9 @@ class AccountSession(
     fun signedInFrom(state: StateFlow<Boolean>) {
         signedIn = state
     }
+
+    /** Whether the account is signed in now: the state [changes] starts from. */
+    val isSignedIn: Boolean get() = signedIn?.value == true
 
     /**
      * Whether the account is signed in: as it is now, then every change, a sign-out and a sign-in
@@ -115,6 +121,15 @@ class AccountSession(
      */
     val isDemo: Boolean get() = signIns.isDemo || demoFromElsewhere
 
+    private val _demoNow = MutableStateFlow(signIns.isDemo)
+
+    /**
+     * [isDemo] of the session's own series as a state, for what a screen shows of it: on once the
+     * demo's sign-in is made, off once the demo is left. The school's, which alone moves its series
+     * through [startDemo] and [leaveDemo].
+     */
+    val demoNow: StateFlow<Boolean> = _demoNow.asStateFlow()
+
     /**
      * Whether the session this one follows is the demo, whatever this account's own series says:
      * a real account stored here is then shut, and no sign-in of a real one may reach a server.
@@ -128,11 +143,67 @@ class AccountSession(
      * ends the demo sign-in and undoes [prepare] after. Null when it came first. A session a
      * sign-out's wipe holds closed stays closed.
      */
-    fun startDemo(from: SignIn, prepare: () -> Unit): SignIn? = from.ifCurrent {
-        prepare()
-        signIns.startDemo()
-        signIns.current
-    }?.also { cancelWork() }
+    fun startDemo(from: SignIn, prepare: () -> Unit): SignIn? {
+        // An attempt a sign-out has ended already moves nothing, and holds no follower closed.
+        if (!from.isCurrent) return null
+        var started: SignIn? = null
+        movingDemo(entering = true) {
+            started = from.ifCurrent {
+                prepare()
+                signIns.startDemo()
+                _demoNow.value = true
+                signIns.current
+            }?.also { cancelWork() }
+            started != null
+        }
+        return started
+    }
+
+    /** The next [open] starts a plain sign-in; the sessions that follow this one's demo hear of it ([followDemo]). */
+    fun leaveDemo() {
+        movingDemo(entering = false) {
+            signIns.leaveDemo()
+            _demoNow.value = false
+            true
+        }
+    }
+
+    /**
+     * Runs [move], which says whether the demo moved, inside its followers' closing and opening
+     * when it is a move at all ([entering] the demo while not in it, or leaving it while in it).
+     * Each follower closed is opened again whatever [move] throws, so none stays closed.
+     */
+    private inline fun movingDemo(entering: Boolean, move: () -> Boolean) {
+        if (signIns.isDemo == entering) {
+            val _ = move()
+            return
+        }
+        val closed = mutableListOf<DemoFollower>()
+        var moved = false
+        try {
+            demoFollowers.forEach {
+                it.closing()
+                closed += it
+            }
+            moved = move()
+        } finally {
+            closed.forEach { it.opening(moved) }
+        }
+    }
+
+    /** A session that follows this one's demo ([followDemo]): told before the demo moves, and after, whether it did. */
+    private class DemoFollower(val closing: () -> Unit, val opening: (moved: Boolean) -> Unit)
+
+    private val demoFollowers = CopyOnWriteArrayList<DemoFollower>()
+
+    /**
+     * Follows the demo of the session this one follows ([alsoDemoWhile]): [closing] runs before it
+     * enters or leaves the demo, which moves this one's answer to [isDemo], and [opening] after, told
+     * whether it moved, so no work of this account's straddles the move.
+     */
+    fun followDemo(closing: () -> Unit, opening: (moved: Boolean) -> Unit) {
+        alsoDemoWhile?.demoFollowers?.add(DemoFollower(closing, opening))
+    }
 
     /** Cancels what [launch] started. Called after the sign-in ended, and after the sign-in lock is released. */
     fun cancelWork() {

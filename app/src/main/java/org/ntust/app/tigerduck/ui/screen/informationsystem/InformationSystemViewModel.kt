@@ -9,8 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -20,6 +23,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.demo.opensSchoolWebPages
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.NtustPortalError
 import org.ntust.app.tigerduck.network.NtustPortalService
@@ -27,6 +31,7 @@ import org.ntust.app.tigerduck.network.SsoLoginError
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.ui.component.retryingForPage
 import java.io.IOException
 import javax.inject.Inject
 
@@ -64,6 +69,14 @@ class InformationSystemViewModel @Inject constructor(
     )
 
     val isLoggedIn: StateFlow<Boolean> = authService.authState
+
+    /**
+     * Whether the page's ⋮ offers the portal's own page: not to the demo account. Read again at
+     * each sign-in and sign-out, the demo's start and end among them.
+     */
+    val opensWebPage: StateFlow<Boolean> = sessions.school.changes
+        .map { sessions.school.opensSchoolWebPages }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, sessions.school.opensSchoolWebPages)
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -147,7 +160,7 @@ class InformationSystemViewModel @Inject constructor(
 
         accountScope.launch {
             if (!isCurrent(signIn, studentId, useEnglish)) return@launch
-            if (!networkChecker.isAvailable()) {
+            if (!networkChecker.isReachable()) {
                 forgetIfNothingLoaded()
                 return@launch
             }
@@ -159,7 +172,8 @@ class InformationSystemViewModel @Inject constructor(
                 if (isCurrent(signIn, studentId, useEnglish)) _state.update(change)
             }
             try {
-                val links = portalService.fetchPortalLinks(studentId, password, useEnglish, signIn)
+                val asked = { isCurrent(signIn, studentId, useEnglish) }
+                val links = retryingForPage(networkChecker::isReachable, asked) { portalService.fetchPortalLinks(studentId, password, useEnglish, signIn) }
                 publish { applyFilters(it.copy(items = links, loadState = LoadState.Loaded)) }
                 // Then the other page, which a search in its language reads too. It only widens the
                 // search: failed, it leaves this page's list as it is.

@@ -15,11 +15,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.mail.ComposeMode
@@ -41,33 +41,12 @@ import org.ntust.app.tigerduck.mail.sanitize.HtmlSanitizer
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.mail.store.HeldSendStore
 import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.io.File
-import java.io.InputStream
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
-
-/** A file to send: picked on this device, or carried over from the mail being forwarded or the draft. */
-class ComposeAttachment(
-    val id: String,
-    val fileName: String,
-    val contentType: String,
-    val sizeBytes: Long,
-    val source: Source,
-) {
-    /** [Local]'s [sizeBytes] is the raw (decoded) file size -- base64 growth still applies when
-     *  sizing the outgoing mail. [Original]'s [sizeBytes] is the *encoded* octet count IMAP
-     *  already reported for the original mail's attachment (spec's BODYSTRUCTURE size) -- it must
-     *  never be grown again. */
-    sealed interface Source {
-        /** [kept] is the copy [open] reads when it is one kept for a held send ([HeldSendStore]). */
-        class Local(val kept: File?, val open: () -> InputStream) : Source {
-            constructor(open: () -> InputStream) : this(null, open)
-        }
-        data class Original(val folder: String, val uid: Long, val partId: String) : Source
-    }
-}
 
 /**
  * Plain-text compose (spec §6.4, §8.4). A failed send keeps every field; there is no outbox.
@@ -80,7 +59,8 @@ class ComposeAttachment(
  *
  * A mail confirmed for sending is the one exception (tigerduck-app#555): from the confirmation until
  * it has gone out or been taken back it is kept on the phone ([HeldSendStore]), and after the
- * system ends the app it opens here again for review ([reopen]), never sent on its own.
+ * system ends the app it opens here again for review ([reopen]), never sent on its own. A mail half
+ * written as an update becomes required, which ends the app, is kept alike ([KeptForUpdate], #611).
  */
 @OptIn(StartsAccountWork::class)
 @HiltViewModel
@@ -118,6 +98,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      * read the mail still lets go of it ([onCleared]).
      */
     @Volatile private var heldId: String? = null
+    private val forUpdate = KeptForUpdate(io)
 
     /**
      * The screen this compose closes back to, which is where a missing sent copy is told: the mail
@@ -228,24 +209,25 @@ class SchoolMailComposeViewModel @Inject constructor(
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     /**
-     * Moved by every sign-out and every student signing in over another, on the main thread: a
-     * load of the contacts lands only while it has not moved since the load began. The sign-in
-     * is not enough, as a student change is told before the next sign-in ends it.
+     * Moved by every sign-out, every student signing in over another and every move of the app-wide
+     * demo ([MailAccount.screensClear]), on the main thread: a load of the contacts lands only while it
+     * has not moved since the load began. The sign-in is not enough, as a student change is told before
+     * the next sign-in ends it.
      */
     private var contactsTicket = 0
 
     init {
-        // Kept on the phone for the account they came from alone (tigerduck-app#552). Subscribed
-        // before this constructor returns, as the repository subscribes, so no change can come
-        // between the load starting and the screen hearing of it: the stream replays nothing.
+        // Kept on the phone for the account they came from alone (tigerduck-app#552), and not shown in the
+        // demo. Subscribed before this constructor returns, as the repository subscribes, so no change can
+        // come between the load starting and the screen hearing of it: the stream replays nothing.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            account.events.collect { event ->
-                if (event is AccountEvent.SignedIn) return@collect
+            account.screensClear.collect {
                 contactsTicket++
                 _state.update { it.copy(contacts = emptyList()) }
             }
         }
         loadContacts()
+        viewModelScope.launch { forUpdate.follow(::writtenForUpdate) }
     }
 
     /**
@@ -340,21 +322,21 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
         if (mode == ComposeMode.NEW || sourceUid < 0) return
         viewModelScope.launch {
-            // The sign-in a rejection is for: one that comes back once it has left is not the next
-            // one's (spec §7.4), as the repository's own record of it already holds.
+            // Both parts read under one sign-in, the one a rejection is for too (spec §7.4): a read let go once
+            // it has ended is a load discarded, no error of the mail's, and one of a student who left is not the next one's.
             val signIn = account.currentSignIn
             _state.update { it.copy(loading = true, loadError = null) }
             try {
-                val original = repository.summary(sourceFolder, sourceUid) ?: throw MailError.Protocol("message is gone")
-                val body = repository.body(sourceFolder, sourceUid)
+                val original = repository.summary(sourceFolder, sourceUid, signIn) ?: throw MailError.Protocol("message is gone")
+                val body = repository.body(sourceFolder, sourceUid, signIn)
                 // Two full jsoup passes (sanitize, then plainText) over whatever the original
                 // sender sent. viewModelScope resumes on Main.immediate, so left here it quoted a
-                // large HTML mail by janking the compose screen; it belongs on [io] like every
-                // other non-trivial piece of work this view model does.
-                val text = body.plain
-                    ?: withContext(io) {
-                        body.html?.let { HtmlSanitizer.plainText(HtmlSanitizer.sanitize(it, allowRemoteImages = false).html) }.orEmpty()
-                    }
+                // large HTML mail by janking the compose screen; it belongs on [io] like every other
+                // non-trivial piece of work here. The sign-in is asked again after: an account that moved meanwhile gets nothing.
+                val text = body.plain ?: withContext(io) {
+                    body.html?.let { HtmlSanitizer.plainText(HtmlSanitizer.sanitize(it, allowRemoteImages = false).html) }.orEmpty()
+                }
+                if (!signIn.isCurrent) throw MailError.Abandoned()
                 val self = repository.selfAddress().address
                 val draft = when (mode) {
                     ComposeMode.REPLY -> ComposePrefill.reply(original, text, all = false, selfAddress = self, labels = labels)
@@ -399,7 +381,7 @@ class SchoolMailComposeViewModel @Inject constructor(
                 }
             } catch (e: MailError) {
                 if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
-                _state.update { it.copy(loading = false, loadError = e) }
+                _state.update { it.copy(loading = false, loadError = e.takeUnless { it is MailError.Abandoned }) }
             }
         }
     }
@@ -590,29 +572,30 @@ class SchoolMailComposeViewModel @Inject constructor(
         heldSend = answer
         val id = heldId ?: UUID.randomUUID().toString()
         heldId = id
+        forUpdate.sendBegins()
         _state.update { it.copy(sending = true, holding = true, undone = false, lostAttachments = emptyList()) }
         viewModelScope.launch {
-            // Kept first, so the hold never runs with the mail on screen alone. A mail that cannot
-            // be kept is still sent: keeping it is a safeguard, and sending is the point.
-            withContext(io) { keep(id, s, confirmedUnder) }
+            // Kept first, so the hold never runs with the mail on screen alone; still sent if it cannot be.
+            forUpdate.writing { keep(id, s, confirmedUnder) }
             val goes = withTimeoutOrNull(holdMs) { answer.await() } ?: true
             heldSend = null
-            if (!goes || !confirmedUnder.isCurrent) {
-                withContext(io) { heldSends.forget(id) }
+            if (!goes || !confirmedUnder.isCurrent || RequestStop.isStopped) {
+                if (!goes || account.hasLeft(confirmedUnder)) forUpdate.writing { heldSends.forget(id) } // else kept: the student is here
                 _state.update { it.copy(sending = false, holding = false, undone = !goes) }
                 return@launch
             }
             // From here the mail may reach the server: after a restart it says it may have gone out.
-            // Unmarked, it is not kept at all, rather than offered again as unsent.
-            withContext(io) { if (!heldSends.markSending(id)) heldSends.forget(id) }
-            // The sign-in again, after that write: the mail is the confirming student's alone.
-            if (!confirmedUnder.isCurrent) {
-                withContext(io) { heldSends.forget(id) }
+            val mark = forUpdate.writing { heldSends.markSending(id) }
+            // Asked again after that write: the mail is the confirming student's alone, kept while they are here.
+            if (!confirmedUnder.isCurrent || RequestStop.isStopped) {
+                forUpdate.writing { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else mark?.let { heldSends.unmarkSending(id, it) } }
                 _state.update { it.copy(sending = false, holding = false) }
                 return@launch
             }
+            // Unmarked, it is not kept at all, rather than offered again as unsent.
+            if (mark == null) forUpdate.writing { heldSends.forget(id) }
             _state.update { it.copy(holding = false) }
-            ship(s, confirmedUnder)
+            ship(s, confirmedUnder, mark)
         }
     }
 
@@ -640,13 +623,29 @@ class SchoolMailComposeViewModel @Inject constructor(
     }
 
     /**
+     * What to keep once requests are stopped and a send or a load under way has ended; null for a
+     * form left as it opened. One that may have gone out says so again, and stays kept.
+     */
+    private suspend fun writtenForUpdate(): KeptForUpdate.Mail? {
+        val s = _state.first { !it.sending && !it.loading && it.pendingPicks == 0 }
+        if (!s.dirty || s.done || !RequestStop.isStopped) return null
+        val id = heldId ?: UUID.randomUUID().toString().also { heldId = it }
+        val signIn = account.currentSignIn
+        val mayHaveGone = (s.error as? ComposeError.SendFailed)?.error is MailError.SendUnconfirmed
+        return KeptForUpdate.Mail(
+            keep = { if (!_state.value.done && keep(id, s, signIn) && mayHaveGone) heldSends.markSending(id) },
+            letGo = { if (!mayHaveGone) heldSends.forget(id) },
+        )
+    }
+
+    /**
      * The kept mail goes with its copies once nothing is left to resolve: it went out, or was saved
      * as a draft or discarded. NonCancellable: the screen closes right after.
      */
     private suspend fun dropHeld() {
         val id = heldId ?: return
         heldId = null
-        withContext(io + NonCancellable) { heldSends.delete(id) }
+        withContext(NonCancellable) { forUpdate.writing { heldSends.delete(id) } }
     }
 
     /**
@@ -667,18 +666,19 @@ class SchoolMailComposeViewModel @Inject constructor(
 
     fun acknowledgeUndone() = _state.update { it.copy(undone = false) }
 
-    /** The send itself, of the form [s] as it was confirmed under sign-in [confirmedUnder]. */
-    private fun ship(s: UiState, confirmedUnder: SignIn) {
+    /** Sends the form [s] as it was confirmed under [confirmedUnder], kept as [mark] marked it. */
+    private fun ship(s: UiState, confirmedUnder: SignIn, mark: HeldSendStore.SendingMark?) {
         val to = ComposeRules.parseRecipients(s.to.entries)
         val cc = ComposeRules.parseRecipients(s.cc.entries)
         val bcc = ComposeRules.parseRecipients(s.bcc.entries)
-        // Read before the mail goes out: a notice stays the sign-in's it went out under.
-        val signIn = account.currentSignIn
+        val signIn = account.currentSignIn // before the mail goes out: a notice stays the sign-in's it went under
         withStaged(onError = { error ->
             // Failed for sure, the mail is back in the editor alone, as after an Undo. One that may
             // have gone out stays kept as sending, to say so after a restart. Before the form can
-            // be sent again: a retry keeps the mail under the same id, which this must not take.
-            if (error !is MailError.SendUnconfirmed) heldId?.let { id -> withContext(io) { heldSends.forget(id) } }
+            // be sent again: a retry keeps the mail under the same id. Stopped requests keep it, unsent.
+            if (error !is MailError.SendUnconfirmed) heldId?.let { id ->
+                forUpdate.writing { if (mark != null && RequestStop.isStopped) heldSends.unmarkSending(id, mark) else heldSends.forget(id) }
+            }
             ComposeError.SendFailed(error)
         }) { attachments ->
             // Staging can take a while: a student signed in over the one who confirmed it sends none of it.

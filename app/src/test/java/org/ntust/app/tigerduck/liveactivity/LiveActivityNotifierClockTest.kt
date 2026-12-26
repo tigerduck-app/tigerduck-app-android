@@ -94,7 +94,7 @@ class LiveActivityNotifierClockTest {
         )
 
         val posted = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
-        assertEquals((HOUR_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS).toDouble(), posted.timeoutAfter.toDouble(), 2_000.0)
+        assertEquals((HOUR_MS + EXPIRY_GRACE_MS).toDouble(), posted.timeoutAfter.toDouble(), 2_000.0)
     }
 
     @Test
@@ -117,7 +117,7 @@ class LiveActivityNotifierClockTest {
         )
 
         val posted = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
-        assertEquals(BOUNDARY_FLOOR_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS, posted.timeoutAfter)
+        assertEquals(BOUNDARY_FLOOR_MS + EXPIRY_GRACE_MS, posted.timeoutAfter)
     }
 
     @Test
@@ -145,6 +145,9 @@ class LiveActivityNotifierClockTest {
 
     private companion object {
         const val HOUR_MS = 60 * 60_000L
+
+        /** How long live-updates-compat leaves a countdown up past its end, at most, if no update comes. */
+        const val EXPIRY_GRACE_MS = 10_000L
         const val DAY_MS = 24 * HOUR_MS
     }
 }

@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageScope
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
+import org.ntust.app.tigerduck.ui.screen.home.snow.HomeWithSnowBank
 
 /** What Home's header offers in place of the sync dot while the page is being arranged. */
 @Composable
@@ -31,7 +32,8 @@ internal fun HomeEditActions(onAdd: () -> Unit, onDone: () -> Unit) {
 
 /**
  * Home's page: the greeting for a title, the sync dot and [menu] after it, and Add and Done in their
- * place while the sections are arranged. Plain values in, so the page and its test both go through
+ * place while the sections are arranged; while [snowing], a snow bank behind [content]
+ * ([HomeWithSnowBank]). Plain values in, so the page and its test both go through
  * this wiring and not a copy of it.
  */
 @Composable
@@ -44,6 +46,7 @@ internal fun HomeShell(
     onDone: () -> Unit,
     snackbarHost: @Composable () -> Unit,
     menu: PageMenu? = null,
+    snowing: Boolean = false,
     content: @Composable PageScope.(PaddingValues) -> Unit,
 ) {
     PageScaffold(
@@ -61,6 +64,6 @@ internal fun HomeShell(
         actions = { if (isEditing) HomeEditActions(onAdd = onAdd, onDone = onDone) },
         menu = menu.takeIf { !isEditing },
         snackbarHost = snackbarHost,
-        content = content,
+        content = { padding -> HomeWithSnowBank(snowing) { content(padding) } },
     )
 }

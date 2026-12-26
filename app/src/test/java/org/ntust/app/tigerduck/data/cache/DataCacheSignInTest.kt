@@ -88,10 +88,10 @@ class DataCacheSignInTest {
             },
             Write(File(dataFolder, "skipped_dates.json")) { mark, s -> cache.saveSkippedDates(mapOf(mark to listOf("2026-01-01")), s) },
             Write(File(dataFolder, "ignored_assignments.json")) { mark, s -> cache.saveIgnoredAssignments(setOf(mark), s) },
-            Write(File(dataFolder, "marked_completed_assignments.json")) { mark, s -> cache.saveMarkedCompletedAssignments(setOf(mark), s) },
             Write(File(dataFolder, "deleted_courses.json")) { mark, s -> cache.saveDeletedCourseNos(setOf("$TERM:$mark"), s) },
             Write(File(dataFolder, "course_custom_names.json")) { mark, s -> cache.saveCourseCustomNames(mapOf(mark to mapOf("zh" to mark)), s) },
             Write(File(dataFolder, "selection_dropped.json")) { mark, s -> cache.saveSelectionDroppedNos(mapOf(TERM to listOf(mark)), s) },
+            Write(File(dataFolder, "withdrawn_courses.json")) { mark, s -> cache.saveWithdrawnRows(mapOf(TERM to listOf(Course(courseNo = mark, courseName = mark))), s) },
             Write(File(dataFolder, "server_known_courses.json")) { mark, s -> cache.saveServerKnownNos(mapOf(TERM to listOf(mark)), s) },
             Write(File(dataFolder, "semester_reset_at.json")) { mark, s -> cache.saveSemesterResetAt(mark, 1L, s) },
             Write(File(dataFolder, "server_dropped.json")) { mark, s -> cache.recordServerDrops(TERM, mapOf(mark to null), s) },
@@ -149,7 +149,6 @@ class DataCacheSignInTest {
         assertEquals(RecordedSelection.Refused, cache.recordSelectionRoster(TERM, listOf("XB0000002"), signIn))
         assertFalse(cache.saveAssignments(listOf(assignment("late")), signIn))
         assertFalse(cache.saveIgnoredAssignments(setOf("late"), signIn))
-        assertFalse(cache.saveMarkedCompletedAssignments(setOf("late"), signIn))
 
         assertEquals(listOf("kept"), cache.loadAssignments().map { it.assignmentId })
         assertEquals(listOf("XA0000001"), cache.loadCourses(TERM).map { it.courseNo })

@@ -215,13 +215,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getBoolean("syncCourses", true)
         set(value) = setSyncSwitch("syncCourses", value)
 
-    var syncCourseColors: Boolean
-        get() = prefs.getBoolean("syncCourseColors", true)
-        set(value) = setSyncSwitch("syncCourseColors", value)
-
-    var syncCourseNames: Boolean
-        get() = prefs.getBoolean("syncCourseNames", true)
-        set(value) = setSyncSwitch("syncCourseNames", value)
+    /** Whether a build before 4.2.0 left course colors' or custom names' own switch off; nothing writes either now. */
+    val removedSyncSwitchOff: Boolean
+        get() = !prefs.getBoolean("syncCourseColors", true) || !prefs.getBoolean("syncCourseNames", true)
 
     var syncAssignments: Boolean
         get() = prefs.getBoolean("syncAssignments", true)
@@ -296,19 +292,21 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     /**
      * Which revision of the wizard this install has actually been through.
      *
-     * Stamped by [org.ntust.app.tigerduck.ui.AppState.completeOnboarding] with
-     * [ONBOARDING_VERSION]. The default of 0 is every pre-2.0.1 install: they finished onboarding
-     * before this key existed, which means they finished a wizard that had no TigerSync page and no
-     * 2.0.1 privacy copy. Those installs are walked through it once — still signed in, since
+     * Stamped by `AppState.completeOnboarding` with [ONBOARDING_VERSION]. 0 is every pre-2.0.1
+     * install, whose wizard had no TigerSync page: walked through it once, still signed in, since
      * nothing here touches [CredentialManager]. See `AppState.needsOnboardingRerun`.
      *
-     * Separate from [hasCompletedOnboarding] on purpose: that flag also gates push registration and
-     * the "What's new" fresh-install check, and clearing it to re-show the wizard would make an
-     * upgrading user look like a brand new one to both.
+     * Separate from [hasCompletedOnboarding], which push registration and "What's new" read too:
+     * clearing that would make an upgrading user look like a new one to both.
      */
     var onboardingVersion: Int
         get() = prefs.getInt("onboardingVersion", 0)
         set(value) = prefs.edit().putInt("onboardingVersion", value).apply()
+
+    /** The version of the privacy page agreed to; 0 on an install from before it was kept. See `PrivacyPageState`. */
+    var privacyPageVersion: Int
+        get() = prefs.getInt("privacyPageVersion", 0)
+        set(value) = prefs.edit().putInt("privacyPageVersion", value).apply()
 
     // --- Update notification (issue #89) ---
     // Sentinel for "no update prompt shown yet".
@@ -320,10 +318,8 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getLong("lastUpdatePromptEpoch", 0L)
         set(value) = prefs.edit().putLong("lastUpdatePromptEpoch", value).apply()
 
-    // -1 sentinel = no version skipped. Tapping "Skip this version" on the
-    // update prompt writes the offered versionCode here; any future check that
-    // resolves to the same versionCode is suppressed indefinitely. A newer
-    // versionCode re-arms the prompt because the equality check fails.
+    // -1 = no version skipped, else the versionCode "Skip this version" was
+    // tapped on, never prompted for again. A newer one prompts.
     var skippedUpdateVersionCode: Int
         get() = prefs.getInt("skippedUpdateVersionCode", -1)
         set(value) = prefs.edit().putInt("skippedUpdateVersionCode", value).apply()
@@ -455,8 +451,10 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         set(value) = prefs.edit().putString(MOODLE_OPEN_IN_KEY, value).apply()
 
     val pinMyselfInCourseMembers = PinMyselfPreference(prefs)
+    val showWithdrawnCourses = ShowWithdrawnPreference(prefs)
     val appIcon = AppIconPreference(prefs)
     val mailTextSize = MailTextSizePreference(prefs)
+    val textFile = TextFilePreferences(prefs)
     val perAppLocale = PerAppLocaleMarker(prefs)
 
     /** One of "system", "dark", "light". */
@@ -479,9 +477,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             if (normalized != previous) _appLanguageChanged.tryEmit(Unit)
         }
 
-    var showAbsoluteAssignmentTime: Boolean
-        get() = prefs.getBoolean("showAbsoluteAssignmentTime", false)
-        set(value) = prefs.edit().putBoolean("showAbsoluteAssignmentTime", value).apply()
+    // "showAbsoluteAssignmentTime", the show-full-due-date switch, is no longer read: a Home row
+    // shows its date and time whenever it shows a time (tigerduck-app-android#930). A value an
+    // older build stored stays unread, and the switch never synced.
 
     // Stored name predates the rename from "always show A/B/C" to "always
     // show every period" — keeping it carries the setting over.
@@ -907,7 +905,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             .remove("backgroundOverridesSyncedAtMs")
             .remove("backgroundCoursesSyncedAtMs")
             .remove("backgroundCoursesTerm")
-            .remove("syncedCategories")
+            .remove("syncedCategories").remove("coursesTakenHlc")
             .remove("assignmentMarksSyncedOnce")
             .remove("lastSeenCoursesResetAt")
             .remove("assignmentsUploadFingerprint")
@@ -1060,16 +1058,14 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         if (watchAccent() != accentBefore) _accentColorChanged.tryEmit(Unit)
         if (visualPreset != presetBefore) _visualPresetChanged.tryEmit(Unit)
         forgetLegacyLastCourseSyncAt()
-        // `alwaysShowAllPeriods`, the class table's display switches and the app icon are read from
-        // in-memory mirrors rather than the file, so clearing the file alone leaves the class table
-        // pinned, and the Settings rows reading "on", until the next process start.
+        // In-memory mirrors of the file, which would otherwise keep their old values until a restart.
         _alwaysShowAllPeriods.value = false
         _showClassroomInClassTable.value = true
         _pinTodayCoursesOnClassTable.value = false
         _outlineRequiredCourses.value = false
-        pinMyselfInCourseMembers.reload()
-        appIcon.reload()
-        mailTextSize.reload()
+        pinMyselfInCourseMembers.reload(); showWithdrawnCourses.reload()
+        appIcon.reload(); mailTextSize.reload()
+        textFile.reload()
         _schoolDataSyncedAtMs.value = 0L
         _librarySyncedAtMs.value = 0L
     }
@@ -1198,7 +1194,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     }
 
     companion object {
-        private const val PREFS_FILE = "tigerduck_prefs"
+        internal const val PREFS_FILE = "tigerduck_prefs"
 
         /**
          * [scale] as stored, read straight from the file: for

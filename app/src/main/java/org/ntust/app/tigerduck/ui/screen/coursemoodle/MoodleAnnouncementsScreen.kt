@@ -26,13 +26,11 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,10 +80,17 @@ fun MoodleAnnouncementsScreen(
     MoodleSignedOutEffect(viewModel, onBack)
     val title = stringResource(R.string.feature_announcements)
     val news = store?.newsForum?.collectAsStateWithLifecycle()?.value
+    // The announcements once the news forum is known; until then a pull fetches the forums, as iOS's.
+    val pages = remember(store, news?.id) { news?.let { store?.discussions(it) } }
     MoodleListScaffold(
         title = title,
         onBack = onBack,
         moodlePath = news?.let { MoodlePage.forum(it.cmid) },
+        load = moodleLoad(pages?.feed ?: store?.forums),
+        refresh = {
+            val shown = pages
+            if (shown != null) shown.refresh() else store?.refreshForums()
+        },
     ) { padding ->
         val current = store
         Box(
@@ -95,9 +100,9 @@ fun MoodleAnnouncementsScreen(
         ) {
             when {
                 current == null -> MoodleFirstLoad(failure = null, onRetry = {})
-                news == null -> ForumsFirstLoad(current)
+                pages == null -> ForumsFirstLoad(current)
                 else -> DiscussionList(
-                    pages = remember(current, news.id) { current.discussions(news) },
+                    pages = pages,
                     onOpen = { onOpenRoute(MoodleRoutes.announcement(current.courseId, it.id)) },
                 )
             }
@@ -106,31 +111,21 @@ fun MoodleAnnouncementsScreen(
 }
 
 /** Before the course's news forum is known: the forums' first fetch, its error and retry. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ForumsFirstLoad(store: MoodleCourseStore) {
     val state by store.forums.state.collectAsStateWithLifecycle()
     MoodleAutoRefresh(store, store.forums.ttlMs, store::awaitCache, { store.forumsFetchedAtMs }) { store.refreshForums() }
-    var pulling by remember { mutableStateOf(false) }
-    val refresher = rememberRefresher { store.refreshForums() }
     val scope = rememberCoroutineScope()
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = { pulling = true; refresher { pulling = false } },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(Modifier.fillMaxSize()) {
-            item {
-                MoodleFirstLoad(
-                    failure = if (state.isRefreshing) null else state.failure,
-                    onRetry = { scope.launch { store.refreshForums() } },
-                )
-            }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            MoodleFirstLoad(
+                failure = if (state.isRefreshing) null else state.failure,
+                onRetry = { scope.launch { store.refreshForums() } },
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DiscussionList(
     pages: MoodleDiscussionPages,
@@ -143,8 +138,6 @@ internal fun DiscussionList(
     val pageFailure by pages.pageFailure.collectAsStateWithLifecycle()
     MoodleAutoRefresh(pages, pages.feed.ttlMs, { pages.feed.awaitCache() }, { pages.fetchedAtMs }) { pages.refresh() }
 
-    var pulling by remember { mutableStateOf(false) }
-    val refresher = rememberRefresher { pages.refresh() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val discussions = remember(list) { list?.let { MoodleDiscussions.sorted(it, pages.byModified) }.orEmpty() }
@@ -159,48 +152,42 @@ internal fun DiscussionList(
             .collect { (visible, _) -> pages.loadMore(visible as Int) }
     }
 
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = { pulling = true; refresher { pulling = false } },
-        modifier = Modifier.fillMaxSize(),
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(DISCUSSION_LIST_TAG),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag(DISCUSSION_LIST_TAG),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (list == null) {
-                item {
-                    MoodleFirstLoad(
-                        failure = if (feed.isRefreshing) null else feed.failure,
-                        onRetry = { scope.launch { pages.refresh() } },
-                    )
-                }
-            } else {
-                feed.failureBesideCopy?.let { failure ->
-                    item(key = "failure") { MoodleRefreshFailure(failure, onRetry = { scope.launch { pages.refresh() } }) }
-                }
-                items(discussions, key = { it.id }) { discussion ->
-                    MoodleDiscussionCard(
-                        discussion = discussion,
-                        dateSeconds = if (pages.byModified) discussion.modified else discussion.created,
-                        onClick = { onOpen(discussion) },
-                        showsFooter = showsFooter,
-                    )
-                }
-                if (loadingMore) {
-                    item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
+        if (list == null) {
+            item {
+                MoodleFirstLoad(
+                    failure = if (feed.isRefreshing) null else feed.failure,
+                    onRetry = { scope.launch { pages.refresh() } },
+                )
+            }
+        } else {
+            feed.failureBesideCopy?.let { failure ->
+                item(key = "failure") { MoodleRefreshFailure(failure, onRetry = { scope.launch { pages.refresh() } }) }
+            }
+            items(discussions, key = { it.id }) { discussion ->
+                MoodleDiscussionCard(
+                    discussion = discussion,
+                    dateSeconds = if (pages.byModified) discussion.modified else discussion.created,
+                    onClick = { onOpen(discussion) },
+                    showsFooter = showsFooter,
+                )
+            }
+            if (loadingMore) {
+                item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     }
-                } else if (pageFailure != null && list?.hasMore == true) {
-                    item(key = "retry") {
-                        PageRetry(pageFailure!!) { scope.launch { pages.loadMore(discussions.lastOrNull()?.id) } }
-                    }
+                }
+            } else if (pageFailure != null && list?.hasMore == true) {
+                item(key = "retry") {
+                    PageRetry(pageFailure!!) { scope.launch { pages.loadMore(discussions.lastOrNull()?.id) } }
                 }
             }
         }

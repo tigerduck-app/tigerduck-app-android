@@ -40,16 +40,19 @@ import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 internal val VisualStylePolicy.drawsPeriodTiles: Boolean
     get() = classTableGridStyle == VisualStylePolicy.ClassTableGridStyle.PeriodTiles
 
-/** A course's fill on the class table, for the theme in effect. */
-internal fun VisualStylePolicy.courseFill(courseNo: String): Color = classTableCourseFill(
-    courseColor = TigerDuckTheme.courseColorVibrant(courseNo),
-    themeColor = TigerDuckTheme.courseColor(courseNo),
+/**
+ * A course's fill on the class table, for the theme in effect: in [owner]'s color (`0xRRGGBB`) on
+ * a pen pal's class table, else the user's; see [ownerCourseColor].
+ */
+internal fun VisualStylePolicy.courseFill(courseNo: String, owner: Int?): Color = classTableCourseFill(
+    courseColor = courseColorVibrant(courseNo, owner),
+    themeColor = courseColorThemed(courseNo, owner),
     isDark = TigerDuckTheme.isDarkMode,
 )
 
 /** A required course's outline on [courseFill], for the theme in effect. */
-internal fun VisualStylePolicy.courseOutline(courseNo: String): Color =
-    classTableCourseOutline(TigerDuckTheme.courseColorVibrant(courseNo))
+internal fun VisualStylePolicy.courseOutline(courseNo: String, owner: Int?): Color =
+    classTableCourseOutline(courseColorVibrant(courseNo, owner))
 
 /**
  * The 1dp outline a required course's cell draws just inside its [shape], or
@@ -69,6 +72,10 @@ internal val VisualStylePolicy.courseTextColor: Color
 /** The room hint and the corner mark on [courseFill], for the theme in effect. */
 internal val VisualStylePolicy.courseSecondaryTextColor: Color
     get() = classTableCourseSecondaryTextColor(TigerDuckTheme.isDarkMode)
+
+/** Whether [courseFill] is a dark surface, for the theme in effect. */
+internal val VisualStylePolicy.courseFillIsDark: Boolean
+    get() = classTableCourseFillIsDark(TigerDuckTheme.isDarkMode)
 
 /**
  * The space between two period tiles of a run: the 1dp each cell keeps on

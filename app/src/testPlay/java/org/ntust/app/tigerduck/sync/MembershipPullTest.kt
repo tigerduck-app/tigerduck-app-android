@@ -57,7 +57,6 @@ class MembershipPullTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -125,6 +124,30 @@ class MembershipPullTest {
         assertEquals(setOf("$term:A", "$term:F"), w.dataCache.loadDeletedCourseNos())
         assertEquals(listOf("C", "D", "E"), w.dataCache.loadCourses(term).map { it.courseNo }.sorted())
         assertEquals("the delete still waits", setOf("F"), rig.deletes.waitingIn(term))
+    }
+
+    /**
+     * Another device's withdrawal reaches this phone as its row's mark: off the term, and shown. A row
+     * dropped without the mark, as in 加退選, leaves the term alone.
+     */
+    @Test
+    fun `a pull shows the courses another device marked as withdrawn from`() = runBlocking {
+        w.dataCache.saveCourses(listOf("A", "B", "C").map { Course(courseNo = it, courseName = "School $it", moodleIdNumber = "$term$it", isManual = true) }, term, signIn)
+        val at = "2026-10-20T02:00:00+00:00"
+        val snapshot = JSONObject().put("current_revision", 3).put("server_hlc", 1_793_000_000_000_000L).put("assignments", JSONArray())
+            .put("courses", JSONArray().put(row("A").put("withdrawn", false))
+                .put(row("B").put("enrollment_status", "dropped").put("withdrawn", true).put("updated_at", at))
+                .put(row("C").put("enrollment_status", "dropped").put("withdrawn", false).put("updated_at", at))
+                .put(row("D").put("enrollment_status", "dropped").put("withdrawn", true).put("updated_at", at)))
+            .put("course_tombstones", JSONArray())
+        backend.answer("GET /v4/sync/full", 200, snapshot.toString())
+
+        rig.sync.pull(state, signIn)
+
+        assertEquals(listOf("A"), w.dataCache.loadCourses(term).map { it.courseNo })
+        assertEquals(listOf("B", "D"), w.dataCache.withdrawnRows.toUpload(term).map { it.courseNo })
+        // Every one is marked there already: a pull has nothing to tell.
+        assertEquals(0, backend.received("POST /v4/sync/courses/upload").size)
     }
 
     /**

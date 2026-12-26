@@ -14,10 +14,12 @@ import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.PendingCourseAdds
 import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.TranscriptTerms
+import org.ntust.app.tigerduck.data.WithdrawnCourses
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
@@ -27,6 +29,7 @@ import org.ntust.app.tigerduck.push.RosterRequestLog
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SchoolUploads
+import org.ntust.app.tigerduck.sync.reconcile.uploadOwedWithdrawn
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableCourseMerge
 import org.ntust.app.tigerduck.ui.screen.home.commitFetchedTerm
 import org.ntust.app.tigerduck.util.logSummary
@@ -46,6 +49,8 @@ class TermCourseSync internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
     /** When a fetched term goes up: after this process's first pull in the app, at once unless a test says. */
     private val uploads: SchoolUploads = SchoolUploads.atOnce(dataCache),
+    /** Sends a term withdrawn from whole, which no roster tells of (`uploadOwedWithdrawn`). */
+    private val uploadOwedWithdrawn: suspend (semester: String, signIn: SignIn) -> Unit = { _, _ -> },
 ) {
     @Inject constructor(
         courseService: CourseService,
@@ -65,10 +70,10 @@ class TermCourseSync internal constructor(
             // enrolments in this term's cache.
             override fun servesSelection(semester: String) = semester == semesterCatalog.selectionSemesterCode()
 
-            override suspend fun selection(studentId: String, password: String, fresh: Boolean): List<String> {
+            override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): ListedCourses {
                 // A pull's reason too: what the school says now, not an answer a screen fetched a minute ago.
                 if (fresh) courseService.expireSharedResults()
-                return courseService.fetchEnrolledCourseNos(studentId, password)
+                return courseService.fetchEnrolledCourseNos(studentId, password, semester)
             }
 
             override suspend fun moodle(): List<MoodleEnrolledCourse> = moodleService.fetchEnrolledCourses()
@@ -84,6 +89,8 @@ class TermCourseSync internal constructor(
         courseLocale = { AppLanguageManager.resolvedCourseApiLanguage(prefs.appLanguage) },
         uploadFailed = { prefs.setLastSyncSource(SyncSource.LOCAL) },
         uploads = schoolUploads,
+        // No snapshot to read the backend's marks off here: the upload ledger holds back one sent already.
+        uploadOwedWithdrawn = { semester, signIn -> pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows = emptyList(), signIn) },
     )
 
     /** What a term's fetch reads from the school; the services in the app. */
@@ -91,8 +98,8 @@ class TermCourseSync internal constructor(
         /** Whether course selection serves [semester]: its list page names no term of its own. */
         fun servesSelection(semester: String): Boolean
 
-        /** Course selection's answer; throws when it cannot be had. [fresh] asks the school, past a shared answer. */
-        suspend fun selection(studentId: String, password: String, fresh: Boolean): List<String>
+        /** Course selection's answer for [semester]; throws when it cannot be had. [fresh] asks the school, past a shared answer. */
+        suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): ListedCourses
 
         /** Moodle's enrolments, every term's; throws when it cannot be had. */
         suspend fun moodle(): List<MoodleEnrolledCourse>
@@ -174,11 +181,12 @@ class TermCourseSync internal constructor(
         if (!signIn.isCurrent) return true
         val servesSelection = sources.servesSelection(semester)
         if (rosterRequested && !servesSelection) return true
-        val (selectionNos, moodleAll) = coroutineScope {
+        val startedAt = System.currentTimeMillis()
+        val (listed, moodleAll) = coroutineScope {
             val selectionDef = async {
-                if (!servesSelection) return@async emptyList()
+                if (!servesSelection) return@async ListedCourses(emptyList())
                 try {
-                    sources.selection(studentId, password, fresh = rosterRequested)
+                    sources.selection(studentId, password, semester, fresh = rosterRequested)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -198,32 +206,31 @@ class TermCourseSync internal constructor(
             }
             selectionDef.await() to moodleDef.await()
         }
+        // Courses withdrawn from leave the term, whatever else comes. The transcript on disk: the background never asks for one.
+        val report = dataCache.loadScoreReport(studentId)?.report
+        val answeredAt = listed?.readAtMs ?: startedAt
+        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, answeredAt) { waitingAdds(semester) }
+        val selectionNos = listed?.enrolled.also { if (it.isNullOrEmpty()) sendOwedWithdrawn(semester, signIn) }
         // Nothing answered the request: the backend asks again until a roster arrives.
         if (rosterRequested && selectionNos.isNullOrEmpty()) return true
 
-        // Before the merge below rewrites the cache — see DataCache.recordSelectionRoster. The
-        // fetch's version of the term: a newer answer recorded meanwhile supersedes its rows.
-        val recorded = selectionNos?.let { dataCache.recordSelectionRoster(semester, it, signIn) }
-        // A newer answer's fetch, or a wipe, has the term already: nothing to commit or send, and nothing to retry.
+        // Before the merge below: see DataCache.recordSelectionRoster. A newer answer recorded meanwhile supersedes its rows.
+        val recorded = selectionNos?.let { dataCache.recordSelectionRoster(semester, it, signIn, answeredAt) }
+        // A newer answer's fetch, or a wipe, has the term already: nothing to commit, send or retry.
         if (recorded == RecordedSelection.Refused) return true
         val answer = recorded?.answer
 
-        // Names and Moodle IDs only: Moodle lists course sites and keeps
-        // a dropped class, so it adds no course to the term.
+        // Names and Moodle IDs only: Moodle keeps a dropped class, so it adds no course to the term.
         val moodleByNo = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).associateBy { it.courseNo }
         // The list the merge below folds onto.
         val before = dataCache.loadCourses(semester)
-        // Course selection's answer, else the transcript's classes added
-        // to the term, else the term stays as it is (tigerduck-app#890).
-        // The transcript on disk: the background never signs in to the
-        // score system.
-        val term = TranscriptTerms.termFrom(selectionNos, dataCache.loadScoreReport(studentId)?.report, semester, before)
+        // Course selection's answer, else the transcript's classes added, else the term as it is (tigerduck-app#890).
+        val term = TranscriptTerms.termFrom(selectionNos, report, semester, before, withdrawn)
             // Course selection serves the term and could not be reached,
             // and nothing stands in for it: retried.
             ?: return selectionNos != null
-        // A course whose query fails, or brings no rows, keeps its row in
-        // the term, where Moodle's stand-in would take its times and room
-        // (#417), and the upload below would take them off every device.
+        // A course whose query fails, or brings no rows, keeps its row in the term: Moodle's
+        // stand-in would take its times and room off every device (#417).
         val cachedByNo = before.associateBy { it.courseNo }
         val looked = coroutineScope {
             term.courseNos.map { courseNo ->
@@ -280,6 +287,13 @@ class TermCourseSync internal constructor(
             }
         }
         return true
+    }
+
+    // The fetch that names no course taken may be what emptied the term, after the run's pull looked. Once
+    // this process has pulled, and under the lock a reset of the term runs in, as the roster's upload.
+    private suspend fun sendOwedWithdrawn(semester: String, signIn: SignIn) {
+        val send = suspend { uploading { if (signIn.isCurrent) uploadOwedWithdrawn(semester, signIn) } }
+        uploads.afterFirstPull(signIn, "withdrawn/$semester", now = send, later = { send() })
     }
 
     private companion object {

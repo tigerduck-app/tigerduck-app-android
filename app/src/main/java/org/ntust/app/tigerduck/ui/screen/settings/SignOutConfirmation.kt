@@ -1,10 +1,17 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
 import androidx.annotation.StringRes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.clubs.ClubSubscriptions
+import org.ntust.app.tigerduck.data.MoodleColorBook
+import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.shared.Course
 import javax.inject.Inject
 
@@ -19,7 +26,10 @@ enum class SignOutLoss(@param:StringRes val message: Int) {
      */
     UNSYNCED_DATA(R.string.settings_sign_out_unsynced_data),
 
-    /** The class tables imported from share codes, which only this phone has. Last: "…too". */
+    /**
+     * The class tables imported from share codes, which only this phone has; not a pen pal's, which
+     * the backend lists again at the next sign-in (iOS ImportedClassTableStore.swift:251). Last: "…too".
+     */
     IMPORTED_CLASS_TABLES(R.string.settings_sign_out_imported_tables),
 }
 
@@ -29,7 +39,7 @@ data class LocalEdits(
     val courses: Boolean = false,
     val courseNames: Boolean = false,
     val courseColours: Boolean = false,
-    /** Assignments ignored or marked done. */
+    /** Assignments ignored on their own. */
     val assignmentMarks: Boolean = false,
     /** Courses whose assignments are ignored, which sync only with assignments and courses both. */
     val ignoredCourses: Boolean = false,
@@ -43,9 +53,10 @@ data class LocalEdits(
  * a removal whose DELETE still waits (PendingCourseDeletes), a colour or name still waiting to go
  * up (PendingCourseOverrides), a name on a course with no Moodle ID, which never goes up
  * ([holdsLocalOnlyCourseNames]), a holiday choice still waiting to go up
- * (PendingHolidayOverrides), an ignore not yet confirmed, a done or ignored mark still waiting to
- * be sent (UnsentMarks), and edits whose upload the re-enable check holds back (the sign-out
- * drops the hold).
+ * (PendingHolidayOverrides), an ignore not yet confirmed, an assignment's mark still waiting to
+ * be sent (UnsentMarks), edits whose upload the re-enable check holds back (the sign-out
+ * drops the hold), and a change of the pen pals' or the clubs' document not yet sent (iOS
+ * SignOutCheck.swift:14).
  */
 data class Unconfirmed(
     val courses: Boolean = false,
@@ -53,6 +64,13 @@ data class Unconfirmed(
     val courseColours: Boolean = false,
     val assignments: Boolean = false,
     val holidays: Boolean = false,
+    /**
+     * A change of the `pen_pals` document the backend has not taken: a pen pal's nickname, section
+     * or place, or the student's own nickname ([PenPalPreferences.hasUnsentChanges]).
+     */
+    val penPals: Boolean = false,
+    /** A club's subscription, color, order or ignored activity the backend has not taken ([ClubSubscriptions.hasUnsentChanges]). */
+    val clubs: Boolean = false,
 )
 
 /** What TigerSync keeps for the account; on fdroid, nothing. */
@@ -89,7 +107,7 @@ fun signOutLosses(
         (edits.ignoredCourses && !(keepsAssignments && keepsCourses)) ||
         // No switch of their own: a full sync sends and takes them with TigerSync on.
         (edits.holidays && !synced.enabled) ||
-        unconfirmed.holidays ||
+        unconfirmed.holidays || unconfirmed.penPals || unconfirmed.clubs ||
         unconfirmed.courses || unconfirmed.courseNames || unconfirmed.courseColours || unconfirmed.assignments
     return buildSet {
         if (unsynced) add(SignOutLoss.UNSYNCED_DATA)
@@ -119,26 +137,34 @@ class SignOutLossCheck @Inject constructor(
     private val dataCache: DataCache,
     private val prefs: AppPreferences,
     private val importedClassTables: ImportedClassTableStore,
+    /** Built here at the first check, off the main thread, rather than with the Settings page. */
+    private val penPals: dagger.Lazy<PenPalPreferences>,
+    private val clubs: dagger.Lazy<ClubSubscriptions>,
+    /** The demo marks its club changes unsent too, and never sends them. */
+    private val demo: DemoPenPals,
+    /** Tells a mark that waits from one that can never go; none in a test that leaves it out, which counts each. */
+    private val unsentMarks: UnsentMarks? = null,
 ) {
     suspend fun losses(): Set<SignOutLoss> {
+        MoodleColorBook.shared.ensureLoaded()
         val terms = dataCache.loadEveryTermCourses()
         val courses = terms.values.flatten()
         val names = dataCache.loadCourseCustomNames()
         val edits = LocalEdits(
             courses = courses.any { it.isManual } || dataCache.loadDeletedCourseNos().isNotEmpty(),
             courseNames = courses.any { it.customCourseName != null } || names.values.any { it.isNotEmpty() },
-            courseColours = courses.any { it.customColorHex != null },
-            assignmentMarks = dataCache.loadIgnoredAssignments().isNotEmpty() ||
-                dataCache.loadMarkedCompletedAssignments().isNotEmpty(),
+            courseColours = courses.any(MoodleColorBook.shared::isPicked),
+            assignmentMarks = dataCache.loadIgnoredAssignments().isNotEmpty(),
             ignoredCourses = dataCache.loadIgnoredCourses().isNotEmpty(),
             holidays = prefs.holidayNotifyOverrides.isNotEmpty(),
         )
+        val switchedOn = categoriesSwitchedOn(prefs)
         val synced = SyncedKinds(
             enabled = prefs.cloudSyncEnabled,
-            courses = prefs.syncCourses,
-            courseNames = prefs.syncCourseNames,
-            courseColours = prefs.syncCourseColors,
-            assignments = prefs.syncAssignments,
+            courses = "courses" in switchedOn,
+            courseNames = "course_names" in switchedOn,
+            courseColours = "course_colors" in switchedOn,
+            assignments = "assignments" in switchedOn,
             // The background worker's full sync records only that it took the marks.
             syncedOnce = prefs.school.syncedCategories.get() + if (prefs.school.assignmentMarksSyncedOnce.get()) setOf("assignments") else emptySet(),
         )
@@ -161,8 +187,11 @@ class SignOutLossCheck @Inject constructor(
             assignments = ((edits.assignmentMarks || edits.ignoredCourses) && "assignments" in held) ||
                 dataCache.loadPendingCourseIgnores().isNotEmpty() ||
                 // A mark tapped offline waits in unsent_marks.json for the next sync.
-                dataCache.loadUnsentMarks().isNotEmpty(),
+                (unsentMarks?.holdsUnsynced() ?: dataCache.loadUnsentMarks().isNotEmpty()),
             holidays = prefs.holidayOverridesAwaitingUpload.isNotEmpty(),
+            // Asked from the main thread: built there, they would read and decode their file on it.
+            penPals = withContext(Dispatchers.IO) { penPals.get().hasUnsentChanges },
+            clubs = !demo.isSignedIn() && withContext(Dispatchers.IO) { clubs.get().hasUnsentChanges },
         )
         return signOutLosses(edits, synced, importedClassTables.load().hasImportedClassTables, unconfirmed)
     }

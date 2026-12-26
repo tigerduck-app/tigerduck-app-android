@@ -68,7 +68,7 @@ class HomeRefreshOrderTest {
         val body = body("fetchCoursesAndAssignments")
         val afterPull = at(body, "afterPull()")
         val enrolled = at(body, "enrolledMoodleCourses(moodleService)")
-        val selection = at(body, "enrolledCourseNos(courseService, studentId, password)")
+        val selection = at(body, "enrolledCourseNos(courseService, studentId, password, semester)")
         assertTrue("the school's answers no longer go beside the pull", enrolled < afterPull && selection < afterPull)
         for (read in listOf(
             "dataCache.recordSelectionRoster(", "dataCache.loadCourses(semester)", "dataCache.loadScoreReport(studentId)",
@@ -89,19 +89,38 @@ class HomeRefreshOrderTest {
     @Test
     fun `Home dates its course selection answer when it came, not when it is recorded after the pull`() {
         val body = body("fetchCoursesAndAssignments")
-        val fetched = at(body, "enrolledCourseNos(courseService, studentId, password)")
-        val dated = at(body, "answeredAt = System.currentTimeMillis()")
+        val fetched = at(body, "enrolledCourseNos(courseService, studentId, password, semester)")
+        val dated = at(body, "answeredAt = it.readAtMs")
         val afterPull = at(body, "afterPull()")
         val recorded = at(body, "dataCache.recordSelectionRoster(semester, it, signIn, answeredAt)")
         assertTrue("dated before the waits", fetched < dated && dated < afterPull)
         assertTrue("recorded with that time, after the pull", afterPull < recorded)
     }
 
+    /** What was withdrawn from (二次退選) leaves the term before the answer is recorded; see WithdrawnCoursesTest. */
+    @Test
+    fun `a withdrawn course leaves the term before the answer is recorded`() {
+        val body = body("fetchCoursesAndAssignments")
+        val afterPull = at(body, "afterPull()")
+        val taken = at(body, "WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, answeredAt) { pendingCourseAdds.waitingIn(semester) }")
+        val listed = at(body, "val courseNos = listed?.enrolled")
+        val recorded = at(body, "dataCache.recordSelectionRoster(semester, it, signIn, answeredAt)")
+        assertTrue(afterPull < taken && taken < listed && listed < recorded)
+        // The fetch may have no course left to commit, whose commit asks for the widgets.
+        assertTrue("the widgets keep the course", at(body, "if (withdrawn.isNotEmpty()) widgetUpdater.requestUpdate()") > taken)
+    }
+
+    /** A co-listed course's homework goes by the code kept: see AssignmentCoursesTest. */
+    @Test
+    fun `Home asks for the homework of what the term holds, whatever other code of it was dropped`() {
+        at(body("fetchCoursesAndAssignments"), "CourseRosterMerge.assignmentCourseNos(courseNos, moodleForSemester, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo })")
+    }
+
     /** A sign-in that does not get through is course selection's failure, red at once (#882). */
     @Test
     fun `a sign-in ahead of course selection that fails is reported`() {
         val body = body("fetchCoursesAndAssignments")
-        assertTrue("Home no longer reports a failed sign-in", "signedInForCourseSelection { authService.ensureAuthenticated() }" in body)
+        assertTrue("Home no longer reports a failed sign-in", "signedInForCourseSelection(authService::ensureAuthenticated)" in body)
         assertTrue("Home still drops a failed sign-in silently", "getOrDefault(false)" !in body)
     }
 

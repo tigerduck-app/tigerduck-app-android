@@ -247,7 +247,7 @@ class CourseMembershipTest {
         val held = listOf(mergedCopy("U"), mergedCopy("T"), mergedCopy("F").copy(isUserAddedOnServer = false), handAdded("H"))
         val snapshot = { termResets: Map<String, Long>? ->
             BackendSyncResult(
-                ignoredIds = emptySet(), completedIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = setOf("A"),
+                ignoredIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = setOf("A"),
                 serverCourses = listOf(row("A")), currentRevision = 1, tombstones = listOf(tombstone("T", TombstoneKind.HIDE, 100)),
                 termResets = termResets,
             )

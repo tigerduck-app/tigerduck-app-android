@@ -20,10 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,6 +87,8 @@ fun MoodleForumsScreen(
         title = stringResource(R.string.course_detail_forums_label),
         onBack = onBack,
         moodlePath = store?.let { MoodlePage.forums(it.courseId) },
+        load = moodleLoad(store?.forums),
+        refresh = { store?.refreshForums() },
     ) { padding ->
         Box(
             Modifier
@@ -101,63 +100,6 @@ fun MoodleForumsScreen(
                 MoodleFirstLoad(failure = null, onRetry = {})
             } else {
                 ForumsList(current) { onOpenRoute(MoodleRoutes.forum(current.courseId, it.id)) }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ForumsList(store: MoodleCourseStore, onOpen: (MoodleForum) -> Unit) {
-    val state by store.forums.state.collectAsStateWithLifecycle()
-    val forums by store.generalForums.collectAsStateWithLifecycle()
-    MoodleAutoRefresh(store, store.forums.ttlMs, store::awaitCache, { store.forumsFetchedAtMs }) { store.refreshForums() }
-    var pulling by remember { mutableStateOf(false) }
-    val refresher = rememberRefresher { store.refreshForums() }
-    val scope = rememberCoroutineScope()
-    val covered = state.value?.courseIds?.contains(store.courseId) == true
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = { pulling = true; refresher { pulling = false } },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (!covered) {
-                item {
-                    MoodleFirstLoad(
-                        failure = if (state.isRefreshing) null else state.failure,
-                        onRetry = { scope.launch { store.refreshForums() } },
-                    )
-                }
-            } else {
-                state.failureBesideCopy?.let { failure ->
-                    item(key = "failure") { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshForums() } }) }
-                }
-                if (forums.isNotEmpty()) {
-                    item(key = "forums") {
-                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                            Column {
-                                forums.forEachIndexed { index, forum ->
-                                    if (index > 0) {
-                                        HorizontalDivider(Modifier.padding(start = 56.dp), color = cardDividerColor())
-                                    }
-                                    MoodleCountRow(
-                                        icon = Icons.AutoMirrored.Outlined.Chat,
-                                        title = forum.name,
-                                        count = forum.discussionCount,
-                                        hasUnread = forum.unreadPostCount > 0,
-                                        onClick = { onOpen(forum) },
-                                        subtitle = forum.intro,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -187,10 +129,13 @@ fun MoodleForumScreen(
         lookup = current.ensureForum(forumId)
     }
     if (lookup == MoodleLookup.Missing) LaunchedEffect(Unit) { onBack() }
+    val pages = remember(store, forum?.id) { forum?.let { store?.discussions(it) } }
     MoodleListScaffold(
         title = forum?.name.orEmpty(),
         onBack = onBack,
         moodlePath = forum?.let { MoodlePage.forum(it.cmid) },
+        load = moodleLoad(pages?.feed),
+        refresh = { pages?.refresh() },
     ) { padding ->
         Box(
             Modifier
@@ -198,11 +143,11 @@ fun MoodleForumScreen(
                 .padding(padding),
         ) {
             val current = store
-            if (current == null || forum == null) {
+            if (current == null || forum == null || pages == null) {
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
                 DiscussionList(
-                    pages = remember(current, forum.id) { current.discussions(forum) },
+                    pages = pages,
                     onOpen = { onOpenRoute(MoodleRoutes.discussion(current.courseId, forum.id, it.id)) },
                     showsFooter = true,
                 )
@@ -245,9 +190,13 @@ fun MoodleDiscussionScreen(
     if (lookup == MoodleLookup.Missing) LaunchedEffect(Unit) { onBack() }
 
     val files = store?.let { rememberMoodleFileOpener(it, browserPreference) }
+    // The thread pulls to refresh at a dot in its bar, as iOS's moodleArticleChrome(refresh:); with
+    // no feed of the page's for the dot to tell of, it shows only for the pull.
+    val pull = rememberMoodlePull()
     PageScaffold(
         title = "",
         onBack = onBack,
+        syncDot = { MoodlePullDot(pull) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = {
@@ -268,13 +217,12 @@ fun MoodleDiscussionScreen(
             if (current == null || forum == null || discussion == null || files == null) {
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
-                Thread(current, forum, discussion, files, browserPreference)
+                Thread(current, forum, discussion, files, browserPreference, pull)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Thread(
     store: MoodleCourseStore,
@@ -282,6 +230,7 @@ private fun Thread(
     discussion: MoodleDiscussion,
     files: MoodleFileOpener,
     browserPreference: String,
+    pull: MoodlePull,
 ) {
     val thread = remember(store, discussion.id) { store.thread(discussion.id) }
     val state by thread.state.collectAsStateWithLifecycle()
@@ -312,14 +261,8 @@ private fun Thread(
     }
     MoodleAutoRefresh(thread, thread.ttlMs, { thread.awaitCache() }, { thread.state.value.fetchedAtMs }) { refresh() }
 
-    var pulling by remember { mutableStateOf(false) }
-    val refresher = rememberRefresher { refresh() }
     val entries = remember(discussion, state.value) { MoodleThreads.entries(discussion, state.value) }
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = { pulling = true; refresher { pulling = false } },
-        modifier = Modifier.fillMaxSize(),
-    ) {
+    MoodlePullToRefresh(pull, refresh = { refresh() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
@@ -442,11 +385,11 @@ private fun MoodlePostCard(
                         val ref = MoodleFileRef(file, MoodleFileOwner.Post(post.id))
                         val state = snapshot?.let { store.downloadState(ref, it) } ?: MoodleDownloadState.NotDownloaded
                         MoodleFileRow(
-                            title = file.name,
-                            file = file,
+                            title = file.name, file = file,
                             state = state,
                             onTap = { files.tap(ref, state) },
                             onShare = { files.share(ref) },
+                            onDelete = { files.delete(ref) },
                             onOpenInMoodle = {
                                 files.forgetPendingOpen()
                                 openMoodlePage(context, MoodlePage.discussion(discussion.id))

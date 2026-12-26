@@ -78,9 +78,9 @@ class FullSyncSnapshotTest {
             ),
             read.marks,
         )
-        // The released sets read every row, as today.
+        // Every row counts here, and a done mark is ignored as an archived one is.
         assertEquals(setOf("9101", "9102", "9103", "9105"), read.ignoredIds)
-        assertEquals(setOf("9102"), read.completedIds)
+        assertEquals(setOf("9102"), read.markedDoneIds)
     }
 
     @Test
@@ -99,7 +99,7 @@ class FullSyncSnapshotTest {
         val result = syncApiClientAt(v4, backend.client).fetchFullSync(testSignIn())
 
         assertEquals(
-            BackendSyncResult(emptySet(), emptySet(), emptyList(), emptySet(), emptyList(), currentRevision = 9),
+            BackendSyncResult(emptySet(), emptyList(), emptySet(), emptyList(), currentRevision = 9),
             result.copy(fetchedAtMs = 0L),
         )
     }
@@ -107,8 +107,7 @@ class FullSyncSnapshotTest {
     internal companion object {
         /** The rows `sync/v4/full.json` holds, as every field the app read before protocol 2 reads them. */
         private val ROWS = BackendSyncResult(
-            ignoredIds = setOf("9001", "9004"),
-            completedIds = setOf("9002"),
+            ignoredIds = setOf("9001", "9002", "9004"),
             courseOverrides = listOf(
                 CourseOverrideResult(
                     moodleCourseId = "1151XA0000001",
@@ -244,6 +243,7 @@ class FullSyncSnapshotTest {
                 "9004" to StampedValue("archived", 1792800000000300),
                 "9005" to StampedValue("none", 1792900000004000),
             ),
+            markRows = 6,
             holidays = mapOf(7 to StampedValue(true, 1792800000000000), 8 to StampedValue(false, 1792800000000001)),
         )
     }

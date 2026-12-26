@@ -53,9 +53,9 @@ class CourseService @Inject constructor(
     private val gson = Gson()
 
     // Home, the class table and the worker all scrape the 選課清單 page, within
-    // seconds of each other on launch. Keyed by student, so one account's
-    // roster never reaches another's.
-    private val sharedCourseNos = SharedFetch<String, List<String>>(
+    // seconds of each other on launch. Keyed by student and term, so one account's
+    // roster never reaches another's, nor one term's another's.
+    private val sharedCourseNos = SharedFetch<String, ListedCourses>(
         appScope, SHARED_ANSWER_WINDOW_MS, SystemClock::elapsedRealtime,
     )
 
@@ -90,7 +90,6 @@ class CourseService @Inject constructor(
     fun cancelSharedFetches() = sharedCourseNos.cancelAll()
 
     private val courseSelectionRoot = "https://courseselection.ntust.edu.tw/"
-    private val courseListUrl = "https://courseselection.ntust.edu.tw/ChooseList/D01/D01"
     private val courseSearchApiBaseUrl = "https://querycourse.ntust.edu.tw/QueryCourse/api/courses"
 
 
@@ -114,34 +113,31 @@ class CourseService @Inject constructor(
     @Volatile
     private var classroomNameAbbr: Map<String, ClassroomAbbrEntry> = emptyMap()
 
-    suspend fun fetchEnrolledCourseNos(studentId: String, password: String): List<String> =
-        sharedCourseNos.get(studentId) { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
+    /** The course numbers course selection lists for [semester], the term it is open for: see [CourseSelectionLists]. */
+    suspend fun fetchEnrolledCourseNos(studentId: String, password: String, semester: String): ListedCourses =
+        sharedCourseNos.get("$studentId:$semester") { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
             withContext(Dispatchers.IO) {
-                // AuthService.ensureAuthenticated logs in to this very
-                // service, so a session it left is used as it is — see
-                // fetchWithSsoSession.
-                val html = fetchWithSsoSession(
-                    sessionWarm = sessionManager.cookiesValid,
-                    logIn = {
-                        val loggedIn = ssoLoginService.ensureServiceLogin(
-                            courseSelectionRoot, studentId, password,
-                        )
-                        if (!loggedIn) throw CourseServiceError.NotAuthenticated()
-                    },
-                    fetch = { fetchCourseListPage() },
-                    bounced = { throw CourseServiceError.RedirectedToSSO() },
-                )
-                courseNosInListPage(html)
+                // AuthService.ensureAuthenticated logs in to this very service, so a session it
+                // left is used as it is — see fetchWithSsoSession. D03, read after D01, finds it warm.
+                var sessionWarm = sessionManager.cookiesValid
+                CourseSelectionLists.courseNosFor(semester) { url ->
+                    fetchWithSsoSession(
+                        sessionWarm = sessionWarm,
+                        logIn = {
+                            val loggedIn = ssoLoginService.ensureServiceLogin(courseSelectionRoot, studentId, password)
+                            if (!loggedIn) throw CourseServiceError.NotAuthenticated()
+                        },
+                        fetch = { fetchCourseListPage(url) },
+                        bounced = { throw CourseServiceError.RedirectedToSSO() },
+                    ).also { sessionWarm = true }
+                }
             }
         } }
 
-    /** The 選課清單 page, or null when the request was bounced to SSO. */
-    private fun fetchCourseListPage(): String? {
-        val request = Request.Builder().url(courseListUrl).get().build()
-        client.newCall(request).execute().use { response ->
-            if (response.request.url.host.contains("ssoam2.ntust.edu.tw")) return null
-            return response.body.string()
-        }
+    /** A 選課清單 page, or null when the request was bounced to SSO. */
+    private fun fetchCourseListPage(url: String): CourseSelectionLists.ListAnswer? {
+        val request = Request.Builder().url(url).get().build()
+        return client.newCall(request).execute().use(CourseSelectionLists::answerOf)
     }
 
     /** [fresh] asks QueryCourse even when the cache holds a recent answer. */
@@ -215,56 +211,6 @@ class CourseService @Inject constructor(
         dataCache.saveCourseLookups(lookupCache.toMap(), signIn)
     }
 
-    fun parseNodeToSchedule(node: String?): Map<Int, List<String>> {
-        if (node.isNullOrEmpty()) return emptyMap()
-        val dayMap = mapOf(
-            'M' to 1, 'T' to 2, 'W' to 3, 'R' to 4, 'F' to 5, 'S' to 6, 'U' to 7
-        )
-        val schedule = mutableMapOf<Int, MutableList<String>>()
-        node.split(",").forEach { item ->
-            val trimmed = item.trim()
-            val first = trimmed.firstOrNull() ?: return@forEach
-            val day = dayMap[first] ?: return@forEach
-            val periodId = trimmed.drop(1)
-            if (periodId.isNotEmpty()) {
-                schedule.getOrPut(day) { mutableListOf() }.add(periodId)
-            }
-        }
-        return schedule
-    }
-
-    fun mergeSchedules(vararg nodes: String?): Map<Int, List<String>> {
-        val merged = mutableMapOf<Int, MutableList<String>>()
-        for (node in nodes) {
-            parseNodeToSchedule(node).forEach { (day, periods) ->
-                merged.getOrPut(day) { mutableListOf() }.addAll(periods)
-            }
-        }
-        return merged
-    }
-
-    /**
-     * Build a per-(weekday, period) classroom map from the rows the API
-     * returned for a course. When a course meets in different rooms on
-     * different days, the API returns one row per (room × day-set), each
-     * with its own [CourseSearchResult.node] and [CourseSearchResult.classRoomNo].
-     * The map lets [Course.classroom] resolve the right room for a given day.
-     */
-    fun buildClassroomMap(results: List<CourseSearchResult>): Map<String, String> {
-        val map = mutableMapOf<String, String>()
-        for (row in results) {
-            val room = (row.classRoomNo ?: "").trim()
-            if (room.isEmpty()) continue
-            val deduped = Course.dedupRooms(room)
-            parseNodeToSchedule(row.node).forEach { (day, periods) ->
-                for (period in periods) {
-                    map["$day-$period"] = deduped
-                }
-            }
-        }
-        return map
-    }
-
     /**
      * Resolve one course number into a [Course], from QueryCourse if it knows
      * the course and from Moodle enrolment metadata if it does not.
@@ -310,58 +256,25 @@ class CourseService @Inject constructor(
     }
 
     /**
-     * One course from the QueryCourse rows [lookupCourse] returned for it, which must not be
-     * empty: schedules merged, the per-slot rooms mapped across every row, see [lookupOrFallback].
-     */
-    fun courseFrom(results: List<CourseSearchResult>, moodle: MoodleEnrolledCourse?): Course {
-        val first = results.first()
-        val allRooms = LinkedHashSet<String>().apply {
-            for (row in results) {
-                Course.splitRooms(row.classRoomNo ?: "").forEach { add(it) }
-            }
-        }
-        return Course.fromSchedule(
-            courseNo = first.courseNo,
-            courseName = first.courseName,
-            instructor = first.courseTeacher,
-            credits = first.creditPoint.toCreditsOrZero(),
-            classroom = allRooms.joinToString(", "),
-            enrolledCount = first.chooseStudent ?: 0,
-            maxCount = first.maxEnrollment,
-            schedule = mergeSchedules(*results.map { it.node }.toTypedArray()),
-            classroomMap = buildClassroomMap(results),
-            moodleIdNumber = moodle?.idnumber ?: "${first.semester}${first.courseNo}",
-            moodleNumericCourseId = moodle?.id,
-            // First non-empty rather than the first row's: a course split
-            // across rows only names these on some of them.
-            dimension = CourseService.firstNonEmpty(results.map { it.dimension }),
-            allYear = CourseService.firstNonEmpty(results.map { it.allYear }),
-            requireOption = CourseService.firstNonEmpty(results.map { it.requireOption }),
-        )
-    }
-
-    /**
-     * The term in session right now — what "today's courses" means for the
-     * widget, the Wear tile, Home's carousel and every current-semester cache
-     * key.
-     *
-     * The month
-     * heuristic this replaced still says 114-2 through August, which mislabels
-     * the 115-1 term the school opened early. Swap the body for
-     * [heuristicSemesterCode] to hand control back — it is left intact, so
-     * lifting the pin is a one-line change.
+     * The term the app is operating on, from the school's published calendar
+     * (`AcademicCalendar.currentTerm`), else [heuristicSemesterCode] while that
+     * is unknown: what "today's courses" means for the widget, the Wear tile,
+     * Home's carousel and every current-semester cache key, and the term the
+     * class table opens on and draws clubs for.
      *
      * Not to be confused with [SemesterCatalog.selectionSemesterCode] — 選課
      * opens the *next* term weeks before this one ends.
      */
-    /** The term the app is operating on, from the school's published
-     *  calendar. Falls back to [heuristicSemesterCode] while that is
-     *  unknown. */
-    fun currentSemesterCode(): String =
-        SemesterCodes.termOn(
-            academicCalendar.current(),
-            org.ntust.app.tigerduck.shared.clock.AppClock.localDateTime().toLocalDate(),
-        )
+    fun currentSemesterCode(): String = SemesterCodes.termOn(academicCalendar.current(), calendarDay())
+
+    /**
+     * [currentSemesterCode] once the calendar names a term that has begun
+     * (`AcademicCalendar.begunTerm`); null while only the month guess names
+     * it, or every term the calendar lists is still to come.
+     */
+    fun confirmedSemesterCode(): String? = academicCalendar.current().begunTerm(calendarDay())?.code
+
+    private fun calendarDay() = org.ntust.app.tigerduck.shared.clock.AppClock.localDateTime().toLocalDate()
 
     /**
      * The month-based guess, used when the published calendar has not been
@@ -390,15 +303,15 @@ class CourseService @Inject constructor(
         private val lookupGson = Gson()
 
         /**
-         * QueryCourse's rows for one course code, an empty list for a code it does not know, or
-         * an [IOException] for a request that failed: a failed answer must not pass for an
-         * unknown course, which an import of someone's class table would leave out.
+         * QueryCourse's rows for one course code, each read by [CourseSearchResult.usable]; an empty
+         * list for a code it does not know, or an [IOException] for a request that failed: a failed
+         * answer must not pass for an unknown course, which an import of someone's class table would leave out.
          */
         internal fun lookupAnswer(response: Response): List<CourseSearchResult> {
             if (!response.isSuccessful) throw IOException("QueryCourse answered ${response.code}")
             val body = response.body.string()
-            val type = object : TypeToken<List<CourseSearchResult>>() {}.type
-            return lookupGson.fromJson<List<CourseSearchResult>?>(body, type) ?: emptyList()
+            val type = object : TypeToken<List<CourseSearchResult?>>() {}.type
+            return CourseSearchResult.usableRows(lookupGson.fromJson<List<CourseSearchResult?>?>(body, type))
         }
 
         /**
@@ -411,18 +324,11 @@ class CourseService @Inject constructor(
          */
         internal val COURSE_NO = Regex("(3[A-Z]{2}|[A-Z]{2}|3[A-Z])([A-Z0-9]{6,7})")
 
-        /** A row's first cell on the 選課清單 page, where a course lists its number. */
-        private val LIST_ROW_FIRST_CELL = Regex("<tr>\\s*<td>\\s*([A-Z0-9]+)\\s*</td>")
-
         /** Whether the whole of [text] is a course number of [COURSE_NO]'s shape. */
         fun isCourseNo(text: String): Boolean = COURSE_NO.matches(text)
 
-        /**
-         * The course numbers on the 選課清單 page, in its order: each row's first cell that holds
-         * one, so a header row or the credit total is left out.
-         */
-        internal fun courseNosInListPage(html: String): List<String> =
-            LIST_ROW_FIRST_CELL.findAll(html).map { it.groupValues[1] }.filter(::isCourseNo).toList()
+        /** The courses on the 選課清單 page: see [CourseListRows.read]. */
+        internal fun courseNosInListPage(html: String): ListedCourses = CourseListRows.read(html)
 
         fun firstNonEmpty(values: List<String?>): String? =
             values.firstOrNull { !it.isNullOrBlank() }?.trim()
@@ -469,6 +375,87 @@ class CourseService @Inject constructor(
                 courseName = (moodle.fullname ?: courseNo).decodeHtmlEntities(),
                 moodleIdNumber = moodle.idnumber,
                 moodleNumericCourseId = moodle.id,
+            )
+        }
+
+        fun parseNodeToSchedule(node: String?): Map<Int, List<String>> {
+            if (node.isNullOrEmpty()) return emptyMap()
+            val dayMap = mapOf(
+                'M' to 1, 'T' to 2, 'W' to 3, 'R' to 4, 'F' to 5, 'S' to 6, 'U' to 7
+            )
+            val schedule = mutableMapOf<Int, MutableList<String>>()
+            node.split(",").forEach { item ->
+                val trimmed = item.trim()
+                val first = trimmed.firstOrNull() ?: return@forEach
+                val day = dayMap[first] ?: return@forEach
+                val periodId = trimmed.drop(1)
+                if (periodId.isNotEmpty()) {
+                    schedule.getOrPut(day) { mutableListOf() }.add(periodId)
+                }
+            }
+            return schedule
+        }
+
+        fun mergeSchedules(vararg nodes: String?): Map<Int, List<String>> {
+            val merged = mutableMapOf<Int, MutableList<String>>()
+            for (node in nodes) {
+                parseNodeToSchedule(node).forEach { (day, periods) ->
+                    merged.getOrPut(day) { mutableListOf() }.addAll(periods)
+                }
+            }
+            return merged
+        }
+
+        /**
+         * Build a per-(weekday, period) classroom map from the rows the API
+         * returned for a course. When a course meets in different rooms on
+         * different days, the API returns one row per (room × day-set), each
+         * with its own [CourseSearchResult.node] and [CourseSearchResult.classRoomNo].
+         * The map lets [Course.classroom] resolve the right room for a given day.
+         */
+        fun buildClassroomMap(results: List<CourseSearchResult>): Map<String, String> {
+            val map = mutableMapOf<String, String>()
+            for (row in results) {
+                val room = (row.classRoomNo ?: "").trim()
+                if (room.isEmpty()) continue
+                val deduped = Course.dedupRooms(room)
+                parseNodeToSchedule(row.node).forEach { (day, periods) ->
+                    for (period in periods) {
+                        map["$day-$period"] = deduped
+                    }
+                }
+            }
+            return map
+        }
+
+        /**
+         * One course from the QueryCourse rows [lookupCourse] returned for it, which must not be
+         * empty: schedules merged, the per-slot rooms mapped across every row, see [lookupOrFallback].
+         */
+        fun courseFrom(results: List<CourseSearchResult>, moodle: MoodleEnrolledCourse?): Course {
+            val first = results.first()
+            val allRooms = LinkedHashSet<String>().apply {
+                for (row in results) {
+                    Course.splitRooms(row.classRoomNo ?: "").forEach { add(it) }
+                }
+            }
+            return Course.fromSchedule(
+                courseNo = first.courseNo,
+                courseName = first.courseName,
+                instructor = first.courseTeacher,
+                credits = first.creditPoint.toCreditsOrZero(),
+                classroom = allRooms.joinToString(", "),
+                enrolledCount = first.chooseStudent ?: 0,
+                maxCount = first.maxEnrollment,
+                schedule = mergeSchedules(*results.map { it.node }.toTypedArray()),
+                classroomMap = buildClassroomMap(results),
+                moodleIdNumber = moodle?.idnumber ?: "${first.semester}${first.courseNo}",
+                moodleNumericCourseId = moodle?.id,
+                // First non-empty rather than the first row's: a course split
+                // across rows only names these on some of them.
+                dimension = CourseService.firstNonEmpty(results.map { it.dimension }),
+                allYear = CourseService.firstNonEmpty(results.map { it.allYear }),
+                requireOption = CourseService.firstNonEmpty(results.map { it.requireOption }),
             )
         }
     }

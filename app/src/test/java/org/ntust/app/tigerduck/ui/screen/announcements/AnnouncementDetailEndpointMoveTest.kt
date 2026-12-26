@@ -81,7 +81,7 @@ class AnnouncementDetailEndpointMoveTest {
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
         val api = BulletinApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1"))
         val vm = AnnouncementDetailViewModel(
-            SavedStateHandle(mapOf("id" to 1)), api, cache, repository, BulletinReadStateStore(context),
+            SavedStateHandle(mapOf("id" to 1)), api, cache, repository, BulletinReadStateStore(context), testSessions(context),
         )
         eventually("the detail is asked for") { detailRequests.get() == 1 }
 
@@ -109,7 +109,7 @@ class AnnouncementDetailEndpointMoveTest {
         cache.clearIn(CoroutineScope(clearThread.asCoroutineDispatcher()))
         gate.countDown()
         val vm = AnnouncementDetailViewModel(
-            SavedStateHandle(mapOf("id" to 1)), api, cache, repository, BulletinReadStateStore(context),
+            SavedStateHandle(mapOf("id" to 1)), api, cache, repository, BulletinReadStateStore(context), testSessions(context),
         )
         eventually("the detail is asked for") { detailRequests.get() == 1 }
         Thread.sleep(300)

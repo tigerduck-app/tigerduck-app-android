@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.notification
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import app.tigerduck.liveupdates.DeviceSkin
 import org.ntust.app.tigerduck.R
 
 /**

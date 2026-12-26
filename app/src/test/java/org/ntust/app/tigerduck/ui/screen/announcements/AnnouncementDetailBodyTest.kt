@@ -64,10 +64,10 @@ class AnnouncementDetailBodyTest {
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
         val api = BulletinApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1"))
         val vm = AnnouncementDetailViewModel(
-            SavedStateHandle(mapOf("id" to 1)), api, BulletinCache(context), repository, BulletinReadStateStore(context),
+            SavedStateHandle(mapOf("id" to 1)), api, BulletinCache(context), repository, BulletinReadStateStore(context), testSessions(context),
         )
         composeRule.setContent {
-            MaterialTheme { AnnouncementDetailScreen(browserPreference = "", onBack = {}, viewModel = vm) }
+            MaterialTheme { AnnouncementDetailScreen(browserPreference = "", onBack = {}, onOpenSignInSettings = {}, viewModel = vm) }
         }
     }
 

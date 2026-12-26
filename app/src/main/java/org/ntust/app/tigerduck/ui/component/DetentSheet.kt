@@ -197,9 +197,9 @@ internal class DetentSheetState(initialValue: DetentSheetValue, private val dens
         }
         if (hasHalf != half) hasHalf = half
         if (anchors == draggable.anchors) return
-        // The height the sheet was at, or on its way to, by name: its offset in px could stand
-        // for any height in a window of another size.
-        val wanted = if (draggable.anchors.size == 0) draggable.currentValue else draggable.targetValue
+        // By name, as px could mean any height in another window; under a finger, never Hidden: a drag closes nothing till let go.
+        val wanted = if (draggable.isAnimationRunning) draggable.targetValue
+        else currentValue.takeUnless { it == DetentSheetValue.Hidden && hasShown && !isClosed } ?: DetentSheetValue.Full
         draggable.updateAnchors(anchors, resolve(wanted))
     }
 

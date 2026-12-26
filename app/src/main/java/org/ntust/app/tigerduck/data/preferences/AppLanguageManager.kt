@@ -156,7 +156,7 @@ object AppLanguageManager {
     }
 
     // A tag's script, or for Chinese the one its region implies: Traditional in Taiwan, Hong Kong and Macau.
-    private fun scriptOf(locale: Locale): String = locale.script.ifEmpty {
+    internal fun scriptOf(locale: Locale): String = locale.script.ifEmpty {
         when (isoLanguage(locale.language)) {
             "zh" -> if (locale.country in setOf("TW", "HK", "MO")) "Hant" else "Hans"
             "yue" -> "Hant"

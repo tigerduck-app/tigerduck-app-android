@@ -29,11 +29,9 @@ internal fun courseListDifference(
     var localOnly = 0
     var serverOnly = 0
     for ((semester, courseNos) in cached.toSortedMap()) {
-        val serverNos = serverCourses
-            .filter { it.semester == semester && CourseSyncReconciler.isFiled(it.moodleId, it.courseNo, semester) }
-            .mapTo(mutableSetOf()) { it.courseNo }
+        val (serverNos, dropped) = serverNosOf(serverCourses, semester)
         val hidden = CourseTombstoneKeys.hiddenIn(semester, hiding)
-        val localNos = courseNos.filterTo(mutableSetOf()) { it !in hidden }
+        val localNos = courseNos.filterTo(mutableSetOf()) { it !in hidden && it !in dropped }
         if (serverNos.isEmpty() || localNos.isEmpty()) continue
         localOnly += (localNos - serverNos).size
         serverOnly += (serverNos - localNos).size
@@ -54,11 +52,21 @@ internal fun coursesUseServerHides(
     cached: Map<String, Collection<String>>,
 ): Map<String, Set<String>> = buildMap {
     for ((semester, courseNos) in cached.toSortedMap()) {
-        val serverNos = serverCourses
-            .filter { it.semester == semester && CourseSyncReconciler.isFiled(it.moodleId, it.courseNo, semester) }
-            .mapTo(mutableSetOf()) { it.courseNo }
-        val localNos = courseNos.toSet()
+        val (serverNos, dropped) = serverNosOf(serverCourses, semester)
+        val localNos = courseNos.toSet() - dropped
         if (serverNos.isEmpty() || localNos.isEmpty()) continue
         (localNos - serverNos).takeIf { it.isNotEmpty() }?.let { put(semester, it) }
     }
+}
+
+/**
+ * The course numbers the server lists in [semester], and those it holds as dropped, withdrawn from
+ * in the second round or by a roster, which are no course of the term on either side, as the pull
+ * takes them. As the iPhone's `reenableCourseNos`.
+ */
+private fun serverNosOf(serverCourses: List<ServerCourse>, semester: String): Pair<Set<String>, Set<String>> {
+    val (dropped, listed) = serverCourses
+        .filter { it.semester == semester && CourseSyncReconciler.isFiled(it.moodleId, it.courseNo, semester) }
+        .partition { it.isDropped && !it.isUserAdded }
+    return listed.mapTo(mutableSetOf()) { it.courseNo } to dropped.mapTo(mutableSetOf()) { it.courseNo }
 }

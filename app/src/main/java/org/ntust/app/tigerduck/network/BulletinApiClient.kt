@@ -7,7 +7,9 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.guardedBy
+import org.ntust.app.tigerduck.auth.retryingAfterRelogin
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
@@ -19,17 +21,45 @@ import org.ntust.app.tigerduck.network.model.SubscriptionRule
 import org.ntust.app.tigerduck.network.model.SubscriptionsListResponse
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncPolicies
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
 class BulletinApiException(message: String) : Exception(message)
 
+/**
+ * The backend refused a read of the feed for want of a session, which this build never sends
+ * ([BulletinApiClient.feedsNeedSession] false): it asks one of every reader now
+ * (`feeds_require_session`, `docs/api-v4.md` "Feed session"), and the feed is not this build's.
+ */
+class BulletinsNeedSessionException : IOException("the bulletin feed needs a session")
+
 @Singleton
-class BulletinApiClient @Inject constructor(
+class BulletinApiClient internal constructor(
     baseClient: OkHttpClient,
     private val prefs: AppPreferences,
     private val authTokenManager: AuthTokenManager,
+    /**
+     * Whether the feed's reads ([fetchTaxonomy], [fetchList], [fetchDetail]) go with the session:
+     * the Play build's, as the iPhone's do, and none at all without one. F-Droid's go without one
+     * (plan Q3) until the backend asks one of every reader, which [BulletinsNeedSessionException]
+     * tells. The default, without, is for tests that are not about it.
+     */
+    val feedsNeedSession: Boolean = false,
 ) {
+    @Inject constructor(
+        baseClient: OkHttpClient,
+        prefs: AppPreferences,
+        authTokenManager: AuthTokenManager,
+        policies: SyncPolicies,
+    ) : this(
+        baseClient,
+        prefs,
+        authTokenManager,
+        // The build with TigerSync is the Play build, which holds a session; F-Droid's has neither.
+        policies.current.flavorSyncs,
+    )
 
     // Resolved per call so a Debug build's Settings → Developer → API
     // endpoint override takes effect on the next request without an app
@@ -66,15 +96,16 @@ class BulletinApiClient @Inject constructor(
      */
     private suspend fun authHeader(signIn: SignIn): String = authTokenManager.requireAuthHeader(signIn)
 
-    suspend fun fetchTaxonomy(): TaxonomyResponse = getJson { it.taxonomy() }
+    suspend fun fetchTaxonomy(signIn: SignIn): TaxonomyResponse = feed(signIn) { api, auth -> api.taxonomy(auth) }
 
     suspend fun fetchList(
+        signIn: SignIn,
         cursor: Int? = null,
         limit: Int = 30,
         includeDeleted: Boolean = false,
-    ): BulletinListResponse = getJson { it.bulletins(limit, cursor, if (includeDeleted) "true" else null) }
+    ): BulletinListResponse = feed(signIn) { api, auth -> api.bulletins(auth, limit, cursor, if (includeDeleted) "true" else null) }
 
-    suspend fun fetchDetail(id: Int): BulletinDetail = getJson { it.bulletin(id) }
+    suspend fun fetchDetail(id: Int, signIn: SignIn): BulletinDetail = feed(signIn) { api, auth -> api.bulletin(auth, id) }
 
     // Subscriptions — device_id is implicit via Bearer JWT. The list is read with one GET, and
     // saved whole ([saveSubscriptions]).
@@ -116,13 +147,27 @@ class BulletinApiClient @Inject constructor(
         }
 
     /**
-     * Concrete (non-generic) [T] only. `T::class.java` erases type parameters,
-     * so calling this with e.g. `List<BulletinSummary>` deserializes to
-     * `List<LinkedTreeMap<*,*>>` and the cast only blows up later when items
-     * are accessed. For parameterised types, deserialize with a `TypeToken`.
+     * A read of the feed under [signIn]: with its session, sent once more after a refused one signs
+     * in again ([feedsNeedSession]), else without one. Concrete (non-generic) [T] only: see [parsed].
      */
-    private suspend inline fun <reified T> getJson(crossinline call: (BulletinApi) -> Call): T =
-        withContext(Dispatchers.IO) { parsed(call(api.at(baseUrl))) }
+    private suspend inline fun <reified T> feed(signIn: SignIn, crossinline call: (BulletinApi, String?) -> Call): T {
+        if (!feedsNeedSession) {
+            return withContext(Dispatchers.IO) {
+                // A read of an ended sign-in goes unsent here too, as one with the session does.
+                if (!signIn.isCurrent) throw NotSignedInException()
+                parsed<T>(call(api.at(baseUrl), null), refused = ::BulletinsNeedSessionException)
+            }
+        }
+        return retryingAfterRelogin(signIn, authTokenManager::signInAgain) { pinned ->
+            withContext(Dispatchers.IO) {
+                val request = call(api.at(baseUrl), authHeader(pinned))
+                // Asked again once the header is on, with nothing left to suspend on before the
+                // request goes: a sign-out meanwhile sends nothing.
+                if (!pinned.isCurrent) throw NotSignedInException()
+                parsed<T>(request)
+            }
+        }
+    }
 
     private suspend inline fun <reified T> getJsonAuthed(signIn: SignIn, crossinline call: (BulletinApi, String) -> Call): T =
         withContext(Dispatchers.IO) {
@@ -130,13 +175,21 @@ class BulletinApiClient @Inject constructor(
             parsed(call(service, authHeader(signIn)))
         }
 
-    private inline fun <reified T> parsed(call: Call): T {
+    /**
+     * [call]'s 2xx body as a [T]; else the backend's refusal, thrown, or [refused]'s for a 401.
+     * Concrete (non-generic) [T] only. `T::class.java` erases type parameters, so calling this with
+     * e.g. `List<BulletinSummary>` deserializes to `List<LinkedTreeMap<*,*>>` and the cast only
+     * blows up later when items are accessed. For parameterised types, deserialize with a `TypeToken`.
+     */
+    private inline fun <reified T> parsed(call: Call, refused: () -> IOException? = { null }): T {
         val url = call.request().url.toString()
         return call.execute().use { response ->
-            val text = response.body.string()
             if (!response.isSuccessful) {
-                throw BulletinApiException("GET $url failed: HTTP ${response.code}")
+                val error = BackendError.of(response)
+                if (error.refusesSession) refused()?.let { throw it }
+                throw BackendException(error, "GET $url failed: HTTP ${response.code}")
             }
+            val text = response.body.string()
             if (text.isBlank()) throw BulletinApiException("GET $url: empty body")
             gson.fromJson(text, T::class.java)
                 ?: throw BulletinApiException("GET $url: empty body")

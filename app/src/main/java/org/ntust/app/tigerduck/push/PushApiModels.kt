@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.push
 
 import com.google.gson.annotations.SerializedName
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.EditStamp
 
 // v3 device registration DTOs.
@@ -160,3 +163,34 @@ data class DevicePreferencesResponse(
     /** Null from a backend that predates the field: a switch it was sent is not taken ([BulletinPushSwitch]). */
     @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
 )
+
+/**
+ * The body that turns this device's course sync off and leaves its other switches as the backend
+ * holds them (iOS PushDeviceRequests.sendCourseSyncOff): a turn-off that a pen pal's question
+ * confirmed, which goes on its own before the screen sends every switch again.
+ */
+internal val COURSE_SYNC_OFF = UpdateDevicePreferencesRequest(syncCourses = false)
+
+/**
+ * What this device syncs now by its 同步內容 switches: the body that sends them all (iOS
+ * PushDeviceRequests.sendSyncPreferences). Colors and names go as the class table does. The
+ * backend's reminder flag goes with assignments and its Live Activity flag with the class table, as
+ * iOS sends them: this phone needs neither, as it raises both itself, and the backend keeps the
+ * assignment list while any device has the reminders' on.
+ */
+internal fun syncPreferencesOf(prefs: AppPreferences) = syncPreferencesOf(SyncPolicies(prefs).switchedOn())
+
+internal fun syncPreferencesOf(on: Set<SyncCategory>) = UpdateDevicePreferencesRequest(
+    syncCourses = SyncCategory.COURSES in on,
+    syncCourseColors = SyncCategory.COURSES in on,
+    syncCourseNames = SyncCategory.COURSES in on,
+    syncAssignments = SyncCategory.ASSIGNMENTS in on,
+    syncAssignmentReminders = SyncCategory.ASSIGNMENTS in on,
+    syncLiveActivity = SyncCategory.COURSES in on,
+)
+
+/** Whether this answer says the backend holds the device's TigerSync switch as [on]. */
+internal fun DevicePreferencesResponse.holdsCloudSync(on: Boolean): Boolean = cloudSyncEnabled == on
+
+/** Whether this answer says the backend holds the device's course sync off. */
+internal val DevicePreferencesResponse.holdsCourseSyncOff: Boolean get() = !syncCourses

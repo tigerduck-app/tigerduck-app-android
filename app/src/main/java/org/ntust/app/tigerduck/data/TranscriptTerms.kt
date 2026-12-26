@@ -47,15 +47,22 @@ object TranscriptTerms {
      * classes to [cached]: a transcript lists a running term late or in part,
      * so it never removes one. Moodle keeps a dropped class, so it adds none.
      * An empty list counts as null, since a drifted page scrapes as nothing.
+     * [withdrawn] are in neither the transcript's nor the cached ones; an
+     * answer that names a course decides alone, newer than a kept transcript.
      *
      * As iOS `AppServiceBridge.termCourseNos`.
      */
-    fun termCourseNos(selection: List<String>?, transcript: List<String>?, cached: List<String>): TermCourses? {
+    fun termCourseNos(
+        selection: List<String>?,
+        transcript: List<String>?,
+        cached: List<String>,
+        withdrawn: Set<String> = emptySet(),
+    ): TermCourses? {
         val fromSelection = uniqueCourseNos(selection.orEmpty())
         if (fromSelection.isNotEmpty()) return TermCourses(fromSelection, fromSelection)
-        val fromTranscript = uniqueCourseNos(transcript.orEmpty())
+        val fromTranscript = uniqueCourseNos(transcript.orEmpty()) - withdrawn
         if (fromTranscript.isEmpty()) return null
-        return TermCourses(uniqueCourseNos(fromTranscript + cached), roster = null)
+        return TermCourses(uniqueCourseNos(fromTranscript + (cached - withdrawn)), roster = null)
     }
 
     /**
@@ -66,14 +73,30 @@ object TranscriptTerms {
      *
      * Home and the background sync use it as it is, with the transcript on
      * disk, and never sign in to the score system; a past term is rebuilt by
-     * the class table's own fetch.
+     * the class table's own fetch. [withdrawn] are the courses withdrawn from
+     * or dropped (`WithdrawnCourses.takeOff`), which a kept report may still list.
      */
-    fun termFrom(selection: List<String>?, report: ScoreReport?, term: String, cached: List<Course>): TermCourses? =
+    fun termFrom(
+        selection: List<String>?, report: ScoreReport?, term: String, cached: List<Course>, withdrawn: Set<String> = emptySet(),
+    ): TermCourses? =
         termCourseNos(
             selection,
             report?.let { classRows(it, term).map { row -> row.code } },
             cached.filterNot { it.isManual }.map { it.courseNo },
+            withdrawnNos(report, term) + withdrawn,
         )
+
+    /**
+     * The course numbers [report] says were withdrawn from in [term] (二次退選), none without a
+     * report. Not one the term also lists as a class, nor a row with no number.
+     */
+    fun withdrawnNos(report: ScoreReport?, term: String): Set<String> {
+        val code = termCode(term) ?: return emptySet()
+        val rows = report?.rows().orEmpty().filter { termCode(it.term) == code }
+        val (withdrawn, others) = rows.partition { it.status == GradeStatus.WITHDREW }
+        return withdrawn.map { it.code.orBlank().trim() }.filter { it.isNotEmpty() }.toSet() -
+            others.map { it.code.orBlank().trim() }.toSet()
+    }
 
     /**
      * A term the transcript lists is rebuilt only once it lists a later one

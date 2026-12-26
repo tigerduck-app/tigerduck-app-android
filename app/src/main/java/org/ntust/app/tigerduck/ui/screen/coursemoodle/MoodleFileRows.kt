@@ -5,7 +5,6 @@ package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
 import android.content.Context
 import android.text.format.Formatter
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +25,7 @@ import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
@@ -42,12 +42,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,114 +63,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.data.moodle.MoodleAttachment
-import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleDownloadState
 import org.ntust.app.tigerduck.data.moodle.MoodleFileKind
 import org.ntust.app.tigerduck.data.moodle.MoodleFileLine
-import org.ntust.app.tigerduck.data.moodle.MoodleFileRef
 import org.ntust.app.tigerduck.data.moodle.MoodleMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import java.io.File
 import java.text.NumberFormat
-
-/**
- * What a screen of Moodle files does with them. A file that finishes downloading opens only
- * while the screen is on top and only for the latest action, so several taps in a row do not
- * open one file after another, and a Share does not also open the file. Ported from iOS
- * `MoodleFileOpener`.
- */
-@Stable
-class MoodleFileOpener internal constructor(
-    private val store: MoodleCourseStore,
-    private val context: Context,
-    private val scope: CoroutineScope,
-    private val browserPreference: () -> String,
-    /** Hands a copy to another app, or with share to the share sheet; tests stand in for it. */
-    private val present: (copy: File, file: MoodleFile, share: Boolean) -> Unit = { copy, file, share ->
-        // The system's chooser tells the reader itself when no app takes the file.
-        launchMoodleFile(context, copy, moodleFileType(file.mimeType, file.name), share = share)
-    },
-) {
-    internal var isOnScreen = false
-
-    /** Moves on with every tap, share and link, so a download's end acts only on the latest. */
-    private var latestAction = 0
-
-    /**
-     * A tap on [ref]'s row: stops its download, opens its copy, or downloads it and then opens it.
-     * [opened] runs each time it opens, for its view on Moodle.
-     */
-    fun tap(ref: MoodleFileRef, state: MoodleDownloadState, opened: () -> Unit = {}) {
-        val action = ++latestAction
-        when (state) {
-            is MoodleDownloadState.Downloading -> store.cancelDownload(ref)
-            is MoodleDownloadState.Downloaded -> {
-                present(state.file, ref.file, false)
-                opened()
-            }
-            else -> scope.launch {
-                val result = store.download(ref)
-                if (!isLatest(action)) return@launch
-                when (result) {
-                    is MoodleAttachment.Local -> {
-                        present(result.file, ref.file, false)
-                        opened()
-                    }
-                    is MoodleAttachment.Link -> {
-                        openMoodleContentLink(context, result.url, browserPreference())
-                        opened()
-                    }
-                    is MoodleAttachment.Failed -> toast(result.error)
-                    MoodleAttachment.Dropped -> Unit
-                }
-            }
-        }
-    }
-
-    /** [ref] in the share sheet, downloaded first when there is no copy: the copy, never a link. */
-    fun share(ref: MoodleFileRef) {
-        val action = ++latestAction
-        scope.launch {
-            when (val result = store.download(ref)) {
-                is MoodleAttachment.Local -> if (isLatest(action)) present(result.file, ref.file, true)
-                is MoodleAttachment.Link -> if (isLatest(action)) shareMoodleLink(context, ref.file.name, result.url)
-                is MoodleAttachment.Failed -> if (isLatest(action)) toast(result.error)
-                MoodleAttachment.Dropped -> Unit
-            }
-        }
-    }
-
-    /** For a link or a Moodle page about to open: a file still downloading then no longer opens over it. */
-    fun forgetPendingOpen() {
-        latestAction++
-    }
-
-    private fun isLatest(action: Int) = isOnScreen && latestAction == action
-
-    private fun toast(error: Throwable) {
-        Toast.makeText(context, moodleErrorText(context.resources, error), Toast.LENGTH_SHORT).show()
-    }
-}
-
-/** A [MoodleFileOpener] for [store], on screen while the screen is resumed. */
-@Composable
-internal fun rememberMoodleFileOpener(store: MoodleCourseStore, browserPreference: String): MoodleFileOpener {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val latestPreference by rememberUpdatedState(browserPreference)
-    val opener = remember(store, context, scope) { MoodleFileOpener(store, context, scope, browserPreference = { latestPreference }) }
-    LifecycleResumeEffect(opener) {
-        opener.isOnScreen = true
-        onPauseOrDispose { opener.isOnScreen = false }
-    }
-    return opener
-}
 
 /** The leading inset of a row's text, which the line between rows starts under. */
 internal val MoodleRowTextInset: Dp = 16.dp + 28.dp + 16.dp
@@ -183,7 +80,8 @@ internal val MoodleFolderIndent: Dp = 28.dp
 
 /**
  * A file: an icon and colour by what it holds, its title, "date · size", and a mark for its
- * download, which a downloaded copy shows none of. A long press offers Share and "Open in Moodle".
+ * download, which a downloaded copy shows none of. A long press offers Share, "Open in Moodle"
+ * and, for a downloaded copy, [onDelete].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -194,6 +92,7 @@ internal fun MoodleFileRow(
     onTap: () -> Unit,
     onShare: () -> Unit,
     onOpenInMoodle: () -> Unit,
+    onDelete: () -> Unit,
     indent: Dp = 0.dp,
 ) {
     val context = LocalContext.current
@@ -202,6 +101,8 @@ internal fun MoodleFileRow(
     val cancel = stringResource(R.string.action_cancel)
     val shareLabel = stringResource(R.string.school_mail_attachment_share)
     val openLabel = stringResource(R.string.action_open_in_moodle)
+    val deleteLabel = stringResource(R.string.moodle_downloaded_file_delete)
+    val deleteCopy = onDelete.takeIf { state is MoodleDownloadState.Downloaded }
     val percent = (state as? MoodleDownloadState.Downloading)?.let {
         NumberFormat.getPercentInstance().format(it.progress.toDouble())
     }
@@ -225,10 +126,12 @@ internal fun MoodleFileRow(
                             .takeIf { state is MoodleDownloadState.Downloading },
                         CustomAccessibilityAction(shareLabel) { onShare(); true },
                         CustomAccessibilityAction(openLabel) { onOpenInMoodle(); true },
+                        deleteCopy?.let { CustomAccessibilityAction(deleteLabel) { it(); true } },
                     )
                 },
             icon = { Icon(kind.icon(), contentDescription = null, tint = kind.color(), modifier = Modifier.size(24.dp)) },
-            trailing = { DownloadMark(state) },
+            // A downloaded copy shows no mark, as in the Files app, and its name takes the room.
+            trailing = if (state is MoodleDownloadState.Downloaded) null else ({ DownloadMark(state) }),
         ) {
             Text(
                 title,
@@ -243,7 +146,7 @@ internal fun MoodleFileRow(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             )
         }
-        MoodleRowMenu(expanded = menu, onDismiss = { menu = false }, onShare = onShare, onOpenInMoodle = onOpenInMoodle)
+        MoodleRowMenu(menu, onDismiss = { menu = false }, onShare = onShare, onOpenInMoodle = onOpenInMoodle, onDelete = deleteCopy)
     }
 }
 
@@ -337,7 +240,7 @@ private fun MoodleRowLayout(
     modifier: Modifier = Modifier,
     indent: Dp = 0.dp,
     icon: @Composable () -> Unit,
-    trailing: @Composable () -> Unit,
+    trailing: (@Composable () -> Unit)?,
     text: @Composable () -> Unit,
 ) {
     Row(
@@ -350,11 +253,10 @@ private fun MoodleRowLayout(
     ) {
         Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { icon() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { text() }
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { trailing() }
+        if (trailing != null) Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { trailing() }
     }
 }
 
-/** A downloaded copy shows no mark, as in the Files app. */
 @Composable
 private fun DownloadMark(state: MoodleDownloadState) {
     when (state) {
@@ -389,7 +291,13 @@ private fun DownloadMark(state: MoodleDownloadState) {
 }
 
 @Composable
-private fun MoodleRowMenu(expanded: Boolean, onDismiss: () -> Unit, onShare: () -> Unit, onOpenInMoodle: () -> Unit) {
+private fun MoodleRowMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onShare: () -> Unit,
+    onOpenInMoodle: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(stringResource(R.string.school_mail_attachment_share)) },
@@ -407,6 +315,16 @@ private fun MoodleRowMenu(expanded: Boolean, onDismiss: () -> Unit, onShare: () 
                 onOpenInMoodle()
             },
         )
+        if (onDelete != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.moodle_downloaded_file_delete), color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    onDismiss()
+                    onDelete()
+                },
+            )
+        }
     }
 }
 

@@ -21,7 +21,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.ntust.app.tigerduck.files.RasterImage
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
@@ -64,6 +63,8 @@ class MoodleCourseStore(
     /** Where this course's downloaded files are kept for the account; null downloads nothing. */
     private val filesDir: File? = null,
     private val decodePicture: (ByteArray) -> ImageBitmap? = { null },
+    /** How an image of page text is measured and decoded; see [inlineImage]. */
+    private val inlineImageDecoding: MoodleInlineImageDecoding = MoodleInlineImageDecoding.NONE,
     /**
      * Told when the account's picture has changed here, for the account's other courses, whose
      * members show it too; see [changePicture].
@@ -93,13 +94,13 @@ class MoodleCourseStore(
         term?.let { "terms/$it/forums" } ?: "courses/$courseId/forums",
         MoodleRefreshInterval.FORUMS_MS,
     )
-    val materials = feed<MoodleCourseMaterials>("courses/$courseId/materials", MoodleRefreshInterval.MATERIALS_MS)
+    val materials = feed<MoodleCourseMaterials>("courses/$courseId/materials", MoodleRefreshInterval.MATERIALS_MS, org.ntust.app.tigerduck.network.moodle.MoodlePageTexts::cacheable)
     val grades = feed<MoodleCourseGrades>("courses/$courseId/grades", MoodleRefreshInterval.GRADES_MS)
     val members = feed<MoodleMemberList>("courses/$courseId/members", MoodleRefreshInterval.MEMBERS_MS)
     val summary = feed<MoodleCourseSummary>("courses/$courseId/summary", MoodleRefreshInterval.SUMMARY_MS)
 
-    private inline fun <reified T : Any> feed(name: String, ttlMs: Long) =
-        MoodleFeed<T>(name, object : TypeToken<T>() {}.type, ttlMs, context, scope)
+    private inline fun <reified T : Any> feed(name: String, ttlMs: Long, noinline kept: (T) -> T? = { it }) =
+        MoodleFeed<T>(name, object : TypeToken<T>() {}.type, ttlMs, context, scope, kept)
 
     /** Returns once every cached copy is read, so a screen's first refresh knows their age. */
     suspend fun awaitCache() {
@@ -327,7 +328,7 @@ class MoodleCourseStore(
     suspend fun refreshMaterials() {
         materials.refresh {
             if (MoodleCourseApi.CONTENTS_FUNCTION !in api.functions()) return@refresh MoodleCourseMaterials(emptyList())
-            api.materials(courseId)
+            api.materials(courseId, shown = materials.value)
         }
         val state = materials.state.value
         val fresh = state.value ?: return
@@ -406,7 +407,7 @@ class MoodleCourseStore(
 
     /** Whether the site lets the account change its profile picture (#446), as the iPhone asks. */
     suspend fun canChangePicture(): Boolean = try {
-        MoodleCourseApi.UPDATE_PICTURE_FUNCTION in api.functions()
+        MoodleCourseApi.UPDATE_PICTURE_FUNCTION in withContext(context.calls) { api.functions() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -489,7 +490,7 @@ class MoodleCourseStore(
      */
     suspend fun download(ref: MoodleFileRef): MoodleAttachment {
         val file = ref.file
-        if (!MoodleFileUrls.isMoodleFile(file.url)) return MoodleAttachment.Link(file.url)
+        if (!MoodleFileUrls.isMoodleFile(file.url)) return MoodleAttachment.notDownloaded(file.url)
         if (file.size > MAX_DOWNLOAD_BYTES) return MoodleAttachment.Link(MoodleFileUrls.webUrl(file.url) ?: file.url)
         val downloads = downloads
         val location = location(ref)
@@ -499,7 +500,7 @@ class MoodleCourseStore(
         val copy = downloads.download(
             location,
             fetch = { target, progress ->
-                api.download(file, target, maxBytes = if (file.size > 0) file.size else MAX_DOWNLOAD_BYTES, progress)
+                withContext(context.calls) { api.download(file, target, if (file.size > 0) file.size else MAX_DOWNLOAD_BYTES, progress) }
             },
             isCurrent = context.isCurrent,
         )
@@ -542,7 +543,7 @@ class MoodleCourseStore(
         val bytes = pictureTurn.withLock {
             if (url in _pictures.value) return
             try {
-                api.picture(url)
+                withContext(context.calls) { api.picture(url) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -555,6 +556,11 @@ class MoodleCourseStore(
         file?.let { savePicture(bytes, it) }
         _pictures.update { it + (url to image) }
     }
+
+    private val inlineImages by lazy { MoodleInlineImageLoader(api, context.isCurrent, inlineImageDecoding, background) }
+
+    /** An image of the course's page text at [url], at most [maxPixelSize] wide, within [budget]; see [MoodleInlineImageLoader]. */
+    suspend fun inlineImage(url: String, maxPixelSize: Int, budget: MoodleImageBudget) = withContext(context.calls) { inlineImages.load(url, maxPixelSize, budget) }
 
     /** One file per member and picture revision, which a new upload changes. */
     private fun pictureFile(memberId: Int, url: String): File? {
@@ -592,7 +598,7 @@ class MoodleCourseStore(
                 return kept.takeIf { context.isCurrent() }
             }
             val large = try {
-                api.picture(largePictureUrl(url))
+                withContext(context.calls) { api.picture(largePictureUrl(url)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -680,16 +686,6 @@ class MoodleCourseStore(
         /** The folder of a 100 px picture opened in the large size's stead. */
         private const val SHOWN_SIZE_SUFFIX = "-shown"
 
-        /** Moodle's 512 px size of a member's picture: `f3` where the list's is `f1`. */
-        internal fun largePictureUrl(url: String): String = url.replace(Regex("/f1(?=[?#]|$)"), "/f3")
-
-        /** A file name of [name], with nothing a file system or a viewer would trip on. */
-        internal fun openedPictureName(name: String): String =
-            name.map { if (it.isISOControl() || it in FORBIDDEN_NAME_CHARS) '_' else it }
-                .joinToString("").trim().trimStart('.').take(80).ifEmpty { "picture" }
-
-        private const val FORBIDDEN_NAME_CHARS = "/\\:*?\"<>|"
-
         /** The largest attachment downloaded into the app; a larger one opens on the website. */
         const val MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024
 
@@ -728,46 +724,5 @@ class MoodleCourseStore(
             return idMap.filterKeys { org.ntust.app.tigerduck.network.MoodleCourseIds.semesterPrefix(it) in terms }
                 .values.distinct().sorted()
         }
-    }
-}
-
-/** A file as it opens: the copy in the app, its own link off the Moodle site, or why neither. */
-sealed interface MoodleAttachment {
-    data class Local(val file: File) : MoodleAttachment
-    data class Link(val url: String) : MoodleAttachment
-    data class Failed(val error: Throwable) : MoodleAttachment
-
-    /** Stopped, or landed after the account signed out and was not kept: there is nothing to show. */
-    data object Dropped : MoodleAttachment
-}
-
-/** What a page opened with nothing cached found: what it shows, nothing (it is gone), or why not. */
-sealed interface MoodleLookup {
-    data object Found : MoodleLookup
-    data object Missing : MoodleLookup
-    data class Failed(val error: Throwable) : MoodleLookup
-}
-
-/** A member's picture as a file to open full screen; see [MoodleCourseStore.fullPicture]. */
-data class MoodleOpenedPicture(val file: File, val mimeType: String)
-
-/** A picture's file type, by its first bytes; JPEG, as Moodle mostly serves, when they say none. */
-internal enum class MoodlePictureType(val extension: String, val mimeType: String) {
-    JPEG("jpg", "image/jpeg"),
-    PNG("png", "image/png"),
-    GIF("gif", "image/gif"),
-    WEBP("webp", "image/webp"),
-    ;
-
-    companion object {
-        fun of(bytes: ByteArray): MoodlePictureType = when (RasterImage.of(bytes)) {
-            RasterImage.PNG -> PNG
-            RasterImage.GIF -> GIF
-            RasterImage.WEBP -> WEBP
-            else -> JPEG
-        }
-
-        fun ofExtension(extension: String): MoodlePictureType =
-            entries.firstOrNull { it.extension.equals(extension, ignoreCase = true) } ?: JPEG
     }
 }

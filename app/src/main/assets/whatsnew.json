@@ -342,5 +342,177 @@
         }
       ]
     }
+  },
+  "33": {
+    "zh-Hant": {
+      "title": "4.2.0 新功能",
+      "items": [
+        {
+          "icon": "qr",
+          "title": "筆友",
+          "body": "互相掃描 QR Code 就能成為筆友，彼此的課表會一直保持最新，也看得到對方分享的社團和未完成的作業。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "privacy",
+          "title": "分享什麼由你決定",
+          "body": "在課表清單點筆友旁的資訊按鈕，可以分別開關即時課表、社團和作業，也能移除筆友；點筆友的名字可以改暱稱。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "share",
+          "title": "分享與匯出課表",
+          "body": "「分享課表」改成顯示筆友 QR Code，原本的分享碼移到課表設定的「匯出課表」。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "announcement",
+          "title": "公告與課程異動",
+          "body": "登入後才會讀取，課程異動也會涵蓋你匯入的課表和筆友的課。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "layout",
+          "title": "分頁長按",
+          "body": "長按「首頁」可以掃描，長按「更多」會打開設定；課表分頁選單的第一項改成「分享課表」。"
+        },
+        {
+          "icon": "grades",
+          "title": "教學評量",
+          "body": "可以直接在 App 裡看和填寫，入口在「更多」。按魔法棒可以填入最佳選項，送出前會先問你。"
+        },
+        {
+          "icon": "home",
+          "title": "首頁作業",
+          "body": "用顏色分辨已繳交、逾期繳交和已逾期，長按作業會開啟選單。「標示為完成」已移除，原本標示完成的作業會改成已忽略。"
+        },
+        {
+          "icon": "search",
+          "title": "Moodle 教材",
+          "body": "下拉就能搜尋教材，也會顯示老師寫在課程頁的文字。文字檔和程式碼可以直接在 App 裡看，長按已下載的檔案可以刪除。"
+        },
+        {
+          "icon": "privacy",
+          "title": "登入",
+          "body": "不會再每次開啟 App 都收到學校的新裝置登入通知信，但更新後第一次登入可能還會有一封。只有學校說密碼錯誤時，才會請你重新輸入。"
+        },
+        {
+          "icon": "settings",
+          "title": "自訂底部功能列",
+          "body": "把功能拖到功能列上就能換，往上拖就能移除。"
+        },
+        {
+          "icon": "classtable",
+          "title": "退選課程",
+          "body": "二次退選的課程不會再出現在課表上。想看的話，到「設定」的「課表」打開「顯示退選課程」。"
+        },
+        {
+          "icon": "mail",
+          "title": "信箱與公告",
+          "body": "信箱會先顯示手機裡的信件，再檢查新信。公告向右滑可以標示為已讀或未讀。"
+        },
+        {
+          "icon": "notification",
+          "title": "即時更新",
+          "body": "支援的 vivo 手機會在原子島上逐秒倒數。vivo、OPPO、OnePlus 和 realme 手機若限制 App 在背景執行，會教你怎麼開啟。"
+        },
+        {
+          "icon": "sync",
+          "title": "同步與手錶",
+          "body": "關閉同步再打開，課程顏色、名稱和忽略的作業都會保留。同步內容全部關閉時，TigerSync 不會再自動關閉，筆友也不會因此被隱藏。手機登出後，手錶上的資料也會確實清除。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "sparkles",
+          "title": "其他優化",
+          "body": "本週課表上，放假的日子會變淡。網路不穩時會先重試，也比較不會誤報沒有網路。「設定」的「關於」新增了使用說明。"
+        }
+      ]
+    },
+    "en": {
+      "title": "What's new in 4.2.0",
+      "items": [
+        {
+          "icon": "qr",
+          "title": "Pen pals",
+          "body": "Scan each other's QR code to become pen pals. Your class tables stay up to date for each other, along with the clubs and unfinished assignments you share.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "privacy",
+          "title": "You choose what to share",
+          "body": "In the class table list, tap the info button beside a pen pal to turn your live class table, clubs and assignments on or off for them, or remove them. Tap their name to rename them.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "share",
+          "title": "Share and export",
+          "body": "Share class table now shows your pen pal QR code. The share code moved to Export class table in class table settings.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "announcement",
+          "title": "Bulletins and course changes",
+          "body": "They now load with your sign-in, and course changes cover your imported class tables and pen pals' courses too.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "layout",
+          "title": "Tab shortcuts",
+          "body": "Long-press Home to scan or More to open Settings. The class table tab's menu now starts with Share class table."
+        },
+        {
+          "icon": "grades",
+          "title": "Course evaluations",
+          "body": "Read and fill in your course evaluations in the app, from More. The wand fills in the best answers, and the app asks before anything is sent."
+        },
+        {
+          "icon": "home",
+          "title": "Assignments on Home",
+          "body": "Colors show what is submitted, late or overdue, and a long press opens a menu. Mark as done is gone; assignments you marked done are now ignored."
+        },
+        {
+          "icon": "search",
+          "title": "Moodle materials",
+          "body": "Pull down to search a course's materials, and see the text teachers put on the course page. Text and code files open in the app. Long-press a downloaded file to delete it."
+        },
+        {
+          "icon": "privacy",
+          "title": "Sign-in",
+          "body": "The school no longer emails you about a new device each time you open the app, though the first sign-in after this update may still bring one. You are asked for your password again only when the school says it is wrong."
+        },
+        {
+          "icon": "settings",
+          "title": "Customize bottom bar",
+          "body": "Drag a feature onto the bar to swap it in, or drag a tab up to take it off."
+        },
+        {
+          "icon": "classtable",
+          "title": "Withdrawn courses",
+          "body": "Courses you withdrew from in the second round no longer show in your class table. To see them, turn on Show withdrawn courses in Settings > Class table."
+        },
+        {
+          "icon": "mail",
+          "title": "School Mail and bulletins",
+          "body": "School Mail shows the mail on your phone first, then checks for more. Swipe a bulletin right to mark it read or unread."
+        },
+        {
+          "icon": "notification",
+          "title": "Live Updates",
+          "body": "Supported vivo phones count down every second on the island. If a vivo, OPPO, OnePlus or realme phone limits the app in the background, the app shows you how to allow it."
+        },
+        {
+          "icon": "sync",
+          "title": "Sync and watch",
+          "body": "Your course colors, names and ignored assignments stay when you turn sync off and on again. TigerSync no longer turns itself off when every synced content switch is off, so your pen pals stay visible. Signing out on your phone now always clears your watch too.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "sparkles",
+          "title": "Other improvements",
+          "body": "School holidays fade in this week's class table. The app retries on a weak connection and is less likely to say you're offline when you aren't. Settings > About now has a Guide."
+        }
+      ]
+    }
   }
 }

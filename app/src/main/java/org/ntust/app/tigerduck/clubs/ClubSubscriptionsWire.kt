@@ -5,8 +5,8 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Club
-import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Stamp
-import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Stamped
+import org.ntust.app.tigerduck.push.DocumentStamp
+import org.ntust.app.tigerduck.push.Stamped
 
 /**
  * The document's JSON, read and written through Gson's tree, never by reflection, so R8 renames
@@ -76,7 +76,7 @@ object ClubSubscriptionsWire {
             ?.let { runCatching { it.asBigDecimal.intValueExact() }.getOrNull() }
     }
 
-    private fun JsonObject.stamp(key: String): Stamp? = get(key)?.stringOrNull()?.let(Stamp::read)
+    private fun JsonObject.stamp(key: String): DocumentStamp? = get(key)?.stringOrNull()?.let(DocumentStamp::read)
 
     private fun JsonElement.objectOrNull(): JsonObject? = takeIf { it.isJsonObject }?.asJsonObject
 

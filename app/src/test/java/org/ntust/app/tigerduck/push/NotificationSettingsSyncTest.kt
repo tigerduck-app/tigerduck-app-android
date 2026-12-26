@@ -3602,7 +3602,7 @@ class NotificationSettingsSyncTest {
         device.restoreSession("A")
         val registered = CompletableDeferred<Unit>()
         val signIn = launch {
-            followTypedSignIn(startSettingsCopy = device.sync::pushIfUnconfirmed, register = { registered.await() })
+            followTypedSignIn(startSettingsCopy = device.sync::pushIfUnconfirmed, gained = {}, register = { registered.await() })
         }
         runCurrent()
 

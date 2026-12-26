@@ -174,10 +174,11 @@ object WearProtocol {
         const val KEY_TOKEN = "libraryToken"
         const val KEY_TOKEN_EXPIRY = "libraryTokenExpiry"
 
-        // Strictly monotonic across phone app restarts (persisted on the
-        // phone). The watch rejects pushes with `version <= storedVersion`
-        // as replay, so the same constant also defeats DataClient's
-        // identical-payload de-dup — both roles in one counter.
+        // Strictly increasing, from the wall clock as the TLS pins' is, so it
+        // stays ahead across phone restarts and reinstalls. The watch
+        // rejects pushes with `version <= storedVersion` as replay, so the
+        // same constant also defeats DataClient's identical-payload de-dup —
+        // both roles in one counter.
         const val KEY_VERSION = "version"
 
         // Wall-clock ms when the phone composed this push. Anchors the

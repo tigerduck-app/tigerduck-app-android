@@ -1,65 +1,49 @@
 package org.ntust.app.tigerduck.liveactivity
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Bundle
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import app.tigerduck.liveupdates.DeviceSkin
+import app.tigerduck.liveupdates.LiveUpdate
+import app.tigerduck.liveupdates.LiveUpdateIcon
+import app.tigerduck.liveupdates.LiveUpdates
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.NotificationChannels
-import org.ntust.app.tigerduck.notification.brandedNotification
 import org.ntust.app.tigerduck.openAppPendingIntent
 import org.ntust.app.tigerduck.pendingIntent
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.roundToInt
 
 /**
  * Renders / updates / ends the single "Live Update" ongoing notification used
  * as the Android analogue of the iOS Dynamic Island live activity.
  *
- * On Android 16 QPR1 and newer the system may additionally promote it to a
- * chip in the status bar. Promotion is not a switch we flip: the platform
- * runs `Notification.hasPromotableCharacteristics()`, and every one of its
- * conditions has to hold at once — `setRequestPromotedOngoing(true)`,
- * `setOngoing(true)`, a non-empty content title, a style it is willing to
- * promote (none, BigTextStyle, CallStyle, MetricStyle or ProgressStyle),
- * no group summary, no custom RemoteViews, and **not colorized**.
+ * What it shows, and when it sounds, is decided here; how each phone's skin
+ * needs it sent is live-updates-compat's ([LiveUpdates.post]): the promoted
+ * ongoing post the platform turns into a status-bar chip on Android 16 QPR1
+ * and newer, Samsung's Now Bar extra, vivo's SuperX countdown, the minutes as
+ * text (and posted again as each one changes) on the islands that never read
+ * the chronometer, ColorOS's Live Alerts card, the small icon each skin draws
+ * right, and a timeout past the countdown's end. tigerduck-app/IslandCheck
+ * measures a phone for it.
  *
- * That last one is worth naming because it cost us the feature: this class
- * used to call `setColorized(true)`, which disqualified the notification
- * silently. It was never doing anything visible either — the platform honours
- * colorized only for a foreground-service, media, or already-promoted
- * notification, and this is none of those — so it bought nothing and took
- * the chip away.
- *
- * The user must also grant POST_PROMOTED_NOTIFICATIONS separately; the Live
- * Activity settings screen surfaces that as its own permission row. Below
- * Android 16 QPR1 the platform gates the whole feature behind its internal
- * `ui_rich_ongoing` flag, so no chip appears whatever we send, and this
- * stays an ordinary ongoing notification with a countdown and a progress bar.
- *
- * None of that is gated on a capability check here, deliberately. Posting
- * when `canPostPromotedNotifications()` would have said no costs nothing,
- * because an unpromoted Live Update is still the Live Update, as an ordinary
- * ongoing notification in the shade; gating on it would take that away too,
- * and with it the chip on any OEM whose answer is wrong. The capability is a
- * diagnostic for the settings screen, never a precondition for posting.
- *
- * Some vendors do need code: see [samsungNowBarExtras], the static countdown
- * below, and [showsColorOsCard].
+ * Posting is never gated on a capability check, deliberately. An unpromoted
+ * Live Update is still the Live Update, as an ordinary ongoing notification
+ * in the shade. The capability is a diagnostic for the settings screen, never
+ * a precondition for posting. The user grants POST_PROMOTED_NOTIFICATIONS
+ * separately; the Live Activity settings screen surfaces that as its own
+ * permission row.
  */
 @Singleton
 class LiveActivityNotifier @Inject constructor(
@@ -68,8 +52,6 @@ class LiveActivityNotifier @Inject constructor(
     private val appPreferences: AppPreferences,
     private val notificationChannels: NotificationChannelRegistrar,
 ) {
-    private val manager = context.getSystemService(NotificationManager::class.java)
-
     // Tracks the scenario the user is currently looking at, so we can tell a
     // same-scenario chronometer tick (must stay silent) apart from an actual
     // transition into a new scenario (may alert, subject to per-scenario pref).
@@ -79,7 +61,7 @@ class LiveActivityNotifier @Inject constructor(
     // LiveActivitySnapshot.duringClass.
     private var lastDuringClass = false
 
-    /** The phone, fixed for the life of the process (see [samsungNowBarExtras]); with [canPromote], a test's to stand in. */
+    /** The phone, fixed for the life of the process; with [canPromote], a test's to stand in. */
     internal var deviceSkin = DeviceSkin.current()
     internal var canPromote: () -> Boolean = { NotificationManagerCompat.from(context).canPostPromotedNotifications() }
 
@@ -97,21 +79,12 @@ class LiveActivityNotifier @Inject constructor(
      * Update left by an earlier process may well be showing, and with nothing
      * to compare it against every post looks like a new scenario — cancelled,
      * re-posted and chimed. A quiet one takes it for the scenario already
-     * showing instead. A real transition seen in this process still alerts,
-     * except in a [late] redraw, which comes well after the change it shows.
-     *
-     * Returns whether a Live Update that spells its countdown out is now
-     * showing — see [showsStaticCountdown] — so the caller knows to post again
-     * when the displayed minute changes. False whenever nothing was posted, or
-     * was posted to a channel the user has turned off: no minute of that
-     * needs a post of its own.
+     * showing instead. A real transition seen in this process still alerts.
      */
-    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false, late: Boolean = false): Boolean {
+    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false) {
         if (snapshot == null) {
-            manager.cancel(NOTIFICATION_ID)
-            lastScenario = null
-            lastDuringClass = false
-            return false
+            cancel()
+            return
         }
         if (!hasPostPermission()) {
             // Nothing is posted and nothing throws, so "I am in class and no
@@ -125,230 +98,93 @@ class LiveActivityNotifier @Inject constructor(
             }
             lastScenario = null
             lastDuringClass = false
-            return false
-        }
-
-        // The due-soon assignment opens its page and a class opens the class
-        // table, through MainActivityHost; see LiveActivitySnapshot.link.
-        val contentIntent = snapshot.link?.pendingIntent(context) ?: openAppPendingIntent(context)
-
-        val visibility = if (preferences.showOnLockScreen) {
-            NotificationCompat.VISIBILITY_PUBLIC
-        } else {
-            NotificationCompat.VISIBILITY_PRIVATE
+            return
         }
 
         val scenarioChanged = lastScenario != snapshot.scenario
         // A deadline coming within its lead time during a class takes the
         // Live Update over quietly, and gives it back to the class just as
-        // quietly once it passes or is marked done: the class goes on, and a
+        // quietly once it passes or is ignored: the class goes on, and a
         // chime in it is the one alert nobody wants. Only while a class runs
         // under both: a deadline that shows as the class ends, or a class
         // that starts as a deadline passes, sounds as usual.
         val swappedInClass = lastDuringClass && snapshot.duringClass &&
             setOf(lastScenario, snapshot.scenario) ==
             setOf(LiveActivityScenario.IN_CLASS, LiveActivityScenario.ASSIGNMENT_URGENT)
-        val alerting = scenarioChanged && !late && !(quiet && lastScenario == null) && !swappedInClass
-        val soundWanted = alerting && wantsSoundFor(snapshot.scenario)
+        val alerting = scenarioChanged && !(quiet && lastScenario == null) && !swappedInClass
 
-        // For sound to play on a scenario transition we need to (a) drop the
-        // prior notification so the system re-arms alert-once, and (b) not
-        // call setSilent(true). Same-scenario updates skip the cancel and stay
-        // silent regardless of pref — the chronometer tick shouldn't chime.
-        if (alerting) manager.cancel(NOTIFICATION_ID)
+        notificationChannels.ensureRegistered()
+        // The real clock's now: the countdown's end is handed over in real time too.
+        LiveUpdates.post(context, liveUpdateFor(snapshot, alerting), System.currentTimeMillis(), deviceSkin)
 
+        lastScenario = snapshot.scenario
+        lastDuringClass = snapshot.duringClass
+    }
+
+    /**
+     * [snapshot] as the Live Update live-updates-compat posts. [alerting] takes
+     * the previous post down first, so the system re-arms alert-once; it sounds
+     * only where the scenario's own sound switch is on. Same-scenario updates
+     * stay silent regardless: the chronometer tick shouldn't chime.
+     */
+    internal fun liveUpdateFor(snapshot: LiveActivitySnapshot, alerting: Boolean): LiveUpdate {
         // The injected context is the application's, which below API 33 never
         // sees the in-app language, so the status line came out in the
         // phone's language under an otherwise translated UI.
         val localized = localizedContext()
-
-        val promoted = promotion()
-
-        // Brand tint, not snapshot.accentHex: every notification in the app
-        // tints duck yellow, so the shade badge and the Android 16
-        // promoted-ongoing chip stay consistent with the assignment / bulletin
-        // notifications instead of shifting colour per course. The per-course
-        // accent still drives the watch, which reads it from prefs via
-        // WearScheduleBridge, not from here.
-        val builder = context.brandedNotification(CHANNEL_ID, skin = deviceSkin)
-            .setContentTitle(liveUpdateTitle(snapshot, localized))
-            .setContentText(statusLine(snapshot, localized))
-            .setContentIntent(contentIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setRequestPromotedOngoing(true)
-            .setVisibility(visibility)
-            .apply { if (!soundWanted) setSilent(true) }
-
-        // No setShortCriticalText, except on the islands that need it: the
-        // chip picks its content in priority order — short critical text,
-        // then a metric, then `when` — and only the last of those ticks.
-        // Leaving it unset is what makes the chip a live counting-down clock
-        // instead of a string frozen at whatever the remaining time was when
-        // we last posted. The HyperOS, ColorOS and OriginOS islands never
-        // read `when` and show the title or the app name in its place, so
-        // there a frozen string is the best on offer, and LiveActivityManager
-        // re-posts it each time the minute changes — see showsStaticCountdown.
-        val target = snapshot.countdownTarget?.time ?: 0L
-        val now = AppClock.nowMillis()
-        val countingDown = target > now
-        val spelledOut = countingDown && showsStaticCountdown(promoted)
-        if (countingDown) {
-            builder.setUsesChronometer(true)
-            builder.setChronometerCountDown(true)
-            // The chronometer counts against the real clock, and Android 15+
-            // drops a post whose `when` is weeks old: the target's real time,
-            // which is the target itself unless the developer menu's clock is set.
-            builder.setWhen(AppClock.realTimeFor(target))
-            liveUpdateTimeoutMs(target, now, AppClock.isFrozen())?.let(builder::setTimeoutAfter)
-            if (spelledOut) {
-                builder.setShortCriticalText(
-                    StaticCountdown.format(
-                        StaticCountdown.minutesLeft(target, now),
-                        localized.resources.configuration.locales[0],
-                    )
-                )
-            }
+        val target = snapshot.countdownTarget?.time
+        val countingDown = target != null && target > AppClock.nowMillis()
+        // ColorOS's Live Alerts card shows the countdown where the status line
+        // would go; without one it shows the status line, which already ends
+        // with the subtitle, so the details leave it out there.
+        val colorOsCard = deviceSkin.cardHidesTextBehindClock && canPromote()
+        val soundWanted = alerting && wantsSoundFor(snapshot.scenario)
+        val visibility = if (preferences.showOnLockScreen) {
+            NotificationCompat.VISIBILITY_PUBLIC
         } else {
-            builder.setShowWhen(false)
+            NotificationCompat.VISIBILITY_PRIVATE
         }
-
-        // The bar does not animate itself; it holds whatever fraction we last
-        // posted. LiveActivityManager re-fires us periodically while a class
-        // is running so it actually advances — see PROGRESS_TICK_MS there.
-        val filled = snapshot.progress?.let { (it * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX) }
-        filled?.let { builder.setProgress(PROGRESS_MAX, it, false) }
-
-        if (showsColorOsCard(promoted)) {
-            // ProgressStyle is promotable like BigTextStyle, and the island
-            // reads neither, so it looks the same. No big text: the card
-            // never shows it, and a row that did would repeat the sub text.
-            filled?.let {
-                builder.setStyle(
-                    NotificationCompat.ProgressStyle()
-                        .setProgressSegments(LiveUpdateSegments.of(snapshot, PROGRESS_MAX))
-                        .setProgress(it)
-                )
-            }
-            // Without a running countdown the card shows the content text,
-            // which already ends with the subtitle.
-            val cardLines = LiveUpdateDetails.lines(snapshot, withSubtitle = countingDown)
-            if (cardLines.isNotEmpty()) builder.setSubText(cardLines.joinToString(" · "))
-        } else {
-            val expandedLines = LiveUpdateDetails.lines(snapshot)
-            if (expandedLines.isNotEmpty()) {
-                builder.setStyle(
-                    NotificationCompat.BigTextStyle()
-                        .bigText(expandedLines.joinToString("\n"))
-                )
-            }
-        }
-
-        samsungNowBarExtras()?.let { builder.addExtras(it) }
-
-        notificationChannels.ensureRegistered()
-        manager.notify(NOTIFICATION_ID, builder.build())
-
-        lastScenario = snapshot.scenario
-        lastDuringClass = snapshot.duringClass
-
-        return spelledOut &&
-            manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+        return LiveUpdate(
+            id = NOTIFICATION_ID,
+            channelId = CHANNEL_ID,
+            title = liveUpdateTitle(snapshot, localized),
+            text = statusLine(snapshot, localized),
+            details = LiveUpdateDetails.lines(snapshot, withSubtitle = countingDown || !colorOsCard),
+            // The chronometer counts against the real clock, and Android 15+ drops a post whose
+            // `when` is weeks old: the target's real time, which is the target itself unless the
+            // developer menu's clock is set. A held clock never reaches it, so it is no real time.
+            countdownTo = target?.let(AppClock::realTimeFor),
+            realTime = !AppClock.isFrozen(),
+            // The bar does not animate itself; it holds whatever fraction we last
+            // posted. LiveActivityManager re-fires us periodically while a class
+            // is running so it actually advances — see PROGRESS_TICK_MS there.
+            progress = snapshot.progress?.toFloat(),
+            // The accent's gradient, which only ColorOS's card draws (LiveUpdateSegments).
+            progressColors = snapshot.accentGradient?.takeIf { it.isGradient }?.stops.orEmpty(),
+            summary = superXLine(snapshot, localized),
+            // The due-soon assignment opens its page and a class opens the class
+            // table, through MainActivityHost; see LiveActivitySnapshot.link.
+            tapIntent = snapshot.link?.pendingIntent(context) ?: openAppPendingIntent(context),
+            icon = SMALL_ICON,
+            // Brand tint, not snapshot.accentHex: every notification in the app
+            // tints duck yellow, so the shade badge and the Android 16
+            // promoted-ongoing chip stay consistent with the assignment / bulletin
+            // notifications instead of shifting color per course. The per-course
+            // accent still drives the watch, which reads it from prefs via
+            // WearScheduleBridge, not from here.
+            color = ContextCompat.getColor(context, R.color.duck_yellow),
+            alert = alerting,
+            locale = localized.resources.configuration.locales[0],
+            customize = { builder ->
+                builder.setVisibility(visibility)
+                if (!soundWanted) builder.setSilent(true)
+            },
+        )
     }
 
-    /**
-     * Whether a post carries the countdown as text, and so needs a post of its
-     * own each time the displayed minute changes.
-     *
-     * Only on an island that never reads the chronometer — see
-     * [DeviceSkin.chipShowsStaticText] — and only while the platform will
-     * promote the post at all. ColorOS ships its per-app switch off, and with
-     * it off there is no island: the per-minute posts would be spent on text
-     * nobody sees. HyperOS picks what reaches its island by this
-     * same check, and the ColorOS 16.0.5 island followed it exactly, so here
-     * it can be believed. It still never decides whether to post.
-     *
-     * [apply] answers this for the post it makes, from the same reading of
-     * the platform; this asks afresh, for tests.
-     */
-    fun showsStaticCountdown(): Boolean = showsStaticCountdown(promotion())
-
-    private fun showsStaticCountdown(promoted: Lazy<Boolean>): Boolean =
-        deviceSkin.chipShowsStaticText && promoted.value
-
-    /**
-     * Whether the post is drawn as ColorOS's Live Alerts card, which shows the
-     * countdown where the content text would go and reads only sub text and
-     * ProgressStyle besides — see [DeviceSkin.cardHidesTextBehindClock]. So
-     * the room, instructor and time go in the sub text there, and the bar in
-     * a ProgressStyle.
-     *
-     * Only while the platform will promote the post: with ColorOS's per-app
-     * switch off it is an ordinary row, which shows the big text.
-     */
-    internal fun showsColorOsCard(): Boolean = showsColorOsCard(promotion())
-
-    private fun showsColorOsCard(promoted: Lazy<Boolean>): Boolean =
-        deviceSkin.cardHidesTextBehindClock && promoted.value
-
-    /**
-     * `canPostPromotedNotifications()` ([canPromote]), asked at most once however
-     * many of the checks above need it, and not at all when none do: it is a call
-     * into the system server, made on every post.
-     */
-    private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE, canPromote)
-
-    /**
-     * The vendor code for One UI; the static countdown above is the rest.
-     *
-     * Samsung's Now Bar (即時通知) runs a pipeline that predates AOSP Live
-     * Updates and ignores a plain promoted notification, so on One UI the chip
-     * stays absent however correct the AOSP side of the builder is. A single
-     * extra opens it. From decompiled One UI 8.5 SystemUI:
-     *
-     * ```
-     * NotificationEntry.isPromotedState() =
-     *     (isDevelopRonTestAllowed() || isAutomation()
-     *      || !AllowedOngoingActivityListManager.isAllowListUsing) && mIsRon
-     * NotificationEntry.isAutomation() =
-     *     extras.getBoolean("android.ongoingActivityNoti.automation")
-     * mIsRon = notification.hasPromotableCharacteristics()
-     * ```
-     *
-     * So `automation` short-circuits Samsung's allowlist, provided the
-     * notification already passes AOSP's promotable checks — which this one
-     * does. Verified on One UI 8.5 (A26, S26 Ultra) and 9.0 (A07). It is inert
-     * on 8.0 and below, where the platform promotes nothing at all, and inert
-     * on a package in Samsung's `blockedRONAppList`, which is checked before
-     * any of this.
-     *
-     * Deliberately just the one key. `android.ongoingActivityNoti.style` >= 1
-     * sends `isOngoingActivity()` down Samsung's private-card lane, which sets
-     * `mIsRon = false` and so cancels this bypass: the two most widely
-     * documented extras undo each other, and the decorative ones (chipIcon,
-     * chipBgColor, primaryInfo …) are useless without the style that breaks it.
-     *
-     * Scoped to Samsung because no other OEM reads these keys, and a
-     * notification carrying vendor extras it does not need is one more thing
-     * for the next OEM's parser to disagree with.
-     *
-     * Worth knowing when testing by hand: the entry sits in the controller's
-     * Pending list while TigerDuck itself is in the foreground, and only moves
-     * to Showing once the app is backgrounded with the screen on and unlocked.
-     * That is the normal state for a class countdown, but it makes the chip
-     * look broken if you watch for it without leaving the app.
-     */
-    private fun samsungNowBarExtras(): Bundle? {
-        if (!deviceSkin.isSamsung) return null
-        return Bundle(2).apply {
-            putBoolean(SAMSUNG_AUTOMATION, true)
-            putString(SAMSUNG_AUTOMATION_PACKAGE, context.packageName)
-        }
-    }
-
+    /** Takes the Live Update down, whichever way it went up. */
     fun cancel() {
-        manager.cancel(NOTIFICATION_ID)
+        LiveUpdates.cancel(context, NOTIFICATION_ID)
         lastScenario = null
         lastDuringClass = false
     }
@@ -377,15 +213,7 @@ class LiveActivityNotifier @Inject constructor(
     }
 
     private fun statusLine(snapshot: LiveActivitySnapshot, localized: Context): String {
-        val prefix = when (snapshot.scenario) {
-            LiveActivityScenario.IN_CLASS ->
-                localized.getString(R.string.live_activity_status_in_class)
-            LiveActivityScenario.CLASS_PREPARING ->
-                localized.getString(R.string.live_activity_status_class_preparing)
-
-            LiveActivityScenario.ASSIGNMENT_URGENT ->
-                localized.getString(R.string.live_activity_status_assignment_urgent)
-        }
+        val prefix = liveUpdateStatus(snapshot, localized)
         return if (snapshot.subtitle.isNotBlank()) "$prefix · ${snapshot.subtitle}" else prefix
     }
 
@@ -393,13 +221,17 @@ class LiveActivityNotifier @Inject constructor(
         private const val TAG = "LiveActivity"
         /** Created with the others at launch; see [NotificationChannels.registerAll]. */
         const val CHANNEL_ID = NotificationChannels.LIVE_ACTIVITY
-        /** Denominator for [NotificationCompat.Builder.setProgress]; percent reads well enough. */
-        private const val PROGRESS_MAX = 100
+        /**
+         * The brand icon and the variants of it the skins that draw a vector wrong take
+         * (NotificationSmallIcon.kt), the same every other notification gets.
+         */
+        private val SMALL_ICON = LiveUpdateIcon(
+            vector = R.drawable.ic_notification,
+            white = R.drawable.ic_notification_white,
+            nonVector = R.drawable.ic_notification_wrapped,
+            bitmap = R.drawable.ic_notification_bitmap,
+        )
 
-        /** Samsung's undocumented Now Bar allowlist bypass; see [samsungNowBarExtras]. */
-        private const val SAMSUNG_AUTOMATION = "android.ongoingActivityNoti.automation"
-        private const val SAMSUNG_AUTOMATION_PACKAGE =
-            "android.ongoingActivityNoti.automationPackage"
         const val NOTIFICATION_ID = 42_001
     }
 }

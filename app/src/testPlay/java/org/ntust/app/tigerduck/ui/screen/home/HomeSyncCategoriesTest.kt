@@ -49,7 +49,6 @@ class HomeSyncCategoriesTest {
 
     private fun state(courses: List<Course>) = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(courses),
@@ -100,8 +99,6 @@ class HomeSyncCategoriesTest {
     private suspend fun recorded(switchedOn: Set<String>, held: Set<String>, courses: List<Course>): Set<String> {
         val signIn = w.sessions.school.signIns.current
         w.appPrefs.syncCourses = "courses" in switchedOn
-        w.appPrefs.syncCourseColors = "course_colors" in switchedOn
-        w.appPrefs.syncCourseNames = "course_names" in switchedOn
         w.appPrefs.syncAssignments = "assignments" in switchedOn
         w.appPrefs.school.pendingConflictCategories.set(held, signIn)
         w.appPrefs.school.syncedCategories.set(emptySet(), signIn)
@@ -129,12 +126,15 @@ class HomeSyncCategoriesTest {
     @Test
     fun `a sync records each category switched on and not held`() = everyCombination(
         listOf(Course(courseNo = COURSE, courseName = "Kept", moodleIdNumber = MOODLE_ID)),
-    ) { switchedOn, held -> switchedOn - held }
+    ) { switchedOn, held -> synced(switchedOn) - held }
 
     @Test
     fun `colors and names are not recorded while Home has no course list to put them on`() = everyCombination(emptyList()) { switchedOn, held ->
-        switchedOn - held - "course_colors" - "course_names"
+        synced(switchedOn) - held - "course_colors" - "course_names"
     }
+
+    /** Without the class table nothing syncs; with it, colors and names do too. */
+    private fun synced(switchedOn: Set<String>) = if ("courses" in switchedOn) switchedOn + "course_colors" + "course_names" else emptySet()
 
     private companion object {
         val CATEGORIES = listOf("courses", "course_colors", "course_names", "assignments")

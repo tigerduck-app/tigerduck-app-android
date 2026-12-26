@@ -2,12 +2,16 @@ package org.ntust.app.tigerduck.widget
 
 import android.app.Application
 import android.content.Context
+import android.graphics.ColorFilter
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -32,6 +36,7 @@ import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.changes
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.row
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.thursday
 import org.ntust.app.tigerduck.ui.component.CourseChangeInkLight
+import org.ntust.app.tigerduck.ui.theme.VisualPreset
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -185,4 +190,21 @@ class WidgetCourseChangeKindsDrawTest {
         assertEquals("${chain(name)} / ${chain(dashesUnder(name)!!)}", name.width, dashesUnder(name)!!.width)
         assertNull(dashesUnder(views.named("Remote")))
     }
+
+    /** The Week widget's dashes under the assessed name in dark mode, in the interface style [preset]. */
+    private fun weekDashesInDark(preset: VisualPreset): ColorFilter? {
+        prefs.themeMode = "dark"
+        prefs.visualPreset = preset
+        return dashesUnder(all(drawn(widget(WidgetLayout.Week, state("08:00")))).named("Exam"))!!.colorFilter
+    }
+
+    private fun tint(ink: Color): ColorFilter = PorterDuffColorFilter(ink.toArgb(), PorterDuff.Mode.SRC_ATOP)
+
+    @Test
+    fun `the Week widget dashes a pastel tile in the light ink in dark mode`() =
+        assertEquals(tint(Color(0xFFA8473F)), weekDashesInDark(VisualPreset.Tat))
+
+    @Test
+    fun `the Week widget dashes a TigerDuck block in the dark ink in dark mode`() =
+        assertEquals(tint(Color(0xFFEFAAA2)), weekDashesInDark(VisualPreset.TigerDuck))
 }

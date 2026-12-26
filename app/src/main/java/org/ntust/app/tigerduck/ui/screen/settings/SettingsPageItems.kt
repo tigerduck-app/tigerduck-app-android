@@ -69,12 +69,14 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.ACCENT_GRADIENT_ON_WIDGETS, SettingsRow.ACCENT_GRADIENT_ON_WATCH, SettingsRow.ACCENT_GRADIENT_ON_LIVE_ACTIVITIES,
         SettingsRow.VISUAL_PRESET, SettingsRow.COLOR_THEME, SettingsRow.NOTIFICATION_SWITCHES, SettingsRow.NOTIFICATION_BULLETINS,
         SettingsRow.OTHER_SETTINGS, SettingsRow.SCREEN_ROTATION, SettingsRow.ANALYTICS, SettingsRow.VERSION,
-        SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE, SettingsRow.SERVER_STATUS,
-        SettingsRow.SHOW_FULL_DUE_DATE, SettingsRow.INVERT_SLIDER, SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM,
-        SettingsRow.OUTLINE_REQUIRED_COURSES, SettingsRow.SHOW_ALL_PERIODS, SettingsRow.ENGLISH_COURSE_NAMES,
+        SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE, SettingsRow.USER_GUIDE, SettingsRow.SERVER_STATUS,
+        SettingsRow.INVERT_SLIDER, SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM,
+        SettingsRow.OUTLINE_REQUIRED_COURSES, SettingsRow.SHOW_ALL_PERIODS, SettingsRow.SHOW_WITHDRAWN_COURSES, SettingsRow.ENGLISH_COURSE_NAMES,
         SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES, SettingsRow.REASSIGN_COURSE_COLORS,
         SettingsRow.BULLETIN_PUSH, SettingsRow.MAIL_DISPLAY_NAME, SettingsRow.FLIP_TO_LIBRARY, SettingsRow.LINK_OPENING_METHOD,
         SettingsRow.MOODLE_OPEN_IN, SettingsRow.PIN_MYSELF -> null
+        // The share sheet, no page.
+        SettingsRow.CLASS_TABLE_EXPORT -> null
         // Moodle's notifications: every name on the page is the server's, which search cannot know.
         SettingsRow.NOTIFICATION_MOODLE, SettingsRow.MOODLE_NOTIFICATIONS -> null
     }
@@ -151,7 +153,7 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
     SettingsLink.MOODLE_NOTIFICATIONS,
     SettingsLink.SOURCE_CODE, SettingsLink.DEBUG_TIME, SettingsLink.DEBUG_NOTIFICATION, SettingsLink.DEBUG_TRIGGERS,
     SettingsLink.DEBUG_SERVER_FAILURE, SettingsLink.DEBUG_OUTSIDE_APPS, SettingsLink.DEBUG_MAIL_SERVER,
-    SettingsLink.DEBUG_BROWSER_ALLOWLIST, SettingsLink.DEBUG_VIEWER_SAMPLES -> emptyList()
+    SettingsLink.DEBUG_BROWSER_ALLOWLIST, SettingsLink.DEBUG_VIEWER_SAMPLES, SettingsLink.DEBUG_MOODLE_BACKEND -> emptyList()
 }
 
 /** The wallpaper's colors, before Android 12 not offered, the presets by name, and the custom gradient. */

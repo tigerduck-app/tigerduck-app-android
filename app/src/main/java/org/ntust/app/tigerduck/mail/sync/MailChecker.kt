@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.notify.MailNotifier
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.store.MailStateStore
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.time.Instant
 import javax.inject.Inject
@@ -76,6 +77,8 @@ class MailChecker @Inject constructor(
     @Volatile private var readSince = 0L
 
     suspend fun check(source: CheckSource): CheckOutcome {
+        // Before anything is dated: the first check once requests go out again is not throttled.
+        if (RequestStop.isStopped) return CheckOutcome.Failed(MailError.Network())
         val signIn = account.currentSignIn
         val outcome = if (!mutex.tryLock()) {
             CheckOutcome.Busy
@@ -93,7 +96,20 @@ class MailChecker @Inject constructor(
         // since, and the date would land in the state its sign-out just cleared.
         val reached = outcome is CheckOutcome.Baseline || outcome is CheckOutcome.NoChange || outcome is CheckOutcome.NewMail
         if (reached) state.setFetchedAtIf(INBOX, clock.now()) { signIn.isCurrent }
+        // The app opened, and the check had nothing of its own to ask: the marks go all the same.
+        if (source == CheckSource.FOREGROUND && (outcome is CheckOutcome.Disabled || outcome is CheckOutcome.Throttled)) sendPendingAlone()
         return outcome
+    }
+
+    /** What is queued, on the mail screens' connection. One that fails stays queued, with the run that sends it still asked for. */
+    private suspend fun sendPendingAlone() {
+        try {
+            if (withContext(Dispatchers.IO) { state.pendingSeen().isNotEmpty() }) repository?.get()?.sendPendingSeen()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // See above.
+        }
     }
 
     /**
@@ -139,8 +155,7 @@ class MailChecker @Inject constructor(
         // even the same student's again, makes this check's results the sign-in before's.
         val signedIn = account.snapshot() ?: return@withContext CheckOutcome.NotSignedIn
         val signIn = signedIn.signIn
-        val credentials = signedIn.credentials
-        val owner = credentials.address.lowercase()
+        val owner = signedIn.credentials.address.lowercase()
         if (state.authFailed || !state.notificationsEnabled) return@withContext CheckOutcome.Disabled
         if (source == CheckSource.FOREGROUND) {
             val now = clock.now()
@@ -148,14 +163,12 @@ class MailChecker @Inject constructor(
             state.lastForegroundCheckAt = now
         }
         if (demo) return@withContext CheckOutcome.Demo
-        // The state, the cache and the notifications belong to whoever is signed in now. A check
-        // that outlives its account -- a sign-out, or another student signing in meanwhile --
-        // writes, files and posts nothing more, so it asks again right before each of those.
+        // The state, the cache and the notifications belong to whoever is signed in now. A check that outlives its
+        // account writes, files and posts nothing more, so it asks again right before each of those. Nor does it log
+        // in with a password another login was refused with meanwhile (spec §7.4).
         val stillSignedIn = { signIn.isCurrent }
         try {
-            sessions.open(credentials).use { session ->
-                // First: a mail read on the phone offline is read on the server by the time it is fetched.
-                sendPending(session, signedIn)
+            openSendingPending(signedIn) { stillSignedIn() && !state.authFailed }.use { session ->
                 val status = session.status(INBOX)
                 val marker = synchronized(markerLock) {
                     if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
@@ -205,14 +218,14 @@ class MailChecker @Inject constructor(
                 CheckOutcome.NewMail(toNotify.size)
             }
         } catch (e: CancellationException) {
-            // The one place in the package that used to let a cancellation through to classify,
-            // which has no case for one: the check ended as Failed:Protocol before the
-            // surrounding withContext rethrew it anyway.
+            // Never on to classify, which has no case for one: the check would end as Failed:Protocol before
+            // the surrounding withContext rethrew it.
             throw e
         } catch (e: Exception) {
             // A rejection of an account that has signed out would stop the next one's checks.
             if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
             val error = MailErrors.classify(e)
+            if (error is MailError.Abandoned && state.authFailed) return@withContext CheckOutcome.Disabled
             if (error is MailError.AuthFailed) {
                 // Asked again in the same step as the mark: a sign-in since is the server's
                 // answer to a password it took.
@@ -224,14 +237,34 @@ class MailChecker @Inject constructor(
     }
 
     /**
+     * The check's connection, the read changes queued on the phone sent on it first: a mail read here
+     * offline is read on the server by the time it is fetched. A STORE that cuts it off costs a fresh
+     * one, without them: the check goes on, as any request behind the marks ([sendingMarksFirst]).
+     * [mayLogIn] is asked right before the password goes, for either: another login can be refused it meanwhile.
+     */
+    private suspend fun openSendingPending(signedIn: MailAccount.Snapshot, mayLogIn: () -> Boolean): MailSession {
+        val session = sessions.open(signedIn.credentials, mayLogIn)
+        val logins = session.logins
+        try {
+            sendPending(session, signedIn)
+            return session
+        } catch (e: Exception) {
+            val _ = runCatching { session.close() }
+            if (e !is MailError.Network || session.logins != logins) throw e
+        }
+        return sessions.open(signedIn.credentials, mayLogIn)
+    }
+
+    /**
      * The read changes queued on the phone, sent on the check's own connection before it reads the
      * inbox, as Thunderbird runs its pending commands before a sync (#840); what the server could
-     * not take is read back by the repository, as its own sends' is.
+     * not take is read back by the repository, as its own sends' is. Not waiting for another
+     * connection that is sending them.
      */
     private suspend fun sendPending(session: MailSession, signedIn: MailAccount.Snapshot) {
         val drops = PendingSeenDrops()
         try {
-            pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops)
+            pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops, waits = false)
         } finally {
             // What was dropped before a later part failed too, as the repository's sends do.
             if (!drops.isEmpty) withContext(NonCancellable) { repository?.get()?.settlePendingSeen(signedIn, drops) }

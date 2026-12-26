@@ -116,6 +116,18 @@ class CourseSearchTest {
         assertFalse(catalog.courses.single().isIntensive)
     }
 
+    /** QueryCourse sends a course it has not staffed yet as `"CourseTeacher": null` (115-2's AI6002301). */
+    @Test
+    fun `a teacher sent as null reads as empty, and the course is still found by its name`() {
+        val catalog = CourseCatalog.decode(
+            """{"courses":[{"Semester":"1152","CourseNo":"AI6002301","CourseName":"Made-up Seminar","CourseTeacher":null,"CreditPoint":null}]}""",
+        )
+        val row = catalog.courses.single().row
+        assertEquals("", row.courseTeacher)
+        assertEquals("", row.creditPoint)
+        assertEquals(listOf("AI6002301"), CourseSearch.search("seminar", mapOf("en" to catalog.courses), CourseSearchFilters())["en"]?.map { it.courseNo })
+    }
+
     // Filters
 
     @Test

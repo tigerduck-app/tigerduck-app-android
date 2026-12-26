@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.emptyclassroom.KeptUsage
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.ServerStatus
+import org.ntust.app.tigerduck.ui.component.retryingForPage
 import java.time.LocalDate
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -55,6 +56,8 @@ data class FinderState(
     val pickedBuilding: String? = null,
     /** A pull's spinner. */
     val isRefreshing: Boolean = false,
+    /** The ⋮'s Open in Browser: see [FinderEnvironment.opensWebPage]. */
+    val opensWebPage: Boolean = true,
     /** A day on screen is being read again, without a pull. */
     val isReloading: Boolean = false,
     /**
@@ -104,7 +107,9 @@ class EmptyClassroomViewModel internal constructor(
     constructor(service: ClassroomUsageService, env: AppFinderEnvironment) : this(service, env as FinderEnvironment)
 
     private val _state = MutableStateFlow(
-        env.now().let { FinderState(now = it, selectedDay = it.toLocalDate(), pickedBuilding = env.pickedBuilding) },
+        env.now().let {
+            FinderState(now = it, selectedDay = it.toLocalDate(), pickedBuilding = env.pickedBuilding, opensWebPage = env.opensWebPage())
+        },
     )
     val state: StateFlow<FinderState> = _state.asStateFlow()
 
@@ -188,6 +193,7 @@ class EmptyClassroomViewModel internal constructor(
                 isRefreshing = false,
                 isReloading = false,
                 siteStatus = ServerStatus.UNKNOWN,
+                opensWebPage = env.opensWebPage(),
             )
         }
         if (!isStarted) return
@@ -306,7 +312,7 @@ class EmptyClassroomViewModel internal constructor(
         val signIn = env.signIn()
         loadJob = viewModelScope.launch {
             val outcome = try {
-                Result.success(service.usage(day, isToday, force, credentials, signIn))
+                Result.success(retryingForPage(env::isReachable, { isStarted }) { service.usage(day, isToday, force, credentials, signIn) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

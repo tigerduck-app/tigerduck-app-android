@@ -161,4 +161,18 @@ class OkHttpCour01TransportTest {
         }
         assertEquals(1, logged.size)
     }
+
+    /** Read as a page without the grid, it sent the finder to sign in again (#884). */
+    @Test
+    fun `too many requests is a server's not now, with how long it asks to wait`() = runBlocking {
+        val server = Server(listOf(respond("429 Too Many Requests", "<h1>Slow down</h1>", "Retry-After: 4\r\n"))).also { server = it }
+
+        try {
+            transport().get(url(server))
+            fail("expected a server error")
+        } catch (e: ClassroomUsageError.ServerError) {
+            assertEquals(429, e.code)
+            assertEquals(4_000L, e.retryAfterMs)
+        }
+    }
 }

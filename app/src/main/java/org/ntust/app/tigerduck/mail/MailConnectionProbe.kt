@@ -9,6 +9,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.mail.store.MailCredentialStore
 import org.ntust.app.tigerduck.mail.warning.MailWarnings
+import org.ntust.app.tigerduck.shared.RequestStop
 import java.io.BufferedReader
 import java.io.Closeable
 import java.io.EOFException
@@ -86,7 +87,6 @@ data class MailProbeCredentials(val username: String, val password: String) {
 /**
  * Connects by hand, one stage at a time, and reports each stage separately for IMAP and for
  * SMTP: did the name resolve, did TCP connect, did TLS hand-shake, did LOGIN/AUTH pass.
- *
  * Deliberately does **not** go through [MailErrors.classify]. That layer exists to turn any
  * failure into one of five sentences a student can act on, which is exactly why it cannot
  * answer "why does this server not connect" -- a refused port, a filtered port and a dead
@@ -111,8 +111,7 @@ class SocketMailConnectionProbe(
         if (MailWarnings.isSchoolDomain(config.imap.host) || MailWarnings.isSchoolDomain(config.smtp.host)) {
             return REFUSED_SCHOOL
         }
-        // Read once, so both legs are judged against the same applied configuration even if
-        // something else changes it mid-run.
+        // Read once, so both legs are judged against the same applied configuration.
         val inForce = site.config()
         return withContext(Dispatchers.IO) {
             val legs = Leg.entries.map { leg -> probe(leg, config, inForce, typed) }
@@ -132,6 +131,7 @@ class SocketMailConnectionProbe(
         val steps = mutableListOf<Step>()
 
         val addresses = try {
+            RequestStop.check()
             InetAddress.getAllByName(endpoint.host)
         } catch (e: Exception) {
             steps += Step(DNS, MailProbeVerdict.DNS_FAILED, probeRawChain(e))

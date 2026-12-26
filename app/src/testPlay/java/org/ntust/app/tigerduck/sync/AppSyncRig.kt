@@ -13,6 +13,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.json.JSONObject
 import org.ntust.app.tigerduck.auth.AccountWorld
+import org.ntust.app.tigerduck.data.AssignmentUploadNews
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseUploadNews
 import org.ntust.app.tigerduck.data.PendingCourseAdds
@@ -23,12 +24,14 @@ import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.ApiVersionInterceptor
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
+import org.ntust.app.tigerduck.push.CourseRef
 import org.ntust.app.tigerduck.push.CourseUploadListener
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.SyncApiClient
 import org.ntust.app.tigerduck.sync.outbox.EditFloors
 import org.ntust.app.tigerduck.sync.outbox.OldEntryTime
 import org.ntust.app.tigerduck.sync.outbox.Outbox
+import org.ntust.app.tigerduck.sync.reconcile.AutomaticColors
 import org.ntust.app.tigerduck.sync.reconcile.FirstSyncReconciler
 import org.ntust.app.tigerduck.sync.reconcile.HolidaysReconciler
 import org.ntust.app.tigerduck.sync.reconcile.IgnoresReconciler
@@ -55,8 +58,8 @@ internal fun appBackendClient(prefs: AppPreferences, backend: OkHttpClient, rule
  * "Course upload" and "Edit stamps"): a write that takes a stamp and comes with neither `age_ms`
  * nor the oldest's `hlc: 0` is refused with 422 `hlc_required`, as is an add without one, and an
  * upload that carries `force_keys` or `course_overrides` with 422 `invalid_request`. One that
- * sends an `hlc` other than the oldest's 0, or one beside an `age_ms`, which this build never does,
- * is refused too, with the test's own 422 `hlc_sent`. Each refusal is kept in [refused]; every
+ * sends an `hlc` other than the oldest's 0, but an automatic color's PATCH, or one beside an
+ * `age_ms`, which this build never does, is refused too, with the test's own 422 `hlc_sent`. Each refusal is kept in [refused]; every
  * other request goes on as it came.
  */
 internal class V4WriteRules : Interceptor {
@@ -77,8 +80,9 @@ internal class V4WriteRules : Interceptor {
         // Each stamp the request carries, its age and its hlc: its own, from its query or body, and each add's.
         val own = (request.url.queryParameter("age_ms") ?: body?.opt("age_ms")) to (request.url.queryParameter("hlc") ?: body?.opt("hlc"))
         val stamps = adds.map { it.opt("age_ms") to it.opt("hlc") } + listOfNotNull(own.takeIf { stamped })
+        val isFill = request.method == "PATCH" && body?.keys()?.asSequence()?.toSet() == setOf("color_hex", "hlc")
         val code = when {
-            stamps.any { (age, hlc) -> hlc != null && (age != null || hlc.toString() != "0") } -> "hlc_sent"
+            stamps.any { (age, hlc) -> hlc != null && (age != null || (hlc.toString() != "0" && !isFill)) } -> "hlc_sent"
             stamps.any { (age, hlc) -> age == null && hlc == null } -> "hlc_required"
             path == "/v4/sync/courses/upload" && body != null && (body.has("force_keys") || body.has("course_overrides")) ->
                 "invalid_request"
@@ -126,10 +130,11 @@ internal fun appSyncRig(
     val ack = AckClock()
     lateinit var overrides: PendingCourseOverrides
     lateinit var outbox: Outbox
+    lateinit var marks: UnsentMarks
     val news = dagger.Lazy<CourseUploadListener> { CourseUploadNews(dagger.Lazy { overrides }, dagger.Lazy { outbox }) }
-    val pushApi = PushApiClient(client, w.appPrefs, w.tokens, clock, news, dagger.Lazy<EditFloors> { outbox })
+    val pushApi = PushApiClient(client, w.appPrefs, w.tokens, clock, news, dagger.Lazy<EditFloors> { outbox }, w.dataCache, dagger.Lazy { AssignmentUploadNews(dagger.Lazy { marks }) })
     val syncApi = SyncApiClient(w.tokens, w.appPrefs, client)
-    val marks = UnsentMarks(w.dataCache, pushApi, w.appPrefs, policies, clock, ack, appScope, oldEntryTime)
+    marks = UnsentMarks(w.dataCache, pushApi, w.appPrefs, policies, clock, ack, appScope, oldEntryTime)
     val adds = PendingCourseAdds(w.dataCache, pushApi, policies, ack, appScope, oldEntryTime)
     val deletes = PendingCourseDeletes(w.dataCache, adds, pushApi, clock, policies, ack, appScope)
     overrides = PendingCourseOverrides(w.dataCache, pushApi, w.appPrefs, policies, clock, ack, appScope, oldEntryTime, w.semesterCatalog)
@@ -140,7 +145,7 @@ internal fun appSyncRig(
     outbox = Outbox(setOf(ignores.channel, marks, adds, deletes, overrides, holidays))
     val gate = FirstPullGate(w.sessions, idleScope)
     val marksReconciler = MarksReconciler(w.appPrefs, w.dataCache)
-    val overridesReconciler = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs)
+    val overridesReconciler = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs, testAutomaticColors(w, overrides, pushApi, appScope))
     val synchronizer = Synchronizer(
         prefs = w.appPrefs,
         syncPolicies = policies,
@@ -165,11 +170,24 @@ internal fun appSyncRig(
             idleTermSync(w), idleScope, policies,
         ),
         ack = ack,
-        firstSync = FirstSyncReconciler(w.dataCache, marks, ignores, overrides, deletes),
+        firstSync = FirstSyncReconciler(w.dataCache, marks, ignores, overrides, deletes, w.appPrefs, clock),
     )
     val sync = HomeBackendSync(synchronizer, w.auth, pushApi, w.notificationSettingsSync)
     val home = HomeSyncRig(syncApi, marks, adds, deletes, overrides, holidays, ignores, gate, synchronizer, sync)
     return AppSyncRig(home, outbox, pushApi, syncApi)
+}
+
+/** The automatic colors' step over [w]'s stores as Hilt builds it, Home's sends on [scope]; [MoodleColorBook.shared] is the test's to load. */
+internal fun testAutomaticColors(
+    w: AccountWorld, overrides: PendingCourseOverrides, pushApi: PushApiClient, scope: CoroutineScope, onTaken: () -> Unit = {},
+): AutomaticColors {
+    val policies = SyncPolicies(w.appPrefs)
+    val sends = { policies.current.sends(SyncCategory.COURSE_COLORS) }
+    return AutomaticColors(
+        w.dataCache, overrides, sends,
+        send = { fill, signIn -> pushApi.fillCourseColor(CourseRef(fill.courseKey), fill.colorHex, fill.hlc, signIn, sends) },
+        onTaken = onTaken, scope = scope,
+    )
 }
 
 /** An [OldEntryTime] whose first run is [firstRunMs], recorded as the process starts, and whose clock stays there. */

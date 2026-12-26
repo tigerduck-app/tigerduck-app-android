@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.data.model.EditClocks
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.backend.backendError
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.WriteAnswer
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -36,6 +37,7 @@ import org.ntust.app.tigerduck.sync.outbox.OutboxLane
 import org.ntust.app.tigerduck.sync.outbox.SendResult
 import org.ntust.app.tigerduck.sync.outbox.UntimedEntries
 import org.ntust.app.tigerduck.util.logSummary
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,7 +51,7 @@ internal fun interface MarkWriter {
 }
 
 /**
- * Done and ignored marks tapped here that the backend has not confirmed, by
+ * Assignment marks tapped here that the backend has not confirmed, by
  * assignment id, with the status the tap set: the outbox's marks channel.
  *
  * A failed PATCH used to be only logged. Once the account's marks had been
@@ -65,6 +67,11 @@ internal fun interface MarkWriter {
  * was read under. A refusal is counted in the mark itself, and at
  * [MAX_ATTEMPTS] it parks: kept at this phone's value, and tried once more
  * per process and again [PARKED_RETRY_MS] after its last refusal.
+ *
+ * A done mark an older build queued (`locally_completed`) goes as it was made:
+ * the app marks nothing done any more, but every device reads one back as
+ * ignored, and sent as `ignored` it could differ from the done mark a
+ * released app holds.
  *
  * Whether a tap is kept is [records] (`SyncPolicy.keeps`), whether it goes
  * [sends] (`SyncPolicy.sends`). A tap is kept while the Assignments switch or
@@ -162,6 +169,22 @@ class UnsentMarks internal constructor(
     /** The ids whose last tap has not reached the server; a sync keeps this phone's value for them. */
     suspend fun ids(): Set<String> = lane.entries().mapTo(LinkedHashSet()) { it.assignmentId.orEmpty() }
 
+    // The assignments the backend answered it has none of (404 `assignment_not_found`), in this process.
+    private val notListed = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Whether a mark waits that a sign-out would lose. Not one of an assignment the backend answered
+     * it has none of and this phone lists no more: queued again after sync was off (`LocalChoices`), an
+     * old term's never gets there and shows nowhere, yet would have the sign-out warn for good. One
+     * this phone still lists goes up with its assignment. With no list to read, every one counts.
+     */
+    suspend fun holdsUnsynced(): Boolean {
+        val waiting = ids()
+        if (waiting.none { it in notListed }) return waiting.isNotEmpty()
+        val listed = dataCache.storedAssignments()?.mapTo(HashSet()) { it.assignmentId } ?: return true
+        return waiting.any { it !in notListed || it in listed }
+    }
+
     /** The status each of those taps set, by assignment id. */
     suspend fun statuses(): Map<String, String> =
         lane.entries().mapNotNull { mark -> mark.status?.let { mark.assignmentId.orEmpty() to it } }.toMap()
@@ -221,7 +244,8 @@ class UnsentMarks internal constructor(
      * Sends every mark still waiting, oldest first, unless marks are not sent now. A parked mark
      * gets one more try per process, and again once [PARKED_RETRY_MS] has passed since its last
      * refusal: the backend creates an assignment's row in its own Moodle fetch, every eight hours,
-     * and the app may stay open far longer than that.
+     * and the app may stay open far longer than that. One the backend has no assignment for yet
+     * parks at once, until its upload lands ([assignmentsUploaded]).
      */
     override suspend fun drain(signIn: SignIn) {
         if (!sends()) return
@@ -231,7 +255,17 @@ class UnsentMarks internal constructor(
         lane.drain(signIn)
     }
 
-    /** Nothing: a course upload never gave a parked mark its try, which follows its own rule ([drain]). */
+    /**
+     * The backend has the assignments [ids] now: a mark that waited for one of them goes at once,
+     * one whose PATCH is out as they landed included.
+     */
+    suspend fun assignmentsUploaded(ids: Set<String>, signIn: SignIn) {
+        signIn.ifCurrent { notListed -= ids }
+        lane.requeueParked(signIn, inFlightToo = true) { it.assignmentId in ids }
+        if (sends()) lane.drain(signIn)
+    }
+
+    /** Nothing: a mark waits for its assignment's upload ([assignmentsUploaded]), never a course's. */
     override suspend fun requeueParked(signIn: SignIn) = Unit
 
     override suspend fun heldFields(): Set<String> = lane.heldFields()
@@ -245,6 +279,7 @@ class UnsentMarks internal constructor(
     /** At a sign-out: the next student's parked marks get their own one more try in this process. */
     override fun forgetMemory() {
         parkedRequeued.set(false)
+        notListed.clear()
         lane.forgetMemory()
     }
 
@@ -260,9 +295,14 @@ class UnsentMarks internal constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "mark PATCH failed, kept for the next sync: ${e.logSummary()}")
+            if (e.backendError()?.code == ASSIGNMENT_NOT_FOUND) {
+                signIn.ifCurrent { notListed += mark.assignmentId }
+                return SendResult.WaitsForUpload
+            }
             return SendResult.afterFailure(e)
         }
         if (!answer.sent) return SendResult.NotSent
+        notListed -= mark.assignmentId
         return SendResult.Sent(answer.serverClockUs)
     }
 
@@ -273,6 +313,7 @@ class UnsentMarks internal constructor(
 
     companion object {
         private const val TAG = "UnsentMarks"
+        private const val ASSIGNMENT_NOT_FOUND = "assignment_not_found"
 
         /** Refusals before a mark is parked, as on the iOS outbox. */
         const val MAX_ATTEMPTS = 5

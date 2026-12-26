@@ -69,14 +69,15 @@ internal fun tileNameLines(height: Dp, courseNameScale: Float, fontScale: Float,
 
 /**
  * The ink a Week block marks the school's change in: on the highlight, the
- * text on it, as the Today list's full-color row; on a pastel, which stays
- * light in either theme, the light ink; else the theme's.
+ * text on it, as the Today list's full-color row; else the one for its fill
+ * ([weekCourseFillIsDark]).
  */
-internal fun weekChangeInk(highlighted: Boolean, colors: WidgetColors, style: VisualStylePolicy): Color = when {
-    highlighted -> colors.onHighlight
-    style.classTableGridStyle == ClassTableGridStyle.PeriodTiles -> widgetChangeInk(isDark = false)
-    else -> widgetChangeInk(colors.isDark)
-}
+internal fun weekChangeInk(highlighted: Boolean, colors: WidgetColors, style: VisualStylePolicy): Color =
+    if (highlighted) colors.onHighlight else widgetChangeInk(weekCourseFillIsDark(false, colors, style))
+
+/** Whether [weekCourseFill] counts as dark for the inks on it: the highlight as the widget's theme. */
+internal fun weekCourseFillIsDark(highlighted: Boolean, colors: WidgetColors, style: VisualStylePolicy): Boolean =
+    if (highlighted) colors.isDark else style.classTableCourseFillIsDark(colors.isDark)
 
 /**
  * The block of [course] over [periods] in the [weekday] column as the school

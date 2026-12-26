@@ -215,7 +215,7 @@ private fun SearchField(
         )
         Spacer(Modifier.width(8.dp))
         Box(modifier = Modifier.weight(1f)) {
-            val held = rememberHeldText(query, onQueryChange)
+            val held = rememberHeldText(query, onValueChange = onQueryChange)
             BasicTextField(
                 state = held.state,
                 inputTransformation = held,

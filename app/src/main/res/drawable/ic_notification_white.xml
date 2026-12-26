@@ -1,6 +1,6 @@
 <!-- ic_notification.xml filled white, for skins whose status bar draws a
      coloured small icon in its own colours instead of tinting it
-     (DeviceSkin.statusBarKeepsColouredSmallIcon). An all-grey icon passes
+     (DeviceSkin.statusBarKeepsColoredSmallIcon). An all-grey icon passes
      their grayscale test and is tinted like every other app's. The artwork
      and its notes live in ic_notification.xml; keep the pathData identical. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

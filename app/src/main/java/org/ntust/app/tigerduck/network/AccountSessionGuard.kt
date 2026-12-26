@@ -1,10 +1,12 @@
 package org.ntust.app.tigerduck.network
 
 import okhttp3.Interceptor
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.network.moodle.orStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.io.InterruptedIOException
 
@@ -25,7 +27,13 @@ import java.io.InterruptedIOException
  */
 internal class AccountSessionGuard(private val session: AccountSession) {
 
-    private class StartedUnder(val signIn: SignIn)
+    companion object {
+        private class StartedUnder(val signIn: SignIn)
+
+        /** [request] marked with [signIn] rather than the one its call starts under. */
+        fun marked(request: Request, signIn: SignIn): Request =
+            request.newBuilder().tag(StartedUnder::class.java, StartedUnder(signIn)).build()
+    }
 
     /** Application interceptor: marks a call with the account it starts under. */
     val markCall = Interceptor { chain -> chain.proceed(marked(chain.request())) }
@@ -46,7 +54,7 @@ internal class AccountSessionGuard(private val session: AccountSession) {
     @OptIn(StartsAccountWork::class)
     internal fun marked(request: Request): Request =
         if (request.tag(StartedUnder::class.java) != null) request
-        else request.newBuilder().tag(StartedUnder::class.java, StartedUnder(session.current)).build()
+        else marked(request, session.current)
 
     /** Whether [request] started under a sign-in that has since ended. */
     internal fun isStale(request: Request): Boolean =
@@ -55,3 +63,17 @@ internal class AccountSessionGuard(private val session: AccountSession) {
     internal fun withoutStaleCookies(request: Request, response: Response): Response =
         if (isStale(request)) response.newBuilder().removeHeader("Set-Cookie").build() else response
 }
+
+/**
+ * This client for a walk of several requests made for [signIn] alone: it sends none once that has
+ * ended, and marks each with it, so [AccountSessionGuard] holds the walk's redirects and cookies to
+ * it too. Without it a request takes the sign-in it starts under, which past a sign-out is the next.
+ */
+internal fun OkHttpClient.boundTo(signIn: SignIn): OkHttpClient = newBuilder()
+    .apply {
+        interceptors().add(0, Interceptor { chain ->
+            signIn.orStop()
+            chain.proceed(AccountSessionGuard.marked(chain.request(), signIn))
+        })
+    }
+    .build()

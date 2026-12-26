@@ -64,8 +64,8 @@ android {
         applicationId = "org.ntust.app.tigerduck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 32
-        versionName = "4.1.1"
+        versionCode = 33
+        versionName = "4.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -594,6 +594,10 @@ dependencies {
     // declare it directly instead of leaning on firebase-messaging's transitive edge.
     "playImplementation"(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.core.ktx)
+    // The Live Update, posted the way each phone's skin needs it, and the skin table behind the
+    // permission rows: tigerduck-app/live-updates-compat, which IslandCheck measures with. From
+    // Maven Central, signed, under the app.tigerduck namespace only tigerduck-app can publish to.
+    implementation(libs.live.updates.compat)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -721,6 +725,7 @@ dependencies {
 
 // The strings, generated from app-translation's source/*.json on every build.
 apply(from = rootProject.file("gradle/app-translation.gradle.kts"))
+apply(from = rootProject.file("gradle/robolectric-sdks.gradle.kts"))
 val appTranslationStrings = tasks.named("generateAppTranslationStrings")
 
 androidComponents {

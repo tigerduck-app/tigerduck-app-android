@@ -179,8 +179,7 @@ class SchoolMailAllMailFoldersTest {
             val row = vm.state.value.displayed.single { it.folder == folder }
             vm.delete(row)
             // Both move to the trash, as they do from their own chip.
-            assertEquals(SchoolMailListViewModel.PendingDelete(row, permanently = false, account.signInNow), vm.state.value.pendingDelete)
-            vm.confirmDelete(true)
+            assertNull(vm.state.value.pendingDelete)
         }
         assertEquals(listOf(DRAFTS to 3L, USER to 4L), repo.deleted)
         assertEquals(listOf("INBOX" to 1L, SENT to 2L), rows())

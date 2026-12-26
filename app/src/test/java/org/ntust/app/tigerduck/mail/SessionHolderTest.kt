@@ -11,16 +11,25 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.ntust.app.tigerduck.auth.PasswordAttempt
+import org.ntust.app.tigerduck.mail.imap.MailSession
+import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 class SessionHolderTest {
+    @get:Rule val stop = RequestStopRule()
+
     private val server = FakeMailServer()
     private val creds = MailCredentials("b10000001", "pw")
 
@@ -46,6 +55,24 @@ class SessionHolderTest {
         assertEquals(true, result.exceptionOrNull() is MailError.Abandoned)
         assertEquals(0, blockRuns)
         assertEquals(0, server.opens)
+    }
+
+    /** The connection asks too, once it has reached the server and before the password goes. */
+    @Test
+    fun `an open is handed whether the call is still wanted`() = runTest {
+        var wanted = true
+        var asked: (() -> Boolean)? = null
+        val factory = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession = open(credentials) { true }
+            override fun open(credentials: MailCredentials, stillWanted: () -> Boolean): MailSession {
+                asked = stillWanted
+                return server.factory().open(credentials)
+            }
+        }
+        SessionHolder(factory, backgroundScope).use(creds, stillWanted = { wanted }) { it.listFolders() }
+        assertEquals(true, asked?.invoke())
+        wanted = false
+        assertEquals(false, asked?.invoke())
     }
 
     @Test
@@ -123,6 +150,30 @@ class SessionHolderTest {
         val _ = runCatching { holder.use(creds) { it.listFolders() } }
         assertEquals(1, server.openSessions)
         advanceTimeBy(1_000); runCurrent()
+        assertEquals(0, server.openSessions)
+    }
+
+    /** A run in the background with no mail page opened: nobody will ever release the connection. */
+    @Test
+    fun `a connection no page holds closes on the idle timeout`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope, idleMillis = 1_000)
+        holder.use(creds) { it.listFolders() }
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(0, server.openSessions)
+
+        // Nor after a sign-out, which closes it, once the next student is in.
+        holder.closeNow()
+        holder.use(creds) { it.listFolders() }
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(0, server.openSessions)
+    }
+
+    @Test
+    fun `a connection whose password was refused is closed`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope)
+        server.nextCallError = MailError.AuthFailed()
+        val result = runCatching { holder.use(creds) { it.listFolders() } }
+        assertEquals(true, result.exceptionOrNull() is MailError.AuthFailed)
         assertEquals(0, server.openSessions)
     }
 
@@ -210,5 +261,117 @@ class SessionHolderTest {
             assertTrue("${t.name} never waited", System.nanoTime() < deadline)
             Thread.sleep(5)
         }
+    }
+
+    // --- what a retry must know: whether the password went out (#883) -----------------------
+
+    /** Whether [use] of [holder] sent the password, as the attempt it ran in says. */
+    private suspend fun sentPassword(use: suspend () -> Unit): Boolean {
+        val attempt = PasswordAttempt()
+        val _ = runCatching { withContext(attempt) { use() } }
+        return attempt.sentPassword
+    }
+
+    @Test
+    fun `an open says the password went out, whatever becomes of it, and a held connection says nothing`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope)
+        assertTrue(sentPassword { holder.use(creds) { it.listFolders() } })
+        assertFalse("the held connection", sentPassword { holder.use(creds) { it.listFolders() } })
+
+        server.queueCallErrors(null, MailError.Network())
+        assertFalse("a held connection lost", sentPassword { holder.use(creds) { it.listFolders() } })
+        assertTrue("its replacement", sentPassword { holder.use(creds) { it.listFolders() } })
+    }
+
+    @Test
+    fun `an open that never reached the login did not send the password`() = runTest {
+        val unreachable = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession = throw MailError.Network()
+            override fun open(credentials: MailCredentials, stillWanted: () -> Boolean): MailSession = throw MailError.Network()
+        }
+        assertFalse(sentPassword { SessionHolder(unreachable, backgroundScope).use(creds) { it.listFolders() } })
+        assertFalse("nor one no longer wanted", sentPassword {
+            SessionHolder(server.factory(), backgroundScope).use(creds, stillWanted = { false }) { it.listFolders() }
+        })
+    }
+
+    /** The IMAP library opens one more under a held session when its connection is taken. */
+    @Test
+    fun `a further connection under a held session says the password went out`() = runTest {
+        var logins = 1
+        val factory = MailSessionFactory { credentials ->
+            object : MailSession by server.factory().open(credentials) {
+                override val logins: Int get() = logins
+            }
+        }
+        val holder = SessionHolder(factory, backgroundScope)
+        holder.use(creds) { it.listFolders() }
+
+        assertFalse(sentPassword { holder.use(creds) { it.listFolders() } })
+        assertTrue(sentPassword { holder.use(creds) { logins++; throw MailError.Network() } })
+    }
+
+    /** On the connection a page holds open too, and with no password sent anywhere. */
+    @Test
+    fun `a session whose further login was lost is not kept for the next request`() = runTest {
+        var lost = false
+        val factory = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession {
+                lost = false
+                return object : MailSession by server.factory().open(credentials) {
+                    override val lostLogin get() = lost
+                }
+            }
+        }
+        val holder = SessionHolder(factory, backgroundScope)
+        // Worded by the library as a failure that says nothing of the connection.
+        val failed = runCatching { holder.use(creds) { lost = true; throw MailError.Protocol("connection failure") } }
+        assertTrue(failed.exceptionOrNull() is MailError.Protocol)
+        assertEquals("the session is still held", 0, server.openSessions)
+
+        holder.use(creds) { it.listFolders() }
+
+        assertEquals(2, server.opens)
+    }
+
+    @Test
+    fun `while requests are stopped nothing is asked, and the connection answers again after`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope)
+        holder.use(creds) { it.listFolders() }
+        var blockRuns = 0
+        RequestStop.set(true)
+        assertTrue(runCatching { holder.use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+        assertEquals(0, blockRuns)
+
+        RequestStop.set(false)
+        holder.use(creds) { blockRuns++ }
+        assertEquals(1, blockRuns)
+    }
+
+    /** The open and the NOOP that asks whether a held connection lives each take a while. */
+    @Test
+    fun `a stop that falls while the connection is opened or probed sends nothing after`() = runTest {
+        val opening = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession = server.factory().open(credentials).also { RequestStop.set(true) }
+        }
+        var blockRuns = 0
+        assertTrue(runCatching { SessionHolder(opening, backgroundScope).use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+
+        RequestStop.set(false)
+        var probed = false
+        val probing = MailSessionFactory { credentials ->
+            val session = server.factory().open(credentials)
+            object : MailSession by session {
+                override fun noop() {
+                    probed = true
+                    RequestStop.set(true)
+                }
+            }
+        }
+        val holder = SessionHolder(probing, backgroundScope)
+        holder.use(creds) { it.listFolders() }
+        assertTrue(runCatching { holder.use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+        assertTrue(probed)
+        assertEquals(0, blockRuns)
     }
 }

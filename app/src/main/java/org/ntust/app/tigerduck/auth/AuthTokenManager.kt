@@ -30,13 +30,11 @@ import org.ntust.app.tigerduck.network.canonicalBackend
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.push.OwedUnregister
 import org.ntust.app.tigerduck.push.loginDeviceInfo
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.IOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -97,9 +95,11 @@ class AuthTokenManager(
     // The sign-in, through signInClient, at the issuer the login reads once.
     private val signIns = BackendServices(AuthApi::class.java, signInClient)
 
-    // When a refresh last got a 429 or a 5xx, or could not be sent; read and
-    // written under refreshMutex.
+    // When a refresh last got a 429 or a 5xx, or could not be sent, read and written under
+    // refreshMutex; and what kept the session's last refresh send from an answer, with the sign-in
+    // it was sent for, until a refresh or a login is answered (requireAuthHeader).
     private var refreshPausedAt: Long? = null
+    @Volatile private var refreshFailure: RefreshFailure? = null
 
     // Held from asking a sign-in through the token write that depends on it, so
     // a sign-out cannot fall between a reply's check and its save. Taken before
@@ -170,14 +170,15 @@ class AuthTokenManager(
 
     /**
      * The header of a request of [signIn]'s, signing in first with no session at this backend. Without
-     * one the request is not sent, as the backend could only refuse it with 401; and once [signIn]
-     * has ended none either, rather than the next account's token. The sign-in it may start is
-     * [signIn]'s own, and it gets a token only while [signIn] stands.
+     * one it is not sent, as the backend could only refuse it; nor once [signIn] has ended, rather than
+     * with the next account's token, nor while requests are stopped, before anything is counted.
      */
     suspend fun requireAuthHeader(signIn: SignIn): String {
+        RequestStop.check()
         if (!signIn.isCurrent) throw NotSignedInException()
         if (!signInAtCurrentBackend(under = signIn)) throw NotSignedInException()
-        val access = validTokenIfSignedIn(signIn) ?: refresh(signIn) ?: throw NotSignedInException()
+        val access = validTokenIfSignedIn(signIn) ?: refresh(signIn)
+            ?: throw NotSignedInException(refreshFailure?.causeFor(signIn))
         if (!hasSessionAt(baseUrl)) throw NotSignedInException()
         return "Bearer $access"
     }
@@ -189,7 +190,7 @@ class AuthTokenManager(
     suspend fun signInIfSignedOut(): Boolean = signInAtCurrentBackend()
 
     private suspend fun signInAtCurrentBackend(under: SignIn? = null, waitOutPause: Boolean = true): Boolean {
-        if (under != null && !under.isCurrent) return false
+        if (RequestStop.isStopped || under != null && !under.isCurrent) return false
         if (!hasSessionAt(baseUrl)) signInAutomatically(under, waitOutPause)
         return hasSessionAt(baseUrl)
     }
@@ -351,7 +352,9 @@ class AuthTokenManager(
         return signedIn
     }
 
-    private fun settleSignIn(signIn: SignIn, attempt: SignInAttempt): Boolean = synchronized(signInLock) {
+    private fun settleSignIn(signIn: SignIn, answer: SignInAttempt): Boolean = synchronized(signInLock) {
+        // Called off as requests were stopped (RequestStop), it failed at nothing: no pause after it.
+        val attempt = if (answer == SignInAttempt.FAILED && RequestStop.isStopped) SignInAttempt.NOTHING_TO_SEND else answer
         // Signed out since: the attempt was the departing account's, and the
         // sign-out ended any pause.
         if (!signIn.isCurrent) return@synchronized false
@@ -364,8 +367,7 @@ class AuthTokenManager(
         attempt == SignInAttempt.SIGNED_IN
     }
 
-    // Measured from the failure, as the refresh pause is, so a clock set back
-    // does not stretch it.
+    // Measured from the failure, as the refresh pause is.
     private fun isSignInPaused(): Boolean {
         val failedAt = signInFailedAt ?: return false
         return now() - failedAt in 0 until SIGN_IN_PAUSE_MS
@@ -502,7 +504,7 @@ class AuthTokenManager(
         platform: String,
         signIn: SignIn,
     ): LoginResult {
-        if (moodleToken.isBlank()) throw AuthException("no Moodle token")
+        if (moodleToken.isBlank()) throw AuthException("no Moodle token") else MoodleTokenWithheldException.check(issuer)
         val json = JSONObject().apply {
             put("student_id", studentId)
             put("moodle_token", moodleToken)
@@ -511,6 +513,7 @@ class AuthTokenManager(
         }
         val body = json.toString().toRequestBody(jsonType).oneShot()
         return signIns.at(issuer).login(body).execute().use { response ->
+            refreshFailure = null
             if (!response.isSuccessful) throw AuthException("login failed: ${response.code}", response.code)
             val result = JSONObject(response.body.string())
             val accessToken = result.getString("access_token")
@@ -595,8 +598,7 @@ class AuthTokenManager(
         }
     }
 
-    // The stored access token while it has more than 30 s left and is still
-    // [signIn]'s.
+    // [signIn]'s stored access token while it has more than 30 s left.
     private fun validTokenIfSignedIn(signIn: SignIn): String? = synchronized(signInLock) {
         val access = tokens.accessToken
         if (!signIn.isCurrent || access == null || now() >= tokens.expiresAt - 30_000) null else issued(access)
@@ -679,7 +681,7 @@ class AuthTokenManager(
                 return outcome.accessToken
             }
             RefreshOutcome.Unavailable, RefreshOutcome.Unused -> {
-                refreshPausedAt = now()
+                refreshPausedAt = now().takeUnless { RequestStop.isStopped }
                 return null
             }
             RefreshOutcome.Uncounted -> {
@@ -713,8 +715,7 @@ class AuthTokenManager(
     private fun accessTokenIfSignedIn(signIn: SignIn): String? =
         synchronized(signInLock) { if (signIn.isCurrent) tokens.accessToken?.let(::issued) else null }
 
-    // Measured from the failure rather than to a deadline, so a clock set back
-    // does not stretch the pause.
+    // Measured from the failure, so a clock set back does not stretch the pause.
     private fun isRefreshPaused(): Boolean {
         val pausedAt = refreshPausedAt ?: return false
         return now() - pausedAt in 0 until REFRESH_PAUSE_MS
@@ -772,6 +773,7 @@ class AuthTokenManager(
             refreshClient.newCall(request).apply { addEventListener(progress) }.execute().use { response ->
                 // Answered: whatever the token's sends before got, this one has a reply.
                 synchronized(signInLock) { if (unanswered?.first == refreshToken) unanswered = null }
+                if (signIn != null) refreshFailure = null
                 if (response.code == 429 || response.code >= 500) {
                     Log.w(TAG, "refresh got HTTP ${response.code}; keeping the tokens")
                     // The backend's limiter answers before the refresh runs. A
@@ -796,6 +798,7 @@ class AuthTokenManager(
                 refreshed
             }
         } catch (e: IOException) {
+            if (signIn != null) refreshFailure = RefreshFailure(signIn, e)
             if (e.wasNeverSent() || progress.failedBeforeWriting) {
                 Log.w(TAG, "refresh not sent: ${e.logSummary()}; keeping the tokens")
                 countSends(refreshToken, sendsBefore, signIn)
@@ -827,14 +830,6 @@ class AuthTokenManager(
                 else -> tokens.saveRefreshTokenSends(count)
             }
         }
-
-    // OkHttp 5 raises these before it writes the request: the DNS lookup's
-    // UnknownHostException as is, and a refused or unreachable connect as a
-    // ConnectException or NoRouteToHostException. A timeout or a reset may
-    // come after the token went out, so either stays a NoReply unless the
-    // call's SendProgress saw it fail before writing the request.
-    private fun IOException.wasNeverSent(): Boolean =
-        this is UnknownHostException || this is ConnectException || this is NoRouteToHostException
 
     /** What a sign-in did: [signInWithStoredAccount], or the one [signInInteractively] runs. */
     enum class SignInAttempt {

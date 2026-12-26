@@ -82,7 +82,6 @@ class LwwPullTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -151,10 +150,9 @@ class LwwPullTest {
      * just before it.
      */
     private fun seed() = runBlocking {
-        w.dataCache.saveIgnoredAssignments(setOf("9", "10"), signIn)
-        w.dataCache.saveMarkedCompletedAssignments(setOf("7"), signIn)
-        state.ignoredAssignmentIds.value = setOf("9", "10")
-        state.markedCompletedIds.value = setOf("7")
+        w.dataCache.saveIgnoredAssignments(setOf("7", "9", "10"), signIn)
+        state.ignoredAssignmentIds.value = setOf("7", "9", "10")
+        // Queued by a build that still marked assignments done.
         marks.keep("7", "locally_completed", signIn)
         ack.acknowledged(SyncField.mark("11"), serverHlc + 5, signIn)
         ack.acknowledged(SyncField.mark("8"), serverHlc - 1, signIn)
@@ -196,8 +194,8 @@ class LwwPullTest {
     private fun assertFieldByField(home: Boolean) = runBlocking {
         // Marks: 7 queued and 11 acknowledged since keep this phone's; 8 the snapshot's, its
         // acknowledgment earlier; 9 cleared as the snapshot's none, 10 as absent from it.
-        assertEquals(emptySet<String>(), w.dataCache.loadIgnoredAssignments())
-        assertEquals(setOf("7", "8"), w.dataCache.loadMarkedCompletedAssignments())
+        // 8 is marked done there, which reads as ignored.
+        assertEquals(setOf("7", "8"), w.dataCache.loadIgnoredAssignments())
         // Ignores: 1 the snapshot's; 2 its false; 3 absent; 4 acknowledged at the snapshot's clock; 5 queued.
         assertEquals(setOf("$term:XA0000001", "$term:XA0000005"), w.dataCache.loadIgnoredCourses())
         val colors = mapOf(
@@ -206,8 +204,7 @@ class LwwPullTest {
         assertEquals(colors, w.dataCache.loadCourses(term).associate { it.courseNo to it.customColorHex })
         if (home) {
             assertEquals(colors, state.allCourses.value.associate { it.courseNo to it.customColorHex })
-            assertEquals(emptySet<String>(), state.ignoredAssignmentIds.value)
-            assertEquals(setOf("7", "8"), state.markedCompletedIds.value)
+            assertEquals(setOf("7", "8"), state.ignoredAssignmentIds.value)
             assertEquals(setOf("$term:XA0000001", "$term:XA0000005"), state.ignoredCourseKeys.value)
             assertEquals("no conflict is offered", emptyList<Any>(), state.conflicts.value)
         }
@@ -223,7 +220,7 @@ class LwwPullTest {
     private fun reconcilers() = listOf(
         MarksReconciler(w.appPrefs, w.dataCache),
         IgnoresReconciler(ignores),
-        OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, SyncPolicies(w.appPrefs), w.appPrefs),
+        OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, SyncPolicies(w.appPrefs), w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope)),
         HolidaysReconciler(holidays, w.academicCalendar),
     )
 
@@ -260,7 +257,7 @@ class LwwPullTest {
 
         for (step in reconcilers()) step.reconcile(pass)
 
-        assertEquals("the waiting mark", setOf("7", "8"), w.dataCache.loadMarkedCompletedAssignments())
+        assertEquals("the waiting mark", setOf("7", "8"), w.dataCache.loadIgnoredAssignments())
         assertTrue("the waiting ignore", "$term:XA0000005" in w.dataCache.loadIgnoredCourses())
         assertEquals("the waiting color", "#444444", w.dataCache.loadCourses(term).single { it.courseNo == "XA0000004" }.customColorHex)
         assertEquals("the waiting name", mapOf("en" to "Held Four"), w.dataCache.loadCourseCustomNames()["XA0000004"])
@@ -279,7 +276,6 @@ class LwwPullTest {
         for (step in reconcilers()) step.reconcile(pass)
 
         assertEquals(emptySet<String>(), w.dataCache.loadIgnoredAssignments())
-        assertEquals(emptySet<String>(), w.dataCache.loadMarkedCompletedAssignments())
         assertEquals(emptySet<String>(), w.dataCache.loadIgnoredCourses())
         assertEquals(emptyMap<String, Map<String, String>>(), w.dataCache.loadCourseCustomNames())
         assertEquals(emptyList<Course>(), w.dataCache.loadCourses(term))
@@ -296,8 +292,7 @@ class LwwPullTest {
         offMain { for (step in reconcilers().take(3)) step.reconcile(pass) }
 
         runBlocking {
-            assertEquals(setOf("9", "10"), w.dataCache.loadIgnoredAssignments())
-            assertEquals(setOf("7"), w.dataCache.loadMarkedCompletedAssignments())
+            assertEquals(setOf("7", "9", "10"), w.dataCache.loadIgnoredAssignments())
             assertEquals(setOf("$term:XA0000002", "$term:XA0000003", "$term:XA0000005"), w.dataCache.loadIgnoredCourses())
             assertEquals("#333333", w.dataCache.loadCourses(term).single { it.courseNo == "XA0000003" }.customColorHex)
             assertEquals(mapOf("en" to "Local Three"), w.dataCache.loadCourseCustomNames()["XA0000003"])

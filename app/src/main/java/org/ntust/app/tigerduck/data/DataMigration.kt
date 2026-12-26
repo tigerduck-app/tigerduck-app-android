@@ -7,7 +7,10 @@ import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.push.SyncPreferencePatches
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.ui.screen.settings.REENABLE_CATEGORIES
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.File
@@ -115,6 +118,13 @@ class DataMigration @Inject constructor(
                 3 -> migrate3to4()
                 4 -> migrate4to5()
                 5 -> migrate5to6()
+                // Not stamped with no storage left to finish it: the next launch tries again.
+                6 -> if (!migrate6to7()) return Outcome.Ok
+                // Nor with a copy it could not delete.
+                7 -> if (!migrate7to8()) return Outcome.Ok
+                8 -> migrate8to9()
+                // Nor with no storage left for the marks it moves.
+                9 -> if (!migrate9to10()) return Outcome.Ok
             }
             current++
             prefs.dataSchemaVersion = current
@@ -206,6 +216,38 @@ class DataMigration @Inject constructor(
      * install's, has nothing to delete.
      */
     private fun migrate5to6() = deleteLegacySyncClock(context)
+
+    /**
+     * Course selection split its list on 2026-12-21: D01 lists the term in session and D03 the term
+     * selection is open for (`CourseSelectionLists`). Builds before read D01 for the open term, and
+     * filed the term in session's courses under it. That term's course selection answer and fetched
+     * courses go, so the next fetch reads the right list and builds the term again, and a student
+     * with no course picked in it yet keeps no wrong table: an empty list is no answer, which leaves
+     * the term as it is. As iOS `SelectionNextTermCacheMigration`, which drops the term the
+     * catalogue last gave; here the files say which term was misfiled ([MisfiledSelectionLists]).
+     */
+    private fun migrate6to7(): Boolean =
+        MisfiledSelectionLists.drop(File(context.cacheDir, CACHE_SUBDIR), File(context.filesDir, USER_DATA_SUBDIR))
+
+    /** See [MoodleUncheckedCopies]. */
+    private fun migrate7to8(): Boolean = MoodleUncheckedCopies.purge(File(context.cacheDir, CACHE_SUBDIR), context.filesDir)
+
+    /**
+     * Since 4.2.0 everything else hangs on the class table's sync ([SyncPolicies.switchedOn]), and
+     * the backend's reminder and Live Activity flags follow what this phone uploads. An earlier build
+     * told the backend each switch as it stood, and the backend keeps the assignment list by them, so
+     * an install with one off tells it again, colors' and names' own among them, which are gone: both
+     * sync with the class table. All on means the same in every build.
+     */
+    private fun migrate8to9() {
+        val policies = SyncPolicies(prefs)
+        val allOn = SyncCategory.entries.all(policies::chooses) && prefs.syncAssignmentReminders && prefs.syncLiveActivity &&
+            !prefs.removedSyncSwitchOff
+        if (!allOn) SyncPreferencePatches.oweAfterUpdate(context)
+    }
+
+    /** Mark as done is gone, too close to Ignore: what was marked done is ignored. See [DoneMarksToIgnored]. */
+    private fun migrate9to10(): Boolean = DoneMarksToIgnored.merge(File(context.filesDir, USER_DATA_SUBDIR))
 
     companion object {
         private const val TAG = "DataMigration"
@@ -316,7 +358,7 @@ class DataMigration @Inject constructor(
         private const val LEGACY_SYNC_CLOCK_PREFS = "tigerduck_sync_clock"
 
         /** Highest schema this build writes. Bump when adding a new step. */
-        const val CURRENT_SCHEMA = 6
+        const val CURRENT_SCHEMA = 10
 
         /**
          * Lowest schema this build can migrate forward from. Anything below

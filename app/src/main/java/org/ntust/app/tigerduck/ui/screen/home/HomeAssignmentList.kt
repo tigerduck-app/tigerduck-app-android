@@ -10,13 +10,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Lock
@@ -33,6 +32,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,12 +56,14 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.AssignmentItem
+import org.ntust.app.tigerduck.ui.component.AssignmentRowState
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.navigation.icon
-import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleWebPages
-import org.ntust.app.tigerduck.ui.screen.coursemoodle.openMoodleWebPage
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePage
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import java.util.Date
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -168,108 +170,60 @@ internal fun AssignmentsEmptyState(
     }
 }
 /**
- * Assignment row with two swipe gestures, both following the SlotCard
- * pattern (0.6× drag damping, 100dp threshold, tween-out + snap-reset on
- * commit, spring-back otherwise):
- *  - Left swipe: toggle ignore (orange icon on the right edge — eye-off
- *    when not yet ignored, undo arrow when already ignored).
- *  - Right swipe: toggle mark-as-complete (green icon on the left edge —
- *    tick when not yet marked, undo arrow when already marked). The undo
- *    affordance is what makes a mark reversible from the all tab.
+ * Assignment row with a long-press menu and a left swipe, both offered by its state
+ * ([AssignmentRowActions], tigerduck-app-android#930). The swipe toggles ignore (gray eye on the
+ * right edge, shut while not yet ignored, open once it is) and follows the SlotCard pattern (0.6×
+ * drag damping, 100dp threshold, tween-out + snap-reset on commit, spring-back otherwise). The row
+ * does not move to the right, where nothing waits.
  *
- * Without [swipeEnabled] the row takes neither gesture.
+ * A submitted row, and one ignored with its course, take no swipe: neither takes an ignore of its
+ * own. [isIgnored] is the assignment's own mark, [isCourseIgnored] its course's ignore.
  */
 @Composable
 internal fun SwipeableAssignmentRow(
     assignment: Assignment,
     course: Course?,
     isIgnored: Boolean,
-    isMarkedCompleted: Boolean,
-    swipeEnabled: Boolean,
-    showAbsoluteTime: Boolean,
-    onClick: () -> Unit,
-    onToggleIgnore: () -> Unit,
-    onMarkCompleted: () -> Unit,
+    isCourseIgnored: Boolean,
+    actions: HomeAssignmentActions,
 ) {
-    val latestOnToggleIgnore by rememberUpdatedState(onToggleIgnore)
-    val latestOnMarkCompleted by rememberUpdatedState(onMarkCompleted)
+    val latestActions by rememberUpdatedState(actions)
+    val latestAssignment by rememberUpdatedState(assignment)
+    // Only whether it is submitted or ignored counts here, which the time does not change.
+    val state = remember(assignment, isIgnored, isCourseIgnored) {
+        AssignmentRowState.of(assignment, isIgnored, isCourseIgnored, Date(AppClock.nowMillis()))
+    }
+    val ignoreAction = AssignmentRowActions.ignoreSwipe(state)
+    val swipeEnabled = ignoreAction != null
+    val menu = AssignmentRowActions.menu(
+        state = state,
+        courseIgnored = isCourseIgnored,
+        opensInMoodle = MoodlePage.pathOf(assignment.moodleUrl) != null,
+        canIgnoreCourse = actions.canIgnoreCourse(assignment),
+    )
+    var menuOpen by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val thresholdPx = with(density) { 100.dp.toPx() }
     val swipeOffset = remember(assignment.assignmentId) { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
-    val ignoreColor = Color(0xFF8E8E93)
-    val completeColor = Color(0xFF34C759)
-    // The swipes are drags TalkBack, Switch Access and a keyboard cannot
-    // perform, so the same two actions are offered as accessibility actions,
-    // named as the icon the swipe reveals: what it is about to do.
-    val markLabel = stringResource(
-        if (isMarkedCompleted) R.string.assignment_mark_complete_undo else R.string.assignment_mark_complete
-    )
-    val ignoreLabel = stringResource(
-        if (isIgnored) R.string.assignment_ignore_undo else R.string.assignment_ignore
-    )
-    val swipeActions = remember(swipeEnabled, markLabel, ignoreLabel) {
-        if (!swipeEnabled) {
-            emptyList()
-        } else {
-            listOf(
-                CustomAccessibilityAction(markLabel) { latestOnMarkCompleted(); true },
-                CustomAccessibilityAction(ignoreLabel) { latestOnToggleIgnore(); true },
-            )
+    // The swipe is a drag, and the menu a long press, TalkBack, Switch Access
+    // and a keyboard cannot perform, so the menu's actions, the swipe's among
+    // them, are offered as accessibility actions in the menu's order, as iOS
+    // offers VoiceOver its menu's rows.
+    val menuLabels = menu.flatten().map { it to stringResource(it.label) }
+    val menuActions = remember(menuLabels) {
+        menuLabels.map { (action, label) ->
+            CustomAccessibilityAction(label) { latestActions.perform(action, latestAssignment); true }
         }
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
         val progress = (abs(swipeOffset.value) / thresholdPx).coerceIn(0f, 1f)
 
-        // Left-edge mark/unmark icon: revealed when the row is dragged
-        // right (positive offset). Tick when the row isn't marked yet,
-        // revert-arrow when it is already marked (so 標示為完成 is
-        // reversible without leaving the 全部 tab).
-        if (swipeOffset.value > 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(start = 20.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Icon(
-                    imageVector = if (isMarkedCompleted) Icons.AutoMirrored.Filled.Undo
-                    else Icons.Filled.Check,
-                    contentDescription = if (isMarkedCompleted) stringResource(R.string.assignment_mark_complete_undo) else stringResource(
-                        R.string.assignment_mark_complete
-                    ),
-                    tint = completeColor,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .alpha(progress)
-                        .scale(0.5f + 0.5f * progress),
-                )
-            }
-        }
-
-        // Right-edge hide/undo icon: revealed when the row is dragged left
+        // Right-edge ignore/unignore icon: revealed when the row is dragged left
         // (negative offset).
-        if (swipeOffset.value < 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(end = 20.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(
-                    imageVector = if (isIgnored) Icons.AutoMirrored.Filled.Undo
-                    else Icons.Filled.VisibilityOff,
-                    contentDescription = if (isIgnored) stringResource(R.string.assignment_ignore_undo) else stringResource(
-                        R.string.assignment_ignore
-                    ),
-                    tint = ignoreColor,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .alpha(progress)
-                        .scale(0.5f + 0.5f * progress),
-                )
-            }
+        if (swipeOffset.value < 0f && ignoreAction != null) {
+            SwipeIcon(ignoreAction, progress)
         }
 
         // Opaque row that slides over the indicators. Surface color matches
@@ -284,27 +238,14 @@ internal fun SwipeableAssignmentRow(
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             coroutineScope.launch {
-                                when {
-                                    swipeOffset.value <= -thresholdPx -> {
-                                        swipeOffset.animateTo(
-                                            -2000f,
-                                            animationSpec = tween(durationMillis = 200),
-                                        )
-                                        latestOnToggleIgnore()
-                                        swipeOffset.snapTo(0f)
-                                    }
-
-                                    swipeOffset.value >= thresholdPx -> {
-                                        swipeOffset.animateTo(
-                                            2000f,
-                                            animationSpec = tween(durationMillis = 200),
-                                        )
-                                        latestOnMarkCompleted()
-                                        swipeOffset.snapTo(0f)
-                                    }
-
-                                    else -> swipeOffset.animateTo(0f, animationSpec = spring())
+                                val action = ignoreAction?.takeIf { swipeOffset.value <= -thresholdPx }
+                                if (action == null) {
+                                    swipeOffset.animateTo(0f, animationSpec = spring())
+                                    return@launch
                                 }
+                                swipeOffset.animateTo(-2000f, animationSpec = tween(durationMillis = 200))
+                                latestActions.perform(action, latestAssignment)
+                                swipeOffset.snapTo(0f)
                             }
                         },
                         onDragCancel = {
@@ -314,7 +255,7 @@ internal fun SwipeableAssignmentRow(
                         },
                         onHorizontalDrag = { _, delta ->
                             coroutineScope.launch {
-                                swipeOffset.snapTo(swipeOffset.value + delta * 0.6f)
+                                swipeOffset.snapTo((swipeOffset.value + delta * 0.6f).coerceAtMost(0f))
                             }
                         },
                     )
@@ -324,13 +265,43 @@ internal fun SwipeableAssignmentRow(
                 assignment = assignment,
                 // On the row's own clickable node, so the actions belong to
                 // the single element TalkBack focuses.
-                modifier = Modifier.semantics { customActions = swipeActions },
+                modifier = Modifier.semantics { customActions = menuActions },
                 course = course,
-                showAbsoluteTime = showAbsoluteTime,
-                markedCompleted = isMarkedCompleted,
                 isIgnored = isIgnored,
-                onClick = onClick,
+                isCourseIgnored = isCourseIgnored,
+                onClick = { latestActions.open(latestAssignment) },
+                onLongClick = { menuOpen = true },
             )
         }
+        AssignmentRowMenu(
+            expanded = menuOpen,
+            sections = menu,
+            onDismiss = { menuOpen = false },
+            onPick = { latestActions.perform(it, latestAssignment) },
+        )
+    }
+}
+
+/** The swipe's color, as iOS's: systemGray. */
+private val SWIPE_TINT = Color(0xFF8E8E93)
+
+/** The swipe's icon at the row's right edge, growing in as the drag nears its threshold ([progress]). */
+@Composable
+private fun BoxScope.SwipeIcon(action: AssignmentRowAction, progress: Float) {
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Icon(
+            imageVector = action.icon,
+            contentDescription = stringResource(action.label),
+            tint = SWIPE_TINT,
+            modifier = Modifier
+                .size(26.dp)
+                .alpha(progress)
+                .scale(0.5f + 0.5f * progress),
+        )
     }
 }

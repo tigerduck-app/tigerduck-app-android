@@ -1,25 +1,23 @@
 package org.ntust.app.tigerduck.network.moodle
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionFeedback
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentGrade
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
-import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
 import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleForum
 import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
-import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
-import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberField
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberRole
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePost
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 
 /**
  * Moodle's answers read into the app's models. Gson's tree API rather than reflection, so R8 has
@@ -36,10 +34,14 @@ object MoodleJson {
             ?.mapNotNull { it.objOrNull()?.str("name") }
             ?.toSet()
             .orEmpty()
+        // A string, or none: any other answer is no key to use or check against.
+        val key = o.get("userprivateaccesskey")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString?.takeIf { it.isNotBlank() }
         return MoodleSiteInfo(
             userId = userId,
             functions = functions,
-            privateAccessKey = o.str("userprivateaccesskey")?.takeIf { it.isNotEmpty() },
+            privateAccessKey = key?.takeIf(MoodleFileUrls::isAccessKey),
+            unusableKey = key?.takeUnless(MoodleFileUrls::isAccessKey),
         )
     }
 
@@ -124,61 +126,26 @@ object MoodleJson {
     }
 
     /**
-     * `core_course_get_contents`: the sections the account can open that hold a file, a folder
-     * or a link, in Moodle's order.
+     * A file's or a picture's address from a Moodle answer as the app keeps it: without the
+     * credentials the scrub takes off the site's links, on any port of its host
+     * ([MoodleCredentialScrub.stripped]), so none reaches the cache. A download adds the account's
+     * own as it goes ([MoodleFileUrls.downloadRequest]). One the scrub dropped is the site's front
+     * page ([MoodleCredentialScrub.isDropped]), which a file's row says it cannot open.
      */
-    fun materials(json: JsonElement): MoodleCourseMaterials =
-        MoodleCourseMaterials(json.arrayOrThrow("sections").mapNotNull(::materialSection))
-
-    private fun materialSection(json: JsonElement): MoodleMaterialSection? {
-        val o = json.objOrNull() ?: return null
-        if (o.bool("uservisible") == false) return null
-        val materials = o.array("modules").orEmpty().mapNotNull(::material)
-        if (materials.isEmpty()) return null
-        return MoodleMaterialSection(
-            id = o.int("id") ?: return null,
-            name = MoodleHtmlText.plainText(o.str("name").orEmpty()),
-            materials = materials,
-            number = o.int("section"),
-        )
-    }
+    fun keptFileUrl(url: String): String = MoodleCredentialScrub.stripped(url, wholeHost = true)
 
     /**
-     * A file, folder or link the account can open, else null. A resource shows its first file,
-     * which Moodle lists as the main one; a link only an http or https address.
+     * A link from a Moodle answer as the app keeps it: on the site's host, any port, by
+     * [keptFileUrl]; another site's scrubbed as a link in page text is, which takes its user alone.
      */
-    private fun material(json: JsonElement): MoodleMaterial? {
-        val o = json.objOrNull() ?: return null
-        if (o.bool("uservisible") == false) return null
-        val contents = o.array("contents").orEmpty().mapNotNull { it.objOrNull() }
-        val files = contents.filter { it.str("type") == "file" }.mapNotNull(::file)
-        val module = o.str("modname") ?: return null
-        var link: String? = null
-        val shown = when (module) {
-            MoodleMaterial.RESOURCE -> listOf(files.firstOrNull() ?: return null)
-            MoodleMaterial.FOLDER -> files.ifEmpty { return null }
-            MoodleMaterial.URL -> {
-                val address = contents.firstOrNull { it.str("type") == "url" }?.str("fileurl") ?: return null
-                val scheme = runCatching { java.net.URI(address).scheme }.getOrNull()?.lowercase()
-                if (scheme != "http" && scheme != "https") return null
-                link = address
-                emptyList()
-            }
-            else -> return null
-        }
-        return MoodleMaterial(
-            id = o.int("id") ?: return null,
-            instance = o.int("instance") ?: return null,
-            module = module,
-            name = MoodleHtmlText.plainText(o.str("name").orEmpty()),
-            files = shown,
-            link = link,
-        )
+    fun keptLink(address: String): String {
+        val host = address.toHttpUrlOrNull()?.host ?: return address
+        return if (pinHostName(host) == pinHostName(MoodleSite.host)) keptFileUrl(address) else MoodleCredentialScrub.stripped(address)
     }
 
     /**
      * A file in a Moodle answer: a post's attachment or a module's content. Moodle's file
-     * exporter names the link `url`; `external_files` names it `fileurl`.
+     * exporter names the link `url`; `external_files` names it `fileurl`. Kept by [keptFileUrl].
      */
     fun file(json: JsonElement): MoodleFile? {
         val o = json.objOrNull() ?: return null
@@ -187,7 +154,7 @@ object MoodleJson {
         return MoodleFile(
             name = name,
             size = o.long("filesize") ?: 0,
-            url = url,
+            url = keptFileUrl(url),
             mimeType = o.str("mimetype"),
             modified = o.long("timemodified")?.takeIf { it > 0 },
             path = o.str("filepath"),
@@ -226,7 +193,7 @@ object MoodleJson {
     fun members(json: JsonElement): List<MoodleMember> =
         json.arrayOrThrow("members").mapNotNull { el ->
             val o = el.objOrNull() ?: return@mapNotNull null
-            val picture = o.str("profileimageurl")
+            val picture = o.str("profileimageurl")?.let(::keptFileUrl)
             MoodleMember(
                 id = o.int("id") ?: return@mapNotNull null,
                 fullName = o.str("fullname").orEmpty(),
@@ -265,7 +232,7 @@ object MoodleJson {
      */
     fun isOwnPicture(url: String): Boolean {
         val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-        if (uri.scheme?.lowercase() != "https" || uri.host?.lowercase() != MoodleWebservice.SITE_HOST) return false
+        if (!MoodleSite.isOnSite(uri, url)) return false
         val path = uri.rawPath.orEmpty()
         return (path.startsWith("/pluginfile.php/") || path.startsWith("/webservice/pluginfile.php/")) &&
             path.contains("/user/icon/")
@@ -389,48 +356,4 @@ object MoodleJson {
     private const val SUBMITTED = "submitted"
 
     private fun nonEmpty(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() }
-
-    // --- tree helpers ---
-
-    private fun JsonElement.objOrNull(): JsonObject? = if (isJsonObject) asJsonObject else null
-
-    private fun JsonElement.arrayOrThrow(what: String): JsonArray =
-        if (isJsonArray) asJsonArray else throw MoodleWebserviceError.MalformedResponse("$what not a list")
-
-    private fun JsonObject.array(key: String): JsonArray? =
-        get(key)?.takeIf { it.isJsonArray }?.asJsonArray
-
-    private fun JsonArray?.orEmpty(): List<JsonElement> = this?.toList() ?: emptyList()
-
-    private fun JsonObject.str(key: String): String? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        return el.asString
-    }
-
-    private fun JsonObject.long(key: String): Long? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        return runCatching { el.asLong }.getOrNull()
-            ?: el.asString.toDoubleOrNull()?.toLong()
-    }
-
-    private fun JsonObject.int(key: String): Int? = long(key)?.toInt()
-
-    private fun JsonObject.double(key: String): Double? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        return runCatching { el.asDouble }.getOrNull()
-    }
-
-    private fun JsonObject.bool(key: String): Boolean? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        val p = el.asJsonPrimitive
-        return when {
-            p.isBoolean -> p.asBoolean
-            p.isNumber -> p.asInt != 0
-            else -> p.asString.lowercase().let { it == "true" || it == "1" }
-        }
-    }
 }

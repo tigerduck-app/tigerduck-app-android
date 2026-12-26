@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.component
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -43,6 +44,27 @@ fun PageSettingsItem(page: PageSettings, close: () -> Unit) {
         },
     )
 }
+
+/**
+ * The ⋮ item that opens the page on the school's site the page reads, as the iPhone's "Open in
+ * Browser" (tigerduck-app#1181). [onOpen] opens it. It closes the menu first.
+ */
+@Composable
+fun PageWebItem(onOpen: () -> Unit, close: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.action_open_in_browser)) },
+        leadingIcon = { Icon(Icons.Filled.OpenInBrowser, contentDescription = null) },
+        onClick = {
+            close()
+            onOpen()
+        },
+    )
+}
+
+/** A page's ⋮ that holds only [PageWebItem]. */
+@Composable
+fun pageWebMenu(onOpen: () -> Unit): PageMenu =
+    PageMenu(label = stringResource(R.string.action_more_actions)) { close -> PageWebItem(onOpen, close) }
 
 /**
  * A switch in a page's ⋮, for a setting whose row elsewhere writes the same: the whole item is the

@@ -93,8 +93,6 @@ class SyncStampsTest {
         for (flip in listOf<(Boolean) -> Unit>(
             { prefs.cloudSyncEnabled = it },
             { prefs.syncCourses = it },
-            { prefs.syncCourseColors = it },
-            { prefs.syncCourseNames = it },
             { prefs.syncAssignments = it },
         )) {
             flip(false)

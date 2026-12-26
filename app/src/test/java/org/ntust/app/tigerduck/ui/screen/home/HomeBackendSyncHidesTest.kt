@@ -32,14 +32,14 @@ class HomeBackendSyncHidesTest {
         // The course list's step, the first course sync before it, the legacy migration both pin the
         // hides through (LegacyHides.kt), and the commit the course list writes them through.
         val roster = source("sync/reconcile/RosterReconciler.kt")
-        val firstSync = source("sync/reconcile/FirstSyncReconciler.kt")
+        val firstSync = source("sync/reconcile/LocalChoices.kt")
         val legacy = source("sync/reconcile/LegacyHides.kt")
         val text = roster + firstSync + legacy + source("ui/screen/home/HomeBackendSync.kt")
         val migration = legacy.substringAfter("suspend fun DataCache.pinnedLegacyHides(").substringBefore("\n}\n")
 
         assertTrue("the legacy migration pins the hides as they are when it writes", "pinLegacyCourseHides(stored, rosters, signIn)" in migration)
         assertTrue("the course list pins through it", "dataCache.pinnedLegacyHides(semesters, signIn)" in roster)
-        assertTrue("so does the first course sync", "dataCache.pinnedLegacyHides(" in firstSync)
+        assertTrue("the choices sent again read them by the same rule", "dataCache.scopedHides()" in firstSync && "migrateLegacyEntries(" in legacy)
         assertFalse("nothing writes a whole older set back", "dataCache.saveDeletedCourseNos(tombstones)" in text)
         assertFalse("not even the migration", "saveDeletedCourseNos(migrated)" in text)
     }

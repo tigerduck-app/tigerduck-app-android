@@ -8,6 +8,7 @@ import java.io.IOException
 import java.util.Collections
 import java.util.WeakHashMap
 import javax.net.ssl.SSLSocket
+import org.ntust.app.tigerduck.shared.RequestStop
 
 /**
  * The one way TigerDuck starts an OkHttp client (A9): with [tls]'s pinned trust, and a call
@@ -15,7 +16,7 @@ import javax.net.ssl.SSLSocket
  * made from it with `newBuilder()` keep both. AllHttpsClientsPinnedTest fails on an
  * `OkHttpClient.Builder()` anywhere else.
  *
- * [tls] is null only in tests, for the platform's trust.
+ * [tls] is null only in tests, for the platform's trust. Every client carries [RequestStop].
  */
 fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
     val builder = OkHttpClient.Builder()
@@ -27,17 +28,24 @@ fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
         // First, so a retry passes through every interceptor the client adds after it. One that
         // marks a call for its whole life, as AccountSessionGuard's does, goes ahead of it.
         builder.addInterceptor(retry)
-        (tls.trustManager as? PinnedTrustManager)?.let { builder.addNetworkInterceptor(ConnectionPins(it)) }
+        (tls.trustManager as? PinnedTrustManager)?.let { trust ->
+            builder.addNetworkInterceptor(ConnectionPins(trust))
+            // A debug build's local Moodle origin alone; a release build keeps OkHttp's own name check.
+            trust.hostnameVerifier?.let(builder::hostnameVerifier)
+        }
         // Once the connection's pins are met: only then is a hop on its way out.
         builder.addNetworkInterceptor(retry.noteSent)
     }
-    return builder
+    // After the retry, which waits for an answer first and so asks again.
+    return builder.addInterceptor(RequestStop).addNetworkInterceptor(RequestStop.BeforeFirstHop)
 }
 
 /**
  * Each request meets its host's pins in force now on the connection it goes out on, before a
  * byte of it is written: one pooled since pins a newer document dropped, or an HTTP/2 connection
- * made for another host, which OkHttp carries it over without a new handshake.
+ * made for another host, which OkHttp carries it over without a new handshake. OkHttp coalesces so
+ * only with its own name check, so not in a debug build given a local Moodle origin
+ * ([PinnedTrustManager.hostnameVerifier]); a release build keeps it.
  *
  * The chain is the one the server sent, from the TLS session, as the handshake's check had it.
  * OkHttp's own `handshake().peerCertificates` is that chain rebuilt by its chain cleaner, which,

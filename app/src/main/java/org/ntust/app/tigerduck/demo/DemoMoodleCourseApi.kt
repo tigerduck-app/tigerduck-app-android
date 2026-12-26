@@ -88,7 +88,7 @@ class DemoMoodleCourseApi(
         return if (discussionId in readIds()) posts.map { it.copy(isUnread = false) } else posts
     }
 
-    override suspend fun materials(courseId: Int): MoodleCourseMaterials =
+    override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?): MoodleCourseMaterials =
         course(courseId)?.materials ?: MoodleCourseMaterials(emptyList())
 
     /** Nothing to count a view toward without a server. */
@@ -103,6 +103,13 @@ class DemoMoodleCourseApi(
 
     override suspend fun picture(url: String): ByteArray =
         throw java.io.IOException("demo mode has no member pictures")
+
+    /**
+     * An image of a label's text, from the bytes the fixture gave the address its HTML names, as iOS
+     * reads it: there is no network to fetch one on, so any other fails, as a download does.
+     */
+    override suspend fun inlineImage(url: String, isCurrent: () -> Boolean): ByteArray =
+        moodle.content[url] ?: throw java.io.IOException("demo mode has no such image")
 
     override suspend fun gradeItems(courseId: Int): List<MoodleGradeItem> = course(courseId)?.grades.orEmpty()
 

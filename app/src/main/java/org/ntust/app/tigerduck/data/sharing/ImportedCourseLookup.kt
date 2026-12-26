@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.model.CourseSearchResult
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -30,7 +31,7 @@ class ImportedCourseLookup internal constructor(
     private val query: suspend (semester: String, courseNo: String, fresh: Boolean) -> List<CourseSearchResult>,
     /** One course from the rows the query returned for it. */
     private val courseFrom: (List<CourseSearchResult>) -> Course,
-    private val isOnline: () -> Boolean,
+    private val isOnline: suspend () -> Boolean,
     /** Where the workers run, for as long as the app does. */
     private val scope: CoroutineScope,
 ) {
@@ -41,8 +42,8 @@ class ImportedCourseLookup internal constructor(
         @ApplicationScope appScope: CoroutineScope,
     ) : this(
         query = { semester, courseNo, fresh -> courseService.lookupCourse(semester, courseNo, fresh = fresh) },
-        courseFrom = { courseService.courseFrom(it, moodle = null) },
-        isOnline = networkChecker::isAvailable,
+        courseFrom = { CourseService.courseFrom(it, moodle = null) },
+        isOnline = networkChecker::isReachable,
         scope = appScope,
     )
 
@@ -69,10 +70,11 @@ class ImportedCourseLookup internal constructor(
     /**
      * For a pull to refresh on someone else's class table: the term looked up again, past the
      * cache. A course the query does not answer keeps its row in [current]. Null when no lookup
-     * went through, offline included, so the page can say the refresh failed.
+     * went through, offline or [signIn] ended included, so the page can say the refresh failed.
      */
-    suspend fun refreshed(semester: String, courseNos: List<String>, current: List<Course>): List<Course>? {
-        if (!isOnline()) return null
+    suspend fun refreshed(semester: String, courseNos: List<String>, current: List<Course>, signIn: SignIn): List<Course>? {
+        // Asked after the network, whose probe takes a while: a sign-out meanwhile sends nothing.
+        if (!isOnline() || !signIn.isCurrent) return null
         val currentByNo = current.associateBy { it.courseNo }
         val answers = askAll(semester, courseNos, fresh = true, failFast = false)
         if (answers.none { it.isSuccess }) return null

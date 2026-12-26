@@ -13,6 +13,7 @@ import org.ntust.app.tigerduck.auth.DepartingSession
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.backend.ApiBase
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.IOException
 import javax.inject.Inject
@@ -183,9 +184,10 @@ class DepartingDeviceUnregister internal constructor(
      * phone is on now, that address may be another host, and the refresh token would reach it in
      * cleartext (#593). The debt is kept, not dropped: it goes out once the setting names that
      * backend again, the only way the backend learns the device left, or is dropped at the end of
-     * its lifetime. As the iPhone's retriesKeptSession (tigerduck-app#908).
+     * its lifetime. As the iPhone's retriesKeptSession (tigerduck-app#908). And any backend while
+     * requests are stopped, so no send counts that could not go out.
      */
-    private fun heldBack(base: String): Boolean =
+    private fun heldBack(base: String): Boolean = RequestStop.isStopped ||
         base.startsWith("http://", ignoreCase = true) && !ApiBase.sameBackend(base, endpoint())
 
     // Under the mutex.

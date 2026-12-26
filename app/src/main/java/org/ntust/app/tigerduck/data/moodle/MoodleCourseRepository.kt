@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,6 +29,7 @@ import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.moodle.LiveMoodleCourseApi
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -146,21 +148,23 @@ class MoodleCourseRepository internal constructor(
         val api = apiLocked() ?: return@withLock null
         val ids = idMap()
         val accountDownloads = downloads?.let { withContext(Dispatchers.IO) { downloadsDir(account) } }
-        val filesDir = accountDownloads?.let { File(it, courseId.toString()) }
+        val filesDir = accountDownloads?.let { File(it, "${MoodleFileDownloads.FILES_DIR}/$courseId") }
+        val context = contextLocked(account)
         MoodleCourseStore(
             courseId = courseId,
             termCourseIds = MoodleCourseStore.termCourseIds(courseId, ids),
             courseCodes = MoodleCourseStore.courseCodes(courseId, courseNo, ids),
             term = MoodleCourseStore.term(courseId, ids),
             api = api,
-            context = contextLocked(account),
-            scope = scope,
+            context = context,
+            scope = scope + context.calls,
             picturesDir = picturesDir(account),
             // Beside the course folders, which the downloads index by number, so none lists it.
             openedPicturesDir = accountDownloads?.let { File(it, MoodleFileDownloads.PICTURES_DIR) },
             downloads = downloads,
             filesDir = filesDir,
             decodePicture = decode,
+            inlineImageDecoding = MoodleInlineImageDecoder,
             onOwnPictureChanged = { ownPictureChanged(account, courseId) },
             assignmentRecords = assignmentsLocked(account, api).records.map { it.orEmpty() },
             ownCourses = ownCourses,
@@ -179,10 +183,11 @@ class MoodleCourseRepository internal constructor(
 
     private fun assignmentsLocked(account: String, api: MoodleCourseApi): MoodleAccountAssignments =
         assignments.getOrPut(account) {
+            val context = contextLocked(account)
             MoodleAccountAssignments(
                 api = api,
-                context = contextLocked(account),
-                scope = scope,
+                context = context,
+                scope = scope + context.calls,
                 records = assignmentRecords(),
                 listed = listedAssignments(),
                 takeStatus = takeStatus,
@@ -209,6 +214,7 @@ class MoodleCourseRepository internal constructor(
             account = account,
             cache = if (session.isDemo) demoCache else cachePort(account, signIn),
             isCurrent = { signIn.isCurrent && signedIn() && account() == account },
+            signIn = signIn,
         )
     }
 
@@ -255,12 +261,13 @@ class MoodleCourseRepository internal constructor(
         override suspend fun forums(courseIds: List<Int>) = api.forums(courseIds)
         override suspend fun discussions(forumId: Int, page: Int) = api.discussions(forumId, page)
         override suspend fun posts(discussionId: Int) = api.posts(discussionId)
-        override suspend fun materials(courseId: Int) = api.materials(courseId)
+        override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?) = api.materials(courseId, shown)
         override suspend fun markMaterialViewed(material: MoodleMaterial, isCurrent: () -> Boolean) =
             api.markMaterialViewed(material, isCurrent)
         override suspend fun markViewed(discussionId: Int, isCurrent: () -> Boolean) = api.markViewed(discussionId, isCurrent)
         override suspend fun members(courseId: Int) = api.members(courseId)
         override suspend fun picture(url: String) = api.picture(url)
+        override suspend fun inlineImage(url: String, isCurrent: () -> Boolean) = api.inlineImage(url, isCurrent)
         override suspend fun gradeItems(courseId: Int) = api.gradeItems(courseId)
         override suspend fun summary(courseId: Int) = api.summary(courseId)
         override suspend fun submission(assignId: Int) = api.submission(assignId)

@@ -12,6 +12,10 @@
 
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
+import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.shared.Course
 
 /** courseNo -> locale ("zh"/"en") -> user-supplied display name. */
@@ -68,4 +72,20 @@ object CourseNameOverrides {
         val updated = if (name != null) forCourse + (locale to name) else forCourse - locale
         return if (updated.isEmpty()) names - courseNo else names + (courseNo to updated)
     }
+}
+
+/**
+ * Follows the custom names' file: at each write of it that differs from [held], a pull's too, hands
+ * [take] the names and puts them on the courses [shown], in the language of [locale].
+ */
+internal suspend fun DataCache.followCourseNames(
+    held: () -> CustomNameMap,
+    take: (CustomNameMap) -> Unit,
+    shown: List<MutableStateFlow<List<Course>>>,
+    locale: () -> String,
+) = courseNamesVersion.drop(1).collect {
+    val names = loadCourseCustomNames()
+    if (names == held()) return@collect
+    take(names)
+    for (courses in shown) courses.update { CourseNameOverrides.stamp(it, names, locale()) }
 }

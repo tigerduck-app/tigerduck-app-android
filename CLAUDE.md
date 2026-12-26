@@ -80,7 +80,18 @@ default is silently dropped and the field is null at runtime.
   the earliest expiry, when a pin stops matching its certificate fixture, and
   when any network config grows a `<pin-set>` again. `PinDocumentKeys` holds
   TigerSync's Ed25519 public keys; never put a test key there. The Apple
-  repo's `tls-pin-rotation` skill rotates both apps' tables.
+  repo's `tls-pin-rotation` skill rotates both apps' tables. The one exception
+  is a debug build's: a developer's local Moodle (`MoodleSite.unverifiedOrigin`,
+  `:shared`'s `UnverifiedOrigin`) has its certificate unverified at its exact
+  origin, host and port; only debug code sets it, a release build hands
+  `PinnedTls` no source (and keeps OkHttp's own hostname verifier), and it is
+  never NTUST's, TigerDuck's or a host a built-in pin set covers. OkHttp reads
+  the pins in force at each handshake; a WebView reads them at each fresh
+  certificate callback, and may reuse a decision it made before a pin update.
+  WebView also remembers a certificate it went past by host, not port, so that
+  certificate passes on another port of the host too. Behind an HTTP proxy the
+  OkHttp check sees the proxy's port and fails closed, unless that port is the
+  site's.
 - **The Open-source licences lists are committed, not built.** Two
   generated files per flavor: `res/raw/aboutlibraries.json` (libraries and
   their licences, from the AboutLibraries plugin) and
@@ -190,7 +201,9 @@ some. The same check fails a new Kotlin file over 400 lines or function over 80.
   no `else`, so a new category does not compile until every rule answers for it.
 - `SyncPolicy` (`app/.../sync/SyncPolicy.kt`): whether a category keeps,
   sends or applies, from the master switch, the flavor, the category switches and the
-  re-enable hold, read once through `SyncPolicies.current`. The backend settles every
+  re-enable hold, read once through `SyncPolicies.current`. Everything else hangs on the class
+  table (`SyncPolicies.switchedOn`): with its switch off nothing of a course or an assignment
+  goes up. Assignment reminders and Live Updates run on this phone and never wait for a switch. The backend settles every
   field by its stamp (last writer wins), so an edit is kept whatever its switches say
   and sent once they are on. The `sync-switch-read` ratchet counts lines naming a switch
   or the hold anywhere but there and the files that store or send them.
@@ -240,6 +253,13 @@ some. The same check fails a new Kotlin file over 400 lines or function over 80.
   pushes. The `full-sync-fetch` ratchet counts calls of and references to `fetchFullSync`
   outside `SyncApiClient` and the `Synchronizer`, and `SynchronizerOrderTest` and
   `RefreshOrderTest` hold the orders.
+- `LocalChoices` (`app/.../sync/reconcile/LocalChoices.kt`): this phone's own choices queued
+  as the oldest, where the backend's silence is no clear. The backend drops a student's courses,
+  their settings, tombstones, term resets and marks once no device syncs them, and says so
+  nowhere, while every real clear leaves a stamp, a tombstone or a term reset. So a term it holds
+  nothing of (`holdsTerm`) keeps its choices on every pull, and the re-enable check queues them all
+  before it lets a category go. The rule stands at the top of the file, and the hides, the names,
+  Use Server and the check all derive from it. `SyncBackOnTest` pins it over a backend that keeps its rules.
 
 ## Greptile
 

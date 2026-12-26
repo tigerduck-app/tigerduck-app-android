@@ -12,10 +12,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.shared.tls.pinnedClientBuilder
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /**
  * `GET /v4/app-home` (docs/api-v4.md, MOCK-SPEC 3.4-3.5), as the iPhone's `AppHomeFetch`
@@ -23,6 +27,8 @@ import java.io.IOException
  * kept and used for 7 days from its last fetch.
  */
 class AppHomeStoreTest {
+    @get:Rule val stop = RequestStopRule()
+
 
     private val prefs = JvmContext().getSharedPreferences("app_home_test", 0)
     private var base = "https://api.example.test/v4"
@@ -51,7 +57,11 @@ class AppHomeStoreTest {
         }
         .build()
 
-    private fun store() = AppHomeStore(prefs, client, { base }, "4.1.1", { now })
+    /** What each answer handed on: the base it came from, and its minimum versions. */
+    private val handedOn = mutableListOf<Pair<String, Map<String, String>>>()
+
+    private fun store(version: String = "4.1.1") =
+        AppHomeStore(prefs, client, { base }, version, { now }) { from, minimums -> handedOn += from to minimums }
 
     @Test
     fun `it asks without an account for this app and version, at the backend's base`() = runTest {
@@ -190,6 +200,75 @@ class AppHomeStoreTest {
         assertNull("the answer came from a backend no longer the one", store.fresh())
     }
 
+    /** #611: told without an account, a 304 included, which says the last answer still holds. */
+    @Test
+    fun `each answer the backend gives or confirms hands on its minimum versions, at its base`() = runTest {
+        val store = store()
+        answer = Triple(200, minimums("4.2.0", "4.1.1"), "W/\"min\"")
+        store.refresh()
+        answer = Triple(304, "", null)
+        store.refresh()
+        answer = Triple(200, ANSWER, "W/\"none\"")
+        store.refresh()
+
+        val named = mapOf("play" to "4.2.0", "fdroid" to "4.1.1")
+        assertEquals(listOf(base to named, base to named, base to emptyMap()), handedOn)
+    }
+
+    @Test
+    fun `a failure, an error or a page in the way of the answer hands on nothing`() = runTest {
+        val inTheWay = listOf(
+            null,
+            Triple(503, "", null),
+            Triple(410, """{"error":"api_retired"}""", null),
+            Triple(200, "<html>Sign in to the Wi-Fi</html>", null),
+            Triple(200, """{"minimum_versions":{"play":"9.0"}}""", null),
+        )
+        val store = store()
+        for (it in inTheWay) {
+            answer = it
+            store.refresh()
+            assertEquals("$it", emptyList<Any>(), handedOn)
+        }
+    }
+
+    /** Who answered decides, not the endpoint set by then, a 304 included. */
+    @Test
+    fun `an answer for an endpoint the setting has left is handed on as that one's`() = runTest {
+        val asked = base
+        answer = Triple(200, minimums("9.0", null), "W/\"min\"")
+        store().refresh()
+        handedOn.clear()
+        whileAnswering = { base = "https://third.example.test/v4" }
+        for (late in listOf(Triple(304, "", null), Triple(200, minimums("9.0", null), null))) {
+            base = asked
+            answer = late
+            store().refresh()
+            assertEquals(asked to mapOf("play" to "9.0"), handedOn.removeLast())
+        }
+        assertTrue(handedOn.isEmpty())
+    }
+
+    @Test
+    fun `minimums this build cannot read cost nothing else of the answer`() = runTest {
+        val store = store()
+        for (field in listOf("null", "[]", "\"9.0\"", "{\"play\":9}", "{\"play\":null}", "{\"play\":{}}")) {
+            answer = Triple(200, """{"icon_order":["Naihu"],"minimum_versions":$field}""", null)
+            assertTrue(field, store.refresh())
+            assertEquals(field, base to emptyMap<String, String>(), handedOn.last())
+            assertEquals(listOf("Naihu"), store.fresh()?.iconOrder)
+        }
+    }
+
+    /** The one request that goes out while the app is blocked, as its answer is what frees it. */
+    @Test
+    fun `it is asked while every other request is stopped`() = runTest {
+        val shared = pinnedClientBuilder(null).addInterceptor(client.interceptors.single()).build()
+        RequestStop.set(true)
+        assertTrue(AppHomeStore(prefs, shared, { base }, "4.1.1", { now }).refresh())
+        assertEquals(1, requests.size)
+    }
+
     /** The calendar's GET tells the status dot whether the backend is up; this one does not. */
     @Test
     fun `it tells the server status nothing`() = runTest {
@@ -215,6 +294,12 @@ class AppHomeStoreTest {
             "weight":1,"text_zh":"你好","text_en":"Hello"}],
             "icon_order":["TigerDuckChristmas","NotInThisBuild","TigerDuck"],"fetched_at":"2026-12-02T00:00:00Z"}
         """.trimIndent()
+
+        /** An answer with [play]'s and [fdroid]'s minimums, as the backend is asked to give them (#611). */
+        fun minimums(play: String?, fdroid: String?): String {
+            fun json(version: String?) = version?.let { "\"$it\"" } ?: "null"
+            return """{"greetings":[],"icon_order":[],"minimum_versions":{"apple":null,"play":${json(play)},"fdroid":${json(fdroid)}}}"""
+        }
 
         const val CHANGED = """{"greetings":[],"icon_order":["Naihu"],"fetched_at":"2026-12-02T00:02:00Z"}"""
     }

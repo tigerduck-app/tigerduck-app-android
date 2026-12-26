@@ -184,7 +184,7 @@ class AppStorage internal constructor(
         /** Under cacheDir, where the class table export writes its images. */
         const val CLASS_TABLE_EXPORT_DIR = "class_table_export"
 
-        /** School Mail's cached folder pages ([MailCache.listsBytes]). As iOS's `mailCache`. */
+        /** School Mail's cached folder pages and folder list ([MailCache.listsBytes]). As iOS's `mailCache`. */
         internal fun cachedMailStore(cache: MailCache, io: CoroutineDispatcher): Store = Store(
             bytes = { withContext(io) { cache.listsBytes() } },
             clear = { withContext(io) { cache.clearLists() } },

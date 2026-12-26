@@ -48,6 +48,10 @@ class MoodleColorStore internal constructor(
     constructor(@ApplicationContext context: Context, dataCache: DataCache, credentials: CredentialManager) :
         this(File(context.noBackupFilesDir, FILE_NAME), dataCache, MoodleColorBook.shared, { credentials.ntustStudentId })
 
+    init {
+        book.loadWith(::ensureLoaded)
+    }
+
     // Held by the load, every write and the sign-out's clearing, so a write cannot land after it.
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

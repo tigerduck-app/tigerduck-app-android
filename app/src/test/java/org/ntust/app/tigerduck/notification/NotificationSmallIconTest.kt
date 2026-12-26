@@ -9,6 +9,7 @@
 
 package org.ntust.app.tigerduck.notification
 
+import app.tigerduck.liveupdates.DeviceSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,7 +37,7 @@ class NotificationSmallIconTest {
         // vivo V60 Lite, OriginOS 6, ro.vivo.product.overseas=yes: the yellow
         // fill showed as a yellow status bar icon, the white one was tinted.
         val vivo = skin(manufacturer = "vivo", vivoOverseas = true)
-        assertTrue(vivo.statusBarKeepsColouredSmallIcon)
+        assertTrue(vivo.statusBarKeepsColoredSmallIcon)
         assertEquals(R.drawable.ic_notification_white, vivo.notificationSmallIcon)
     }
 
@@ -45,7 +46,7 @@ class NotificationSmallIconTest {
         // The domestic branch of the same SystemUI tints any app targeting
         // Lollipop or later, as AOSP does, so the island can stay yellow.
         val vivo = skin(manufacturer = "vivo", vivoOverseas = false)
-        assertFalse(vivo.statusBarKeepsColouredSmallIcon)
+        assertFalse(vivo.statusBarKeepsColoredSmallIcon)
         assertEquals(R.drawable.ic_notification, vivo.notificationSmallIcon)
     }
 
@@ -77,7 +78,7 @@ class NotificationSmallIconTest {
         // The full-colour logo kept the island coloured too, but put a
         // coloured icon in the status bar next to everyone's monochrome one.
         val honor = skin(manufacturer = "HONOR")
-        assertTrue(honor.islandGreysNonBitmapSmallIcon)
+        assertTrue(honor.islandGraysNonBitmapSmallIcon)
         assertEquals(R.drawable.ic_notification_bitmap, honor.notificationSmallIcon)
     }
 
@@ -89,7 +90,7 @@ class NotificationSmallIconTest {
         for (manufacturer in listOf("OPPO", "OnePlus", "realme", "HONOR")) {
             val old = skin(manufacturer, sdkInt = 35)
             assertFalse(manufacturer, old.islandWhitensVectorSmallIcon)
-            assertFalse(manufacturer, old.islandGreysNonBitmapSmallIcon)
+            assertFalse(manufacturer, old.islandGraysNonBitmapSmallIcon)
             assertEquals(manufacturer, R.drawable.ic_notification, old.notificationSmallIcon)
         }
     }
@@ -101,7 +102,7 @@ class NotificationSmallIconTest {
         for (manufacturer in listOf("Xiaomi", "Google", "samsung")) {
             val other = skin(manufacturer)
             assertFalse(manufacturer, other.islandWhitensVectorSmallIcon)
-            assertFalse(manufacturer, other.islandGreysNonBitmapSmallIcon)
+            assertFalse(manufacturer, other.islandGraysNonBitmapSmallIcon)
             assertEquals(manufacturer, R.drawable.ic_notification, other.notificationSmallIcon)
         }
     }

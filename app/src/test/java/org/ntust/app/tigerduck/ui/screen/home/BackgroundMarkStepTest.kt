@@ -1,13 +1,14 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.ntust.app.tigerduck.data.cache.AssignmentMarks
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.push.parseFullSync
 import org.ntust.app.tigerduck.sync.AckClock
 import org.ntust.app.tigerduck.sync.reconcile.PullHolds
 import org.ntust.app.tigerduck.util.testSignIn
@@ -21,7 +22,6 @@ class BackgroundMarkStepTest {
     private var switchOn = true
     private var pending = emptySet<String>()
     private var ignored = emptySet<String>()
-    private var completed = emptySet<String>()
     private var writes = 0
     private var unsent = emptyMap<String, String>()
 
@@ -33,21 +33,19 @@ class BackgroundMarkStepTest {
     private val step = BackgroundMarkStep(
         switchOn = { switchOn },
         pendingConflicts = { pending },
-        // As DataCache.updateAssignmentMarks: the marks and those waiting read in one step, written only when changed.
+        // As DataCache.updateIgnoredAssignments: the marks and those waiting read in one step, written only when changed.
         store = AssignmentMarkStep.MarkStore { _, change ->
             val waiting = unsent.map { (id, status) -> UnsentMark(id, status) }.also { onUnsentRead() }
-            val stored = AssignmentMarks(ignored, completed)
+            val stored = ignored
             change(stored, waiting).also {
                 if (it != stored) writes++
-                ignored = it.ignored
-                completed = it.completed
+                ignored = it
             }
         },
     )
 
     private fun server(ignored: Set<String> = emptySet()) = BackendSyncResult(
         ignoredIds = ignored,
-        completedIds = emptySet(),
         courseOverrides = emptyList(),
         serverCourseNos = emptySet(),
         currentRevision = 1,
@@ -64,14 +62,14 @@ class BackgroundMarkStepTest {
 
     @Test
     fun `a switch turned off while the waiting marks were read leaves this phone's marks alone`() = runTest {
-        completed = setOf("2")
+        ignored = setOf("2")
         onUnsentRead = { switchOn = false }
 
         val outcome = step.pull(server(ignored = setOf("1")), testSignIn(), holds, syncedBefore = true)
 
         assertFalse(outcome.taken)
         assertEquals(0, writes)
-        assertEquals(setOf("2"), completed)
+        assertEquals(setOf("2"), ignored)
     }
 
     @Test
@@ -86,5 +84,39 @@ class BackgroundMarkStepTest {
         assertFalse(step.pull(server(), testSignIn(), holds, syncedBefore = false).taken)
 
         assertEquals(0, writes)
+    }
+
+    /** The backend's [status] of assignment 7, as a snapshot carries it. */
+    private fun serverHolds(status: String) = parseFullSync(
+        JSONObject(
+            """{"current_revision": 1, "assignments": [],
+            "assignment_overrides": [{"moodle_assignment_id": 7, "local_status": "$status"}]}""",
+        ),
+    )
+
+    @Test
+    fun `a done or archived mark on the server is ignored here, and no change to one ignored already`() = runTest {
+        for (status in listOf("locally_completed", "archived")) {
+            ignored = emptySet()
+            writes = 0
+
+            assertTrue("another device's $status", step.pull(serverHolds(status), testSignIn(), holds, syncedBefore = true).changed)
+            assertEquals(setOf("7"), ignored)
+
+            val again = step.pull(serverHolds(status), testSignIn(), holds, syncedBefore = true)
+            assertTrue(again.taken)
+            assertFalse("$status over a former done mark re-arms nothing", again.changed)
+            assertEquals(setOf("7"), ignored)
+            assertEquals(1, writes)
+        }
+    }
+
+    @Test
+    fun `an un-ignore waiting to go up is not undone by the server's done mark`() = runTest {
+        unsent = mapOf("7" to "none")
+
+        assertFalse(step.pull(serverHolds("locally_completed"), testSignIn(), holds, syncedBefore = true).changed)
+
+        assertEquals(emptySet<String>(), ignored)
     }
 }

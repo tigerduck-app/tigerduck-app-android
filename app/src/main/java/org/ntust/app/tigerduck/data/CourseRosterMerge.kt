@@ -36,15 +36,24 @@ object CourseRosterMerge {
      * thing here — **every Moodle course of the term** — because the scrape
      * is a regex over HTML, and a layout change returns zero matches rather
      * than an error.
+     *
+     * But none of [withdrawn], the courses withdrawn from or dropped. A co-listed (合開) course
+     * is one Moodle course for all its codes: with one of them dropped it is asked for by the code
+     * the term still has, of [held], the term's courses, and not at all without one.
      */
     fun assignmentCourseNos(
         selectionCourseNos: List<String>?,
         moodleForSemester: List<MoodleEnrolledCourse>,
+        withdrawn: Set<String> = emptySet(),
+        held: Set<String> = emptySet(),
     ): List<String> {
         val candidates = if (!selectionCourseNos.isNullOrEmpty()) {
             selectionCourseNos
         } else {
-            moodleForSemester.map { it.courseNo }
+            moodleForSemester.mapNotNull { course ->
+                if (course.courseNos.none { it in withdrawn }) course.courseNo
+                else course.courseNos.firstOrNull { it in held && it !in withdrawn }
+            }
         }
         return LinkedHashSet<String>().apply {
             candidates.forEach { if (it.isNotEmpty()) add(it) }

@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailPage
 import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.mail.compose.BuiltMessage
 import org.ntust.app.tigerduck.mail.smtp.MailSender
 import org.ntust.app.tigerduck.mail.smtp.MailTransport
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
@@ -73,9 +74,21 @@ class MailRepositoryTest {
     private val sent = mutableListOf<String>()
     /** Thrown by the SMTP send instead of sending, as a server refusing its login does. */
     @Volatile private var smtpRefusal: MailError? = null
-    private val transport = MailTransport { _, message ->
-        smtpRefusal?.let { throw it }
-        sent += message.messageId
+    /** Runs once the SMTP send took the mail. */
+    @Volatile private var afterSmtp: (() -> Unit)? = null
+    /** Runs once the SMTP server is reached, before its login is asked about. */
+    @Volatile private var onSmtpReached: (() -> Unit)? = null
+    private val transport = object : MailTransport {
+        override fun send(credentials: MailCredentials, message: BuiltMessage) {
+            smtpRefusal?.let { throw it }
+            sent += message.messageId
+            afterSmtp?.invoke()
+        }
+
+        override fun send(credentials: MailCredentials, message: BuiltMessage, stillWanted: () -> Boolean) {
+            onSmtpReached?.invoke()
+            super.send(credentials, message, stillWanted)
+        }
     }
 
     private suspend fun TestSetup.signedIn(studentId: String = "b10000001", password: String = "pw"): MailRepository {
@@ -105,7 +118,8 @@ class MailRepositoryTest {
         val repository = MailRepository(
             account, sessions, cache, state,
             MailSender(MessageBuilder(), transport, pause = {}), MessageBuilder(), demo, wrapIndex(searchIndex), indexScheduler, scope,
-        )
+            // The mail page is open, holding the connection, so the test's own clock never closes it.
+        ).also { it.holder.hold() }
 
         /**
          * Starts [action] on a thread of its own from inside a call that may hold the connection,
@@ -612,8 +626,8 @@ class MailRepositoryTest {
             server.passwords["B10000002"] = "pw"
             runBlocking { setup.account.signIn("b10000002", "pw") }
         }
-        // The first student's LIST was sent, and comes back for nobody.
-        setup.repository.folders { setup.account.signInNow == before }
+        // The first student's LIST was sent, and comes back for nobody: its caller is let go.
+        assertTrue(runCatching { setup.repository.folders { setup.account.signInNow == before } }.exceptionOrNull() is MailError.Abandoned)
         assertTrue(setup.account.signInNow != before)
         val lists = server.listCalls
 
@@ -1831,19 +1845,57 @@ class MailRepositoryTest {
         assertTrue("spec §7.4: no SMTP login with the rejected password", sent.isEmpty())
     }
 
+    /** A login elsewhere, as a background check's, can be refused while the send reaches the server. */
     @Test
-    fun `an SMTP login refused for the student signed in since the send began is theirs`() = runTest {
+    fun `a send that reaches the server as the password is rejected does not send it again`() = runTest {
+        val repo = TestSetup(backgroundScope).signedIn()
+        val mail = OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "b")
+        onSmtpReached = { state.authFailed = true }
+
+        assertTrue(runCatching { repo.send(mail, null) }.exceptionOrNull() is MailError.AuthFailed)
+
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `a send whose sign-in ends as it looks the sent folder up goes out as no one`() = runTest {
         server.passwords["B10000002"] = "pw"
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn()
         val mail = OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "b")
-        // Another student signs in as the send looks the sent folder up; the SMTP login then
-        // goes out as them, and the server refuses it.
+        // Another student signs in as the send looks the sent folder up: the mail is not theirs to send.
         server.onListFolders = {
             server.onListFolders = null
             runBlocking { setup.account.signIn("b10000002", "pw") }
         }
+
+        assertTrue(runCatching { repo.send(mail, null) }.exceptionOrNull() is MailError.Abandoned)
+
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `a sent copy or an answered mark of a send whose account left goes to no one else's mailbox`() = runTest {
+        server.passwords["B10000002"] = "pw"
+        val uid = server.deliver("a")
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        val mail = OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "b")
+        afterSmtp = { runBlocking { setup.account.signIn("b10000002", "pw") } }
+
+        val copy = repo.send(mail, "INBOX" to uid)
+
+        assertEquals("the mail went out before the account left", 1, sent.size)
+        assertTrue("$copy", copy is SentCopy.Failed && copy.error is MailError.Abandoned)
+        assertFalse(server.folders.getValue("INBOX").single().summary.flags.answered)
+    }
+
+    @Test
+    fun `an SMTP login refused is the signed-in student's`() = runTest {
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
         smtpRefusal = MailError.AuthFailed()
+        val mail = OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "b")
 
         assertTrue(runCatching { repo.send(mail, null) }.exceptionOrNull() is MailError.AuthFailed)
 

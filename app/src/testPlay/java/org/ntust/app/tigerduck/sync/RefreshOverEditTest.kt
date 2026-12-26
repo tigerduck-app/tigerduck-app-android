@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.auth.accountWorld
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.notification.TermCourseSync
@@ -74,7 +75,6 @@ class RefreshOverEditTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -123,7 +123,7 @@ class RefreshOverEditTest {
         var once = false
         val sources = object : TermCourseSync.Sources {
             override fun servesSelection(semester: String) = semester == term
-            override suspend fun selection(studentId: String, password: String, fresh: Boolean) = listOf(CS1, CS2)
+            override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = ListedCourses(listOf(CS1, CS2))
             override suspend fun moodle(): List<MoodleEnrolledCourse> = emptyList()
             override suspend fun lookUp(semester: String, courseNo: String, moodle: MoodleEnrolledCourse?, kept: Course?): Course {
                 if (!once) {
@@ -200,7 +200,7 @@ class RefreshOverEditTest {
         syncedBefore = SyncCategory.entries.toSet(),
     )
 
-    private fun reconciler() = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs)
+    private fun reconciler() = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope))
 
     /**
      * Holds the names' lock until the returned gate is let go: a `/v4` pull's overrides step,

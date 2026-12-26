@@ -89,6 +89,7 @@ class PendingCourseOverrides internal constructor(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     private val oldEntryTime: OldEntryTime? = null,
     internal val catalogue: () -> List<String> = { emptyList() },
+    namesWithdrawn: () -> Boolean = { false },
 ) : OutboxChannel {
 
     @Inject constructor(
@@ -115,6 +116,7 @@ class PendingCourseOverrides internal constructor(
         scope = scope,
         oldEntryTime = oldEntryTime,
         catalogue = { semesterCatalog?.availableSemesters().orEmpty() },
+        namesWithdrawn = { prefs.showWithdrawnCourses.value },
     )
 
     override val id: OutboxChannelId get() = OutboxChannelId.COURSE_OVERRIDES
@@ -146,6 +148,7 @@ class PendingCourseOverrides internal constructor(
         dataCache, writer, sends, catalogue,
         waiting = { lane.entries() },
         landed = { mutex.withLock { } },
+        namesWithdrawn = namesWithdrawn,
     )
 
     // One PATCH at a time, so changes reach the backend in the order they were
@@ -211,12 +214,13 @@ class PendingCourseOverrides internal constructor(
 
     /**
      * Keeps [change] at the oldest time ([EditTime.OLDEST]) and version unless a change of its key waits (LWW D13: it fills
-     * only a field the backend has no stamp for). Sends nothing; a kind's first sync queues it.
+     * only a field the backend has no stamp for). Sends nothing; a kind's first sync queues it. Made
+     * at [madeAt] instead where that is refused ([org.ntust.app.tigerduck.sync.reconcile.sentAgainAt]).
      */
-    suspend fun queueAsOldest(change: Change, signIn: SignIn): Boolean = mutex.withLock {
+    suspend fun queueAsOldest(change: Change, signIn: SignIn, madeAt: EditTime = EditTime.OLDEST): Boolean = mutex.withLock {
         val row = PendingCourseOverride(
             change.moodleId, change.colorHex, change.customName, change.locale, clock(), change.semester, change.courseNo,
-            seq = 0L, madeAtMs = EditTime.OLDEST.wallMs,
+            seq = 0L, madeAtMs = madeAt.wallMs, madeAtClocks = EditClocks.of(madeAt),
         )
         val key = row.key ?: return@withLock false
         lane.edit(signIn) { rows -> if (rows.any { it.key == key }) rows else rows + row }
@@ -297,11 +301,11 @@ class PendingCourseOverrides internal constructor(
      * Drops the changes of the kinds in [categories] (`course_colors`,
      * `course_names`; others are ignored), the user having taken the
      * server's over this phone's at their re-enable check: sent later, they
-     * would put this phone's back.
+     * would put this phone's back. Those of a term [keepsTerm] picks, which the server had nothing of, stay.
      */
-    suspend fun adoptServer(categories: Collection<String>, signIn: SignIn) {
+    suspend fun adoptServer(categories: Collection<String>, signIn: SignIn, keepsTerm: (String) -> Boolean = { false }) {
         mutex.withLock {
-            lane.edit(signIn) { rows -> rows.filter { category(it.isColor) !in categories } }
+            lane.edit(signIn) { rows -> rows.filter { category(it.isColor) !in categories || it.semester?.let(keepsTerm) == true } }
         }
     }
 

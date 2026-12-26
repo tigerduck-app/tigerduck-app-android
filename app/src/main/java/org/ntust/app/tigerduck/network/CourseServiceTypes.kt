@@ -19,9 +19,23 @@ internal const val SHARED_ANSWER_WINDOW_MS = 60_000L
  */
 data class LookedUpCourse(val courseNo: String, val course: Course?, val answered: Boolean)
 
+/**
+ * [course] as the school answers for it, with no Moodle to stand in, or without an answer named anew
+ * from what a lookup kept, as an abbreviation switch names the term's own; null for one known by its number alone.
+ */
+suspend fun CourseService.lookUpAgain(semester: String, course: Course): Course? =
+    lookupOrFallback(semester, course.courseNo, moodle = null).course
+        ?: course.takeIf { it.courseName.isNotEmpty() }?.let { relabelCoursesForCurrentAbbrSetting(semester, listOf(it)).single() }
+
 sealed class CourseServiceError : Exception() {
     class NotAuthenticated : CourseServiceError()
     class RedirectedToSSO : CourseServiceError()
     class NoCourseData : CourseServiceError()
+
+    /**
+     * Course selection, or SSO on the way to it, answered with a status that says "not now" in
+     * place of its page ([isTransientStatus]); [retryAfterMs] is what its `Retry-After` asks (#884).
+     */
+    data class HttpStatus(val code: Int, val retryAfterMs: Long? = null) : CourseServiceError()
     data class NetworkError(val cause_: Exception) : CourseServiceError()
 }

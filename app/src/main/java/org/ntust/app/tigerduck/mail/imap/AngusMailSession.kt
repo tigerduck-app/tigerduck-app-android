@@ -25,13 +25,9 @@ import org.eclipse.angus.mail.imap.protocol.SearchSequence
 import org.eclipse.angus.mail.imap.protocol.Status
 import org.eclipse.angus.mail.imap.protocol.UID
 import org.eclipse.angus.mail.util.BASE64DecoderStream
-import org.ntust.app.tigerduck.mail.MailCredentials
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.MailLimits
-import org.ntust.app.tigerduck.mail.MailProperties
-import org.ntust.app.tigerduck.mail.MailServerConfig
-import org.ntust.app.tigerduck.mail.MailServerConfigSource
 import org.ntust.app.tigerduck.mail.index.MailSearchText
 import org.ntust.app.tigerduck.mail.mime.AddressParser
 import org.ntust.app.tigerduck.mail.mime.EncodedWords
@@ -45,34 +41,13 @@ import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailPage
 import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.shared.RequestStop
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.SequenceInputStream
 import java.util.Properties
-import javax.net.ssl.SSLSocketFactory
-
-class AngusMailSessionFactory(
-    private val configs: MailServerConfigSource,
-    /** The app's TLS; see [MailProperties]. */
-    private val tls: SSLSocketFactory? = null,
-) : MailSessionFactory {
-    constructor(config: MailServerConfig) : this(MailServerConfigSource { config })
-
-    override fun open(credentials: MailCredentials): MailSession {
-        val config = configs.current()
-        val session = Session.getInstance(MailProperties.imap(config, tls))
-        val store = session.getStore(MailProperties.imapProtocol(config)) as IMAPStore
-        try {
-            store.connect(config.imap.host, config.imap.port, credentials.loginName, credentials.password)
-        } catch (e: Exception) {
-            val _ = runCatching { store.close() }
-            throw MailErrors.classify(e)
-        }
-        return AngusMailSession(store, session)
-    }
-}
 
 /**
  * Keeps at most one folder open, so a session is one TCP connection: every
@@ -80,10 +55,11 @@ class AngusMailSessionFactory(
  * and reuses the same pooled connection. Folders are always closed without
  * expunging (Angus EXAMINEs before CLOSE when the server has no UNSELECT).
  */
-class AngusMailSession internal constructor(
-    private val store: IMAPStore,
-    private val session: Session,
-) : MailSession {
+class AngusMailSession internal constructor(private val store: IMAPStore, private val session: Session, private val storeLogins: StoreLogins = NoStoreLogins()) :
+    MailSession {
+    override val logins: Int get() = storeLogins.sent
+    override var forMarksAlone: Boolean by storeLogins::forMarksAlone
+    override val lostLogin: Boolean get() = storeLogins.lostLogin
     private var openFolder: IMAPFolder? = null
 
     /** What one MIME leaf becomes in a [MailBody]. Internal so the rules in [kindOf] are directly testable. */
@@ -95,11 +71,11 @@ class AngusMailSession internal constructor(
 
     // --- plumbing ------------------------------------------------------------
 
+    // Each command asks first (RequestStop), between two of one hold too; a move is one, and finishes.
     private inline fun <T> io(block: () -> T): T = try {
+        RequestStop.check()
         block()
-    } catch (e: Exception) {
-        throw MailErrors.classify(e)
-    }
+    } catch (e: Exception) { throw MailErrors.classify(e) }
 
     private fun closeOpen() {
         val _ = openFolder?.takeIf { it.isOpen }?.let { runCatching { it.close(false) } }
@@ -111,13 +87,10 @@ class AngusMailSession internal constructor(
         if (current != null && current.isOpen && current.fullName == name &&
             (current.mode == mode || current.mode == Folder.READ_WRITE)
         ) {
-            // A held-open folder only learns about mail delivered by another
-            // connection through an untagged EXISTS, and the server attaches
-            // that to the *next* command's response rather than retroactively
-            // to whatever command happened to be racing the delivery. Without
-            // this NOOP, the first fetch after new mail arrives can see the
-            // updated count but miss that message's data in the same round
-            // trip (reproduced against GreenMail; not a test-double quirk).
+            // A held-open folder only learns about mail another connection delivered through an
+            // untagged EXISTS, which the server attaches to the *next* command's response. Without
+            // this NOOP, the first fetch after new mail arrives can see the updated count but miss
+            // that message's data (reproduced against GreenMail; not a test-double quirk).
             current.doCommand(IMAPFolder.ProtocolCommand { p: IMAPProtocol -> p.simpleCommand("NOOP", null) })
             return current
         }
@@ -286,6 +259,7 @@ class AngusMailSession internal constructor(
         val attachments = mutableListOf<MailAttachment>()
         val inline = LinkedHashMap<String, InlineImage>()
         for (leaf in MimeWalker.leaves(m)) {
+            RequestStop.check() // each part is a FETCH
             when (val kind = kindOf(leaf.part)) {
                 is PartKind.Text -> if (kind.html) html += readText(leaf.part) else plain += readText(leaf.part)
                 // [kindOf] only names a part inline once BODYSTRUCTURE has put it under the
@@ -429,8 +403,7 @@ class AngusMailSession internal constructor(
         val f = folder(folder, Folder.READ_WRITE)
         f.requireUidValidity(uidValidity)
         val m = message(f, uid)
-        // If copyMessages throws (e.g. target doesn't exist), we return here
-        // and never reach setFlag below, so uid is not left \Deleted.
+        // If this throws (no such target, say), setFlag is never reached: uid is not left \Deleted.
         f.copyMessages(arrayOf(m), store.getFolder(target))
         m.setFlag(Flags.Flag.DELETED, true)
         expungeIfOnlyOurs(f, ownedDeleted + uid)

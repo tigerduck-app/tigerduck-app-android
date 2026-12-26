@@ -56,6 +56,12 @@ sealed interface DownloadPlan {
 
     /** Not saved: off the allowlist, or not an https file the browser can fetch again (`blob:`, `data:`). */
     data object Refused : DownloadPlan
+
+    /**
+     * Not saved, and nothing said: an empty answer with neither a type nor a name, which is no file.
+     * A site's sign-in route answers so once signed in, as course evaluation's `Home/Login` does.
+     */
+    data object Empty : DownloadPlan
 }
 
 /** A WebView profile's cookies, as a download carries and keeps them; the links browser's ([DownloadPlan.Save.cookies]). */
@@ -81,18 +87,22 @@ object BrowserDownloadPlans {
      * allowlist lets in is saved, under the name [guessFileName] makes of it
      * (`URLUtil.guessFileName`), with no direction marks, so it reads as it
      * is where the browser asks and in Downloads, and the type the server
-     * gave, or the name's.
+     * gave, or the name's. An answer the WebView says is empty
+     * ([contentLength] 0, -1 when it does not know) with neither a type nor a
+     * name is none ([DownloadPlan.Empty]).
      */
     fun plan(
         url: String,
         contentDisposition: String?,
         mimeType: String?,
+        contentLength: Long = -1,
         allowlist: BrowserAllowlist,
         guessFileName: (url: String, contentDisposition: String?, mimeType: String?) -> String,
         mimeOfExtension: (String) -> String?,
     ): DownloadPlan {
         if (!allowlist.allows(url)) return DownloadPlan.Refused
         val given = mimeType?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != GENERIC_TYPE }
+        if (contentLength == 0L && given == null && contentDisposition.isNullOrBlank()) return DownloadPlan.Empty
         val name = guessFileName(url, contentDisposition, given).filterNot { it in DIRECTION_MARKS }.trim().ifEmpty { "download" }
         val type = given ?: name.substringAfterLast('.', "").takeIf { it.isNotEmpty() }?.let { mimeOfExtension(it.lowercase()) } ?: GENERIC_TYPE
         return DownloadPlan.Save(url, name, type, anyPage = allowlist.anyPage, restriction = allowlist)

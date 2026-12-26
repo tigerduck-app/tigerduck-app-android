@@ -83,6 +83,34 @@ class MoodleJsonTest {
     }
 
     @Test
+    fun `an attachment's or a member picture's address keeps no token, as it is cached`() {
+        val file = MoodleJson.file(
+            json("""{"filename": "a.pdf", "fileurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?token=SECRET1&forcedownload=1"}"""),
+        )!!
+        assertEquals("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?forcedownload=1", file.url)
+        val members = MoodleJson.members(
+            json("""[{"id": 5, "fullname": "A", "profileimageurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/5/user/icon/boost/f1?rev=3&token=SECRET2"}]"""),
+        )
+        assertEquals("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/5/user/icon/boost/f1?rev=3", members.single().pictureUrl)
+    }
+
+    @Test
+    fun `a file's address with no credential is kept byte for byte, as downloads already kept know it`() {
+        listOf(
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_resource/content/1/a.pdf?forcedownload=1",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/Week%201%20notes.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/Week 1 notes.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/第一週講義.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/%E7%AC%AC%e4%b8%80%E9%80%B1.pdf?forcedownload=1",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/C++%20notes+v2.pdf",
+            "https://moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/12/mod_assign/introattachment/0/spec.pdf?forcedownload=1",
+            "https://moodle2.ntust.edu.tw/pluginfile.php/5/user/icon/boost/f1?rev=123",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/notes%252F2026%2Bv1.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/..%3Brubric%20(1).pdf",
+        ).forEach { assertEquals(it, it, MoodleJson.keptFileUrl(it)) }
+    }
+
+    @Test
     fun `members keep only their own pictures and drop unreadable fields`() {
         val members = MoodleJson.members(
             json(
@@ -178,63 +206,12 @@ class MoodleJsonTest {
     }
 
     @Test
-    fun `materials keep the sections in order with their files, folders and links`() {
-        val materials = MoodleJson.materials(
-            json(
-                """
-                [{"id":10,"name":"General","section":0,"modules":[
-                   {"id":101,"instance":7,"modname":"resource","name":"Syllabus","contents":[
-                     {"type":"file","filename":"syllabus.pdf","filepath":"/","filesize":10,
-                      "fileurl":"https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_resource/content/1/syllabus.pdf",
-                      "mimetype":"application/pdf","timemodified":1700000000},
-                     {"type":"file","filename":"extra.css","filepath":"/","filesize":1,
-                      "fileurl":"https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_resource/content/1/extra.css"}]},
-                   {"id":102,"instance":8,"modname":"forum","name":"Q&amp;A"},
-                   {"id":103,"instance":9,"modname":"url","name":"Slides site","contents":[
-                     {"type":"url","filename":"Slides","fileurl":"https://slides.example.com/ds"}]},
-                   {"id":104,"instance":10,"modname":"url","name":"Script","contents":[
-                     {"type":"url","filename":"x","fileurl":"javascript:alert(1)"}]}]},
-                 {"id":11,"name":"<b>Week 1</b>","section":1,"modules":[
-                   {"id":105,"instance":11,"modname":"folder","name":"Labs","contents":[
-                     {"type":"file","filename":"lab1.zip","filepath":"/a/","filesize":5,
-                      "fileurl":"https://moodle2.ntust.edu.tw/webservice/pluginfile.php/2/mod_folder/content/0/a/lab1.zip"},
-                     {"type":"file","filename":"lab2.zip","filepath":"/b/","filesize":6,
-                      "fileurl":"https://moodle2.ntust.edu.tw/webservice/pluginfile.php/2/mod_folder/content/0/b/lab2.zip"}]},
-                   {"id":106,"instance":12,"modname":"resource","name":"Hidden","uservisible":false,"contents":[
-                     {"type":"file","filename":"h.pdf","fileurl":"https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/h.pdf"}]}]},
-                 {"id":12,"name":"Closed","uservisible":false,"modules":[
-                   {"id":107,"instance":13,"modname":"resource","name":"R","contents":[
-                     {"type":"file","filename":"r.pdf","fileurl":"https://moodle2.ntust.edu.tw/webservice/pluginfile.php/4/r.pdf"}]}]},
-                 {"id":13,"name":"Empty","modules":[{"id":108,"instance":14,"modname":"quiz","name":"Q"}]}]
-                """,
-            ),
-        )
-        assertEquals(listOf(10, 11), materials.sections.map { it.id })
-        assertEquals("Week 1", materials.sections[1].name)
-        assertEquals("Moodle's section numbers", listOf(0, 1), materials.sections.map { it.number })
-        val general = materials.sections[0].materials
-        assertEquals(listOf(101, 103), general.map { it.id })
-        assertEquals("a resource shows its first file", listOf("syllabus.pdf"), general[0].files.map { it.name })
-        assertEquals(7, general[0].instance)
-        assertEquals("https://slides.example.com/ds", general[1].link)
-        assertTrue(general[1].files.isEmpty())
-        val labs = materials.sections[1].materials.single()
-        assertEquals("folder", labs.module)
-        assertEquals(listOf("/a/", "/b/"), labs.files.map { it.path })
-        assertEquals("files and links, a folder by its files", 4, org.ntust.app.tigerduck.data.moodle.MoodleMaterials.count(materials))
-    }
-
-    @Test
-    fun `a section Moodle sends without its number has none`() {
-        val materials = MoodleJson.materials(
-            json(
-                """
-                [{"id":10,"name":"Week 1","modules":[
-                   {"id":103,"instance":9,"modname":"url","name":"Slides","contents":[
-                     {"type":"url","filename":"Slides","fileurl":"https://slides.example.com/ds"}]}]}]
-                """,
-            ),
-        )
-        assertNull(materials.sections.single().number)
+    fun `a private access key is a non-blank string or none`() {
+        fun key(value: String) = MoodleJson.siteInfo(json("""{"userid": 7, "userprivateaccesskey": $value}""")).privateAccessKey
+        assertEquals("abc", key("\"abc\""))
+        assertEquals("0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d", key("\"0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d\""))
+        for (value in listOf("123", "\"  \"", "\"\"", "{}", "[]", "null", "\"..\"", "\"a/b\"", "\"a b\"", "\"k%2F\"", "\".\"")) {
+            assertNull(value, key(value))
+        }
     }
 }

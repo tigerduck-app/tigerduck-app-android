@@ -1,11 +1,12 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.push.parseFullSync
 import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler
-import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_COMPLETED
 import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_IGNORED
 import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_NONE
 
@@ -14,7 +15,7 @@ class KeptMarksTest {
     @Test
     fun `each mark goes out as this phone has it when its request is made`() = runTest {
         var version = 0
-        var marks = mapOf("1" to STATUS_IGNORED, "2" to STATUS_NONE, "3" to STATUS_COMPLETED)
+        var marks = mapOf("1" to STATUS_IGNORED, "2" to STATUS_NONE, "3" to STATUS_IGNORED)
         val sent = mutableListOf<Pair<Int, String>>()
 
         sendKeptMarks(
@@ -22,17 +23,17 @@ class KeptMarksTest {
             marksNow = { marks },
             send = { id, status ->
                 sent += id to status
-                // Taps on Home while the first request is out: "2" marked
-                // done, "3" unmarked.
+                // Taps on Home while the first request is out: "2" ignored
+                // again, "3" no longer.
                 if (id == 1) {
-                    marks = mapOf("1" to STATUS_IGNORED, "2" to STATUS_COMPLETED)
+                    marks = mapOf("1" to STATUS_IGNORED, "2" to STATUS_IGNORED)
                     version++
                 }
             },
             keep = { _, _ -> },
         )
 
-        assertEquals(listOf(1 to STATUS_IGNORED, 2 to STATUS_COMPLETED), sent)
+        assertEquals(listOf(1 to STATUS_IGNORED, 2 to STATUS_IGNORED), sent)
     }
 
     @Test
@@ -78,7 +79,7 @@ class KeptMarksTest {
 
         sendKeptMarks(
             marksVersion = { 0 },
-            marksNow = { mapOf("1" to STATUS_IGNORED, "2" to STATUS_NONE, "3" to STATUS_COMPLETED) },
+            marksNow = { mapOf("1" to STATUS_IGNORED, "2" to STATUS_NONE, "3" to STATUS_IGNORED) },
             send = { id, _ -> if (id != 3) throw java.io.IOException("offline") },
             keep = { id, status -> kept += id to status },
         )
@@ -90,7 +91,6 @@ class KeptMarksTest {
 
     private fun snapshot(ignored: Set<String>) = BackendSyncResult(
         ignoredIds = ignored,
-        completedIds = emptySet(),
         courseOverrides = emptyList(),
         serverCourseNos = emptySet(),
         currentRevision = 1,
@@ -104,12 +104,35 @@ class KeptMarksTest {
         val server = serverForUseLocal(fetch = { throw java.io.IOException("offline") }, checked = checked)
         val marks = AssignmentOverrideReconciler.keepLocal(
             localIgnored = emptySet(),
-            localCompleted = emptySet(),
             serverIgnored = server?.ignoredIds.orEmpty(),
-            serverCompleted = server?.completedIds.orEmpty(),
+            serverDone = server?.markedDoneIds.orEmpty(),
         )
 
         assertEquals(mapOf("9" to STATUS_NONE), marks)
+    }
+
+    /** Marked done here once and on the backend still: what this phone ignores now is what the backend holds. */
+    @Test
+    fun `Use Local sends nothing over a done mark the backend holds`() = runTest {
+        val server = parseFullSync(
+            JSONObject(
+                """{"current_revision": 1, "assignments": [],
+                "assignment_overrides": [{"moodle_assignment_id": 7, "local_status": "locally_completed"}]}""",
+            ),
+        )
+        val sent = mutableListOf<Pair<Int, String>>()
+
+        keepLocalMarks(
+            conflict = SettingsViewModel.ReenableConflict(listOf("assignments"), "", checked = server),
+            fetch = { server },
+            marksVersion = { 0 },
+            localIgnored = { setOf("7", "8") },
+            send = { id, status -> sent += id to status },
+            keep = { _, _ -> },
+            pushCourseIgnores = {},
+        )
+
+        assertEquals(listOf(8 to STATUS_IGNORED), sent)
     }
 
     @Test
@@ -130,7 +153,7 @@ class KeptMarksTest {
             conflict = conflict,
             fetch = { throw java.io.IOException("offline") },
             marksVersion = { 0 },
-            localMarks = { emptySet<String>() to emptySet() },
+            localIgnored = { emptySet() },
             send = { id, status -> sent += id to status },
             keep = { _, _ -> },
             pushCourseIgnores = { ignoresAgainst = it },

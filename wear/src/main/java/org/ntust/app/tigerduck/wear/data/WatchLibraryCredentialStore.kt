@@ -118,7 +118,7 @@ class WatchLibraryCredentialStore @VisibleForTesting internal constructor(
         } ?: false
 
     /** Outcome of an incoming Data Layer push — for caller logging only. */
-    enum class ApplyResult { APPLIED, WIPED, REJECTED_REPLAY, MALFORMED }
+    enum class ApplyResult { APPLIED, WIPED, REJECTED_REPLAY, REJECTED_EXPIRED, MALFORMED }
 
     /**
      * Apply a phone-side credential push. Enforces anti-replay
@@ -144,18 +144,23 @@ class WatchLibraryCredentialStore @VisibleForTesting internal constructor(
         val edit = prefs.edit()
         if (hasCredentials) {
             if (username == null || password == null) return ApplyResult.MALFORMED
+            if (System.currentTimeMillis() - issuedAtMs > CREDENTIAL_TTL_MS) return ApplyResult.REJECTED_EXPIRED
             // Atomic with a refusal being counted, which checks the password it
             // counts against is still the stored one.
             return account.atomically {
                 val sameAccount = sameStudentId(prefs.getString(KEY_USERNAME, null), username)
-                if (!sameAccount || prefs.getString(KEY_PASSWORD, null) != password) {
+                val sameSignIn = sameAccount && prefs.getString(KEY_PASSWORD, null) == password
+                if (!sameSignIn) {
                     edit.remove(KEY_REFUSALS).remove(KEY_REFUSED_AT)
                 }
                 edit.putString(KEY_USERNAME, username)
                     .putString(KEY_PASSWORD, password)
-                    .putLong(KEY_TOKEN_EXPIRY, tokenExpiry)
                     .putLong(KEY_ISSUED_AT_MS, issuedAtMs)
-                if (token == null) edit.remove(KEY_TOKEN) else edit.putString(KEY_TOKEN, token)
+                // The watch signs in by itself too, so its live token may outlast the phone's.
+                val pushedExpiry = if (token == null) 0L else tokenExpiry
+                val keepsToken = sameSignIn && prefs.getString(KEY_TOKEN, null) != null &&
+                    libraryTokenExpiry > maxOf(System.currentTimeMillis(), pushedExpiry)
+                if (!keepsToken) edit.putString(KEY_TOKEN, token).putLong(KEY_TOKEN_EXPIRY, pushedExpiry)
                 edit.putLong(KEY_LAST_VERSION, version)
                 if (sameAccount) {
                     edit.apply()

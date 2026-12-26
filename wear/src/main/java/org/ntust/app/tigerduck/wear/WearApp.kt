@@ -27,10 +27,8 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import org.ntust.app.tigerduck.wear.data.SchedulePersistence
 import org.ntust.app.tigerduck.wear.data.SchedulePersistenceHolder
-import org.ntust.app.tigerduck.wear.data.SyncRequester
 import org.ntust.app.tigerduck.wear.data.WatchSnapshot
 import org.ntust.app.tigerduck.wear.ui.CourseDetailScreen
 import org.ntust.app.tigerduck.wear.ui.EmptyStateMessage
@@ -53,15 +51,6 @@ fun WearApp() {
         )
     )
     val paddingDp by repo.paddingDpFlow.collectAsState(initial = SchedulePersistence.DEFAULT_PADDING_DP)
-
-    LaunchedEffect(Unit) {
-        // collectAsState seeds `snapshot` with an empty initial value before
-        // the DataStore emits, so reading it here would always look like a
-        // never-synced state and bypass SyncRequester's 10-minute guard.
-        // Pull the first real DataStore emission instead.
-        val firstSnapshot = repo.flow.first()
-        SyncRequester.maybeRequest(context, firstSnapshot)
-    }
 
     // Re-apply the phone's chosen locale when it changes mid-session.
     // attachBaseContext on the next instance applies the start-up copy of the

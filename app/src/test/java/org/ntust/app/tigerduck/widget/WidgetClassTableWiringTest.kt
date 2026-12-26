@@ -5,6 +5,8 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -12,18 +14,22 @@ import androidx.datastore.preferences.core.preferencesOf
 import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.runComposition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,12 +50,16 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.ZonedDateTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The class table choice as the system sees it: which widgets offer the configuration, which
@@ -138,7 +148,10 @@ class WidgetClassTableWiringTest {
                 emptyState()
             },
         ) {}
-        val drawing = launch(Dispatchers.Default) {
+        // One task at a time, as Glance's own session runs on the main thread: on Dispatchers.Default
+        // itself, the recomposer changed the widget's tree while the session copied it on another
+        // thread, a ConcurrentModificationException in RemoteViewsRoot.copy (#954).
+        val drawing = launch(Dispatchers.Default.limitedParallelism(1)) {
             widget.runComposition(app, state = preferencesOf(WidgetClassTable.PersonKey to "ming")).collect {}
         }
         try {
@@ -222,6 +235,147 @@ class WidgetClassTableWiringTest {
         // And the class hours' redraws, a class widget being placed: from 08:00, the hour Ming's class starts in.
         val tick = alarms.single { it.getType() == AlarmManager.RTC }
         assertEquals(60.0, (tick.triggerAtMs - realNow) / 60_000.0, 1.0)
+    }
+
+    /**
+     * A classmate imported, then paired with in place, keeps the widget set to them: their entry
+     * now has the pairing's id, which the widget's stored choice must name too.
+     */
+    @Test
+    fun `a widget set to an imported class table that became a pen pal is set to the pen pal`() = runBlocking {
+        val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
+        val today = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) }
+        val week = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.last()) }
+        val host = shadowOf(AppWidgetManager.getInstance(app))
+        host.addBoundWidget(51, today)
+        host.addBoundWidget(52, week)
+        host.addBoundWidget(53, today)
+        val glance = GlanceAppWidgetManager(app)
+        updateAppWidgetState(app, glance.getGlanceIdBy(51)) { it[WidgetClassTable.PersonKey] = "copy" }
+        updateAppWidgetState(app, glance.getGlanceIdBy(52)) { it[WidgetClassTable.PersonKey] = "copy" }
+        updateAppWidgetState(app, glance.getGlanceIdBy(53)) { it[WidgetClassTable.PersonKey] = "someone" }
+        val updater = WidgetUpdater(
+            context = app,
+            dataCache = DataCache(app, calendar),
+            boundaryScheduler = WidgetBoundaryScheduler(app, calendar),
+            analyticsLogger = testAnalyticsLogger(app),
+            scope = scope,
+            uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
+        )
+        suspend fun chosen(id: Int) =
+            getAppWidgetState(app, PreferencesGlanceStateDefinition, glance.getGlanceIdBy(id))[WidgetClassTable.PersonKey]
+
+        updater.followReplaced(mapOf("copy" to "pairing"))
+
+        assertEquals("pairing", chosen(51))
+        assertEquals("pairing", chosen(52))
+        assertEquals("a widget set to someone else stays", "someone", chosen(53))
+    }
+
+    /**
+     * The list change that turns a classmate into a pen pal redraws the widgets too, beside the
+     * remap: a redraw that read a widget's choice before the remap landed must not arm the class
+     * boundaries from the old id, which names no one, after the remap's own redraw armed them.
+     */
+    @Test
+    fun `a redraw arms the boundaries of the table a widget names as it arms, after a remap landed meanwhile`() = runBlocking {
+        val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
+        val cache = DataCache(app, calendar)
+        // The user's class is Monday 10:20; the pen pal's, 08:10.
+        cache.saveCourses(listOf(Course.fromSchedule("CS1001301", "Calculus", schedule = mapOf(1 to listOf("3")))), testSignIn())
+        val semester = cache.currentSemesterCode()
+        val store = ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { null }, Dispatchers.IO)
+        val code = ClassTableShareCode(
+            ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term(semester, listOf("ZZ1001301"))),
+        )
+        val penPal = store.add(
+            code, "Ming", mapOf(semester to listOf(Course.fromSchedule("ZZ1001301", "Early", schedule = mapOf(1 to listOf("1"))))),
+        )!!
+        val today = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) }
+        shadowOf(AppWidgetManager.getInstance(app)).addBoundWidget(61, today)
+        val glanceId = GlanceAppWidgetManager(app).getGlanceIdBy(61)
+        updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = "copy" }
+        // The remap lands once this redraw has read every widget's choice, as its broadcast goes out.
+        val remapping = object : ContextWrapper(app) {
+            override fun sendBroadcast(intent: Intent) {
+                runBlocking { updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = penPal.id } }
+                super.sendBroadcast(intent)
+            }
+        }
+        val updater = WidgetUpdater(
+            context = remapping,
+            dataCache = cache,
+            boundaryScheduler = WidgetBoundaryScheduler(app, calendar),
+            analyticsLogger = testAnalyticsLogger(app),
+            scope = scope,
+            uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
+            importedClassTables = store,
+        )
+        val realNow = System.currentTimeMillis()
+
+        updater.updateAll()
+
+        val boundary = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
+            .single { it.getType() == AlarmManager.RTC_WAKEUP }
+        assertEquals("the pen pal's 08:10 class", 70.0, (boundary.triggerAtMs - realNow) / 60_000.0, 1.0)
+    }
+
+    /**
+     * An arming that read the old id and is still arming when the remap's own arming comes must
+     * finish first: the other then reads the new id, and arms last.
+     */
+    @Test
+    fun `an arming that read a widget's old id never arms after one that read the new id`() = runBlocking {
+        val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
+        val cache = DataCache(app, calendar)
+        cache.saveCourses(listOf(Course.fromSchedule("CS1001301", "Calculus", schedule = mapOf(1 to listOf("3")))), testSignIn())
+        val semester = cache.currentSemesterCode()
+        val store = ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { null }, Dispatchers.IO)
+        val code = ClassTableShareCode(
+            ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term(semester, listOf("ZZ1001301"))),
+        )
+        val penPal = store.add(
+            code, "Ming", mapOf(semester to listOf(Course.fromSchedule("ZZ1001301", "Early", schedule = mapOf(1 to listOf("1"))))),
+        )!!
+        val today = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) }
+        shadowOf(AppWidgetManager.getInstance(app)).addBoundWidget(71, today)
+        val glanceId = GlanceAppWidgetManager(app).getGlanceIdBy(71)
+        updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = "copy" }
+        // The first arming is held inside the scheduler, after it read the widget's choice.
+        val holding = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val armings = AtomicInteger()
+        val scheduler = WidgetBoundaryScheduler(app, calendar) {
+            if (armings.getAndIncrement() == 0) {
+                holding.countDown()
+                check(release.await(30, TimeUnit.SECONDS)) { "the held arming was never released" }
+            }
+            CourseChanges.EMPTY
+        }
+        val updater = WidgetUpdater(
+            context = app,
+            dataCache = cache,
+            boundaryScheduler = scheduler,
+            analyticsLogger = testAnalyticsLogger(app),
+            scope = scope,
+            uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
+            importedClassTables = store,
+        )
+        val realNow = System.currentTimeMillis()
+
+        val stale = async(Dispatchers.Default) { updater.armBoundaries() }
+        assertTrue(holding.await(30, TimeUnit.SECONDS))
+        updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = penPal.id }
+        val fresh = async(Dispatchers.Default) { updater.armBoundaries() }
+        // Unheld, it would arm now; it waits for the held one instead.
+        withTimeoutOrNull(1_000) { fresh.await() }
+        release.countDown()
+        stale.await()
+        fresh.await()
+
+        val boundary = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
+            .single { it.getType() == AlarmManager.RTC_WAKEUP }
+        assertEquals("the pen pal's 08:10 class", 70.0, (boundary.triggerAtMs - realNow) / 60_000.0, 1.0)
     }
 
     private fun emptyState() = WidgetState(

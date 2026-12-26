@@ -54,32 +54,17 @@ class WearScheduleBridge @Inject constructor(
 ) {
     private val gson = Gson()
 
-    // Monotonic credential epoch persisted across phone process death so
-    // the watch's anti-replay guard (`version <= storedVersion` → reject)
-    // sees a strictly increasing version after a phone restart. Kept in a
-    // private prefs file so a SharedPreferences corruption in any other
-    // user-facing prefs can't reset it.
+    // The versions the library credentials and the TLS pins were last sent under, in a private prefs
+    // file so a SharedPreferences corruption in any other user-facing prefs can't reset them.
     private val bridgePrefs = context.getSharedPreferences(
         "wear_bridge_state", Context.MODE_PRIVATE
     )
 
-    /**
-     * The TLS pins push's version: the wall clock, or one past the last when the clock is behind
-     * it. A clock-based start keeps a reinstalled phone, whose counter would begin again at 1,
-     * ahead of what the watch last took, so its pushes, empty acceptances included, aren't
-     * refused.
-     */
+    /** The next version of the push counted under [key]; see [watchItemVersion]. */
     @Synchronized
-    private fun nextTlsPinsEpoch(): Long {
-        val next = tlsPinsVersion(bridgePrefs.getLong(KEY_TLS_PINS_EPOCH, 0L), System.currentTimeMillis())
-        bridgePrefs.edit().putLong(KEY_TLS_PINS_EPOCH, next).apply()
-        return next
-    }
-
-    @Synchronized
-    private fun nextCredentialEpoch(): Long {
-        val next = bridgePrefs.getLong(KEY_CRED_EPOCH, 0L) + 1
-        bridgePrefs.edit().putLong(KEY_CRED_EPOCH, next).apply()
+    private fun nextVersion(key: String): Long {
+        val next = watchItemVersion(bridgePrefs.getLong(key, 0L), System.currentTimeMillis())
+        bridgePrefs.edit().putLong(key, next).apply()
         return next
     }
 
@@ -190,11 +175,8 @@ class WearScheduleBridge @Inject constructor(
 
         val request = PutDataMapRequest.create(WearProtocol.LibraryCredentials.PATH).apply {
             dataMap.putBoolean(WearProtocol.LibraryCredentials.KEY_HAS_CREDENTIALS, hasCredentials)
-            // Monotonic across phone process restarts — see nextCredentialEpoch().
-            dataMap.putLong(
-                WearProtocol.LibraryCredentials.KEY_VERSION,
-                nextCredentialEpoch(),
-            )
+            // Ahead of the watch's last across restarts and reinstalls, or it would keep an account signed out here.
+            dataMap.putLong(WearProtocol.LibraryCredentials.KEY_VERSION, nextVersion(KEY_CRED_EPOCH))
             if (username != null && password != null) {
                 dataMap.putString(WearProtocol.LibraryCredentials.KEY_USERNAME, username)
                 dataMap.putString(WearProtocol.LibraryCredentials.KEY_PASSWORD, password)
@@ -231,7 +213,7 @@ class WearScheduleBridge @Inject constructor(
             PutDataMapRequest.create(WearProtocol.TlsPins.PATH).apply {
                 pins.envelope?.let { dataMap.putByteArray(WearProtocol.TlsPins.KEY_ENVELOPE, it) }
                 dataMap.putString(WearProtocol.TlsPins.KEY_ACCEPTANCES, PinAcceptances.encode(pins.currentAcceptances))
-                dataMap.putLong(WearProtocol.TlsPins.KEY_VERSION, nextTlsPinsEpoch())
+                dataMap.putLong(WearProtocol.TlsPins.KEY_VERSION, nextVersion(KEY_TLS_PINS_EPOCH))
             }.asPutDataRequest().setUrgent()
         },
     ) { request ->
@@ -274,8 +256,14 @@ class WearScheduleBridge @Inject constructor(
     }
 }
 
-/** The TLS pins push after [last]: the wall clock [now], or one past [last] when the clock is behind. */
-internal fun tlsPinsVersion(last: Long, now: Long): Long = maxOf(last + 1, now)
+/**
+ * The version of a push the watch takes only above its last: the wall clock [now], or one past
+ * [last] when the clock is behind it. A clock-based start keeps a reinstalled phone, whose counter
+ * would begin again at 1, ahead of what the watch last took: its pushes, a library sign-out and
+ * empty TLS acceptances included, would otherwise be refused as older ones. It also stays ahead of
+ * a version sent right before the process ended, whose own save may not have reached the disk.
+ */
+internal fun watchItemVersion(last: Long, now: Long): Long = maxOf(last + 1, now)
 
 /**
  * The accent the watch is sent, as `#RRGGBB`: the swatch last picked, or the first stop of the

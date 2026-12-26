@@ -63,7 +63,7 @@ class StampedMergesTest {
     fun `a pick that lands while the colors merge reads the waiting changes keeps its color over an older snapshot`() = runTest {
         val merges = merges(row(colorHex = "#00FF00"), landing = SyncField.color(key))
 
-        val colored = merges.colors(listOf(course))?.courses ?: listOf(course)
+        val colored = merges.colors(listOf(course)) ?: listOf(course)
 
         assertEquals("#FF0000", colored.single().customColorHex)
     }

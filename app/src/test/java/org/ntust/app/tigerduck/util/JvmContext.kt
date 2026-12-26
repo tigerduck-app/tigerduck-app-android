@@ -60,12 +60,14 @@ class JvmContext : ContextWrapper(null) {
  * SharedPreferences in memory, with Android's own rules: a read of a key stored
  * as another type throws [ClassCastException], an editor's `clear()` goes before
  * its puts and removals whatever their order, a null value removes the key, and
- * a stored string set is a copy of the one put. Listeners are not supported, as
- * nothing in the app registers one.
+ * a stored string set is a copy of the one put, and a listener hears each key whose
+ * value a commit changed. Unlike Android, it hears them on the committing thread at once.
  */
 private class InMemorySharedPreferences : SharedPreferences {
 
     private val values = HashMap<String?, Any>()
+
+    private val listeners = java.util.concurrent.CopyOnWriteArraySet<SharedPreferences.OnSharedPreferenceChangeListener>()
 
     @Suppress("UNCHECKED_CAST")
     override fun getAll(): MutableMap<String, *> = synchronized(this) { HashMap(values) as MutableMap<String, *> }
@@ -91,11 +93,13 @@ private class InMemorySharedPreferences : SharedPreferences {
 
     override fun edit(): SharedPreferences.Editor = Editor()
 
-    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) =
-        throw UnsupportedOperationException("JvmContext's preferences call no listeners; test this on Robolectric")
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
+        listener?.let(listeners::add)
+    }
 
-    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) =
-        throw UnsupportedOperationException("JvmContext's preferences call no listeners; test this on Robolectric")
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
+        listener?.let(listeners::remove)
+    }
 
     private inner class Editor : SharedPreferences.Editor {
         /** Each key's new value, or [Removed]. */
@@ -133,10 +137,13 @@ private class InMemorySharedPreferences : SharedPreferences {
                     changes.clear()
                 }
             }
-            synchronized(this@InMemorySharedPreferences) {
+            val changed = synchronized(this@InMemorySharedPreferences) {
+                val before = HashMap(values)
                 if (clearFirst) values.clear()
                 for ((key, value) in edits) if (value === Removed) values.remove(key) else values[key] = value
+                (before.keys + values.keys).filter { before[it] != values[it] }
             }
+            for (key in changed) for (listener in listeners) listener.onSharedPreferenceChanged(this@InMemorySharedPreferences, key)
             return true
         }
 

@@ -18,6 +18,8 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.update.RequiredUpdate
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,22 +43,37 @@ class AppHomeStore internal constructor(
     private val endpoint: () -> String,
     private val appVersion: String,
     private val now: () -> Long,
+    /**
+     * Told the minimum versions of each answer the backend at a base gave, or confirmed with a 304
+     * ([RequiredUpdate.minimumAnswered]). Not of the stored answer read again, nor of a failure.
+     */
+    private val onMinimums: (base: String, minimums: Map<String, String>) -> Unit = { _, _ -> },
 ) {
     @Inject constructor(
         @ApplicationContext context: Context,
         baseClient: OkHttpClient,
         appPreferences: AppPreferences,
+        requiredUpdate: RequiredUpdate,
     ) : this(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
         baseClient,
         { resolveAnnouncementEndpoint(appPreferences).url },
         BuildConfig.VERSION_NAME,
         System::currentTimeMillis,
+        requiredUpdate::minimumAnswered,
     )
 
     // Past any HTTP cache, which could answer from a copy the ETag no longer matches; the store
     // keeps its own copy and sends its own If-None-Match.
-    private val api = BackendServices(AppHomeApi::class.java, client.newBuilder().cache(null).build())
+    // Without the stop of every request: this answer is what frees an app that must be updated, once
+    // a minimum set wrongly is lowered again. The only client that goes without it (RequestStopTest).
+    private val api = BackendServices(
+        AppHomeApi::class.java,
+        client.newBuilder().cache(null).apply {
+            interceptors().remove(RequestStop)
+            networkInterceptors().remove(RequestStop.BeforeFirstHop)
+        }.build(),
+    )
     private val refreshMutex = Mutex()
 
     // Guards the stored answer: each read and each write of it whole under it.
@@ -101,7 +118,10 @@ class AppHomeStore internal constructor(
 
     // A 304 to [etag] at [base]: the stored answer is fetched again, while it is still that one.
     private fun fetchedAgain(base: String, etag: String) = synchronized(lock) {
-        if (endpoint() != base || stored(base) == null || prefs.getString(KEY_ETAG, null) != etag) return@synchronized
+        val answer = stored(base)
+        if (answer == null || prefs.getString(KEY_ETAG, null) != etag) return@synchronized
+        onMinimums(base, answer.minimumVersions)
+        if (endpoint() != base) return@synchronized
         prefs.edit().putLong(KEY_FETCHED_AT, now()).apply()
         _revision.update { it + 1 }
     }
@@ -110,8 +130,10 @@ class AppHomeStore internal constructor(
     // Throws, keeping nothing, on a body this build cannot read.
     private fun keep(base: String, body: String, etag: String?): Boolean {
         val fetchedAt = now()
-        AppHome.decode(body, fetchedAt)
+        val answer = AppHome.decode(body, fetchedAt)
         return synchronized(lock) {
+            // Said by [base], wherever the setting has moved meanwhile.
+            onMinimums(base, answer.minimumVersions)
             if (endpoint() != base) return@synchronized false
             prefs.edit()
                 .putString(KEY_PAYLOAD, body)

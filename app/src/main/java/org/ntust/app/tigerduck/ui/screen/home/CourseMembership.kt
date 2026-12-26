@@ -101,8 +101,9 @@ internal object CourseMembership {
         val merged = rows.values
             .filter { it.courseNo !in local && it.courseNo !in hiddenNow && !keeps(it.courseNo) }
             .map(::toCourse)
-        // Nothing uploaded for this term yet: what this phone has goes up, but what it hides.
-        val toUpload = if (rows.isNotEmpty() || dropTimes.isNotEmpty()) emptyList() else {
+        // Nothing uploaded for this term yet, but perhaps the courses withdrawn from, which a device
+        // sends on their own: what this phone has goes up, but what it hides.
+        val toUpload = if (rows.isNotEmpty() || filed.any { it.isDropped && !it.isWithdrawn }) emptyList() else {
             localCourses.filter { it.courseNo !in hiddenNow && it.courseNo !in gone && it.courseNo !in left }
         }
         val outcome = CourseSyncReconciler.SemesterOutcome(
@@ -123,7 +124,7 @@ internal object CourseMembership {
      * point of view it did not come from the school's fetch, and a later refresh must not wipe it,
      * and saying what its row is ([Course.isUserAddedOnServer]).
      */
-    private fun toCourse(row: ServerCourse) = Course(
+    fun toCourse(row: ServerCourse) = Course(
         courseNo = row.courseNo,
         courseName = row.courseName,
         instructor = row.instructors.joinToString(", "),

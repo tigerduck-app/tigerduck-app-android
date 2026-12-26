@@ -78,9 +78,14 @@ data class ServerCourse(
     val enrollmentStatus: String? = null,
     /** The clock value of the hand-add that keeps the course listed; null without one. Protocol 2. */
     val addedHlc: Long? = null,
+    /** Whether the student withdrew from the course in the second round. Null from a backend that does not send it. */
+    val withdrawn: Boolean? = null,
 ) {
     /** A roster upload dropped the course; see [enrollmentStatus]. */
     val isDropped: Boolean get() = enrollmentStatus == "dropped"
+
+    /** Dropped, and by a second-round withdrawal (二次退選), which the class table still shows. */
+    val isWithdrawn: Boolean get() = isDropped && withdrawn == true
 
     /** Added by hand, here or on another device; see [source]. A roster never drops such a row. */
     val isUserAdded: Boolean get() = source == "user_added"
@@ -98,8 +103,8 @@ data class CourseTombstone(
 )
 
 data class BackendSyncResult(
+    /** The assignments the backend holds as ignored, each done mark an app before made among them ([markedDoneIds]). */
     val ignoredIds: Set<String>,
-    val completedIds: Set<String>,
     val courseOverrides: List<CourseOverrideResult>,
     val serverCourseNos: Set<String>,
     val serverCourses: List<ServerCourse> = emptyList(),
@@ -123,6 +128,8 @@ data class BackendSyncResult(
     val serverHlc: Long? = null,
     /** The clock value of the last full course reset. Protocol 2. */
     val coursesResetHlc: Long? = null,
+    /** Whether [coursesResetHlc] is later than the last snapshot this phone took its courses from, so news to it. */
+    val isCoursesResetNew: Boolean = false,
     /** Each term's last course reset, as a clock value. Protocol 2. */
     val termResets: Map<String, Long>? = null,
     /**
@@ -130,9 +137,24 @@ data class BackendSyncResult(
      * a stamped `none` (LWW D9). Protocol 2.
      */
     val marks: Map<String, StampedValue<String>>? = null,
+    /**
+     * How many mark rows the snapshot has, those of an assignment it cannot name included, which
+     * [marks] leaves out. Null without the section.
+     */
+    val markRows: Int? = null,
     /** Every holiday choice the backend holds, by holiday id, `notify: false` included. Protocol 2. */
     val holidays: Map<Int, StampedValue<Boolean>>? = null,
-)
+) {
+    /**
+     * Those of [ignoredIds] the backend holds as `locally_completed`, the done mark this app no
+     * longer sets. This phone's ignore of one is the same mark, and is not sent over it: a released
+     * app that holds the done mark would find another there, and ask which to keep.
+     */
+    val markedDoneIds: Set<String> get() = marks.orEmpty().filterValues { it.value == MARK_LOCALLY_COMPLETED }.keys
+}
+
+/** The done mark in `local_status`, read as ignored since the app dropped it, and written only by a mark queued before. */
+private const val MARK_LOCALLY_COMPLETED = "locally_completed"
 
 /**
  * The snapshot `GET /sync/full` answers, as the syncs read it; its `roster_requests` are
@@ -144,7 +166,7 @@ internal fun parseFullSync(json: JSONObject): BackendSyncResult {
     // only key the overrides below by server row id, for a server whose
     // overrides carry no moodle_assignment_id of their own.
     val arr = json.optJSONArray("assignments") ?: return BackendSyncResult(
-        emptySet(), emptySet(), emptyList(), emptySet(), emptyList(), json.optLong("current_revision", 0)
+        emptySet(), emptyList(), emptySet(), emptyList(), json.optLong("current_revision", 0)
     )
     val marks = parseMarks(json, assignmentKeys(arr))
     val courses = parseCourses(json)
@@ -154,7 +176,6 @@ internal fun parseFullSync(json: JSONObject): BackendSyncResult {
     val courseOverrides = parseCourseOverrides(json, courses.moodleIdToNo)
     val result = BackendSyncResult(
         ignoredIds = marks.ignored,
-        completedIds = marks.completed,
         courseOverrides = courseOverrides,
         serverCourseNos = courses.numbers,
         serverCourses = courses.rows,
@@ -163,6 +184,7 @@ internal fun parseFullSync(json: JSONObject): BackendSyncResult {
         tombstones = parseTombstones(json),
         holidayOverrides = parseHolidayOverrides(json),
         marks = marks.stamped,
+        markRows = json.optJSONArray("assignment_overrides")?.length(),
     )
     return result.withSnapshotStamps(json)
 }
@@ -179,12 +201,14 @@ private fun assignmentKeys(arr: JSONArray): Map<Int, String> {
     return pkToMoodleId
 }
 
+/** What `local_status` says of an ignored assignment, as every device reads it. */
+private val IGNORED_STATUSES = setOf("ignored", "archived", MARK_LOCALLY_COMPLETED)
+
 /** The marks of `assignment_overrides`, by Moodle assignment id; [stamped] null without the section. */
-private class SnapshotMarks(val ignored: Set<String>, val completed: Set<String>, val stamped: Map<String, StampedValue<String>>?)
+private class SnapshotMarks(val ignored: Set<String>, val stamped: Map<String, StampedValue<String>>?)
 
 private fun parseMarks(json: JSONObject, pkToMoodleId: Map<Int, String>): SnapshotMarks {
     val ignoredIds = mutableSetOf<String>()
-    val completedIds = mutableSetOf<String>()
     val overArr = json.optJSONArray("assignment_overrides")
     val stamped = if (overArr != null) mutableMapOf<String, StampedValue<String>>() else null
     if (overArr != null) {
@@ -194,14 +218,11 @@ private fun parseMarks(json: JSONObject, pkToMoodleId: Map<Int, String>): Snapsh
             val mid = o.optInt("moodle_assignment_id", -1)
             val moodleId = if (mid > 0) mid.toString()
                 else pkToMoodleId[o.optInt("user_assignment_id", -1)] ?: continue
-            when (status) {
-                "ignored", "archived" -> ignoredIds.add(moodleId)
-                "locally_completed" -> completedIds.add(moodleId)
-            }
+            if (status in IGNORED_STATUSES) ignoredIds.add(moodleId)
             stamped?.keepLater(moodleId, StampedValue(nullableString(o, "local_status") ?: "none", nullableLong(o, "local_status_hlc")))
         }
     }
-    return SnapshotMarks(ignoredIds, completedIds, stamped)
+    return SnapshotMarks(ignoredIds, stamped)
 }
 
 /**
@@ -301,6 +322,7 @@ internal fun parseServerCourse(row: JSONObject): ServerCourse? {
         source = nullableString(row, "source"),
         enrollmentStatus = nullableString(row, "enrollment_status"),
         addedHlc = nullableLong(row, "added_hlc"),
+        withdrawn = if (row.isNull("withdrawn")) null else row.optBoolean("withdrawn"),
     )
 }
 
@@ -317,7 +339,10 @@ internal fun parseCourseOverrides(json: JSONObject, courseMoodleIdToNo: Map<Stri
     val overrides = mutableListOf<CourseOverrideResult>()
     for (i in 0 until rows.length()) {
         val co = rows.optJSONObject(i) ?: continue
-        val moodleId = nullableString(co, "moodle_id") ?: continue
+        val semester = nullableString(co, "semester")
+        // A course with no Moodle id, as one added by hand, is its term and number, as on the iPhone.
+        val moodleId = nullableString(co, "moodle_id")
+            ?: nullableString(co, "course_no")?.let { no -> semester?.let { it + no } } ?: continue
         val namesObj = co.optJSONObject("custom_names")
         val names = mutableMapOf<String, String>()
         // Kept when empty: "" is a name the user cleared (tigerduck-backend#122),
@@ -336,7 +361,7 @@ internal fun parseCourseOverrides(json: JSONObject, courseMoodleIdToNo: Map<Stri
                 courseNo = resolvedNo,
                 colorHex = colorHex,
                 customNames = names,
-                semester = nullableString(co, "semester"),
+                semester = semester,
                 ignoreAssignments = if (co.isNull("ignore_assignments")) {
                     null
                 } else {

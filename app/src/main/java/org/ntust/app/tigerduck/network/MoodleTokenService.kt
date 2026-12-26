@@ -2,12 +2,7 @@ package org.ntust.app.tigerduck.network
 
 import android.util.Base64
 import android.util.Log
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.FormBody
@@ -23,7 +18,12 @@ import org.ntust.app.tigerduck.auth.PasswordPosting
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.network.moodle.forOneSignIn
+import org.ntust.app.tigerduck.network.moodle.moodleSignIn
 import org.ntust.app.tigerduck.shared.CredentialPost
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
@@ -49,6 +49,9 @@ import javax.inject.Singleton
  *   [6] Auto-follow → launch.php?confirmed=... which emits `moodlemobile://token=BASE64`
  *   [7] Base64-decode token payload (usually
  *       `signature:::wstoken:::privatetoken`)
+ *
+ * The walk goes to NTUST's Moodle alone. A debug build pointed at a local Moodle ([MoodleSite.local])
+ * gets the tokens kept for it: nothing walks, posts a password or touches the stored NTUST pair then.
  */
 @Singleton
 class MoodleTokenService internal constructor(
@@ -63,6 +66,8 @@ class MoodleTokenService internal constructor(
     scope: CoroutineScope,
     /** A jar for one sign-in to Moodle's website, its own; see [signInToWebsite]. */
     private val newCookieJar: () -> SignInCookieJar = { SignInCookieJar() },
+    /** The school's sign-in now, which a sign-in here is made for from start to end; by default one that never ends, for tests. */
+    private val currentSignIn: () -> SignIn = SignInSeries().let { series -> { series.current } },
     now: () -> Long,
 ) {
     @Inject
@@ -91,15 +96,11 @@ class MoodleTokenService internal constructor(
         },
         passwordLatch = passwordLatch,
         scope = appScope,
+        currentSignIn = sessionManager::signIn,
         now = System::currentTimeMillis,
     )
 
-    private val moodleBaseUrl = "https://moodle2.ntust.edu.tw".toHttpUrl()
-
-    private val moodleUa =
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
-                "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
-                "MoodleMobile 5.1.1 (51100)"
+    private val moodleBaseUrl = "${MoodleSite.NTUST_ORIGIN}/".toHttpUrl()
 
     /**
      * Dedicated client that forces the Moodle Mobile UA on every hop of the
@@ -114,7 +115,7 @@ class MoodleTokenService internal constructor(
             .callTimeout(SIGN_IN_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addNetworkInterceptor { chain ->
                 val req = chain.request().newBuilder()
-                    .header("User-Agent", moodleUa)
+                    .header("User-Agent", NtustSessionManager.MOODLE_MOBILE_UA)
                     .header(
                         "Accept",
                         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -126,13 +127,13 @@ class MoodleTokenService internal constructor(
             .build()
     }
 
-    fun currentToken(): String? = tokens.token
+    fun currentToken(): String? = MoodleSite.local?.token ?: tokens.token
 
     /** The private token is kept beside the wstoken it came with; see [MoodleTokenPairs]. */
     private val tokens = MoodleTokenPairs(tokenStore)
 
-    /** The stored private token, which only asks Moodle for an autologin key. Never logged. */
-    fun currentPrivateToken(): String? = tokens.privateToken
+    /** The private token, the stored one or a local Moodle's, which only asks Moodle for an autologin key. Never logged. */
+    fun currentPrivateToken(): String? = MoodleSite.local.let { if (it != null) it.privateToken else tokens.privateToken }
 
     /**
      * Signs in again for the private token the stored wstoken came without, as 2.3.1 and earlier
@@ -140,7 +141,7 @@ class MoodleTokenService internal constructor(
      * under way and holds back as every renewal does: after one that failed for a reason other
      * than the network, and while the stored password is refused, posting nothing. A failure
      * leaves the stored token as it was. True once a private token is stored; false with no
-     * wstoken stored, or when Moodle hands the pair over without a private token.
+     * wstoken stored, or when Moodle hands the pair over without one. A local Moodle's answers at once, asking nothing.
      */
     suspend fun fetchPrivateToken(): Boolean {
         if (currentPrivateToken() != null) return true
@@ -169,9 +170,11 @@ class MoodleTokenService internal constructor(
      * found its token dead. The stored token is replaced only once a new one is in hand, so a
      * renewal that fails, as during Moodle maintenance, leaves the old one rather than none.
      * Concurrent callers share one SSO sign-in, a failed one pauses the next, and credentials SSO
-     * refused are not sent again until they change; see [MoodleTokenRenewal].
+     * refused are not sent again until they change; see [MoodleTokenRenewal]. It is for one account
+     * sign-in, and stops at the next request once that ends. A local Moodle's token comes back as it is.
      */
-    suspend fun renewToken(rejected: String?): String = coordinator.renew(rejected)
+    suspend fun renewToken(rejected: String?): String =
+        MoodleSite.local?.token ?: forOneSignIn(currentSignIn) { coordinator.renew(rejected) }
     fun tokenCameFromPost(token: String): Boolean = coordinator.cameFromPost(token) // A renewal that posted the password (#882).
 
     /**
@@ -179,16 +182,18 @@ class MoodleTokenService internal constructor(
      * iPhone's browser does, and hands back the session's cookies: Moodle's alone, for the
      * TigerDuck browser when Moodle has no autologin key for it. No password is posted, and none
      * is filled into a page: SSO asking for one ends it ([SsoSessionMissing]). Throws when no
-     * session can be had; a sign-out meanwhile leaves none of it.
+     * session can be had; a sign-out meanwhile leaves none of it. A local Moodle has no SSO: it throws at once.
      */
-    suspend fun signInToWebsite(): List<Cookie> = withContext(Dispatchers.IO) { walkWebsiteSignIn(RunningCalls()) }
+    suspend fun signInToWebsite(): List<Cookie> =
+        if (MoodleSite.local != null) throw SsoSessionMissing() else forOneSignIn(currentSignIn) { signIn -> withContext(Dispatchers.IO) { walkWebsiteSignIn(signIn, RunningCalls()) } }
 
     /**
      * Fetch a fresh token using the supplied credentials (first-time login). It is stored only
      * while [studentId] is still the stored account, so a sign-out during the sign-in leaves none
-     * of the departing student's; then this throws.
+     * of the departing student's; then this throws. A local Moodle's token comes back as it is, nothing stored.
      */
-    suspend fun obtainToken(studentId: String, password: String): String = coordinator.obtain(studentId, password)
+    suspend fun obtainToken(studentId: String, password: String): String =
+        MoodleSite.local?.token ?: forOneSignIn(currentSignIn) { coordinator.obtain(studentId, password) }
 
     private data class TokenTriple(
         val signature: String,
@@ -221,11 +226,12 @@ class MoodleTokenService internal constructor(
         // `launchUrl` carries the `passport` HMAC key in its query; never log the
         // full URL. Emit a redacted hint instead.
         Log.i("MoodleTokenService", "launch GET ${launchUrl.redactForLog()}")
-        val (html, finalUrl) = getPage(tokenClient, launchUrl)
+        val client = moodleSignIn()?.let(tokenClient::boundTo) ?: tokenClient
+        val (html, finalUrl) = getPage(client, launchUrl)
         // Terminal state: the mobile launch confirmation page embeds a
         // custom-scheme URL `moodlemobile://token=BASE64`. That's our token.
         walkOidc(
-            client = tokenClient,
+            client = client,
             html = html,
             responseUrl = finalUrl,
             studentId = studentId,
@@ -243,13 +249,13 @@ class MoodleTokenService internal constructor(
      * at once; asking for the password instead, or anything else, ends the run with nothing posted.
      * Done once it lands on a Moodle page past its sign-in, and only once a page no one signed out
      * gets ([SIGNED_IN_CHECK]) opens there rather than sending it back to sign in. Moodle's
-     * session cookies are what it hands back; nothing goes back into the shared jar.
+     * session cookies are what it hands back; nothing but the phone's device cookie goes back into the shared jar.
      */
-    private suspend fun walkWebsiteSignIn(calls: RunningCalls): List<Cookie> {
+    private suspend fun walkWebsiteSignIn(signIn: SignIn, calls: RunningCalls): List<Cookie> {
         val account = tokens.studentId ?: throw MoodleWebserviceError.MissingStoredCredentials()
-        val jar = newCookieJar()
-        jar.saveFromResponse(SSO_SITE, clientFor().cookieJar.loadForRequest(SSO_SITE))
-        val client = tokenClient.newBuilder()
+        val jar = newCookieJar().withDeviceCookieOf(clientFor().cookieJar)
+        jar.saveFromResponse(SSO_SITE, clientFor().cookieJar.loadForRequest(SSO_SITE).withoutDeviceCookie())
+        val client = tokenClient.boundTo(signIn).newBuilder()
             .cookieJar(jar)
             // Each call as it starts, whatever its interceptors do with it.
             .eventListener(calls)
@@ -396,12 +402,9 @@ class MoodleTokenService internal constructor(
                     referer = responseUrl.toString(),
                     origin = "https://ssoam2.ntust.edu.tw",
                 )
-                // If we're still at /account/login and neither a token nor an OIDC
-                // bridge is in sight, the credentials were rejected.
-                if (answer.second.encodedPath.contains("/account/login") &&
-                    extractMoodleMobileToken(answer.first) == null &&
-                    parseOIDCBridge(answer.first) == null
-                ) {
+                // SSO's form again, wherever SSO shows it (a wrong password comes back on a 302 to
+                // "/", #928), is a refusal; guardAutomaticHarvest tells a wrong password apart.
+                if (HtmlParser.isSSOLoginPage(answer.first, answer.second)) {
                     throw MoodleWebserviceError.SsoLoginRejected(extractLoginError(answer.first))
                 }
                 answer
@@ -491,7 +494,7 @@ class MoodleTokenService internal constructor(
     private fun readBody(response: Response): Pair<String, HttpUrl> {
         response.use { r ->
             if (r.code == 503 && r.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance() // As MoodleWebservice reads it (#882).
-            if (!r.isSuccessful) throw MoodleWebserviceError.HttpStatus(r.code)
+            if (!r.isSuccessful) throw MoodleWebserviceError.HttpStatus(r.code, r.retryAfterMs())
             val body = r.body.string()
             return body to r.request.url
         }
@@ -642,32 +645,8 @@ class MoodleTokenService internal constructor(
         const val MOODLE_ID_COOKIE = "MOODLEID1_"
 
         val EDITOR_BODY = Regex("""<body[^>]*\bid="page-user-edit"""", RegexOption.IGNORE_CASE)
-        val EDITOR_FORM = Regex("""<form[^>]*\baction="https://moodle2\.ntust\.edu\.tw/user/edit\.php"""", RegexOption.IGNORE_CASE)
+        val EDITOR_FORM = Regex("""<form[^>]*\baction="""" + Regex.escape("${MoodleSite.NTUST_ORIGIN}$SIGNED_IN_CHECK\""), RegexOption.IGNORE_CASE)
         val NOT_LOGGED_IN_BODY = Regex("""<body[^>]*\bclass="[^"]*\bnotloggedin\b""", RegexOption.IGNORE_CASE)
-    }
-}
-
-/**
- * Runs [call], a blocking one, apart from its caller on [dispatcher], and hands its answer over
- * only while the caller is still there for it. Cancelled (at a deadline, say), the caller stops
- * waiting at once: a blocking call does not stop for a cancelled coroutine, and one stuck where
- * Call.cancel cannot reach (an address lookup) would hold the caller till it ended. Then
- * [onCancel] cancels what the call is doing, and its answer is never read, even one that came
- * in just as the caller was cancelled: no session taken from a run given up on.
- */
-internal suspend fun <T> awaitApart(
-    onCancel: () -> Unit,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    call: () -> T,
-): T {
-    currentCoroutineContext().ensureActive()
-    val running = CoroutineScope(dispatcher).async { call() }
-    return try {
-        running.await().also { currentCoroutineContext().ensureActive() }
-    } catch (e: CancellationException) {
-        onCancel()
-        running.cancel()
-        throw e
     }
 }
 

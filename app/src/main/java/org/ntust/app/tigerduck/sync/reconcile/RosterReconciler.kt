@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.notification.TermCourseSync
 import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.push.CourseUploadPayload
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.ServerCourse
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -237,6 +238,8 @@ class RosterReconciler @Inject constructor(
         dataCache.updateCoursesIfChanged(semester, signIn) { courses ->
             CourseMembership.followingRows(courses, semester, rows, held) { run.courseSync.retoldSince(semester, it) }
         }
+        dataCache.followWithdrawn(semester, rows, signIn)
+        pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows, signIn, resend = rows.isEmpty())
         if (!outcome.uploadLocal) return wrote
         pendingCourseAdds.uploading {
             // As the term is committed, read under the lock a school fetch commits and uploads under:
@@ -271,10 +274,14 @@ class RosterReconciler @Inject constructor(
 
     /**
      * Sent whatever the upload ledger remembers (resend): the server has nothing for the term, so
-     * a reset elsewhere took the list it last accepted, and that same list has to go again.
+     * a reset elsewhere took the list it last accepted, and that same list has to go again. Its
+     * hand-adds go as the oldest, but just after a reset of every term, which refuses the
+     * oldest long after the backend dropped the term ([sentAgainAt]).
      */
     private suspend fun uploadTerm(run: CourseListRun, semester: String, outcome: CourseSyncReconciler.SemesterOutcome) {
-        runCatching { pushApiClient.uploadCourses(outcome.toUpload, semester, run.signIn, resend = true) }
+        val at = run.result.sentAgainAt(pushApiClient.editedNow())
+        val adds = if (at.isOldest || run.result.clearsTerm(semester)) emptyMap() else outcome.toUpload.filter(CourseUploadPayload::isAddedByHand).associate { it.courseNo to at }
+        runCatching { pushApiClient.uploadCourses(outcome.toUpload, semester, run.signIn, resend = true, addedAt = adds) }
             .onSuccess { accepted ->
                 // The server has now seen these numbers. Only what
                 // it accepted: a tombstoned course it skipped is still

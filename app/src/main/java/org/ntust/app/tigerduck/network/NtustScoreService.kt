@@ -22,7 +22,13 @@ import javax.inject.Singleton
 sealed class NtustScoreError : Exception() {
     class NotAuthenticated : NtustScoreError()
     class RedirectedToSSO : NtustScoreError()
-    class InvalidResponse : NtustScoreError()
+    /**
+     * The score system answered [code], a failure status, in place of its page; [retryAfterMs] is
+     * what its `Retry-After` asks to wait, which a 429 is asked again after no sooner.
+     */
+    class InvalidResponse(val code: Int? = null, val retryAfterMs: Long? = null) : NtustScoreError()
+
+    /** A page the score system answered that the app cannot read: a 200 standing in for it (#928). */
     class ParseFailed : NtustScoreError()
 }
 
@@ -115,6 +121,9 @@ class NtustScoreService internal constructor(
     companion object {
         /** 24h — grade updates are a weeks-to-months cadence, stale-hit dominates. */
         private const val CACHE_TTL_MS: Long = 24 * 60 * 60 * 1000
+
+        /** The transcript's front page on the school's site, where its sign-in starts; the score page's ⋮ opens it. */
+        const val SCORE_ROOT_URL = "https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/"
     }
 }
 
@@ -127,7 +136,7 @@ private class SchoolScorePage(
 
     suspend fun download(studentId: String, password: String): ScoreReport {
         if (!sessionManager.cookiesValid) {
-            val loggedIn = ssoLoginService.ensureServiceLogin(SCORE_ROOT_URL, studentId, password)
+            val loggedIn = ssoLoginService.ensureServiceLogin(NtustScoreService.SCORE_ROOT_URL, studentId, password)
             if (!loggedIn) throw NtustScoreError.NotAuthenticated()
         }
         return NtustScoreParser.parse(fetchHtml(studentId, password))
@@ -138,7 +147,7 @@ private class SchoolScorePage(
         if (!HtmlParser.isSsoHost(finalHost)) return html
 
         // SSO bounced us — try one silent re-login and retry once.
-        val loggedIn = ssoLoginService.ensureServiceLogin(SCORE_ROOT_URL, studentId, password)
+        val loggedIn = ssoLoginService.ensureServiceLogin(NtustScoreService.SCORE_ROOT_URL, studentId, password)
         if (!loggedIn) throw NtustScoreError.NotAuthenticated()
 
         val (retryHtml, retryHost) = get(SCORE_DISPLAY_URL)
@@ -151,14 +160,13 @@ private class SchoolScorePage(
         currentCoroutineContext().ensureActive()
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw NtustScoreError.InvalidResponse()
+            if (!response.isSuccessful) throw NtustScoreError.InvalidResponse(response.code, response.retryAfterMs())
             val html = response.body.string()
             return html to response.request.url.host
         }
     }
 
     private companion object {
-        const val SCORE_ROOT_URL = "https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/"
         const val SCORE_DISPLAY_URL =
             "https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/StuScoreQuery/DisplayAll"
     }

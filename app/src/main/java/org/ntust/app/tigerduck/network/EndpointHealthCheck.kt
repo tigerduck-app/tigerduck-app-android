@@ -6,6 +6,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -28,6 +29,9 @@ import javax.inject.Singleton
  * (`server/main.py`), so requiring the shape — rather than accepting any
  * `200` — is what distinguishes "your backend is up" from "something on this
  * address served us a captive-portal page".
+ *
+ * Other services answer health the same way, the backend's own portal one port away among them, so
+ * `GET {base}/../version` must also name the `/v4` base path the app calls, as on iOS.
  */
 @Singleton
 class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
@@ -63,7 +67,18 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
     }
 
     suspend fun probe(base: String): Result = withContext(Dispatchers.IO) {
-        val url = healthUrl(base) ?: return@withContext Result.Unreachable("Invalid URL")
+        val health = healthUrl(base) ?: return@withContext Result.Unreachable("Invalid URL")
+        val version = metaUrl(base, "version") ?: return@withContext Result.Unreachable("Invalid URL")
+        // One wait for both requests.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(PROBE_TIMEOUT_SECONDS)
+        try {
+            if (answers(health, deadline, ::isHealthy) && answers(version, deadline, ::servesV4)) Result.Ok else Result.NotTigerDuck
+        } catch (e: Exception) {
+            Result.Unreachable(e.message ?: e::class.java.simpleName)
+        }
+    }
+
+    private fun answers(url: HttpUrl, deadline: Long, isExpected: (Response) -> Boolean): Boolean {
         val request = Request.Builder()
             .url(url)
             .get()
@@ -72,16 +87,10 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
             // answer.
             .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
             .build()
-        try {
-            probeClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext Result.NotTigerDuck
-                val body = response.body.string()
-                val status = runCatching { JSONObject(body).optString("status") }.getOrNull()
-                if (status?.lowercase() == "ok") Result.Ok else Result.NotTigerDuck
-            }
-        } catch (e: Exception) {
-            Result.Unreachable(e.message ?: e::class.java.simpleName)
-        }
+        val call = probeClient.newCall(request)
+        // At least a millisecond: OkHttp reads 0 as no limit.
+        call.timeout().timeout((deadline - System.nanoTime()).coerceAtLeast(1_000_000L), TimeUnit.NANOSECONDS)
+        return call.execute().use(isExpected)
     }
 
     companion object {
@@ -91,6 +100,20 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
          * past the user's patience.
          */
         private const val PROBE_TIMEOUT_SECONDS = 10L
+
+        /** Whether [response] is the backend's own health, not some page served in its place. */
+        internal fun isHealthy(response: Response): Boolean {
+            if (!response.isSuccessful) return false
+            val body = response.body.string()
+            return runCatching { JSONObject(body).optString("status") }.getOrNull()?.lowercase() == "ok"
+        }
+
+        /** Whether [response] is the backend's version, naming the base path of its v4 API. */
+        private fun servesV4(response: Response): Boolean {
+            if (!response.isSuccessful) return false
+            val body = response.body.string()
+            return runCatching { JSONObject(body).get("api_v4_base_path") as? String }.getOrNull().orEmpty().isNotEmpty()
+        }
 
         /**
          * The health URL for a given API base.
@@ -103,11 +126,13 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
          * appending to the base would produce `…/v3/health` (404) and going
          * to the bare origin would miss the prefixed deployment.
          */
-        fun healthUrl(base: String): HttpUrl? {
+        fun healthUrl(base: String): HttpUrl? = metaUrl(base, "health")
+
+        private fun metaUrl(base: String, name: String): HttpUrl? {
             val parsed = base.toHttpUrlOrNull() ?: return null
             val segments = parsed.pathSegments.filter { it.isNotEmpty() }.dropLast(1)
             return parsed.newBuilder()
-                .encodedPath("/" + (segments + "health").joinToString("/"))
+                .encodedPath("/" + (segments + name).joinToString("/"))
                 .query(null)
                 .fragment(null)
                 .build()

@@ -56,7 +56,7 @@ internal fun SentCopyNoticeBanner(notice: SentCopyNotice, onDismiss: () -> Unit,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_acknowledged)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_got_it)) }
         }
     }
 }

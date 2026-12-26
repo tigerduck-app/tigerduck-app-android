@@ -91,6 +91,15 @@ sealed interface MailChange {
     data class Removed(override val folder: String, val uid: Long, override val signIn: SignIn) : MailChange
 
     /**
+     * The server refused marks of [uids] made on the phone earlier, which stood there until now. What
+     * the server holds of them was told just before ([Marked], or [Changed] where it could not be
+     * read); this says why, for the usual error. Not told of a mail marked again since.
+     */
+    data class Refused(override val folder: String, val uids: Set<Long>, override val signIn: SignIn) : MailChange {
+        val error: MailError get() = MailError.Protocol("mark refused by the server")
+    }
+
+    /**
      * [folder] holds mail the repository cannot describe without a fetch -- one moved in, a sent
      * copy filed, a draft saved -- or was found recreated on the server and its cache dropped.
      * A list of it has to show the server's page again.
@@ -108,6 +117,14 @@ internal fun matchesLoadedMail(s: MailSummary, q: String) =
 interface SchoolMailRepository {
     /** The server's folders, resolved once per sign-in; [stillWanted] as on [loadPage], for the LIST a first call sends. */
     suspend fun folders(stillWanted: () -> Boolean = { true }): ResolvedFolders
+
+    /**
+     * The signed-in account's folders as the phone has them, with no request: [folders]' answer
+     * when it has one, else the last LIST of this account kept on disk, which outlives the
+     * process. Null when there is none, or when what is kept is another account's: a screen then
+     * waits for [folders].
+     */
+    suspend fun storedFolders(): ResolvedFolders?
 
     /** The folder's last saved page, read from disk on the IO dispatcher. */
     suspend fun cachedPage(folder: String): MailPage?
@@ -155,8 +172,15 @@ interface SchoolMailRepository {
      */
     suspend fun <T> ahead(block: suspend () -> T): T = block()
 
-    suspend fun summary(folder: String, uid: Long): MailSummary?
-    suspend fun body(folder: String, uid: Long): MailBody
+    /**
+     * The mail's summary, from the phone or the server, read under [signIn] (the current sign-in when
+     * null): once it has ended nothing is read and [MailError.Abandoned] is thrown, so a reader of the
+     * student who left never gets the next one's mail under the same folder and UID.
+     */
+    suspend fun summary(folder: String, uid: Long, signIn: SignIn? = null): MailSummary?
+
+    /** As [summary]'s, cache-first, and kept on the phone only while [signIn] still stands. */
+    suspend fun body(folder: String, uid: Long, signIn: SignIn? = null): MailBody
 
     /** [uid] alone, for the student signed in now, by [setSeen]'s batch, under the version the phone read it in. */
     suspend fun setSeen(folder: String, uid: Long, seen: Boolean) = mark(folder, uid, MarkFlag.SEEN, seen)
@@ -279,8 +303,8 @@ interface SchoolMailRepository {
      */
     suspend fun searchPage(folder: String, uids: List<Long>, stillWanted: () -> Boolean = { true }): SearchPage
 
-    /** Cache-first like [body], so revisiting a mail's source never re-downloads it. */
-    suspend fun rawSource(folder: String, uid: Long): String
+    /** Cache-first like [body], so revisiting a mail's source never re-downloads it; read under [signIn] as [body] is. */
+    suspend fun rawSource(folder: String, uid: Long, signIn: SignIn? = null): String
     suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream)
     /**
      * Sends [mail]. Throws only when the mail did not go out; what became of the student's own

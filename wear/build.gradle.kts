@@ -30,8 +30,8 @@ android {
         // android.hardware.type.watch. It separates the ranges only while the
         // phone stays under 10000, which version-bumped.yaml asserts rather
         // than leaves to chance. versionName still tracks the phone exactly.
-        versionCode = 10032
-        versionName = "4.1.1"
+        versionCode = 10033
+        versionName = "4.2.0"
     }
 
     // Mirrors :app. The watch APK/AAB carries the same applicationId as the
@@ -102,6 +102,7 @@ android {
 // Wear strings live alongside the phone's in app-translation's source/*.json
 // (under the `shared` group, since they're reused on Apple Watch).
 apply(from = rootProject.file("gradle/app-translation.gradle.kts"))
+apply(from = rootProject.file("gradle/robolectric-sdks.gradle.kts"))
 val appTranslationStrings = tasks.named("generateAppTranslationStrings")
 
 androidComponents {

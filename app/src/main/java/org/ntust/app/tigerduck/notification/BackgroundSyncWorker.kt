@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.RefreshPolicy
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.sync.SchoolUploads
 import org.ntust.app.tigerduck.sync.SyncMode
 import org.ntust.app.tigerduck.sync.Synchronizer
@@ -77,10 +78,10 @@ class BackgroundSyncWorker @AssistedInject constructor(
 
     @OptIn(StartsAccountWork::class)
     override suspend fun doWork(): Result {
-        // Before the credentials check, so every run can retry a device
-        // registration that failed while the process stayed warm. Whether one
-        // is due, and the consent and flavor gates, are decided inside; a
-        // no-op on fdroid.
+        // Nothing may go out until this version is updated: the app syncs in full once it may.
+        if (RequestStop.isStopped) return Result.success()
+        // Before the credentials check, so every run can retry a device registration that failed
+        // while the process stayed warm. Whether one is due, and the gates, are decided inside.
         fcmBootstrap.retryRegistrationIfDue()
         // Before the student: a sign-out between the two reads ends the run.
         val signIn = authTokenManager.session.current
@@ -166,12 +167,12 @@ class BackgroundSyncWorker @AssistedInject constructor(
     /**
      * The sync with TigerDuck's backend: the one synchronizer's pass, in background mode (C2).
      * Then, as part of the pass, the worker's own steps after it, which start work on its session:
-     * the settings pull, and the reminders of homework ignored or marked done on another device.
+     * the settings pull, and the reminders of homework ignored on another device.
      */
     private suspend fun syncWithBackend(signIn: SignIn) {
         synchronizer.sync(SyncMode.BACKGROUND, signIn, afterSync = { pass ->
             pullSettings(pass.result.currentRevision, signIn)
-            // Homework ignored or marked done on another device takes its reminders here with it,
+            // Homework ignored on another device takes its reminders here with it,
             // whether or not this run fetches assignments and arms them again.
             if (pass.marksChanged && prefs.notifyAssignments && signIn.isCurrent) {
                 notificationScheduler.scheduleAll(
@@ -303,8 +304,7 @@ class BackgroundSyncWorker @AssistedInject constructor(
 
         // Under the backoff requestSync sets, a triggered run that keeps
         // failing tries again after 30 s, 1 min and 2 min, then gives up:
-        // three and a half minutes of waiting in all, against the hours an
-        // unbounded retry reaches.
+        // 3.5 minutes of waiting in all, not an unbounded retry's hours.
         private const val TRIGGERED_RETRIES = 3
         private const val TRIGGERED_BACKOFF_SECONDS = 30L
 

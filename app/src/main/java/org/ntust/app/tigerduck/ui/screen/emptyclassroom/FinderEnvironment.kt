@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.demo.opensSchoolWebPages
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -75,11 +76,17 @@ interface FinderEnvironment {
 
     fun isOffline(error: Throwable): Boolean
 
+    /** Whether there is a network, asked as a failed read's next try comes due (#884). */
+    suspend fun isReachable(): Boolean = true
+
     /** The school's course changes, which cancel, move or retime the user's classes on a date. */
     fun courseChanges(): CourseChanges = CourseChanges.EMPTY
 
     /** Emits when a new course-changes feed arrives. */
     val courseChangesChanged: Flow<Unit> get() = emptyFlow()
+
+    /** Whether the page's ⋮ offers the room site's own page: not to the demo account. */
+    fun opensWebPage(): Boolean = true
 }
 
 /**
@@ -142,6 +149,10 @@ class AppFinderEnvironment @Inject constructor(
     override fun courseChanges(): CourseChanges = courseChangeStore.current()
 
     override val courseChangesChanged: Flow<Unit> get() = courseChangeStore.changes.drop(1).map { }
+
+    override fun opensWebPage(): Boolean = sessions.school.opensSchoolWebPages
+
+    override suspend fun isReachable(): Boolean = networkChecker.isReachable()
 
     override fun isOffline(error: Throwable): Boolean {
         if (!networkChecker.isAvailable()) return true

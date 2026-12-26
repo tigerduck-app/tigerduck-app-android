@@ -80,17 +80,15 @@ class DataCacheTest {
     }
 
     @Test
-    fun `outstanding assignments leave out submitted, ignored and marked-done work`() = runTest {
+    fun `outstanding assignments leave out submitted and ignored work`() = runTest {
         cache.saveAssignments(
             listOf(
                 assignment("open"),
                 assignment("submitted", completed = true),
                 assignment("ignored"),
-                assignment("marked"),
             ), testSignIn()
         )
         cache.saveIgnoredAssignments(setOf("ignored"), testSignIn())
-        cache.saveMarkedCompletedAssignments(setOf("marked"), testSignIn())
 
         assertEquals(listOf("open"), cache.loadOutstandingAssignments().map { it.assignmentId })
     }
@@ -163,6 +161,7 @@ class DataCacheTest {
             },
             "ignored_courses.json" to { cache.saveIgnoredCourses(setOf("1141:CS1001"), signIn) },
             "course_rows_seen.json" to { cache.saveCourseRowsSeen(mapOf("1141:CS1001" to 1L), signIn) },
+            "withdrawn_courses.json" to { cache.saveWithdrawnRows(mapOf("1141" to listOf(Course(courseNo = "CS1001", courseName = "CS1001"))), signIn) },
             "server_known_courses.json" to { cache.updateServerKnownNos(signIn) { it + ("1141" to listOf("CS1001")) } },
         )
         val folder = File(context.filesDir, "TigerDuckData")
@@ -282,13 +281,12 @@ class DataCacheTest {
     }
 
     @Test
-    fun `writing the ignored or marked-done set tells readers to look again`() = runTest {
+    fun `writing the ignored assignments tells readers to look again`() = runTest {
         val before = cache.assignmentMarksVersion.value
 
         cache.replaceIgnoredAssignments(setOf("a"), testSignIn())
-        cache.replaceMarkedCompletedAssignments(setOf("b"), testSignIn())
 
-        assertEquals(before + 2, cache.assignmentMarksVersion.value)
+        assertEquals(before + 1, cache.assignmentMarksVersion.value)
     }
 
     @Test
@@ -299,14 +297,12 @@ class DataCacheTest {
         // swipe.
         val before = cache.marksAdoptedVersion.value
 
-        cache.adoptAssignmentMarks(ignored = setOf("a"), completed = setOf("b"), testSignIn())
+        cache.adoptAssignmentMarks(ignored = setOf("a"), testSignIn())
         cache.saveIgnoredAssignments(setOf("c"), testSignIn())
-        cache.saveMarkedCompletedAssignments(setOf("d"), testSignIn())
 
         assertEquals(before + 1, cache.marksAdoptedVersion.value)
-        cache.adoptAssignmentMarks(ignored = setOf("a"), completed = setOf("b"), testSignIn())
+        cache.adoptAssignmentMarks(ignored = setOf("a"), testSignIn())
         assertEquals(setOf("a"), cache.loadIgnoredAssignments())
-        assertEquals(setOf("b"), cache.loadMarkedCompletedAssignments())
     }
 
     @Test
@@ -317,7 +313,7 @@ class DataCacheTest {
         val signIn = series.current
         series.end()
 
-        cache.adoptAssignmentMarks(ignored = setOf("a"), completed = setOf("b"), signIn)
+        cache.adoptAssignmentMarks(ignored = setOf("a"), signIn)
 
         assertEquals(before, cache.marksAdoptedVersion.value)
     }

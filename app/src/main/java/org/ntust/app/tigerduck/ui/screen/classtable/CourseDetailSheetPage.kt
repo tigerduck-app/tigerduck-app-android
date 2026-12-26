@@ -56,16 +56,15 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.sortedByDueDate
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.SheetContentScroll
-import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import org.ntust.app.tigerduck.ui.component.courseChangeWords
+import org.ntust.app.tigerduck.ui.component.pageChangeInk
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleCourseSection
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleCourseViewModel
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePage
-import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.cardDividerColor
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.openMoodlePage
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
-import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.formatCredits
 import java.time.format.DateTimeFormatter
 
@@ -78,7 +77,8 @@ import java.time.format.DateTimeFormatter
  *      section, whose rows open the Moodle screens full screen
  *
  * A course on someone else's class table shows read-only: no rename, and none of the Moodle
- * course or assignments, which are the signed-in student's. One opened from Home is the user's own
+ * course or assignments, which are the signed-in student's; a pen pal's own unfinished
+ * assignments instead, while they share them. One opened from Home is the user's own
  * whatever the class table shows. The sheet closes when there is no
  * selected course to show, as after the account signed out or the class table switched.
  */
@@ -94,14 +94,14 @@ internal fun CourseDetailSheetPage(
     val selected by viewModel.selectedCourse.collectAsStateWithLifecycle()
     val courses by viewModel.courses.collectAsStateWithLifecycle()
     val liveCourses by viewModel.liveSemesterCourses.collectAsStateWithLifecycle()
-    val outstanding by viewModel.outstandingAssignments.collectAsStateWithLifecycle()
     val moodleIds by viewModel.moodleCourseIdMap.collectAsStateWithLifecycle()
     val shown by viewModel.shownTable.collectAsStateWithLifecycle()
     val readOnly = viewModel.selectedCourseIsSomeoneElses
     val showsMoodle = !readOnly
     // Every edit of the user's own class table waits while someone else's shows, a rename of a
     // course opened from Home included.
-    val canRename = !readOnly && shown.person == null
+    val isWithdrawn = !viewModel.selectedFromAnotherTerm && selected?.let { shown.isWithdrawn(it.courseNo) } == true
+    val canRename = !readOnly && shown.person == null && !isWithdrawn
 
     // The course as it is now, so a rename made here shows at once. Someone else's from their
     // class table, not the user's copy of a course both take.
@@ -117,13 +117,11 @@ internal fun CourseDetailSheetPage(
     val classroom = viewModel.selectedCourseClassroom
     val timeRange = viewModel.selectedCourseTimeRange
     // The school's changes are read once, as the detail opens, as on iOS.
-    val meeting = remember(course) { viewModel.selectedMeeting }
+    val meeting = remember(course, isWithdrawn) { viewModel.selectedMeeting.takeUnless { isWithdrawn } }
     val words = courseChangeWords()
     val locale = LocalConfiguration.current.locales[0]
-    val changeRows = remember(course, meeting, words, locale) { viewModel.selectedChangeRows(meeting, words, locale) }
-    val assignments = remember(outstanding, course.courseNo, readOnly) {
-        if (readOnly) emptyList() else outstanding.filter { it.courseNo == course.courseNo }.sortedByDueDate()
-    }
+    val changeRows = remember(course, isWithdrawn, meeting, words, locale) { if (isWithdrawn) emptyList() else viewModel.selectedChangeRows(meeting, words, locale) }
+    val assignments = sheetAssignments(viewModel, course.courseNo, readOnly)
     val moodleCourseId = remember(course.courseNo, moodleIds) { viewModel.moodleCourseIdFor(course) }
     LaunchedEffect(moodleCourseId, showsMoodle) {
         moodleViewModel.bind(moodleCourseId.takeIf { showsMoodle }, course.courseNo)
@@ -160,15 +158,14 @@ internal fun CourseDetailSheetPage(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 CourseDetailContent(
-                    course = course,
-                    title = title,
+                    course = course, title = title, isWithdrawn = isWithdrawn,
                     classroom = classroom,
                     timeRange = timeRange,
                     assignments = assignments,
                     onRename = if (canRename) ({ renaming = true }) else null,
                     onOpenSyllabus = if (syllabusShown) ({ onOpenRoute(CourseSyllabusRoutes.syllabus(term, course.courseNo)) }) else null,
                     onOpenInMoodle = moodleCourseId?.takeIf { showsMoodle }?.let { id -> { openCourseInMoodle(context, id) } },
-                    onOpenAssignment = { onOpenRoute(MoodleRoutes.assignment(moodleCourseId ?: 0, it.assignmentId)) },
+                    onOpenAssignment = { PenPalAssignmentRoutes.forRow(it, shown.person?.id, moodleCourseId)?.let(onOpenRoute) },
                     meeting = meeting,
                     changeRows = changeRows,
                 )
@@ -182,6 +179,20 @@ internal fun CourseDetailSheetPage(
 
     if (renaming && canRename) {
         CourseRenameDialog(viewModel = viewModel, course = course, onDismiss = { renaming = false })
+    }
+}
+
+/**
+ * What the sheet lists of [courseNo]: the user's own unfinished assignments, or on someone else's
+ * class table ([readOnly]) a pen pal's unfinished ones of the term on screen, which open their own
+ * page and never Moodle; none on an imported class table.
+ */
+@Composable
+private fun sheetAssignments(viewModel: ClassTableViewModel, courseNo: String, readOnly: Boolean): List<Assignment> {
+    val outstanding by viewModel.outstandingAssignments.collectAsStateWithLifecycle()
+    val penPal by viewModel.penPalAssignments.collectAsStateWithLifecycle()
+    return remember(outstanding, penPal, courseNo, readOnly) {
+        if (readOnly) penPal.listed(courseNo) else outstanding.filter { it.courseNo == courseNo }.sortedByDueDate()
     }
 }
 
@@ -205,13 +216,15 @@ internal fun CourseDetailContent(
     meeting: ClassSlot? = null,
     /** The 課程異動 list's days; none for a detail opened without a date. */
     changeRows: List<CourseChangeRow> = emptyList(),
+    /** Whether the student withdrew from it in the second round, which a mark under the title says. */
+    isWithdrawn: Boolean = false,
 ) {
     val courseColor = LocalVisualStylePolicy.current.courseAccentColor(
-        courseColor = TigerDuckTheme.courseColorVibrant(course.courseNo),
-        tint = TigerDuckTheme.courseColor(course.courseNo),
+        courseColor = courseColorVibrant(course.courseNo, ownerCourseColor(course.courseNo)),
+        tint = courseColorThemed(course.courseNo, ownerCourseColor(course.courseNo)),
     )
     val dash = "—"
-    val ink = courseChangeInk()
+    val ink = pageChangeInk()
     val cancelledLabel = stringResource(R.string.course_card_cancelled)
     // The shown day's change takes the card's value, in the change ink, as on iOS.
     val movedRoom = meeting?.takeIf { it.hasChangedRoom }?.room(stringResource(R.string.course_change_online))
@@ -250,7 +263,7 @@ internal fun CourseDetailContent(
                     Icon(
                         imageVector = Icons.Filled.Description,
                         contentDescription = stringResource(R.string.course_detail_syllabus),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -259,18 +272,12 @@ internal fun CourseDetailContent(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = stringResource(R.string.a11y_course_detail_open_moodle),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(courseColor),
-        )
+        CourseTitleBar(courseColor, isWithdrawn)
     }
 
     SideBySideOrStacked(gap = 12.dp) {

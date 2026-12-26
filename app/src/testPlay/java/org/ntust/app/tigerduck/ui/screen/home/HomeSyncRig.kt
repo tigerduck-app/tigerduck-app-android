@@ -10,6 +10,7 @@ import org.ntust.app.tigerduck.data.PendingCourseDeletes
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.PendingHolidayOverrides
 import org.ntust.app.tigerduck.data.UnsentMarks
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.TermCourseSync
 import org.ntust.app.tigerduck.push.SyncApiClient
@@ -17,6 +18,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.sync.FirstPullGate
 import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.Synchronizer
+import org.ntust.app.tigerduck.sync.testAutomaticColors
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import org.ntust.app.tigerduck.sync.reconcile.HolidaysReconciler
 import org.ntust.app.tigerduck.sync.reconcile.IgnoresReconciler
@@ -63,7 +65,7 @@ internal fun homeSyncRig(
     val policies = SyncPolicies(w.appPrefs)
     val gate = FirstPullGate(w.sessions, idleScope)
     val marksReconciler = MarksReconciler(w.appPrefs, w.dataCache)
-    val overridesReconciler = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs)
+    val overridesReconciler = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope))
     val synchronizer = Synchronizer(
         prefs = w.appPrefs,
         syncPolicies = policies,
@@ -98,7 +100,7 @@ internal fun idleTermSync(w: AccountWorld, asked: MutableList<String> = mutableL
     w.dataCache,
     sources = object : TermCourseSync.Sources {
         override fun servesSelection(semester: String) = false.also { asked += semester }
-        override suspend fun selection(studentId: String, password: String, fresh: Boolean) = emptyList<String>()
+        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = ListedCourses(emptyList())
         override suspend fun moodle() = emptyList<org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse>()
         override suspend fun lookUp(
             semester: String,

@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.network.model.MoodleSubmissionLastAttempt
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionStatusEnvelope
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.MAX_CONCURRENT_SCHOOL_REQUESTS
@@ -197,19 +198,15 @@ class MoodleService @Inject constructor(
         rosterCourseNos: Set<String>? = null,
     ): AssignmentsAnswer? = withContext(Dispatchers.IO) {
         val token = tokenService.currentToken()
+        val signIn = sessions.school.current
         val currentSemester = courseService.currentSemesterCode()
         // What the class table holds right now, hand-added rows included. It
         // decides which of a 合開 course's codes an assignment is filed under.
-        val cachedCourseNos = dataCache.loadCourses().map { it.courseNo }.toSet()
-        val rosterNos = rosterCourseNos ?: cachedCourseNos
-        // Matched on every code a course answers to (MoodleCourseIds.forRoster):
-        // the roster holds the student's own department's code, which for a
-        // co-listed course is not always the one in its idnumber.
-        val relevant = if (rosterNos.isEmpty()) {
-            enrolledCourses.filter { it.semesterCode == currentSemester }
-        } else {
-            MoodleCourseIds.forRoster(enrolledCourses, rosterNos)
-        }
+        val held = dataCache.loadCourses()
+        val cachedCourseNos = held.map { it.courseNo }.toSet()
+        val dropped = dataCache.loadSelectionDroppedNos()[currentSemester].orEmpty().toSet()
+        val courses = AssignmentCourses.of(enrolledCourses, currentSemester, rosterCourseNos, held, dropped)
+        val relevant = courses.asked
         if (relevant.isEmpty()) {
             // Moodle answered, and has nothing for this term: the weeks before
             // its courses open, or a break between terms. Dated like any other
@@ -217,10 +214,11 @@ class MoodleService @Inject constructor(
             // "Last synced" row would never move. No courses at all is not
             // dated: it is also what an upstream failing quietly looks like,
             // and what the class table passes when its enrolment fetch fails.
-            if (enrolledCourses.isNotEmpty()) markSynced(askedWith = token, sessions.school.current)
-            return@withContext null
+            if (enrolledCourses.isNotEmpty()) markSynced(askedWith = token, signIn)
+            // Every course dropped or withdrawn from: none is left to have assignments.
+            return@withContext if (courses.onlyDropped) AssignmentsAnswer(emptyList(), emptyMap(), signIn) else null
         }
-        val localCourseNos = rosterNos + cachedCourseNos
+        val localCourseNos = rosterCourseNos.orEmpty() + cachedCourseNos
         // Once per course rather than once per assignment: the alias scan
         // runs a regex over the fullname.
         val courseNoById = relevant.associate {
@@ -363,17 +361,16 @@ class MoodleService @Inject constructor(
         private val decodeGson = Gson()
 
         /**
-         * Moodle course fullname is typically "1142 PE139B022 課程名稱 / English".
-         * Strip the semester + course-number prefix to recover the Chinese name,
-         * the course number read by [CourseService.COURSE_NO], so a course taken
-         * at NTU or NTNU loses its `3N…` too. Mirrors the iOS `courseName(from:)`
-         * helper.
+         * Moodle course fullname is typically "1142 PE139B022 課程名稱 English Name": every word after
+         * the first that is a course number ([CourseService.isCourseNo]), NTU's and NTNU's `3N…` too, or
+         * all of one after a department's `】` glued to it. No number, or nothing after it: the fullname.
+         * As iOS `courseName(from:)`, but trimmed, so a trailing space can't leave the name blank.
          */
         internal fun courseName(fullname: String?): String {
             if (fullname.isNullOrBlank()) return ""
             val parts = fullname.split(" ")
-            val idx = parts.indexOfFirst { CourseService.COURSE_NO.containsMatchIn(it) }
-            return if (idx >= 0 && idx + 1 < parts.size) parts[idx + 1] else fullname
+            val idx = parts.indexOfFirst { CourseService.isCourseNo(it.split('】').lastOrNull(String::isNotEmpty) ?: it) }
+            return parts.drop(idx + 1).joinToString(" ").trim().takeIf { idx >= 0 && it.isNotEmpty() } ?: fullname
         }
 
         /**
@@ -394,7 +391,7 @@ class MoodleService @Inject constructor(
                 title = a.name.decodeHtmlEntities(),
                 dueDate = a.duedate.takeIf { it > 0 }?.let { Date(it * 1000) },
                 isCompleted = submitted,
-                moodleUrl = "https://moodle2.ntust.edu.tw/mod/assign/view.php?id=${a.cmid}",
+                moodleUrl = "${MoodleSite.origin}/mod/assign/view.php?id=${a.cmid}",
                 cutoffDate = a.cutoffdate?.takeIf { it > 0 && !takesNoSubmission }?.let { Date(it * 1000) },
                 submittedAt = submittedAt,
                 semester = semester,
@@ -432,7 +429,7 @@ class MoodleService @Inject constructor(
                             MoodleFile(
                                 name = f.filename ?: return@mapNotNull null,
                                 size = f.filesize ?: 0,
-                                url = f.fileurl ?: return@mapNotNull null,
+                                url = f.fileurl?.let(org.ntust.app.tigerduck.network.moodle.MoodleJson::keptFileUrl) ?: return@mapNotNull null,
                                 mimeType = f.mimetype,
                                 modified = f.timemodified?.takeIf { it > 0 },
                                 path = f.filepath,

@@ -2,12 +2,19 @@ package org.ntust.app.tigerduck.ui.screen.settings
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.PendingCourseIgnore
 import org.ntust.app.tigerduck.data.model.PendingCourseOverride
@@ -15,11 +22,18 @@ import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss.IMPORTED_CLASS_TABLES
 import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss.UNSYNCED_DATA
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
+import java.time.Instant
+import java.util.concurrent.Executors
 
 /**
  * Signing out deletes what exists only on the phone, so it asks first and says what goes: the
@@ -118,7 +132,10 @@ class SignOutConfirmationTest {
     private val prefs = AppPreferences(context).apply { cloudSyncEnabled = false }
     private val dataCache = DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs))
     private val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined)
-    private val check = SignOutLossCheck(dataCache, prefs, imported)
+    private val penPals = PenPalPreferences(context.getSharedPreferences("pen_pals", 0), imported, covers = { false })
+    private val clubs = ClubSubscriptions(context.getSharedPreferences("clubs", 0))
+    private var demo = false
+    private val check = SignOutLossCheck(dataCache, prefs, imported, { penPals }, { clubs }, DemoPenPals({ demo }))
 
     private fun course(no: String) = Course(courseNo = no, courseName = "Course $no")
 
@@ -137,12 +154,12 @@ class SignOutConfirmationTest {
     }
 
     @Test
-    fun `a picked colour and a marked assignment are the user's own`() = runTest {
+    fun `a picked colour and an ignored assignment are the user's own`() = runTest {
         dataCache.saveCourses(listOf(course("CS1001301").copy(customColorHex = "#FF0000")), "1141", testSignIn())
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
 
         dataCache.saveCourses(listOf(course("CS1001301")), "1141", testSignIn())
-        dataCache.saveMarkedCompletedAssignments(setOf("a1"), testSignIn())
+        dataCache.saveIgnoredAssignments(setOf("a1"), testSignIn())
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
     }
 
@@ -157,6 +174,90 @@ class SignOutConfirmationTest {
         imported.add(code, "Ming", emptyMap())
 
         assertEquals(setOf(IMPORTED_CLASS_TABLES), check.losses())
+    }
+
+    // iOS ImportedClassTableStore.swift:248-254: a pen pal is the backend's, read again at the next sign-in.
+    @Test
+    fun `a pen pal alone is not named as an imported class table`() = runTest {
+        val signIn = testSignIn()
+        val penPal = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null,
+            terms = listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList())),
+            penPal = PenPalRecord(name = "Lin", pairedAt = Instant.ofEpochMilli(1_791_000_000_123), allowsMe = SHARES, iAllow = SHARES),
+        )
+        imported.update(signIn) { listOf(penPal) }
+        assertTrue(imported.load().hasPenPals)
+
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+    }
+
+    @Test
+    fun `a share code's class table kept for a pen pal who is not live is named`() = runTest {
+        val off = SHARES.copy(liveClassTable = false)
+        val penPal = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord(name = "Lin", pairedAt = Instant.ofEpochMilli(1_791_000_000_123), allowsMe = off, iAllow = SHARES),
+        )
+        imported.update(testSignIn()) { listOf(penPal) }
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+
+        val code = ClassTableShareCode(
+            ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term("1141", listOf("CS1001301"))),
+        )
+        imported.add(code, "", emptyMap())
+
+        assertEquals(setOf(IMPORTED_CLASS_TABLES), check.losses())
+    }
+
+    // iOS SignOutCheck.swift:14: the nicknames, sections and order of the pen pals, and the own nickname.
+    @Test
+    fun `a pen pal change the backend has not taken is asked about, whatever TigerSync keeps`() = runTest {
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+
+        penPals.setOwnNickname("小華", testSignIn())
+
+        // TigerSync off, as after an edit made offline and the switch turned off since.
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        syncOn()
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        assertEquals(
+            setOf(UNSYNCED_DATA),
+            signOutLosses(LocalEdits(), allSynced, hasImportedClassTables = false, unconfirmed = Unconfirmed(penPals = true)),
+        )
+    }
+
+    // iOS SignOutCheck.clubChangesAreUnsent: a club's subscription, color, order or ignored activity.
+    @Test
+    fun `a club change the backend has not taken is asked about, whatever TigerSync keeps, but not the demo's`() = runTest {
+        clubs.subscribe(12, testSignIn())
+
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        // The demo marks its clubs unsent too, and never sends them.
+        demo = true
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+        demo = false
+        syncOn()
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        clubs.adopt(clubs.document.value, testSignIn())
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+    }
+
+    /**
+     * The check is asked from the main thread, and the pen pals' preferences may still be loading
+     * from disk at the first one after a cold launch: they are built and read off the thread that asks.
+     */
+    @Test
+    fun `the pen pals' preferences are built off the thread that asks`() = runBlocking {
+        val asking = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        var builtOn: Thread? = null
+        val checking = SignOutLossCheck(dataCache, prefs, imported, { builtOn = Thread.currentThread(); penPals }, { clubs }, DemoPenPals())
+
+        val askedOn = asking.use { withContext(it) { checking.losses(); Thread.currentThread() } }
+
+        assertNotNull(builtOn)
+        assertNotSame(askedOn, builtOn)
     }
 
     // With TigerSync on: what the server has not confirmed yet
@@ -217,11 +318,11 @@ class SignOutConfirmationTest {
     }
 
     @Test
-    fun `a done or ignored mark the server has not confirmed is asked about`() = runTest {
+    fun `a mark the server has not confirmed is asked about`() = runTest {
         syncOn()
         assertEquals(emptySet<SignOutLoss>(), check.losses())
 
-        // Marked done offline: the mark waits in unsent_marks.json for the next sync, and the
+        // Marked done offline before the update: the mark waits in unsent_marks.json for the next sync, and the
         // sign-out would delete it before the server ever had it.
         dataCache.saveUnsentMarks(listOf(UnsentMark("a1", "locally_completed")), testSignIn())
 
@@ -255,7 +356,7 @@ class SignOutConfirmationTest {
     fun `marks a background sync has taken are kept, before any sync from Home`() = runTest {
         syncOn()
         prefs.school.syncedCategories.set(emptySet(), testSignIn())
-        dataCache.saveMarkedCompletedAssignments(setOf("a1"), testSignIn())
+        dataCache.saveIgnoredAssignments(setOf("a1"), testSignIn())
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
 
         // BackgroundSyncWorker took the account's marks, which records only this.
@@ -365,5 +466,9 @@ class SignOutConfirmationTest {
         prefs.holidayOverridesAwaitingUpload = setOf(3)
 
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
+    }
+
+    private companion object {
+        val SHARES = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
     }
 }

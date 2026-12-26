@@ -67,7 +67,6 @@ class V4EndToEndTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -206,6 +205,7 @@ class V4EndToEndTest {
 
     private suspend fun poll() = pollRevisionOnce(
         syncEnabled = { w.appPrefs.cloudSyncEnabled },
+        signedIn = { true },
         online = { true },
         signIn = { true },
         fetchRevision = rig.syncApi::fetchRevision,

@@ -9,6 +9,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.data.CourseIgnores
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
+import org.ntust.app.tigerduck.data.DoneMarksToIgnored
+import org.ntust.app.tigerduck.data.WithdrawnCourseRows
 import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.SelectionAnswer
 import org.ntust.app.tigerduck.data.OutstandingAssignments
@@ -55,6 +57,7 @@ class DataCache @Inject constructor(
     // User-generated state that has no remote source — stored in filesDir so the OS never evicts it.
     private val userDataDir: File = File(context.filesDir, "TigerDuckData").also { it.mkdirs() }
     private val cacheMutex = Mutex()
+    val withdrawnRows = WithdrawnCourseRows(this) // The courses withdrawn from, which no term's courses here hold.
 
     private val _syncConflict = MutableStateFlow<SyncConflict?>(null)
     val syncConflict: StateFlow<SyncConflict?> = _syncConflict.asStateFlow()
@@ -73,6 +76,8 @@ class DataCache @Inject constructor(
      */
     val coursesVersion: StateFlow<Int> = _coursesVersion.asStateFlow()
 
+    private val _courseNamesVersion = MutableStateFlow(0)
+    val courseNamesVersion: StateFlow<Int> = _courseNamesVersion.asStateFlow() // Bumped after every write of the custom names, a pull's too.
     private val _courseHidesVersion = MutableStateFlow(0)
     /** Bumped after every write of the course hides, for a reader of which courses the class table shows. */
     val courseHidesVersion: StateFlow<Int> = _courseHidesVersion.asStateFlow()
@@ -92,7 +97,7 @@ class DataCache @Inject constructor(
 
     private val _assignmentMarksVersion = MutableStateFlow(0)
 
-    /** Bumped after every write of the ignored, marked-done and ignored-course sets, for a screen that only reads them. */
+    /** Bumped after every write of the ignored assignments and the ignored courses, for a screen that only reads them. */
     val assignmentMarksVersion: StateFlow<Int> = _assignmentMarksVersion.asStateFlow()
 
     private val _marksAdoptedVersion = MutableStateFlow(0)
@@ -103,46 +108,40 @@ class DataCache @Inject constructor(
     val marksAdoptedVersion: StateFlow<Int> = _marksAdoptedVersion.asStateFlow()
 
     /**
-     * Replaces the ignored and marked-done sets with the ones a re-enable answer took (Use Server), and
+     * Replaces the ignored assignments with the ones a re-enable answer took (Use Server), and
      * says so on [marksAdoptedVersion]. Not for Home's own writes: reading those back could undo a newer swipe.
      */
-    suspend fun adoptAssignmentMarks(ignored: Set<String>, completed: Set<String>, signIn: SignIn) {
-        val ignoredKept = saveIgnoredAssignments(ignored, signIn)
-        if (saveMarkedCompletedAssignments(completed, signIn) or ignoredKept) _marksAdoptedVersion.update { it + 1 }
+    suspend fun adoptAssignmentMarks(ignored: Set<String>, signIn: SignIn) {
+        if (saveIgnoredAssignments(ignored, signIn)) _marksAdoptedVersion.update { it + 1 }
     }
 
     suspend fun replaceIgnoredAssignments(ids: Set<String>, signIn: SignIn) = saveIgnoredAssignments(ids, signIn)
 
-    suspend fun replaceMarkedCompletedAssignments(ids: Set<String>, signIn: SignIn) =
-        saveMarkedCompletedAssignments(ids, signIn)
-
     /**
-     * Writes the ignored and marked-done sets as [change] makes them of the sets as stored and the marks
+     * Writes the ignored assignments as [change] makes them of the ones as stored and the marks
      * waiting to go up, read in one step under the folder's lock every save of each takes, so a tap's
-     * write and a pull's never undo each other's. [change] runs on the caller's thread. The marks as
+     * write and a pull's never undo each other's. [change] runs on the caller's thread. The ids as
      * they stand after, or null, with nothing written, once [signIn] has ended.
      */
-    suspend fun updateAssignmentMarks(signIn: SignIn, change: (AssignmentMarks, List<UnsentMark>) -> AssignmentMarks): AssignmentMarks? {
+    suspend fun updateIgnoredAssignments(signIn: SignIn, change: (Set<String>, List<UnsentMark>) -> Set<String>): Set<String>? {
         val ids = object : TypeToken<List<String>>() {}.type
         val ignoredFile = File(userDataDir, "ignored_assignments.json")
-        val completedFile = File(userDataDir, "marked_completed_assignments.json")
         val waitingFile = File(userDataDir, QueueFile.UNSENT_MARKS.fileName)
-        val (marks, wrote) = userDataMutex.withLock {
+        val (ignored, wrote) = userDataMutex.withLock {
             if (!signIn.isCurrent) return@withLock null
             val (stored, waiting) = withContext(Dispatchers.IO) {
-                AssignmentMarks(readJson<List<String>>(ignoredFile, ids)?.toSet().orEmpty(), readJson<List<String>>(completedFile, ids)?.toSet().orEmpty()) to
+                // First what an update with no storage left could not move, or the next start undoes [change].
+                DoneMarksToIgnored.merge(userDataDir)
+                readJson<List<String>>(ignoredFile, ids)?.toSet().orEmpty() to
                     readJson<List<UnsentMark?>>(waitingFile, object : TypeToken<List<UnsentMark?>>() {}.type).orEmpty()
                         .filterNotNull().filter { it.assignmentId != null && it.status != null }
             }
             val next = change(stored, waiting)
-            withContext(Dispatchers.IO) {
-                if (next.ignored != stored.ignored) atomicWrite(ignoredFile, gson.toJson(next.ignored.toList()))
-                if (next.completed != stored.completed) atomicWrite(completedFile, gson.toJson(next.completed.toList()))
-            }
+            if (next != stored) withContext(Dispatchers.IO) { atomicWrite(ignoredFile, gson.toJson(next.toList())) }
             next to (next != stored)
         } ?: return null
         if (wrote) _assignmentMarksVersion.update { it + 1 }
-        return marks
+        return ignored
     }
     private val userDataMutex = Mutex()
     private val gson: Gson = GsonBuilder()
@@ -440,7 +439,7 @@ class DataCache @Inject constructor(
         val all = loadAssignments()
         val ignored = loadIgnoredAssignments() +
             CourseIgnores.assignmentIds(all, loadIgnoredCourses(), currentSemesterCode())
-        return OutstandingAssignments.of(all, ignored, loadMarkedCompletedAssignments())
+        return OutstandingAssignments.of(all, ignored)
     }
 
     // --- Skipped Dates (courseNo -> list of ISO date strings "yyyy-MM-dd") ---
@@ -471,8 +470,7 @@ class DataCache @Inject constructor(
     // cache eviction. The ClassTableViewModel resolves the current locale's
     // entry into Course.customCourseName at load/display time.
 
-    suspend fun saveCourseCustomNames(names: Map<String, Map<String, String>>, signIn: SignIn) =
-        courseNamesLock.withLock { saveToUserData(names, COURSE_CUSTOM_NAMES_FILE, signIn) }
+    suspend fun saveCourseCustomNames(names: Map<String, Map<String, String>>, signIn: SignIn): Boolean = updateCourseCustomNames(signIn) { names }.let { loadCourseCustomNames() == names }
 
     // Held by every save of the custom names, and from the read to the write of every update.
     // The background sync takes it under the courses' lock, so a change made under it must
@@ -483,8 +481,7 @@ class DataCache @Inject constructor(
      * The custom names as [change] makes them of the names stored now, read and written under
      * one lock that every save of them takes too. A rename and a sync merging the server's
      * names each change the names as they stand, so neither is undone by the other's older
-     * copy. Nothing is written when [change] hands back what it read. Returns the names as
-     * they stand after.
+     * copy. Nothing is written when [change] hands back what it read. Returns them as they stand after.
      */
     suspend fun updateCourseCustomNames(
         signIn: SignIn,
@@ -492,7 +489,7 @@ class DataCache @Inject constructor(
     ): Map<String, Map<String, String>> = courseNamesLock.withLock {
         val before = loadCourseCustomNames()
         val after = change(before)
-        if (after != before) saveToUserData(after, COURSE_CUSTOM_NAMES_FILE, signIn)
+        if (after != before && saveToUserData(after, COURSE_CUSTOM_NAMES_FILE, signIn)) _courseNamesVersion.update { it + 1 }
         after
     }
 
@@ -527,10 +524,7 @@ class DataCache @Inject constructor(
      * before the fetch's merge reads the hides, so a course whose hide this
      * lifts is shown, saved and uploaded with the roster.
      *
-     * Lives here rather than in the three fetch paths that call it — Home,
-     * the class table and the background worker — because those three have
-     * already grown one duplicated roster merge between them, and this is
-     * load and save either side of one line of rule.
+     * Here, not in its three callers: Home, the class table and the worker.
      *
      * Nothing is written once [signIn], the fetch's, has ended: the answer is
      * the account's that left.
@@ -561,6 +555,7 @@ class DataCache @Inject constructor(
             if (!kept) return@withLock RecordedSelection.Refused
             liftHandAddedHides(semester, roster, signIn)
             recordDropsLocked(semester, roster, alsoListed = emptyList(), isFinal = false, signIn)
+            withdrawnRows.takeBack(semester, roster, signIn) // after the drops, which WithdrawnCourseRows.keep reads
             RecordedSelection.Kept(SelectionAnswer(roster.toSet(), answeredAt))
         }
     }
@@ -584,19 +579,33 @@ class DataCache @Inject constructor(
      * term is final. Called before the rebuild saves the term, as
      * [recordSelectionRoster] is.
      *
-     * Not a course selection answer: kept as none, and lifts no hide of a
-     * course added by hand, which only the school's enrolment brings back.
-     *
-     * As iOS `DataCache.recordSelectionRoster(isFinal: true)` (tigerduck-app#890).
-     *
-     * Nothing is written once [signIn] has ended, as [recordSelectionRoster].
+     * Not a course selection answer: kept as none, and lifts no hide of a course added by hand.
+     * As iOS `DataCache.recordSelectionRoster(isFinal: true)` (tigerduck-app#890). Nothing once [signIn] has ended.
      */
     suspend fun recordFinalRoster(
         semester: String,
         roster: List<String>,
         alsoListed: Collection<String>,
         signIn: SignIn,
-    ) = recordDrops(semester, roster, alsoListed, isFinal = true, signIn)
+    ) = selectionDropsMutex.withLock { recordDropsLocked(semester, roster, alsoListed, isFinal = true, signIn) }
+
+    /**
+     * Adds [courseNos], withdrawn from (`WithdrawnCourses`), to [semester]'s dropped set, and takes them out of its kept answer,
+     * forgotten once empty or when a list named only such courses ([forgetsAnswer]). A list that told of them ([isByList]) dates the
+     * term, so an older one is refused. Nothing for a fetch [answeredAt] before the kept answer, or once [signIn] has ended.
+     */
+    suspend fun recordWithdrawn(semester: String, courseNos: Set<String>, isByList: Boolean, forgetsAnswer: Boolean, signIn: SignIn, answeredAt: Long) = selectionDropsMutex.withLock {
+        val times = loadSelectionAnsweredAt()
+        if ((times[semester] ?: 0L) > answeredAt) return@withLock
+        if (isByList) saveToUserData(times + (semester to answeredAt), SELECTION_ANSWERED_AT_FILE, signIn)
+        val kept = loadSelectionRosters()
+        val answer = if (forgetsAnswer) emptyList() else kept[semester].orEmpty() - courseNos
+        if (answer != kept[semester].orEmpty()) saveToUserData(if (answer.isEmpty()) kept - semester else kept + (semester to answer), SELECTION_ROSTERS_FILE, signIn)
+        val stored = loadSelectionDroppedNos()
+        val dropped = stored[semester].orEmpty().toSet()
+        if (!dropped.containsAll(courseNos)) saveSelectionDroppedNos(stored + (semester to (dropped + courseNos).toList()), signIn)
+        Unit
+    }
 
     // Every read, change and write of the drop list and the rosters, one at a time: a past term's
     // rebuild and another term's course selection answer each rewrite the whole file, and the later
@@ -606,14 +615,6 @@ class DataCache @Inject constructor(
     private val selectionDropsMutex = Mutex()
 
     // A course added by hand here is a manual row, never in the portal rows diffed against.
-    private suspend fun recordDrops(
-        semester: String,
-        roster: List<String>,
-        alsoListed: Collection<String>,
-        isFinal: Boolean,
-        signIn: SignIn,
-    ) = selectionDropsMutex.withLock { recordDropsLocked(semester, roster, alsoListed, isFinal, signIn) }
-
     private suspend fun recordDropsLocked(
         semester: String,
         roster: List<String>,
@@ -630,10 +631,7 @@ class DataCache @Inject constructor(
             isFinal = isFinal,
         )
         if (updated == previous) return
-        saveSelectionDroppedNos(
-            if (updated.isEmpty()) stored - semester else stored + (semester to updated.toList()),
-            signIn,
-        )
+        saveSelectionDroppedNos(if (updated.isEmpty()) stored - semester else stored + (semester to updated.toList()), signIn)
     }
 
     /** False, and nothing written, once [signIn] has ended. */
@@ -940,16 +938,15 @@ class DataCache @Inject constructor(
      * neither for a course the term hides already: that hide is a sync's,
      * for a delete elsewhere, made after the class table last read the term,
      * and a mark written after the sync let go of the ones another device's
-     * tombstone names ([commitSyncHides]) would let a course selection
-     * answer lift it. A legacy bare entry hiding it still takes the term's
-     * hide, unmarked, as it binds: a sync of another term lifts the bare
-     * entry once that term lists the course.
+     * tombstone names ([commitSyncHides]) would let a course selection answer lift it. A legacy
+     * bare entry hiding it still takes the term's hide, unmarked, as it binds: a sync of another
+     * term lifts the bare entry once that term lists the course.
      */
     suspend fun hideDeletedCourse(courseNo: String, semester: String, course: Course?, signIn: SignIn) = courseHidesMutex.withLock {
         val hides = loadDeletedCourseNos()
         val key = CourseTombstoneKeys.key(semester, courseNo)
         if (key in hides) return@withLock
-        writeDeletedCourseNos(hides + key, signIn)
+        writeDeletedCourseNos(hides + key, signIn); withdrawnRows.delete(semester, courseNo, signIn)
         if (courseNo in hides) return@withLock
         val addedHere = course != null && course.isManual && course.moodleIdNumber.isNullOrEmpty()
         val answer = loadSelectionRosters()[semester]
@@ -1207,14 +1204,11 @@ class DataCache @Inject constructor(
     }
 
     suspend fun loadIgnoredAssignments(): Set<String> {
-        val type = object : TypeToken<List<String>>() {}.type
-        return loadFromUserData<List<String>>(type, "ignored_assignments.json")?.toSet()
-            ?: emptySet()
+        return loadFromUserData<List<String>>(object : TypeToken<List<String>>() {}.type, "ignored_assignments.json")?.toSet().orEmpty()
     }
 
     // --- Ignored Courses (set of CourseIgnores keys) ---
-    // Every assignment of these courses counts as ignored. In filesDir with
-    // the per-assignment list it extends.
+    // Every assignment of these courses counts as ignored. In filesDir with the list it extends.
 
     /** False, and nothing written, once [signIn] has ended. */
     suspend fun saveIgnoredCourses(keys: Set<String>, signIn: SignIn): Boolean {
@@ -1261,24 +1255,10 @@ class DataCache @Inject constructor(
             .toMap()
     }
 
-    // --- Marked-Completed Assignments (set of assignmentIds) ---
-    // Independent from Moodle's `isCompleted`: lets the user manually flag a
-    // homework as done from the swipe gesture even when Moodle hasn't (or
-    // won't) record a submission. Persisted in filesDir alongside the ignore
-    // list so it survives remote re-fetches.
-
-    /** False, and nothing written, once [signIn] has ended. */
-    suspend fun saveMarkedCompletedAssignments(ids: Set<String>, signIn: SignIn): Boolean {
-        if (!saveToUserData(ids.toList(), "marked_completed_assignments.json", signIn)) return false
-        _assignmentMarksVersion.update { it + 1 }
-        return true
-    }
-
-    suspend fun loadMarkedCompletedAssignments(): Set<String> {
-        val type = object : TypeToken<List<String>>() {}.type
-        return loadFromUserData<List<String>>(type, "marked_completed_assignments.json")?.toSet()
-            ?: emptySet()
-    }
+    // WithdrawnCourseRows is the only reader and writer.
+    internal suspend fun saveWithdrawnRows(rows: Map<String, List<Course>>, signIn: SignIn): Boolean = saveToUserData(rows, "withdrawn_courses.json", signIn)
+    internal suspend fun loadWithdrawnRows(): Map<String?, List<Course?>?>? =
+        loadFromUserData(object : TypeToken<Map<String?, List<Course?>?>>() {}.type, "withdrawn_courses.json", COURSE_NO_TOKEN)
 
     // --- Unsent assignment marks (assignmentId → status) ---
     // Marks tapped here whose PATCH the backend has not confirmed; see
@@ -1420,17 +1400,17 @@ class DataCache @Inject constructor(
     // tolerable for a pull-to-refresh UX. Caching the raw CourseSearchResult
     // lets a repeat "課表" or Home load skip the per-course fan-out entirely.
 
-    data class CourseLookupEntry(
-        val results: List<CourseSearchResult>,
-        val cachedAt: Long,
-    )
+    data class CourseLookupEntry(val results: List<CourseSearchResult>, val cachedAt: Long)
 
     suspend fun saveCourseLookups(map: Map<String, CourseLookupEntry>, signIn: SignIn) =
         save(map, "course_lookups.json", signIn)
 
+    /** Each row read by [CourseSearchResult.usable], as the query's are; an entry left with none is dropped, asked again. */
     suspend fun loadCourseLookups(): Map<String, CourseLookupEntry> {
-        val type = object : TypeToken<Map<String, CourseLookupEntry>>() {}.type
-        return load<Map<String, CourseLookupEntry>>(type, "course_lookups.json") ?: emptyMap()
+        val type = object : TypeToken<Map<String, CourseLookupEntry?>>() {}.type
+        return load<Map<String, CourseLookupEntry?>>(type, "course_lookups.json").orEmpty().mapNotNull { (key, entry) ->
+            entry?.copy(results = CourseSearchResult.usableRows(entry.results))?.takeIf { it.results.isNotEmpty() }?.let { key to it }
+        }.toMap()
     }
 
     // --- Moodle course ids ---
@@ -1608,30 +1588,24 @@ class DataCache @Inject constructor(
             userDataMutex.withLock {
                 withContext(Dispatchers.IO) {
                     listOf(
-                        "skipped_dates.json",
-                        "ignored_assignments.json",
+                        "skipped_dates.json", "ignored_assignments.json",
                         "ignored_courses.json",
                         QueueFile.COURSE_IGNORES.fileName,
-                        "marked_completed_assignments.json",
                         QueueFile.UNSENT_MARKS.fileName,
-                        QueueFile.COURSE_ADDS.fileName,
-                        QueueFile.COURSE_ADD_TIMES.fileName,
-                        QueueFile.COURSE_DELETES.fileName,
-                        QueueFile.COURSE_OVERRIDES.fileName,
+                        QueueFile.COURSE_ADDS.fileName, QueueFile.COURSE_ADD_TIMES.fileName,
+                        QueueFile.COURSE_DELETES.fileName, QueueFile.COURSE_OVERRIDES.fileName,
                         "deleted_courses.json",
                         HAND_ADDED_HIDES_FILE,
                         RESTORED_COURSES_FILE,
                         "course_custom_names.json",
-                        "selection_dropped.json",
-                        SELECTION_ROSTERS_FILE,
-                        SELECTION_ANSWERED_AT_FILE,
-                        SERVER_DROPPED_FILE,
-                        "server_known_courses.json",
-                        "semester_reset_at.json",
-                        "course_rows_seen.json",
+                        "selection_dropped.json", SELECTION_ROSTERS_FILE, SELECTION_ANSWERED_AT_FILE,
+                        SERVER_DROPPED_FILE, "server_known_courses.json", "semester_reset_at.json",
+                        "course_rows_seen.json", "withdrawn_courses.json",
                     ).forEach { name ->
                         val _ = runCatching { File(userDataDir, name).delete() }
                     }
+                    // An older build's done marks, which DataMigration may not have moved yet (DoneMarksToIgnored).
+                    val _ = runCatching { File(userDataDir, "marked_completed_assignments.json").delete() }
                     for (clocks in listOf(QueueFile.COURSE_ADD_CLOCKS.fileName, QueueFile.COURSE_DELETE_CLOCKS.fileName)) { val _ = runCatching { File(userDataDir, clocks).delete() } }
                     val _ = runCatching {
                         userDataDir.listFiles { _, name -> name.startsWith("manual_courses_") && name.endsWith(".json") }?.forEach { it.delete() }
@@ -1718,7 +1692,7 @@ class DataCache @Inject constructor(
         private const val MOODLE_DOWNLOADS_DIR = "moodle_files"
 
         /** See saveMoodleData: bump with any change to the classes in network/model/moodle. */
-        internal const val MOODLE_CACHE_SCHEMA = 5
+        internal const val MOODLE_CACHE_SCHEMA = 7
 
         // Sentinel literal present in any course JSON written by a build
         // with un-obfuscated field names. Used by loadCourses to reject

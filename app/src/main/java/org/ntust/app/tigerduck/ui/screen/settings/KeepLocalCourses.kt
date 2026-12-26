@@ -2,8 +2,10 @@ package org.ntust.app.tigerduck.ui.screen.settings
 
 import kotlinx.coroutines.CancellationException
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.CourseDeleteKind
+import org.ntust.app.tigerduck.data.overrideId
 import org.ntust.app.tigerduck.data.schoolLists
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -17,6 +19,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.TermResets
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
 
 /**
  * The course requests Use Local sends, so a test can stand in for the backend. Its steps are named
@@ -228,7 +231,8 @@ internal class PushCourseSyncBackend(
         // Removed or hidden meanwhile, the course holds nothing to send, its names neither: they
         // are stored apart and outlast it, but its waiting overrides went with it.
         if (course == null || hidden) return LocalChoices(colorHex = null, names = emptyMap())
-        return LocalChoices(course.customColorHex, names.filterValues { it.isNotEmpty() })
+        MoodleColorBook.shared.ensureLoaded()
+        return LocalChoices(MoodleColorBook.shared.pinOf(course), names.filterValues { it.isNotEmpty() })
     }
 
     private companion object {
@@ -317,7 +321,7 @@ internal suspend fun keepLocalCourses(
             // derives it; see CourseUploadPayload.
             val moodleId = course.moodleIdNumber?.takeIf { it.isNotEmpty() } ?: "$semester${course.courseNo}"
             // No color rides the upload, a reset or none: every one goes as an override.
-            val read = LocalChoices(course.customColorHex, names)
+            val read = LocalChoices(MoodleColorBook.shared.pinOf(course), names)
             sendStampedOverrides(semester, course.courseNo, moodleId, read, withNames = reset, backend, ::ensureCurrent)
         }
     }
@@ -349,4 +353,11 @@ private suspend fun sendStampedOverrides(
         val name = now().names[locale]?.takeIf { it.isNotEmpty() } ?: continue
         backend.patchStampedOverride(semester, courseNo, moodleId, name = name, locale = locale)
     }
+}
+
+/** The colors of [courses], [semester]'s, Use Local sends: each as this phone shows it, an automatic one too, which the server's would replace otherwise. */
+internal suspend fun shownColorChanges(courses: List<Course>, semester: String): List<PendingCourseOverrides.Change> {
+    MoodleColorBook.shared.ensureLoaded()
+    val shown = CourseColorPick.shownHexes(courses)
+    return courses.map { PendingCourseOverrides.Change(it.overrideId(semester), colorHex = shown[it.courseNo], semester = semester, courseNo = it.courseNo) }
 }

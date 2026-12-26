@@ -285,6 +285,8 @@ class BrowserLoadsTest {
     private companion object {
         const val SITE_A = "https://stuinfosys.ntust.edu.tw/StudentInformation"
         const val SITE_B = "https://cour01.ntust.edu.tw/StudentDoubleMajor/"
+        const val LIST = "https://stuinfosys.ntust.edu.tw/JudgeCourseServ/"
+        const val LIST_LOGIN = "https://stuinfosys.ntust.edu.tw/JudgeCourseServ/Home/Login?ReturnUrl=%2fJudgeCourseServ%2f"
         const val AUTHORIZE = "https://ssoam2.ntust.edu.tw/connect/authorize?client_id=made-up"
         const val SSO_LOGIN = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect%2Fauthorize%3Fclient_id%3Dmade-up"
         const val IMAGE = "https://files.ntust.edu.tw/logo.png"
@@ -307,33 +309,53 @@ class BrowserLoadsTest {
     )
     private val schoolLoads = BrowserLoads(state, BrowserSignIns(listOf(moodle, school)))
 
+    /** A main-frame navigation the browser is asked about and lets go, as the activity reports it. */
+    private fun BrowserLoads.goes(url: String, redirect: Boolean = false) {
+        navigating(url, redirect)
+        requested(url)
+    }
+
     @Test
     fun `a school site's sign-in goes on to the page asked for, through SSO's authorize on the way`() {
-        schoolLoads.requested(SITE_A)
-        schoolLoads.requested(AUTHORIZE)
+        schoolLoads.goes(SITE_A)
+        schoolLoads.goes(AUTHORIZE, redirect = true)
+        schoolLoads.navigating(SSO_LOGIN, redirect = true)
 
         assertEquals(SITE_A, schoolLoads.signInReturn(SSO_LOGIN))
     }
 
     @Test
+    fun `a school site's sign-in goes on to the page asked for, not the site's own sign-in route on the way to SSO`() {
+        // Course evaluation's list sends a browser with no session of its own to its Home/Login, then to SSO.
+        // Signed in, that route answers an empty page with no type, which is no page to go back to.
+        schoolLoads.goes(LIST)
+        schoolLoads.mainFrameRequested(LIST)
+        schoolLoads.goes(LIST_LOGIN, redirect = true)
+        schoolLoads.goes(AUTHORIZE, redirect = true)
+        schoolLoads.navigating(SSO_LOGIN, redirect = true)
+
+        assertEquals(LIST, schoolLoads.signInReturn(SSO_LOGIN))
+    }
+
+    @Test
     fun `from a school page, a sign-in goes on to the page asked for next, not the one shown`() {
         state.url = SITE_A
-        schoolLoads.requested(SITE_B)
-        schoolLoads.requested(AUTHORIZE)
+        schoolLoads.goes(SITE_B)
+        schoolLoads.goes(AUTHORIZE, redirect = true)
 
         assertEquals(SITE_B, schoolLoads.signInReturn(SSO_LOGIN))
     }
 
     @Test
     fun `a page the history brings back is the one a sign-in goes on to, through SSO's authorize on the way`() {
-        schoolLoads.requested(SITE_A)
+        schoolLoads.goes(SITE_A)
         schoolLoads.started(SITE_A)
-        schoolLoads.requested(SITE_B)
+        schoolLoads.goes(SITE_B)
         schoolLoads.started(SITE_B)
-        // Back: the history only starts the page.
-        schoolLoads.started(SITE_A)
-        schoolLoads.requested(AUTHORIZE)
-        schoolLoads.started(AUTHORIZE)
+        state.url = SITE_B
+        // Back: nothing asks the browser, the history's request goes out, and the site sends it to SSO.
+        schoolLoads.mainFrameRequested(SITE_A)
+        schoolLoads.goes(AUTHORIZE, redirect = true)
 
         assertEquals(SITE_A, schoolLoads.signInReturn(SSO_LOGIN))
     }
@@ -348,10 +370,21 @@ class BrowserLoadsTest {
 
     @Test
     fun `a page no provider signs in leaves no school page asked for`() {
-        schoolLoads.requested(SITE_A)
-        schoolLoads.requested("https://example.com/")
-        schoolLoads.requested(AUTHORIZE)
+        schoolLoads.goes(SITE_A)
+        schoolLoads.goes("https://example.com/")
+        schoolLoads.goes(AUTHORIZE, redirect = true)
 
         assertFalse(schoolLoads.signInReturn(SSO_LOGIN) == SITE_A)
+    }
+
+    @Test
+    fun `a navigation that turned into a download leaves its page to no later sign-in`() {
+        state.url = SITE_A
+        schoolLoads.goes(LIST)
+        schoolLoads.downloaded(LIST)
+        // The next navigation reaches SSO with nothing the browser was asked about first.
+        schoolLoads.navigating(AUTHORIZE, redirect = true)
+
+        assertEquals(SITE_A, schoolLoads.signInReturn(SSO_LOGIN))
     }
 }

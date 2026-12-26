@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +65,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
@@ -250,16 +248,6 @@ internal fun MoodleAutoRefresh(
     }
 }
 
-/** A pull's refresh, run where the pull's indicator can wait for it. */
-@Composable
-internal fun rememberRefresher(refresh: suspend () -> Unit): (onDone: () -> Unit) -> Unit {
-    val scope = rememberCoroutineScope()
-    val latest by rememberUpdatedState(refresh)
-    return remember(scope) {
-        { onDone -> scope.launch { try { latest() } finally { onDone() } } }
-    }
-}
-
 /** A user's own picture where there is one, else the first character of their name in a circle. */
 @Composable
 internal fun MoodleAvatar(name: String, picture: ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
@@ -302,7 +290,7 @@ internal fun avatarLetterSize(size: Dp, density: Density): TextUnit = with(densi
 /**
  * Markdown from Moodle, whose links open as [openMoodleContentLink] opens them. Headings are
  * scaled to a post's body rather than to a page's; [compact] sets the body a size smaller, as for
- * a grade's feedback under its row.
+ * a grade's feedback under its row. Only with [images] does an image load, course page text's.
  */
 @Composable
 internal fun MoodleMarkdown(
@@ -310,6 +298,7 @@ internal fun MoodleMarkdown(
     browserPreference: String,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    images: MoodlePageImages? = null,
 ) {
     val context = LocalContext.current
     val handler = remember(context, browserPreference) {
@@ -339,7 +328,11 @@ internal fun MoodleMarkdown(
         ),
     )
     CompositionLocalProvider(LocalUriHandler provides handler) {
-        Markdown(content = markdown, typography = typography, modifier = modifier)
+        if (images == null) {
+            Markdown(content = markdown, typography = typography, modifier = modifier)
+        } else {
+            Markdown(content = markdown, typography = typography, modifier = modifier, imageTransformer = images, components = images.components)
+        }
     }
 }
 
@@ -357,7 +350,7 @@ internal object MoodleDates {
 
     private fun calendar(ms: Long) = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { timeInMillis = ms }
 
-    /** A list's date: the time today, `MM/dd` this year, `yyyy/MM/dd` before. */
+    /** A list's date: the time today, `M/d` this year, `yyyy/MM/dd` before. */
     fun listDate(epochSeconds: Long, nowMs: Long): String {
         val ms = epochSeconds * 1000
         val date = calendar(ms)
@@ -365,7 +358,7 @@ internal object MoodleDates {
         val sameYear = date.get(Calendar.YEAR) == now.get(Calendar.YEAR)
         return when {
             sameYear && date.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) -> format("HH:mm").format(Date(ms))
-            sameYear -> format("MM/dd").format(Date(ms))
+            sameYear -> format("M/d").format(Date(ms))
             else -> format("yyyy/MM/dd").format(Date(ms))
         }
     }
@@ -392,13 +385,13 @@ internal object MoodleDates {
 
     private fun localized(pattern: String, locale: Locale) =
         SimpleDateFormat(pattern, locale).apply { timeZone = AppConstants.TAIPEI_TZ }
-    /** A file's date: `MM/dd` this year, `yyyy/MM/dd` before. */
+    /** A file's date: `M/d` this year, `yyyy/MM/dd` before. */
     fun date(epochSeconds: Long, nowMs: Long): String =
-        format(if (sameYear(epochSeconds, nowMs)) "MM/dd" else "yyyy/MM/dd").format(Date(epochSeconds * 1000))
+        format(if (sameYear(epochSeconds, nowMs)) "M/d" else "yyyy/MM/dd").format(Date(epochSeconds * 1000))
 
-    /** A reply's date: `MM/dd HH:mm` this year, `yyyy/MM/dd HH:mm` before. */
+    /** A reply's date: `M/d HH:mm` this year, `yyyy/MM/dd HH:mm` before. */
     fun postDate(epochSeconds: Long, nowMs: Long): String =
-        format(if (sameYear(epochSeconds, nowMs)) "MM/dd HH:mm" else "yyyy/MM/dd HH:mm").format(Date(epochSeconds * 1000))
+        format(if (sameYear(epochSeconds, nowMs)) "M/d HH:mm" else "yyyy/MM/dd HH:mm").format(Date(epochSeconds * 1000))
 
     private fun sameYear(epochSeconds: Long, nowMs: Long): Boolean =
         calendar(epochSeconds * 1000).get(Calendar.YEAR) == calendar(nowMs).get(Calendar.YEAR)

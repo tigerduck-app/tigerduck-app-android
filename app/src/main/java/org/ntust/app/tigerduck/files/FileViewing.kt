@@ -1,16 +1,25 @@
 package org.ntust.app.tigerduck.files
 
-import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
-import java.io.InputStream
 import java.net.URI
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
 import kotlin.math.roundToInt
 
 /** What the in-app viewer shows a file as. */
-enum class ViewerKind { PDF, IMAGE, VIDEO, AUDIO, TEXT, MARKDOWN, DOCX, PPTX, ARCHIVE }
+enum class ViewerKind {
+    PDF, IMAGE, VIDEO, AUDIO,
+
+    /** Plain text, by its type or name: shown whatever its bytes are. */
+    TEXT,
+
+    /** Source code, by its name: colored, and another app's when its bytes are no text after all. */
+    CODE,
+
+    /** Nothing the app knows: shown when it reads as text, another app's when it doesn't. */
+    TEXT_IF_READABLE,
+    MARKDOWN, DOCX, PPTX, ARCHIVE;
+
+    /** Whether the text viewer shows it, with its own menu and theme. */
+    val isText: Boolean get() = this == TEXT || this == CODE || this == TEXT_IF_READABLE
+}
 
 /** Where a downloaded file opens. */
 sealed interface FileOpening {
@@ -20,7 +29,7 @@ sealed interface FileOpening {
     /** In another app, through the system's chooser. */
     data object OtherApp : FileOpening
 
-    /** In the share sheet only: a web page, an SVG or other XML, which a viewer would run. */
+    /** In the share sheet only: a web page, an SVG or an XML format, which a viewer would run. */
     data object ShareOnly : FileOpening
 }
 
@@ -28,31 +37,62 @@ sealed interface FileOpening {
  * Which downloaded files the app shows itself. The declared type decides, as it does for a mail
  * attachment ([org.ntust.app.tigerduck.mail.resolveAttachmentMimeType]): the name's extension only
  * when the type says nothing, so a file sent as something else never opens here by its name alone.
- * A file named or typed as a web page, an SVG or other XML goes to the share sheet, by either. A
+ * A file named or typed as a web page, an SVG or an XML format goes to the share sheet, by either. A
  * file of a kind that's a zip inside, sent as a zip, goes where its name says: a Word or PowerPoint
  * file to its viewer, a spreadsheet, a book or an app to another app, never into the archive viewer.
+ *
+ * Text goes as on the iPhone (tigerduck-app#1238). Source code goes by its name, an XML file's
+ * among them, unless its type is one another viewer shows: the text viewer runs nothing, and type
+ * maps make a video of a `.ts`. What nothing here shows is tried as text, but for the documents
+ * another app is known to show, some of which are text inside.
  */
 object FileViewing {
 
     fun opening(mimeType: String, fileName: String): FileOpening {
-        val type = mimeType.substringBefore(';').trim().lowercase()
-        val extension = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
-        if (isWebOrXml(type) || extension in SHARED_NOT_VIEWED_EXTENSIONS || extension in XML_EXTENSIONS) {
-            return FileOpening.ShareOnly
-        }
+        val type = baseType(mimeType)
+        val extension = extensionOf(fileName)
+        if (ScriptedFiles.isScriptedType(type) || extension in ScriptedFiles.EXTENSIONS) return FileOpening.ShareOnly
         val kind = when {
             type.isEmpty() || type in GENERIC_TYPES -> kindOfExtension(extension)
             type in ZIP_TYPES && extension in ZIPPED_FORMATS -> kindOfExtension(extension)
             else -> kindOfType(type)
         }
-        return kind?.let(FileOpening::InApp) ?: FileOpening.OtherApp
+        return when {
+            SourceLanguages.named(fileName) != null && (kind == null || kind == ViewerKind.TEXT || kind == ViewerKind.MARKDOWN) ->
+                FileOpening.InApp(ViewerKind.CODE)
+            isXml(type, extension) -> FileOpening.ShareOnly
+            kind != null -> FileOpening.InApp(kind)
+            isAnotherApps(type, extension) -> FileOpening.OtherApp
+            // A type nobody knows says as little as a generic one: the name decides.
+            else -> FileOpening.InApp(kindOfExtension(extension) ?: ViewerKind.TEXT_IF_READABLE)
+        }
     }
 
-    private fun isWebOrXml(type: String) =
-        type == "text/html" || type == "text/xml" || type == "application/xml" || type.endsWith("+xml")
+    /**
+     * Whether another app would run the file, though the text viewer shows it as text: XML, an XML
+     * format sent as no type in particular among them. "Open in another app" then means the share
+     * sheet, as it does for a web page.
+     */
+    fun runsElsewhere(mimeType: String, fileName: String): Boolean {
+        val type = baseType(mimeType)
+        val extension = extensionOf(fileName)
+        return ScriptedFiles.isScriptedType(type) || isXml(type, extension) || extension in XML_FORMATS
+    }
+
+    private fun baseType(mimeType: String) = mimeType.substringBefore(';').trim().lowercase()
+
+    private fun extensionOf(fileName: String) = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+
+    private fun isXml(type: String, extension: String) =
+        type == "text/xml" || type == "application/xml" || type.endsWith("+xml") || extension in XML_EXTENSIONS
+
+    /** Whether the file is a document, picture, sound, video, font or app no viewer here shows, so its bytes say nothing. */
+    private fun isAnotherApps(type: String, extension: String) =
+        type in DOCUMENT_TYPES || DOCUMENT_TYPE_PREFIXES.any(type::startsWith) || extension in ZIPPED_FORMATS || extension in DOCUMENT_EXTENSIONS
 
     private fun kindOfType(type: String): ViewerKind? = when {
-        type == "application/pdf" -> ViewerKind.PDF
+        type == "application/pdf" || type == "application/x-pdf" -> ViewerKind.PDF
+        type in DOCUMENT_TYPES -> null
         type in IMAGE_TYPES -> ViewerKind.IMAGE
         type in VIDEO_TYPES -> ViewerKind.VIDEO
         type in AUDIO_TYPES -> ViewerKind.AUDIO
@@ -77,10 +117,28 @@ object FileViewing {
         else -> null
     }
 
-    /** XML by name, which the share sheet takes whatever type it was sent as. */
     private val XML_EXTENSIONS = setOf("xml", "xsl", "xslt")
 
-    private val GENERIC_TYPES = setOf("application/octet-stream", "document/unknown", "application/unknown")
+    /** Rich text and PostScript are text inside, but nobody wants to read them so. */
+    private val DOCUMENT_TYPES = setOf(
+        "application/rtf", "text/rtf", "text/richtext", "application/postscript", "application/msword", "application/epub+zip",
+        "application/java-archive", "application/x-rar-compressed", "application/x-rar",
+    )
+    private val DOCUMENT_TYPE_PREFIXES = listOf("application/vnd.", "image/", "video/", "audio/", "font/")
+    private val DOCUMENT_EXTENSIONS = setOf(
+        "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "rtf", "ps", "eps", "ai", "pages", "numbers", "key", "rar", "iso", "dmg", "exe", "msi",
+        "apks", "xapk", "aab", "ipa", "psd", "tif", "tiff", "ico", "avi", "wmv", "flv", "mpg", "mpeg", "wma", "aiff", "mid", "ttf", "otf",
+        "woff", "woff2",
+    )
+
+    /** Formats written in XML, whose names a server may not know. */
+    private val XML_FORMATS = setOf("rss", "atom", "rdf", "kml", "gpx", "opml", "xsd", "wsdl", "dae", "mml", "owl")
+
+    /** What a server sends for any file at all, some of them only to have it saved. */
+    private val GENERIC_TYPES = setOf(
+        "application/octet-stream", "binary/octet-stream", "application/x-octet-stream", "document/unknown", "application/unknown",
+        "application/download", "application/x-download", "application/force-download", "application/x-force-download",
+    )
 
     private val ZIP_TYPES = setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
 
@@ -122,125 +180,12 @@ object FileViewing {
         "application/json", "application/x-yaml", "application/yaml", "application/javascript", "application/x-sh",
         "application/sql", "application/x-python-code",
     )
-    private val TEXT_EXTENSIONS = setOf(
-        "txt", "text", "csv", "tsv", "json", "log", "yml", "yaml", "ini", "conf", "cfg", "toml", "properties",
-        "kt", "kts", "java", "py", "c", "h", "cpp", "hpp", "cc", "cs", "js", "ts", "swift", "sh", "rb", "go", "rs",
-        "sql", "m", "r", "tex", "srt", "vtt",
-    )
+
+    /** Plain text by name; source code is [SourceLanguages]'. */
+    private val TEXT_EXTENSIONS = setOf("txt", "text", "csv", "tsv", "log", "ini", "conf", "cfg", "properties", "srt", "vtt")
 
     const val DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     const val PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-}
-
-/** The start of a text file, as the viewer shows it. */
-data class TextPreview(val text: String, val truncated: Boolean)
-
-/**
- * Reads a text file for the viewer: up to [LIMIT_BYTES], which a phone lays out without stalling,
- * in its byte order mark's encoding, or UTF-8, or Big5, which school systems still send.
- */
-object TextPreviews {
-    const val LIMIT_BYTES = 1 shl 20
-
-    fun read(input: InputStream, limitBytes: Int = LIMIT_BYTES): TextPreview {
-        val buffer = input.readNBytesCompat(limitBytes + 1)
-        val truncated = buffer.size > limitBytes
-        val bytes = if (truncated) buffer.copyOf(limitBytes) else buffer
-        val text = when {
-            bytes.startsWith(0xEF, 0xBB, 0xBF) -> utf8(bytes.copyOfRange(3, bytes.size), truncated)
-            bytes.startsWith(0xFF, 0xFE) -> utf16(bytes, Charsets.UTF_16LE, truncated)
-            bytes.startsWith(0xFE, 0xFF) -> utf16(bytes, Charsets.UTF_16BE, truncated)
-            else -> strict(completeUtf8(bytes, truncated), Charsets.UTF_8)
-                ?: strict(bytes, BIG5)
-                // The limit may have kept only a Big5 character's first byte.
-                ?: (if (truncated) strict(bytes.copyOf(bytes.size - 1), BIG5) else null)
-                ?: String(bytes, Charsets.UTF_8)
-        }
-        return TextPreview(text, truncated)
-    }
-
-    /**
-     * [text]'s lines, any longer than [maxLine] in pieces, so each lays out quickly. A piece ends
-     * before a character's second half, never between its two.
-     */
-    fun lines(text: String, maxLine: Int = MAX_LINE): List<String> =
-        text.lines().flatMap { line -> if (line.length <= maxLine) listOf(line) else pieces(line, maxLine) }
-
-    private fun pieces(line: String, maxLine: Int): List<String> {
-        val pieces = ArrayList<String>(line.length / maxLine + 1)
-        var start = 0
-        while (start < line.length) {
-            var end = minOf(start + maxLine, line.length)
-            if (end < line.length && end - 1 > start && line[end - 1].isHighSurrogate()) end--
-            pieces += line.substring(start, end)
-            start = end
-        }
-        return pieces
-    }
-
-    /** The longest line laid out as one: longer ones are shown in pieces. */
-    const val MAX_LINE = 2_000
-
-    private val BIG5: Charset = Charset.forName("Big5")
-
-    private fun utf8(bytes: ByteArray, truncated: Boolean) = String(completeUtf8(bytes, truncated), Charsets.UTF_8)
-
-    private fun strict(bytes: ByteArray, charset: Charset): String? = try {
-        charset.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
-    } catch (_: CharacterCodingException) {
-        null
-    }
-
-    /** [bytes] without a UTF-8 character the limit cut short, when it did. */
-    private fun completeUtf8(bytes: ByteArray, truncated: Boolean): ByteArray {
-        if (!truncated) return bytes
-        var start = bytes.size - 1
-        // Back over continuation bytes (10xxxxxx) to the character's first byte.
-        while (start >= 0 && start > bytes.size - 4 && bytes[start].toInt() and 0xC0 == 0x80) start--
-        if (start < 0) return bytes
-        val lead = bytes[start].toInt() and 0xFF
-        val length = when {
-            lead < 0x80 -> 1
-            lead and 0xE0 == 0xC0 -> 2
-            lead and 0xF0 == 0xE0 -> 3
-            lead and 0xF8 == 0xF0 -> 4
-            else -> 1
-        }
-        return if (start + length > bytes.size) bytes.copyOf(start) else bytes
-    }
-
-    /** UTF-16 after its byte order mark, without a character the limit cut short. */
-    private fun utf16(bytes: ByteArray, charset: Charset, truncated: Boolean): String {
-        var units = bytes.copyOfRange(2, bytes.size).let { if (it.size % 2 == 0) it else it.copyOf(it.size - 1) }
-        if (truncated && units.size >= 2) {
-            // The last unit, read in the file's byte order: a character's first half on its own.
-            val (high, low) = if (charset == Charsets.UTF_16BE) units[units.size - 2] to units[units.size - 1]
-            else units[units.size - 1] to units[units.size - 2]
-            val unit = ((high.toInt() and 0xFF) shl 8) or (low.toInt() and 0xFF)
-            if (unit in 0xD800..0xDBFF) units = units.copyOf(units.size - 2)
-        }
-        return String(units, charset)
-    }
-
-    private fun ByteArray.startsWith(vararg prefix: Int) =
-        size >= prefix.size && prefix.indices.all { this[it].toInt() and 0xFF == prefix[it] }
-
-    private fun InputStream.readNBytesCompat(count: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream(minOf(count, 64 * 1024))
-        val chunk = ByteArray(16 * 1024)
-        var left = count
-        while (left > 0) {
-            val read = read(chunk, 0, minOf(chunk.size, left))
-            if (read < 0) break
-            out.write(chunk, 0, read)
-            left -= read
-        }
-        return out.toByteArray()
-    }
 }
 
 /** How the PDF viewer lays its pages out. */

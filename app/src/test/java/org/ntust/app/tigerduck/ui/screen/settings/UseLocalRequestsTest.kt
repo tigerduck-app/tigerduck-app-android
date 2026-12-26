@@ -315,7 +315,7 @@ class UseLocalRequestsTest {
 
     /** The snapshot the re-enable check compared: 1151's school row [schoolRow] and hand-added row [byHandRow]. */
     private fun checkedRows(schoolRow: String, byHandRow: String) = BackendSyncResult(
-        ignoredIds = emptySet(), completedIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = setOf(schoolRow, byHandRow),
+        ignoredIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = setOf(schoolRow, byHandRow),
         serverCourses = listOf(
             ServerCourse(courseNo = schoolRow, courseName = schoolRow, semester = "1151", moodleId = "1151$schoolRow", source = "ntust_portal"),
             ServerCourse(courseNo = byHandRow, courseName = byHandRow, semester = "1151", moodleId = "1151$byHandRow", source = "user_added"),

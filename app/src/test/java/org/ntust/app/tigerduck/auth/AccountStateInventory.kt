@@ -54,184 +54,41 @@ internal class AccountStateInventory(
 
     // ---- the code ----
 
+    /** The file names `QueueFile` gives, by its entries' names; null with no `QueueFile`. */
+    private val queueFileNames: Map<String, String>? =
+        sources.entries.singleOrNull { it.key.endsWith("/data/cache/QueueFile.kt") }?.value?.let { names ->
+            Regex("""^\s*(\w+)\("([\w-]+\.json)"\)""", RegexOption.MULTILINE).findAll(names)
+                .associate { it.groupValues[1] to it.groupValues[2] }
+        }
+
+    /** Each source as [SourceCode] reads it: what is read of a source on its own is read once for its text. */
+    private val files: Map<String, SourceCode> = sources.mapValues { (_, text) -> SourceCode.of(withQueueFileNames(text)) }
+
     /** Each source with its comments blanked, positions kept. */
-    private val code: Map<String, String>
+    private val code: Map<String, String> = files.mapValues { it.value.code }
 
     /** Each source with its comments and its strings' and characters' contents blanked, positions kept. */
-    private val bare: Map<String, String>
-
-    init {
-        val lexed = sources.mapValues { (_, text) -> lex(withQueueFileNames(text)) }
-        code = lexed.mapValues { it.value.first }
-        bare = lexed.mapValues { it.value.second }
-    }
+    private val bare: Map<String, String> = files.mapValues { it.value.bare }
 
     /** [text] with each `QueueFile.NAME.fileName` spelled as the quoted file name `QueueFile` gives it. */
     private fun withQueueFileNames(text: String): String {
-        val names = sources.entries.singleOrNull { it.key.endsWith("/data/cache/QueueFile.kt") }?.value ?: return text
-        val files = Regex("""^\s*(\w+)\("([\w-]+\.json)"\)""", RegexOption.MULTILINE).findAll(names)
-            .associate { it.groupValues[1] to it.groupValues[2] }
+        val names = queueFileNames ?: return text
+        if ("QueueFile." !in text) return text
         return Regex("""\bQueueFile\.(\w+)\.fileName\b""").replace(text) { match ->
-            files[match.groupValues[1]]?.let { "\"$it\"" } ?: match.value
+            names[match.groupValues[1]]?.let { "\"$it\"" } ?: match.value
         }
     }
-
-    /**
-     * [text] with its comments blanked, and the same with its strings' and characters' literal
-     * text blanked too. A string template's expression stays code, its own strings and comments
-     * read as such.
-     */
-    private fun lex(text: String): Pair<String, String> =
-        Lexer(text).lexCode(0, template = false).let { it.code.toString() to it.bare.toString() }
-
-    private class Lexer(val text: String) {
-        val code = StringBuilder(text)
-        val bare = StringBuilder(text)
-
-        private fun blank(into: StringBuilder, from: Int, to: Int) {
-            for (index in from until minOf(to, text.length)) if (into[index] != '\n') into.setCharAt(index, ' ')
-        }
-
-        /** Reads code from [start] to the end, or in a template to the `}` closing it; returns this. */
-        fun lexCode(start: Int, template: Boolean): Lexer {
-            code(start, template)
-            return this
-        }
-
-        /** Code from [start] to the end, or in a template to the `}` closing it; the index after. */
-        private fun code(start: Int, template: Boolean): Int {
-            var index = start
-            var depth = 0
-            while (index < text.length) {
-                when {
-                    text.startsWith("//", index) -> {
-                        val end = text.indexOf('\n', index).let { if (it < 0) text.length else it }
-                        blank(code, index, end)
-                        blank(bare, index, end)
-                        index = end
-                    }
-                    text.startsWith("/*", index) -> {
-                        var nested = 0
-                        var end = index
-                        while (end < text.length) {
-                            when {
-                                text.startsWith("/*", end) -> {
-                                    nested++
-                                    end += 2
-                                }
-                                text.startsWith("*/", end) -> {
-                                    end += 2
-                                    if (--nested == 0) break
-                                }
-                                else -> end++
-                            }
-                        }
-                        blank(code, index, end)
-                        blank(bare, index, end)
-                        index = end
-                    }
-                    text.startsWith("\"\"\"", index) -> index = string(index + 3, raw = true)
-                    text[index] == '"' -> index = string(index + 1, raw = false)
-                    text[index] == '\'' -> {
-                        var end = index + 1
-                        while (end < text.length && text[end] != '\'' && text[end] != '\n') {
-                            if (text[end] == '\\') end++
-                            end++
-                        }
-                        blank(bare, index + 1, end)
-                        index = end + 1
-                    }
-                    template && text[index] == '{' -> {
-                        depth++
-                        index++
-                    }
-                    template && text[index] == '}' -> {
-                        if (depth-- == 0) return index + 1
-                        index++
-                    }
-                    else -> index++
-                }
-            }
-            return index
-        }
-
-        /** A string's text from [start], its templates' expressions read as code; the index after it. */
-        private fun string(start: Int, raw: Boolean): Int {
-            var index = start
-            var literal = start
-            while (index < text.length) {
-                when {
-                    raw && text.startsWith("\"\"\"", index) -> {
-                        blank(bare, literal, index)
-                        var end = index + 3
-                        while (end < text.length && text[end] == '"') end++
-                        return end
-                    }
-                    !raw && text[index] == '"' -> {
-                        blank(bare, literal, index)
-                        return index + 1
-                    }
-                    !raw && text[index] == '\n' -> {
-                        blank(bare, literal, index)
-                        return index
-                    }
-                    !raw && text[index] == '\\' -> index += 2
-                    text.startsWith("\${", index) -> {
-                        blank(bare, literal, index)
-                        index = code(index + 2, template = true)
-                        literal = index
-                    }
-                    else -> index++
-                }
-            }
-            blank(bare, literal, index)
-            return index
-        }
-    }
-
-    private val constantPattern = Regex("""\bconst\s+val\s+(\w+)\s*=\s*"((?:[^"\\$]|\\.)*)"""")
 
     /** Each source's string constants, by name. */
     private val constants: Map<String, Map<String, String>> by lazy {
-        code.mapValues { (_, text) -> constantPattern.findAll(text).associate { it.groupValues[1] to it.groupValues[2] } }
+        files.mapValues { it.value.constants }
     }
 
     /** The source that declares the class or object [name], if one does. */
-    private fun declaring(name: String): String? =
-        code.entries.firstOrNull { Regex("""\b(?:class|object|interface)\s+$name\b""").containsMatchIn(it.value) }?.key
+    private fun declaring(name: String): String? = declaringSource[name]
 
-    /** The index of the bracket closing the one at [open] in [path]'s code, strings and comments aside. */
-    private fun closing(path: String, open: Int): Int? {
-        val text = bare.getValue(path)
-        var depth = 0
-        for (index in open until text.length) {
-            when (text[index]) {
-                '(', '[', '{' -> depth++
-                ')', ']', '}' -> if (--depth == 0) return index
-            }
-        }
-        return null
-    }
-
-    /** The arguments of the call whose `(` is at [open] in [path], split at its own commas. */
-    private fun arguments(path: String, open: Int): List<String>? {
-        val close = closing(path, open) ?: return null
-        val text = bare.getValue(path)
-        val found = mutableListOf<String>()
-        var depth = 0
-        var start = open + 1
-        for (index in open + 1 until close) {
-            when (text[index]) {
-                '(', '[', '{' -> depth++
-                ')', ']', '}' -> depth--
-                ',' -> if (depth == 0) {
-                    found += code.getValue(path).substring(start, index).trim()
-                    start = index + 1
-                }
-            }
-        }
-        found += code.getValue(path).substring(start, close).trim()
-        return found.filter { it.isNotEmpty() }
+    private val declaringSource: Map<String, String> by lazy {
+        buildMap { files.forEach { (path, file) -> file.typeNames.forEach { putIfAbsent(it, path) } } }
     }
 
     /**
@@ -268,44 +125,46 @@ internal class AccountStateInventory(
         }
     }
 
-    private val openings = Regex("""\b(getSharedPreferences|EncryptedSharedPreferences\.create|preferencesDataStore)\(""")
-
     /** Each opening of a store in the sources: its source, where, and its name. */
     private data class Opening(val source: String, val at: Int, val name: String)
 
     private val allOpenings: List<Opening> by lazy {
-        code.flatMap { (path, text) ->
-            openings.findAll(text).mapNotNull { match ->
-                val args = arguments(path, match.range.last) ?: return@mapNotNull null
-                val expr = (if (match.groupValues[1] == "EncryptedSharedPreferences.create") args.getOrNull(1) else args.firstOrNull())
-                    ?: return@mapNotNull null
+        files.flatMap { (path, file) ->
+            file.openings.mapNotNull { (at, expr) ->
                 val name = resolve(expr, path)
                 if (name == null) {
                     unreadable += "$path opens a store whose name this cannot read: `$expr`"
                     null
                 } else {
-                    Opening(path, match.range.first, name)
+                    Opening(path, at, name)
                 }
-            }.toList()
+            }
         }
     }
 
     /**
      * Sources handed a file another source opens, under no constant of their own: the token stores,
-     * the owed unregister and the device secret share the credential store CredentialManager opens,
+     * the owed unregister, the device secret and SSO's device cookie share the credential store CredentialManager opens,
      * and the school's keys, the accent's upgrade step, the members list's pin, the app icon,
-     * School Mail's text size and the per-app locale's marker the preferences AppPreferences opens.
+     * School Mail's text size, the text viewer's options and the per-app locale's marker the
+     * preferences AppPreferences opens; the sync switches' owed PATCH and the version report keep theirs in the diagnostics file
+     * PushRegistrationService opens.
      */
     private val sharedFiles = mapOf(
         "V3TokenStore.kt" to "tigerduck_credentials",
         "PendingUnregisterPrefs.kt" to "tigerduck_credentials",
         "DeviceSecretPrefs.kt" to "tigerduck_credentials",
+        "SsoDeviceCookiePrefs.kt" to "tigerduck_credentials",
         "SchoolKeys.kt" to "tigerduck_prefs",
         "AccentUpgrade.kt" to "tigerduck_prefs",
         "PinMyselfPreference.kt" to "tigerduck_prefs",
+        "ShowWithdrawnPreference.kt" to "tigerduck_prefs",
         "AppIconPreference.kt" to "tigerduck_prefs",
         "MailTextSizePreference.kt" to "tigerduck_prefs",
+        "TextFilePreferences.kt" to "tigerduck_prefs",
         "PerAppLocaleMarker.kt" to "tigerduck_prefs",
+        "SyncPreferencePatches.kt" to "push_diagnostics",
+        "VersionReport.kt" to "push_diagnostics",
     )
 
     /**
@@ -335,58 +194,25 @@ internal class AccountStateInventory(
         "fetchedKey(folder)" to "MailStateStore.kt",
     )
 
-    private val keyCall = Regex(
-        """(\.?)\b(get(?:Boolean|Int|Long|Float|String|StringSet|Ids|TimesById)|put(?:Boolean|Int|Long|Float|String|StringSet|Ids|TimesById)|remove|contains)\(""",
-    )
-
     /** [receivers] of each source. */
     private val receiverMaps: Map<String, Map<String, String>> by lazy { code.keys.associateWith(::receivers) }
 
     /** The file each SharedPreferences variable, editor or function of [path] is, by its name. */
     private fun receivers(path: String): Map<String, String> {
-        val text = code.getValue(path)
+        val file = files.getValue(path)
         val found = mutableMapOf<String, String>()
         val declaration = Regex(
             """(?:(?:val|var)\s+(\w+)(?:\s*:\s*[\w.<>?]+)?\s*(?:=|by\s+lazy\s*\{)|fun\s+(\w+)\([^)]*\)(?:\s*:\s*[\w.]+)?\s*=)\s*(?:[\w.]+\.)?$""",
         )
-        allOpenings.filter { it.source == path }.forEach { opening ->
-            val before = text.substring(maxOf(0, opening.at - 200), opening.at)
+        openingsOf[path].orEmpty().forEach { opening ->
+            val before = file.code.substring(maxOf(0, opening.at - 200), opening.at)
             declaration.find(before)?.let { found[it.groupValues[1].ifEmpty { it.groupValues[2] }] = opening.name }
         }
-        Regex("""(?:val|var)\s+(\w+)\s*=\s*(\w+)\.edit\(\)""").findAll(text).forEach { match ->
-            found[match.groupValues[2]]?.let { found[match.groupValues[1]] = it }
-        }
+        file.editors.forEach { (editor, prefs) -> found[prefs]?.let { found[editor] = it } }
         return found
     }
 
-    /**
-     * The first name of the call chain whose next link is the `.` at [dot] in [path]: `prefs` in
-     * `prefs.edit().remove`. A link may start its own line, as a chain broken over lines does.
-     */
-    private fun chainStart(path: String, dot: Int): String? {
-        val text = bare.getValue(path)
-        var index = dot - 1
-        while (index >= 0) {
-            while (index >= 0 && text[index].isWhitespace()) index--
-            if (index >= 0 && text[index] == ')') {
-                var depth = 0
-                while (index >= 0) {
-                    if (text[index] == ')') depth++
-                    if (text[index] == '(' && --depth == 0) break
-                    index--
-                }
-                index--
-            }
-            if (index < 0 || !text[index].isJavaIdentifierPart()) return null
-            val stop = index
-            while (index >= 0 && text[index].isJavaIdentifierPart()) index--
-            val name = text.substring(index + 1, stop + 1)
-            if (index >= 0 && text[index] == '?') index--
-            if (index < 0 || text[index] != '.') return name
-            index--
-        }
-        return null
-    }
+    private val openingsOf: Map<String, List<Opening>> by lazy { allOpenings.groupBy { it.source } }
 
     /**
      * For a call with no receiver at [at] in [path], inside an editor's block however deep,
@@ -420,7 +246,7 @@ internal class AccountStateInventory(
                     while (end >= 0 && text[end].isJavaIdentifierPart()) end--
                     if (end >= 0 && text[end] == '.' && text.substring(end + 1, stop + 1) in setOf("apply", "edit", "run", "also")) {
                         // Another scope function's block inside the editor's goes on outward.
-                        val receiver = chainStart(path, end)
+                        val receiver = files.getValue(path).chainStart(end)
                         if (receiver != null && (receiver in named || fallback != null && isPrefsName(receiver))) return receiver
                     }
                 }
@@ -433,25 +259,9 @@ internal class AccountStateInventory(
     /** Whether [name] reads as a SharedPreferences, an editor of one, or a DataStore's preferences. */
     private fun isPrefsName(name: String) = Regex("""(?i)(prefs|preferences|editor|edit)$""").containsMatchIn(name)
 
-    /**
-     * A function of a source: its name, its parameters' names, where its body is, and whether it
-     * extends a type, whose own functions its body then calls with no receiver.
-     */
-    private data class Function(val name: String, val parameters: List<String>, val body: IntRange, val extension: Boolean)
-
-    private val functions: Map<String, List<Function>> by lazy {
-        code.mapValues { (path, text) ->
-            Regex("""\bfun\s+(?:<[^>]*>\s*)?([\w.]+\.)?(\w+)\s*\(""").findAll(text).mapNotNull { match ->
-                val parameters = arguments(path, match.range.last).orEmpty()
-                    .map { it.substringBefore(':').trim().removePrefix("vararg ").trim() }
-                bodyRange(path, match)?.let { Function(match.groupValues[2], parameters, it, match.groupValues[1].isNotEmpty()) }
-            }.toList()
-        }
-    }
-
     /** The innermost function of [path] whose body holds [at]. */
-    private fun enclosing(path: String, at: Int): Function? =
-        functions.getValue(path).filter { at in it.body }.minByOrNull { it.body.last - it.body.first }
+    private fun enclosing(path: String, at: Int): SourceCode.Function? =
+        files.getValue(path).functions.filter { at in it.body }.minByOrNull { it.body.last - it.body.first }
 
     /**
      * What a key handed in as [name] at [at] in [path] can be, from where it comes: a local's
@@ -473,23 +283,22 @@ internal class AccountStateInventory(
         // `this`, or on a name the caller declares of that class, whatever the name.
         val owner = path.substringAfterLast('/').removeSuffix(".kt")
         val found = mutableListOf<String>()
-        code.forEach { (caller, callerText) ->
-            if (caller != path && !Regex("""\b$owner\b""").containsMatchIn(callerText)) return@forEach
-            Regex("""(\b\w+\.)?\b${function.name}\(""").findAll(callerText).forEach { call ->
-                val before = callerText.substring(maxOf(0, call.range.first - 60), call.range.first)
-                if (Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?$""").containsMatchIn(before)) return@forEach
+        files.forEach { (caller, file) ->
+            if (caller != path && !file.names(owner)) return@forEach
+            file.callsOf(function.name).forEach { call ->
+                if (SourceCode.DECLARING_FUN.containsMatchIn(file.code.substring(maxOf(0, call.range.first - 60), call.range.first))) return@forEach
                 val receiver = call.groupValues[1].removeSuffix(".")
                 // A link of a chain, on another call's result: a SharedPreferences editor's among them.
-                if (bare.getValue(caller).substring(0, call.range.first).trimEnd().endsWith(".")) return@forEach
+                if (file.followsDot(call.range.first)) return@forEach
                 if (receiver.isNotEmpty()) {
-                    if (receiver != "this" && !Regex("""\b$receiver\s*:\s*$owner\b""").containsMatchIn(callerText)) return@forEach
+                    if (receiver != "this" && !file.declares(receiver, owner)) return@forEach
                 } else if (caller != path || enclosing(caller, call.range.first)?.extension == true ||
                     editorBlockStart(caller, call.range.first) != null
                 ) {
                     // Another source's, or a call to the type an extension or an editor's block is on.
                     return@forEach
                 }
-                val args = arguments(caller, call.range.last) ?: return@forEach
+                val args = file.arguments(call.range.last) ?: return@forEach
                 if (args.size > function.parameters.size) return@forEach
                 val arg = args.firstOrNull { it.startsWith("$name =") }?.substringAfter('=')?.trim()
                     ?: args.getOrNull(position)
@@ -512,18 +321,17 @@ internal class AccountStateInventory(
      */
     val keys: Map<String, List<Key>> by lazy {
         val found = mutableListOf<Key>()
-        code.forEach { (path, text) ->
+        files.forEach { (path, file) ->
             val named = receiverMaps.getValue(path)
             val fallback = prefsFiles.filterValues { path in it }.keys.singleOrNull()
-            keyCall.findAll(text).forEach { match ->
+            file.keyCalls.forEach { (match, args) ->
                 val call = match.groupValues[2]
-                val args = arguments(path, match.range.last) ?: return@forEach
                 // AppPreferences' helpers for the holiday sets read a key alone and write a key and a set.
                 val helper = call.endsWith("Ids") || call.endsWith("TimesById")
                 val wanted = if (call == "getIds" || call == "getTimesById") 1 else if (call.startsWith("get") || call.startsWith("put")) 2 else 1
                 if (args.size != wanted) return@forEach
-                val receiver = if (match.groupValues[1] == ".") chainStart(path, match.range.first) else editorBlockStart(path, match.range.first)
-                val file = named[receiver]
+                val receiver = if (match.groupValues[1] == ".") file.chainStart(match.range.first) else editorBlockStart(path, match.range.first)
+                val store = named[receiver]
                     ?: fallback?.takeIf { receiver != null && isPrefsName(receiver) }
                     ?: return@forEach
                 val expr = args[0]
@@ -537,9 +345,9 @@ internal class AccountStateInventory(
                     else -> null
                 }
                 if (names == null) {
-                    unreadable += "$path reads or writes a key of $file this cannot read: `$expr`"
+                    unreadable += "$path reads or writes a key of $store this cannot read: `$expr`"
                 } else {
-                    names.forEach { found += Key(file, it, type, default, path) }
+                    names.forEach { found += Key(store, it, type, default, path) }
                 }
             }
             if (fallback != null) {
@@ -548,8 +356,7 @@ internal class AccountStateInventory(
                         found += Key(fallback, if (name.endsWith("_PREFIX")) "$value*" else value, null, null, path)
                     }
                 }
-                Regex("""\b(\w+)PreferencesKey\(""").findAll(text).forEach { match ->
-                    val expr = arguments(path, match.range.last)?.firstOrNull() ?: return@forEach
+                file.dataStoreKeys.forEach { expr ->
                     val name = resolve(expr, path)
                     if (name == null) {
                         unreadable += "$path keeps a DataStore key this cannot read: `$expr`"
@@ -559,7 +366,7 @@ internal class AccountStateInventory(
                 }
             }
             if (path.endsWith("/DisplayScale.kt")) {
-                Regex("""^\s*[A-Z]\w*\(\s*"(\w+)"\s*,""", RegexOption.MULTILINE).findAll(text).forEach {
+                Regex("""^\s*[A-Z]\w*\(\s*"(\w+)"\s*,""", RegexOption.MULTILINE).findAll(file.code).forEach {
                     found += Key("tigerduck_prefs", it.groupValues[1], "Float", null, path)
                 }
             }
@@ -604,65 +411,21 @@ internal class AccountStateInventory(
 
     /** The databases the sources name. */
     val databases: Set<String> by lazy {
-        code.values.flatMap { text -> Regex(""""([\w-]+\.db)"""").findAll(text).map { it.groupValues[1] }.toList() }.toSet()
+        files.values.flatMap { it.databases }.toSet()
     }
 
     // ---- what a clearer does ----
 
     /** The source named [file]: one of them, or null with none or several. */
-    fun sourceNamed(file: String): String? = code.keys.filter { it.substringAfterLast('/') == file }.singleOrNull()
+    fun sourceNamed(file: String): String? = pathsByName[file]?.singleOrNull()
 
-    /**
-     * Where the body of the function [declaration] declares is in [path]: its block, or its
-     * expression with the lines indented under it. Null for a declaration with neither, as in an
-     * interface.
-     */
-    private fun bodyRange(path: String, declaration: MatchResult): IntRange? {
-        val text = code.getValue(path)
-        val close = closing(path, declaration.range.last) ?: return null
-        val lineEnd = text.indexOf('\n', close).let { if (it < 0) text.length else it }
-        val rest = bare.getValue(path).substring(close + 1, lineEnd)
-        val brace = rest.indexOf('{')
-        val equals = rest.indexOf('=')
-        return when {
-            equals >= 0 && (brace < 0 || equals < brace) ->
-                (close + 1 + equals) until indentedEnd(text, declaration.range.first, close + 1 + equals)
-            brace >= 0 -> closing(path, close + 1 + brace)?.let { (close + 1 + brace)..it }
-            else -> null
-        }
-    }
+    private val pathsByName: Map<String, List<String>> by lazy { sources.keys.groupBy { it.substringAfterLast('/') } }
 
     /**
      * Where the body of the function [name] declares in [path] is: the first with one, or the
      * block of an object handed over as `name = object : … {`.
      */
-    fun body(path: String, name: String): IntRange? {
-        val text = code.getValue(path)
-        Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?$name\s*\(""").findAll(text).forEach { match ->
-            bodyRange(path, match)?.let { return it }
-        }
-        return Regex("""\b$name\s*=\s*object\b[^{]*\{""").find(text)?.let { match ->
-            closing(path, match.range.last)?.let { match.range.last..it }
-        }
-    }
-
-    private fun indent(text: String, at: Int): Int {
-        val start = text.lastIndexOf('\n', at) + 1
-        return text.substring(start).takeWhile { it == ' ' }.length
-    }
-
-    /** The end of [from]'s line and of every line after it indented deeper than [declaration]'s. */
-    private fun indentedEnd(text: String, declaration: Int, from: Int): Int {
-        val own = indent(text, declaration)
-        var end = text.indexOf('\n', from).let { if (it < 0) text.length else it }
-        while (end < text.length) {
-            val next = text.indexOf('\n', end + 1).let { if (it < 0) text.length else it }
-            val line = text.substring(end + 1, next)
-            if (line.isNotBlank() && line.takeWhile { it == ' ' }.length <= own) break
-            end = next
-        }
-        return end
-    }
+    fun body(path: String, name: String): IntRange? = files.getValue(path).body(name)
 
     /** [name] as a source quotes it: `"name"`, `"prefix` for a family, `suffix"` for `*suffix`. */
     private fun quoted(name: String): String {
@@ -686,12 +449,8 @@ internal class AccountStateInventory(
             constants[path].orEmpty().forEach { (name, held) -> if (held == literal) found += name }
         }
         paths.forEach { path ->
-            val text = code[path] ?: return@forEach
-            Regex("""\b(?:fun|val|var)\s+(?:<[^>]*>\s*)?(\w+)""").findAll(text).forEach { match ->
-                // `val _ =` discards a value and names nothing.
-                if (match.groupValues[1] == "_") return@forEach
-                val chunk = text.substring(match.range.first, indentedEnd(text, match.range.first, match.range.first))
-                if (quoted(value) in chunk || found.any { Regex("""\b$it\b""").containsMatchIn(chunk) }) found += match.groupValues[1]
+            files[path]?.members.orEmpty().forEach { (name, chunk) ->
+                if (quoted(value) in chunk || found.any { it in chunk && Regex("""\b$it\b""").containsMatchIn(chunk) }) found += name
             }
         }
         return found
@@ -734,7 +493,7 @@ internal class AccountStateInventory(
                     '{' -> if (depth > 0) depth-- else if (!Regex("""^\{[^{}]*->""").containsMatchIn(structure.substring(open))) break
                 }
             }
-            val close = closing(path, open)?.takeIf { structure[open] == '{' } ?: range.last
+            val close = files.getValue(path).closing(open)?.takeIf { structure[open] == '{' } ?: range.last
             val statement = statement(path, open + 1, close, mention)
             deleting(statement) || aliases.any { alias ->
                 Regex("""\b$alias\(""").containsMatchIn(statement) &&
@@ -769,32 +528,7 @@ internal class AccountStateInventory(
     private data class Declared(val name: String, val source: String, val supertypes: Set<String>)
 
     private val declarations: List<Declared> by lazy {
-        code.keys.flatMap { path ->
-            Regex("""\b(?:class|interface|object)\s+([A-Z]\w*)""").findAll(bare.getValue(path))
-                .map { Declared(it.groupValues[1], path, supertypes(path, it.range.last + 1)) }.toList()
-        }
-    }
-
-    /**
-     * The types the declaration whose name ends at [from] in [path] names after its `:`: its header
-     * up to its body, or to the next line at the margin for one with none, with the constructor's
-     * parameters and the type arguments left out.
-     */
-    private fun supertypes(path: String, from: Int): Set<String> {
-        val text = bare.getValue(path)
-        val header = StringBuilder()
-        var depth = 0
-        for (index in from until text.length) {
-            val c = text[index]
-            if (depth == 0 && (c == '{' || c == '\n' && text.getOrNull(index + 1)?.isWhitespace() == false)) break
-            when {
-                c == '(' || c == '<' -> depth++
-                // A function type's arrow closes nothing.
-                c == ')' || c == '>' && text[index - 1] != '-' -> depth--
-                depth == 0 -> header.append(c)
-            }
-        }
-        return Regex("""\b[A-Z]\w*""").findAll(header.toString().substringAfter(':', "")).map { it.value }.toSet()
+        files.flatMap { (path, file) -> file.types.map { (name, supertypes) -> Declared(name, path, supertypes) } }
     }
 
     /** The stores of an account's data: whatever declares it is [AccountScoped] or LateAccountScoped. */
@@ -810,32 +544,33 @@ internal class AccountStateInventory(
             .associate { it.groupValues[1] to it.groupValues[2].substringAfterLast('.') }
         listOf("atOnce", "late").flatMap { list ->
             val at = Regex("""\bval\s+$list\b""").find(text) ?: return@flatMap emptyList()
-            val chunk = text.substring(at.range.first, indentedEnd(text, at.range.first, at.range.first))
+            val chunk = text.substring(at.range.first, files.getValue(path).indentedEnd(at.range.first, at.range.first))
             held.filterKeys { Regex("""\b$it\.get\(\)""").containsMatchIn(chunk) }.values
         }.toSet()
     }
 
     /** The sources declaring [type], and those of the types that name it after their `:`. */
-    private fun holders(type: String): List<String> = holdersOf.getOrPut(type) {
-        declarations.filter { it.name == type || type in it.supertypes }.map { it.source }.distinct()
-    }
+    private fun holders(type: String): Collection<String> = holdersOf[type].orEmpty()
 
-    private val holdersOf = HashMap<String, List<String>>()
+    private val holdersOf: Map<String, Set<String>> by lazy {
+        val found = HashMap<String, MutableSet<String>>()
+        declarations.forEach { type -> (type.supertypes + type.name).forEach { found.getOrPut(it) { linkedSetOf() } += type.source } }
+        found
+    }
 
     /** A body of code that runs: a function's, named, or a lambda handed in for one, unnamed. */
     private data class Body(val source: String, val range: IntRange, val function: String?)
 
     /** The bodies of the functions named [name] in [path]: every overload, and every class's. */
     private fun named(path: String, name: String): List<Body> =
-        functions.getValue(path).filter { it.name == name }.map { Body(path, it.body, name) }
+        files.getValue(path).functions.filter { it.name == name }.map { Body(path, it.body, name) }
 
     /**
      * The sources declaring a function at their margin, by its name. Read once: the sign-out's
      * calls ask it for every call they cannot place, `listOf` and `launch` among them.
      */
     private val topLevelSources: Map<String, List<String>> by lazy {
-        val declaration = Regex("""^(?:(?:private|internal|public|inline|suspend)\s+)*fun\s+(?:<[^>]*>\s*)?(\w+)\s*\(""", RegexOption.MULTILINE)
-        code.flatMap { (path, text) -> declaration.findAll(text).map { it.groupValues[1] to path }.distinct().toList() }
+        files.flatMap { (path, file) -> file.topLevelFunctions.map { it to path } }
             .groupBy({ it.first }, { it.second })
     }
 
@@ -859,8 +594,7 @@ internal class AccountStateInventory(
         if (receiver == null || receiver == "this") {
             return named(path, name).ifEmpty { wired(path, name) }.ifEmpty { topLevel(name) }
         }
-        val types = Regex("""\b$receiver\s*:\s*(?:dagger\.Lazy<|Lazy<|Provider<)?([\w.]+)""").findAll(code.getValue(path))
-            .map { it.groupValues[1].substringAfterLast('.') }.toSet() + setOfNotNull(receiver.takeIf { it.first().isUpperCase() })
+        val types = files.getValue(path).typesOf(receiver) + setOfNotNull(receiver.takeIf { it.first().isUpperCase() })
         return types.flatMap(::holders).distinct().flatMap { named(it, name) }
             // An extension of [path]'s own on a chain this cannot type, `edit().removeCourseUploads(…)`.
             .ifEmpty { named(path, name) }
@@ -870,37 +604,17 @@ internal class AccountStateInventory(
 
     /** What [path]'s constructor hands in as its function property [name]: a function's reference, or a lambda. */
     private fun wired(path: String, name: String): List<Body> =
-        Regex("""\b$name\s*=\s*(?:(\w+)::(\w+)|::(\w+)|\{)""").findAll(code.getValue(path)).flatMap { match ->
+        files.getValue(path).assignmentsOf(name).flatMap { match ->
             when {
                 match.groupValues[2].isNotEmpty() -> target(path, match.groupValues[1], match.groupValues[2])
                 match.groupValues[3].isNotEmpty() -> named(path, match.groupValues[3])
-                else -> closing(path, match.range.last)?.let { listOf(Body(path, match.range.last..it, null)) }.orEmpty()
+                else -> files.getValue(path).closing(match.range.last)?.let { listOf(Body(path, match.range.last..it, null)) }.orEmpty()
             }
-        }.toList()
-
-    private val callPattern = Regex("""\b([a-z]\w*)\s*\(|(\b\w+)?::([a-z]\w*)\b""")
-
-    /** A function's declaration ending where its name starts: `fun `, `fun <T> `, `fun Type.`. */
-    private val declaringFun = Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?$""")
+        }
 
     /** What the body at [range] in [path] calls, or hands on by reference, as far as this can tell which. */
-    private fun callees(path: String, range: IntRange): List<Body> {
-        val text = bare.getValue(path)
-        return callPattern.findAll(text.substring(range.first, range.last + 1)).flatMap { match ->
-            val at = range.first + match.range.first
-            val call = match.groupValues[1]
-            when {
-                call.isEmpty() -> target(path, match.groupValues[2].ifEmpty { null }, match.groupValues[3])
-                declaringFun.containsMatchIn(text.substring(maxOf(0, at - 60), at)) -> emptyList()
-                else -> {
-                    var before = at - 1
-                    while (before >= 0 && text[before].isWhitespace()) before--
-                    val receiver = if (before >= 0 && text[before] == '.') chainStart(path, before) ?: "?" else null
-                    target(path, receiver, call)
-                }
-            }
-        }.toList()
-    }
+    private fun callees(path: String, range: IntRange): List<Body> =
+        files.getValue(path).calls(range).flatMap { (receiver, name) -> target(path, receiver, name) }
 
     /**
      * Where the school's sign-out starts, by source and function: its own steps, and what follows
@@ -998,7 +712,7 @@ internal class AccountStateInventory(
         val fallback = prefsFiles.filterValues { path in it }.keys.singleOrNull()
         return Regex("""\.clear\(\)""").findAll(code.getValue(path).substring(range.first, range.last + 1)).any { match ->
             val dot = range.first + match.range.first
-            val receiver = chainStart(path, dot) ?: return@any false
+            val receiver = files.getValue(path).chainStart(dot) ?: return@any false
             val chain = bare.getValue(path).substring(0, dot).substringAfterLast(receiver)
             val store = named[receiver] ?: fallback?.takeIf { isPrefsName(receiver) }
             store == file && (Regex("""^\s*\.edit\(\)\s*$""").matches(chain) || Regex("""(?i)edit(or)?$""").containsMatchIn(receiver))

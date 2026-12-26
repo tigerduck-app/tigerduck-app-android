@@ -27,7 +27,7 @@ sealed interface SendResult {
     /** The backend refused the edit; one attempt towards parking it. */
     data object Refused : SendResult
 
-    /** The backend can't take the edit before a course upload lands, as a course it does not have yet. */
+    /** The backend can't take the edit before an upload lands, as of a course or an assignment it does not have yet. */
     data object WaitsForUpload : SendResult
 
     companion object {

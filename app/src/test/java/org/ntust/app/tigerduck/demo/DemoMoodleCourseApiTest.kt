@@ -6,6 +6,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
+import org.ntust.app.tigerduck.network.moodle.MoodlePageTexts
 import java.io.File
 
 class DemoMoodleCourseApiTest {
@@ -102,7 +104,7 @@ class DemoMoodleCourseApiTest {
     @Test
     fun `the demo course's materials hold files, a folder and links`() = runTest {
         val api = DemoMoodleCourseApi(moodle, readIds = { emptySet() }, markRead = {})
-        val materials = api.materials(dataStructures.moodleId)
+        val materials = api.materials(dataStructures.moodleId, shown = null)
         val all = materials.sections.flatMap { it.materials }
 
         assertTrue(all.any { it.isFolder && it.files.size > 1 })
@@ -111,7 +113,7 @@ class DemoMoodleCourseApiTest {
             org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(it.url) && it.modified != null
         })
         assertTrue(org.ntust.app.tigerduck.network.moodle.MoodleCourseApi.CONTENTS_FUNCTION in api.functions())
-        assertTrue("another course has none", api.materials(-1).sections.isEmpty())
+        assertTrue("another course has none", api.materials(-1, shown = null).sections.isEmpty())
     }
 
     @Test
@@ -134,6 +136,47 @@ class DemoMoodleCourseApiTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `the demo course shows a section summary, a label and an image label whose image loads offline`() = runTest {
+        val api = DemoMoodleCourseApi(moodle, readIds = { emptySet() }, markRead = {})
+        val sections = api.materials(dataStructures.moodleId, shown = null).sections
+        val week1 = sections.single { it.id == 2 }
+        val week5 = sections.single { it.id == 3 }
+
+        assertTrue(week1.summary!!.text.startsWith("Read chapter 1"))
+        val note = week1.materials.first()
+        val schedule = week5.materials.first()
+        assertTrue(note.isLabel && schedule.isLabel)
+        assertTrue(note.text!!.text.contains("9/25 23:59"))
+        assertEquals("the demo's text is never reported", null, note.text.reportVersion)
+        assertEquals("", schedule.text!!.text)
+        assertTrue(schedule.text.hasImage)
+        // Read as the real feed reads Moodle's HTML.
+        assertEquals(MoodlePageTexts.decoded(rawHtml("905198"), null, visible = true, reportable = false), note.text)
+        assertEquals(MoodlePageTexts.decoded(rawHtml("905199"), null, visible = true, reportable = false), schedule.text)
+
+        // The page asks for its image at the site's own file path, which the demo answers from the file.
+        val image = MoodlePageMarkdown.address(MoodlePageMarkdown.of(schedule.text.html).alts.keys.single())
+        assertTrue(image, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(image))
+        val bytes = api.inlineImage(image) { true }
+        assertEquals(listOf(0x89, 'P'.code, 'N'.code, 'G'.code), bytes.take(4).map { it.toInt() and 0xff })
+        assertEquals(889, bytes.size)
+        assertTrue(runCatching { api.inlineImage("$image.missing") { true } }.exceptionOrNull() is java.io.IOException)
+    }
+
+    /** The HTML of the label of [id] in the file, in English, as Moodle would send it. */
+    private fun rawHtml(id: String): String {
+        val root = com.google.gson.JsonParser.parseString(File("src/main/assets/demo.json").readText())
+        fun find(e: com.google.gson.JsonElement): com.google.gson.JsonObject? = when {
+            e.isJsonObject && e.asJsonObject.get("id")?.toString() == id && e.asJsonObject.has("html") -> e.asJsonObject
+            e.isJsonObject -> e.asJsonObject.entrySet().firstNotNullOfOrNull { find(it.value) }
+            e.isJsonArray -> e.asJsonArray.firstNotNullOfOrNull { find(it) }
+            else -> null
+        }
+        val html = find(root)!!.get("html")
+        return if (html.isJsonObject) html.asJsonObject.get(DemoFixture.LANG_EN).asString else html.asString
     }
 
     @Test
@@ -162,6 +205,8 @@ class DemoMoodleCourseApiTest {
 
     /** Every JSON object with a `name` and a `base64`, as (name, decoded bytes). */
     private fun entriesWithContent(e: com.google.gson.JsonElement): List<Pair<String, ByteArray>> = when {
+        // A label's image shows in its text: no file the course lists (the test above).
+        e.isJsonObject && e.asJsonObject.get("type")?.takeIf { it.isJsonPrimitive }?.asString == "label" -> emptyList()
         e.isJsonObject -> {
             val o = e.asJsonObject
             val here = if (o.has("base64") && o.get("name")?.isJsonPrimitive == true) {

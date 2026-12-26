@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.emptyclassroom.CampusUsage
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomPageFixtures as Pages
+import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageError
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.emptyclassroom.FakeCour01Transport
 import org.ntust.app.tigerduck.emptyclassroom.RoomSlotUse
@@ -84,6 +85,8 @@ class EmptyClassroomViewModelTest {
         override fun credentials() = ClassroomUsageService.Credentials("B00000000", "not-a-password")
         override fun isCurrent(credentials: ClassroomUsageService.Credentials) = current
         override fun isOffline(error: Throwable) = offline || error is IOException
+        var reachable = true
+        override suspend fun isReachable() = reachable
     }
 
     private class Harness(
@@ -700,5 +703,77 @@ class EmptyClassroomViewModelTest {
         harness.model.select(day(16))
         assertEquals(0, harness.state.endedPeriods)
         assertNull(harness.state.currentPeriod)
+    }
+
+    // --- a school page that is away for a moment (#884) -------------------------------------
+
+    private fun passTime(ms: Long) = main.dispatcher.scheduler.run { advanceTimeBy(ms); runCurrent() }
+
+    @Test
+    fun `a 5xx is asked again before the dot turns red, the page loading meanwhile`() {
+        val harness = Harness(time(14, 10, 5))
+        harness.transport.fail(ClassroomUsageError.ServerError(503))
+        harness.model.appear()
+        assertEquals(FinderContent.Loading, harness.state.content)
+        assertEquals(ServerStatus.UNKNOWN, harness.state.siteStatus)
+        assertEquals(1, harness.requests)
+
+        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
+        passTime(1_000)
+
+        assertEquals(listOf("IB-508"), harness.rooms)
+        assertEquals(ServerStatus.OK, harness.state.siteStatus)
+        harness.model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the dot turns red after the last try, and not before`() {
+        val harness = Harness(time(14, 10, 5))
+        repeat(4) { harness.transport.fail(ClassroomUsageError.ServerError(503)) }
+        harness.model.appear()
+
+        passTime(8_999)
+        assertEquals(ServerStatus.UNKNOWN, harness.state.siteStatus)
+        assertEquals(3, harness.requests)
+        passTime(1)
+
+        assertEquals(4, harness.requests)
+        assertEquals(ServerStatus.FAILED, harness.state.siteStatus)
+        assertEquals(FinderContent.Failed(offline = false), harness.state.content)
+        harness.model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a finder left meanwhile, or another account, is asked for no more`() {
+        val left = Harness(time(14, 10, 5))
+        left.transport.fail(ClassroomUsageError.ServerError(503))
+        left.model.appear()
+        left.model.disappear()
+        passTime(10_000)
+        assertEquals(1, left.requests)
+        left.model.viewModelScope.cancel()
+
+        val out = Harness(time(14, 10, 5))
+        out.transport.fail(ClassroomUsageError.ServerError(503))
+        out.model.appear()
+        out.model.disappear()
+        out.model.accountChanged()
+        passTime(10_000)
+        assertEquals(1, out.requests)
+        out.model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `nothing is asked while there is no network`() {
+        val harness = Harness(time(14, 10, 5))
+        harness.transport.fail(IOException("unexpected end of stream", java.io.EOFException()))
+        harness.env.reachable = false
+        harness.model.appear()
+
+        passTime(9_000)
+
+        assertEquals(1, harness.requests)
+        assertEquals(ServerStatus.FAILED, harness.state.siteStatus)
+        harness.model.viewModelScope.cancel()
     }
 }

@@ -17,6 +17,11 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
+import org.ntust.app.tigerduck.network.model.moodle.MoodlePageMedia
+import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
@@ -195,5 +200,25 @@ class DataCacheMoodleTest {
 
         assertFalse(file.exists())
         assertFalse(cache.moodleDownloadsRoot().exists())
+    }
+
+    @Test
+    fun `a media kind this build does not know, as AUDIO is to one before it, reads as left out`() = runTest {
+        val materialsType = object : TypeToken<MoodleCourseMaterials>() {}.type
+        val label = MoodleMaterial(
+            9, 9, MoodleMaterial.LABEL, "L", emptyList(), null,
+            MoodlePageText("<img src=x><audio src=y></audio>", "", true, listOf(MoodlePageMedia.IMAGE, MoodlePageMedia.AUDIO), null),
+        )
+        val materials = MoodleCourseMaterials(listOf(MoodleMaterialSection(1, "W", listOf(label), 1)))
+        cache.saveMoodleData(materials, 1L, "courses/5/materials", "B11300001", testSignIn())
+        val file = File(cache.moodleFilesDir("B11300001"), "courses/5/materials.json")
+        // A build that knows no AUDIO reads its name as this build reads one it does not know.
+        file.writeText(file.readText().replace("\"AUDIO\"", "\"HOLOGRAM\""))
+
+        val text = cache.loadMoodleData<MoodleCourseMaterials>(materialsType, "courses/5/materials", "B11300001")!!
+            .value.sections.single().materials.single().text!!
+
+        assertEquals(listOf(MoodlePageMedia.IMAGE), text.shownMedia)
+        assertTrue(text.hasImage)
     }
 }

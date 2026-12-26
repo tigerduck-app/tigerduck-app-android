@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -72,6 +73,21 @@ class TextFieldHolderTest {
         field().performTextInput("B113")
         // Read on the main thread before a frame could pass: no recomposition carried it over.
         assertEquals("B113", composeRule.runOnUiThread { text })
+    }
+
+    @Test
+    fun `typing starts before the text a field opens with, or after it for a name being edited`() {
+        var atEnd by mutableStateOf(false)
+        composeRule.setContent {
+            MaterialTheme { key(atEnd) { TigerDuckTextField(text, { text = it }, cursorAtEnd = atEnd) } }
+        }
+        composeRule.runOnIdle { atEnd = true; text = "BeeNick" }
+        field().performTextInput("X")
+        assertEquals("BeeNickX", composeRule.runOnIdle { text })
+
+        composeRule.runOnIdle { atEnd = false }
+        field().performTextInput("X")
+        assertEquals("XBeeNickX", composeRule.runOnIdle { text })
     }
 
     @Test

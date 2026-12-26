@@ -4,6 +4,7 @@ import jakarta.mail.AuthenticationFailedException
 import jakarta.mail.FolderClosedException
 import jakarta.mail.StoreClosedException
 import jakarta.mail.search.SearchException
+import org.eclipse.angus.mail.iap.BadCommandException
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import java.net.ConnectException
@@ -42,6 +43,11 @@ sealed class MailError(message: String, cause: Throwable? = null) : Exception(me
      */
     class Abandoned : MailError("request abandoned before it was sent")
     /**
+     * The marks that wait were not sent: they are no reason to log in while the last login's answer
+     * is lost ([org.ntust.app.tigerduck.mail.imap.MailLogins]). They go with the next request's connection.
+     */
+    class LoginUnanswered(cause: Throwable? = null) : MailError("the last login went unanswered", cause)
+    /**
      * The whole mail went to the SMTP server, whose reply never came: it may have been delivered,
      * and sending it again may deliver it twice. As the iPhone's `sendUnconfirmed`.
      */
@@ -51,16 +57,20 @@ sealed class MailError(message: String, cause: Throwable? = null) : Exception(me
 object MailErrors {
     /**
      * How a mailbox server says "not now" rather than "wrong password": the RFC 5530
-     * response codes, plus the only two phrasings that can mean nothing else.
+     * response codes, plus the few phrasings that can mean nothing else: "try again later"
+     * and "temporary" (or "temporarily"), as on the iPhone (tigerduck-app#1162, #928).
      *
-     * Deliberately narrow. Mail2000's exact reply for a refused connection is
-     * unverified, and a marker that is merely *likely* to mean "busy" is far more
-     * dangerous than one that is missing: "please try again" or "busy" also appear in
-     * genuine rejections, and reading one of those as a busy server would keep
-     * re-sending a password the server has already rejected -- the §7.4 harm. Anything
-     * unrecognized therefore stays [MailError.AuthFailed], which stops the retries.
+     * Deliberately narrow. Mail2000 answers a wrong password with a tagged NO and no
+     * code (`LOGIN failure: permission denied`), and a marker that is merely *likely* to
+     * mean "busy" is far more dangerous than one that is missing: "please try again" or
+     * "busy" also appear in genuine rejections, and reading one of those as a busy server
+     * would keep re-sending a password the server has already rejected -- the §7.4 harm.
+     * Anything unrecognized therefore stays [MailError.AuthFailed], which stops the retries.
      */
-    private val BUSY_MARKERS = listOf("[unavailable]", "[limit]", "[inuse]", "too many connections", "connection limit")
+    private val BUSY_MARKERS = listOf(
+        "[unavailable]", "[limit]", "[inuse]", "[serverbug]",
+        "too many connections", "connection limit", "try again later", "temporar",
+    )
 
     private fun looksBusy(message: String?): Boolean {
         val text = message?.lowercase() ?: return false
@@ -108,4 +118,33 @@ object MailErrors {
             else -> MailError.Protocol(t.message ?: t.javaClass.simpleName, t)
         }
     }
+
+    /**
+     * [classify] for the IMAP sign-in: a LOGIN the server answered BAD is its trouble with the
+     * command, never a verdict on the password, and passes as a busy server (#928). A NO stays
+     * [classify]'s: a wrong password unless it says busy.
+     */
+    fun classifyLogin(t: Throwable): MailError =
+        if (t !is MailError && generateSequence(t) { it.cause }.take(MAX_CAUSES).any { it is BadCommandException }) {
+            MailError.ServerBusy(t)
+        } else {
+            classify(t)
+        }
+
+    /**
+     * An SMTP AUTH the server refused, by the reply [code] it ended on (Angus's last return code):
+     * a 5xx is a wrong password (Mail2000 says `504 Authentication failed.`, not 535); a 4xx, or a
+     * connection that dropped on the way (no reply, -1 or 0, or a failure while talking), is a busy
+     * server, which neither asks the student nor flags the account. Anything else, such as no
+     * mechanism the two share, is the server's set-up ([MailError.Protocol]), no password's (#928).
+     */
+    fun smtpAuthRefusal(e: AuthenticationFailedException, code: Int): MailError = when {
+        code in SMTP_PERMANENT -> MailError.AuthFailed(e)
+        code in SMTP_TRANSIENT || code <= 0 || e.cause != null -> MailError.ServerBusy(e)
+        else -> MailError.Protocol(e.message ?: "SMTP AUTH refused", e)
+    }
+
+    private val SMTP_PERMANENT = 500..599
+    private val SMTP_TRANSIENT = 400..499
+    private const val MAX_CAUSES = 8
 }

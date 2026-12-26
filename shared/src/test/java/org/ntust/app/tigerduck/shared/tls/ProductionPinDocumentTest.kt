@@ -31,10 +31,13 @@ class ProductionPinDocumentTest {
     }
 
     @Test
-    fun `its sets are the built-in table but the clubs set, and its serial the table's baseline`() {
+    fun `its sets are the built-in table but for what came later, and its serial the table's baseline`() {
         // The clubs set came after it: a later document carries it (tigerduck-backend#237), and
         // until one is held the built-in set stays in force (PinPolicyTest).
-        assertEquals(BuiltInPins.sets.filter { it.id != "clubs" }.associateBy { it.id }, document.sets.associateBy { it.id })
+        // So did the library set's SSL.com pins (#979).
+        val sslCom = setOf("NPRrBk96t64vay83a8Kf7kLV8Vmdi/17Qgpes328/Pk=", "G/ANXI8TwJTdF+AFBM8IiIUPEv0Gf6H5LA/b9guG4yE=")
+        val then = BuiltInPins.sets.filter { it.id != "clubs" }.map { it.copy(pins = it.pins - sslCom) }
+        assertEquals(then.associateBy { it.id }, document.sets.associateBy { it.id })
         assertEquals(BuiltInPins.BASELINE_SERIAL, document.serial)
     }
 

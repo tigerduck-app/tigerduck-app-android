@@ -19,6 +19,7 @@ import androidx.compose.ui.state.ToggleableState
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.ui.component.PageMenu
+import org.ntust.app.tigerduck.ui.component.TextSizeRow
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.ViewMode
 
 /**
@@ -42,7 +43,7 @@ internal fun messageMenu(items: @Composable ColumnScope.(close: () -> Unit) -> U
 @Composable
 internal fun ColumnScope.MessageMenuItems(
     mode: ViewMode,
-    /** The text size, whose row heads the menu over the formatted and plain views ([MailTextSizeRow]). */
+    /** The text size, whose row heads the menu over the formatted and plain views ([TextSizeRow]). */
     textZoom: Int,
     onTextZoom: (Int) -> Unit,
     canFormat: Boolean,
@@ -59,10 +60,11 @@ internal fun ColumnScope.MessageMenuItems(
     flagged: Boolean?,
     /** Mark read or unread ([MarkFlag.SEEN]), or flag or unflag ([MarkFlag.FLAGGED]). */
     onToggle: (MarkFlag) -> Unit,
-    onMove: () -> Unit,
+    /** Null while there is nowhere to move the mail yet, no folder list in hand: the item shows disabled. */
+    onMove: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
-    if (mode != ViewMode.SOURCE) MailTextSizeRow(textZoom, onTextZoom)
+    if (mode != ViewMode.SOURCE) TextSizeRow(textZoom, onTextZoom)
     if (canFormat) {
         ModeItem(stringResource(R.string.school_mail_view_formatted), mode == ViewMode.FORMATTED) { onMode(ViewMode.FORMATTED) }
     }
@@ -101,7 +103,7 @@ internal fun ColumnScope.MessageMenuItems(
             onClick = { onToggle(MarkFlag.FLAGGED) },
         )
     }
-    DropdownMenuItem(text = { Text(stringResource(R.string.school_mail_move_to)) }, onClick = onMove)
+    DropdownMenuItem(text = { Text(stringResource(R.string.school_mail_move_to)) }, onClick = { onMove?.invoke() }, enabled = onMove != null)
     HorizontalDivider()
     // Red, like deleting a course from the class table (ClassTableCourseCell) -- the one
     // entry in this menu that loses mail should read as destructive before it is tapped,

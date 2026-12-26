@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
 import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
@@ -128,7 +129,7 @@ class MoodleCourseStoreTest {
         }
 
         var materialsAnswer: () -> org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials = { testMaterials() }
-        override suspend fun materials(courseId: Int) = materialsAnswer()
+        override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?) = materialsAnswer()
 
         val materialViews = mutableListOf<Int>()
         override suspend fun markMaterialViewed(
@@ -399,6 +400,23 @@ class MoodleCourseStoreTest {
         val elsewhere = attachment.copy(url = "https://example.com/hw3.pdf")
 
         assertEquals(MoodleAttachment.Link("https://example.com/hw3.pdf"), store.download(ref(elsewhere)))
+        assertEquals(0, api.downloads)
+    }
+
+    @Test
+    fun `a file whose address the scrub could not keep says it cannot be opened, and neither downloads nor opens Moodle's front page`() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        // The file's own name reads as a credential's path: the address is dropped, the row and its name stay.
+        val listed = org.ntust.app.tigerduck.network.moodle.MoodleJson.file(
+            com.google.gson.JsonParser.parseString(
+                """{"filename": "notes%2Fwstoken%2F2026.pdf", "fileurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_folder/content/0/notes%252Fwstoken%252F2026.pdf"}""",
+            ),
+        )!!
+
+        val result = store.download(ref(listed))
+
+        assertEquals("notes%2Fwstoken%2F2026.pdf", listed.name)
+        assertTrue("$result", (result as? MoodleAttachment.Failed)?.error is org.ntust.app.tigerduck.network.MoodleWebserviceError.MalformedResponse)
         assertEquals(0, api.downloads)
     }
 

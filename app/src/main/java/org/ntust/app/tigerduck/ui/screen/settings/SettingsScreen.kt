@@ -21,11 +21,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -49,6 +49,7 @@ import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
+import org.ntust.app.tigerduck.ui.component.searchPull
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.rememberMoodleAppInstalled
@@ -69,7 +70,7 @@ internal enum class RootPart {
         fun of(section: SettingsSection): RootPart = valueOf(section.name)
 
         /** The list's items before the first part: the title and the search drawer. */
-        const val FIRST_INDEX = SearchPull.DRAWER_INDEX + 1
+        const val FIRST_INDEX = SEARCH_DRAWER_INDEX + 1
     }
 }
 
@@ -81,7 +82,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val mailViewModel: MailAccountViewModel = hiltViewModel()
-    val sheets = remember { AccountSheets() }
+    val sheets = rememberAccountSheets()
     val snackbarHostState = remember { SnackbarHostState() }
     val appVersion = remember { appVersionLabel(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) }
     val browserPreference = viewModel.appState.browserPreference
@@ -147,7 +148,8 @@ internal fun SettingsList(
     val listState = rememberLazyListState()
     val searchReveal = rememberSearchRevealState()
     searchReveal.pinned = searchFocused || query.isNotEmpty()
-    val searchPull = remember(searchReveal, listState) { SearchPull(searchReveal, listState) }
+    val pullScope = rememberCoroutineScope()
+    val searchPull = remember(searchReveal, listState, pullScope) { settingsSearchPull(searchReveal, listState, pullScope) }
     val focusManager = LocalFocusManager.current
     val parts = remember { RootPart.entries.filter { it != RootPart.DEVELOPER || BuildConfig.DEBUG } }
     val context = LocalContext.current
@@ -163,7 +165,7 @@ internal fun SettingsList(
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().nestedScroll(searchPull),
+        modifier = modifier.fillMaxSize().searchPull(searchPull),
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
         item(key = "header") { header() }
@@ -241,7 +243,7 @@ internal fun settingsState(hasWhatsNew: Boolean = false, gates: SettingsGatesVie
         hasUpdateCheck = !BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true),
         hasWhatsNew = hasWhatsNew,
         hasMoodleApp = hasMoodleApp,
-        hasImportedClassTables = importedTables.hasImportedClassTables,
+        hasImportedClassTables = importedTables.hasPeople,
         mailQuietHoursOn = remember(gates) { gates.mailQuietHoursOn() },
         // Read again at each composition: the demo's sign-in and its exit each come with a change of [accounts].
         hasMoodleNotifications = gates.hasMoodleNotifications(),

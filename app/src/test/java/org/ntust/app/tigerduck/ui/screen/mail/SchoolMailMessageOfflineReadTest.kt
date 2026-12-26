@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,10 +27,11 @@ import org.ntust.app.tigerduck.mail.PendingSeenQueue
 import org.ntust.app.tigerduck.mail.RecordingNotifier
 import org.ntust.app.tigerduck.mail.RecordingScheduler
 import org.ntust.app.tigerduck.mail.SentCopyNotices
-import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
+import org.ntust.app.tigerduck.mail.cancelAndJoinAllBlocking
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
+import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
 import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
 import org.ntust.app.tigerduck.mail.schoolMailSite
@@ -51,8 +53,17 @@ class SchoolMailMessageOfflineReadTest {
 
     private val appScope = testApplicationScope()
 
+    /** The app's scope, and each opened page's. */
+    private val scopes = mutableListOf(appScope)
+
+    /**
+     * Leaves each page as its screen would, then waits for all of it to end, before the rule
+     * resets Main. The page asks the server for its folders once the mail is on screen, which is
+     * where these tests stop waiting: that request, still out on Dispatchers.IO, came back to the
+     * page's Main after the rule reset it, and failed a later runTest in the same JVM.
+     */
     @After
-    fun stopTheAppScope() = appScope.cancelAndJoinBlocking()
+    fun stopEverything() = cancelAndJoinAllBlocking(scopes) { main.dispatcher.scheduler.advanceUntilIdle() }
 
     private val server = FakeMailServer()
     private val state = InMemoryMailStateStore()
@@ -70,6 +81,14 @@ class SchoolMailMessageOfflineReadTest {
             }
         }
     }
+
+    /** The page of the mail [uid], left in [stopEverything]. */
+    private fun opened(uid: Long, repo: MailRepository, account: MailAccount, notifier: RecordingNotifier, cache: MailCache) =
+        SchoolMailMessageViewModel(
+            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, notifier, cache, schoolMailSite(),
+            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+            AppPreferences(JvmContext()).mailTextSize,
+        ).also { scopes += it.viewModelScope }
 
     /** Runs the main dispatcher until [done], which the repository's own threads bring about; fails after ten seconds. */
     private fun waitFor(done: () -> Boolean) {
@@ -98,11 +117,7 @@ class SchoolMailMessageOfflineReadTest {
             repo.loadPage("INBOX", null).uidValidity
         }
         offline = true
-        val vm = SchoolMailMessageViewModel(
-            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, notifier, cache, schoolMailSite(),
-            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
-            AppPreferences(JvmContext()).mailTextSize,
-        )
+        val vm = opened(uid, repo, account, notifier, cache)
 
         vm.load()
         waitFor { (vm.state.value.content as? Content.Ready)?.summary?.flags?.seen == true }
@@ -113,6 +128,46 @@ class SchoolMailMessageOfflineReadTest {
         assertFalse(server.folders.getValue("INBOX").single().summary.flags.seen)
         // Its notification goes as it did.
         assertEquals(listOf(uid), notifier.cancelledUids)
+    }
+
+    /**
+     * A cold start offline: the process that read the mail is gone, and a new one opens it from the
+     * phone with no folder list ahead of it, as Thunderbird opens a downloaded mail from its local
+     * store before it asks the server for anything.
+     */
+    @Test
+    fun `a mail on the phone opens with no network on the next run of the app`() {
+        val cache = MailCache(tmp.newFolder("cache"))
+        val credentials = InMemoryCredentialStore()
+        val uid = server.deliver("a", seen = true)
+        // The run before this one, with the network: the folders, the page and the mail's body on the phone.
+        fun run(notifier: RecordingNotifier = RecordingNotifier()): Pair<MailAccount, MailRepository> {
+            val account = MailAccount(credentials, state, server.factory(), cache, FakeDemoGate(), schoolMailSite(),
+                RecordingScheduler(), notifier, appScope)
+            return account to MailRepository(account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
+                MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope)
+        }
+        runBlocking {
+            val (account, repo) = run()
+            account.signIn("b10000001", "pw")
+            repo.folders()
+            repo.loadPage("INBOX", null)
+            repo.body("INBOX", uid)
+        }
+        offline = true
+        val notifier = RecordingNotifier()
+        val (account, repo) = run(notifier)
+        val vm = opened(uid, repo, account, notifier, cache)
+
+        vm.load()
+        waitFor { vm.state.value.content !is Content.Loading && vm.state.value.content !is Content.LoadingBody }
+
+        assertEquals("a", (vm.state.value.content as Content.Ready).summary.subject)
+        // The folders the phone kept: the inbox is known as the inbox, and the menu can move the mail.
+        assertEquals(SpecialFolder.INBOX, vm.state.value.folderKind)
+        assertTrue("回收筒" in vm.moveTargets())
+        assertEquals(listOf(uid), notifier.cancelledUids)
+        assertNull("the folder list's failure is not the mail's", vm.state.value.actionError)
     }
 
     @Test
@@ -129,11 +184,7 @@ class SchoolMailMessageOfflineReadTest {
             repo.folders()
             repo.loadPage("INBOX", null)
         }
-        val vm = SchoolMailMessageViewModel(
-            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, notifier, cache, schoolMailSite(),
-            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
-            AppPreferences(JvmContext()).mailTextSize,
-        )
+        val vm = opened(uid, repo, account, notifier, cache)
         vm.load()
         waitFor { vm.state.value.content is Content.Ready }
         server.refuseSeenAfter = 0
@@ -145,6 +196,6 @@ class SchoolMailMessageOfflineReadTest {
         assertTrue("read, as the server still has it", (vm.state.value.content as Content.Ready).summary.flags.seen)
         assertTrue(server.folders.getValue("INBOX").single().summary.flags.seen)
         assertFalse(vm.state.value.closed)
-        assertNull(vm.state.value.actionError)
+        assertTrue("with the usual error", vm.state.value.actionError is MailError.Protocol)
     }
 }

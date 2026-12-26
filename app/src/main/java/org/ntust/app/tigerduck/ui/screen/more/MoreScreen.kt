@@ -46,6 +46,7 @@ import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.navigation.icon
 import org.ntust.app.tigerduck.ui.navigation.toRoute
+import org.ntust.app.tigerduck.ui.screen.evaluation.EvaluationDotted
 
 /**
  * The cards that open a page rather than "Coming soon". Derived from
@@ -67,11 +68,13 @@ internal fun moreCategorySections(): List<Pair<FeatureCategory?, List<AppFeature
         .toList()
         .sortedBy { (cat, _) -> cat?.ordinal ?: 99 }
 
+/** [evaluationDot]: a course evaluation is left to fill, which its card's red dot says. */
 @Composable
-fun MoreScreen(navController: NavController) {
+fun MoreScreen(navController: NavController, evaluationDot: Boolean = false) {
     var showNotImplemented by remember { mutableStateOf(false) }
 
     val grouped = moreCategorySections()
+    val dotted = if (evaluationDot) setOf(AppFeature.COURSE_EVALUATION) else emptySet()
 
     PageScaffold(
         title = stringResource(R.string.feature_more),
@@ -108,7 +111,8 @@ fun MoreScreen(navController: NavController) {
                         cardSize = cardSize,
                         implementedFeatures = implementedFeatures,
                         navController = navController,
-                        onNotImplemented = { showNotImplemented = true }
+                        onNotImplemented = { showNotImplemented = true },
+                        dotted = dotted,
                     )
                 }
 
@@ -127,7 +131,8 @@ fun MoreScreen(navController: NavController) {
                             cardSize = cardSize,
                             implementedFeatures = implementedFeatures,
                             navController = navController,
-                            onNotImplemented = { showNotImplemented = true }
+                            onNotImplemented = { showNotImplemented = true },
+                            dotted = dotted,
                         )
                     }
                 }
@@ -147,7 +152,9 @@ internal fun FeatureGrid(
     cardSize: FeatureCardSize,
     implementedFeatures: Set<AppFeature>,
     navController: NavController,
-    onNotImplemented: () -> Unit
+    onNotImplemented: () -> Unit,
+    /** The features whose card carries the red dot of something left to do. */
+    dotted: Set<AppFeature> = emptySet(),
 ) {
     val rows = features.chunked(columns)
     Column(
@@ -191,27 +198,7 @@ internal fun FeatureGrid(
                             containerColor = MaterialTheme.colorScheme.surface
                         )
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(FeatureCardPadding),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Icon(
-                                imageVector = feature.icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(FeatureIconSize)
-                            )
-                            val label = stringResource(feature.displayNameRes)
-                            Text(
-                                text = label,
-                                modifier = Modifier.width(cardSize.labelWidth),
-                                style = cardSize.labelStyle(label, featureLabelStyle()),
-                                maxLines = FeatureLabelMaxLines,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        FeatureCardContent(feature, cardSize, dotted = feature in dotted)
                     }
                 }
                 repeat(columns - rowFeatures.size) {
@@ -219,5 +206,33 @@ internal fun FeatureGrid(
                 }
             }
         }
+    }
+}
+
+/** A card's icon, with the red dot of something left to do while [dotted], over its name. */
+@Composable
+private fun FeatureCardContent(feature: AppFeature, cardSize: FeatureCardSize, dotted: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(FeatureCardPadding),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        EvaluationDotted(shows = dotted) {
+            Icon(
+                imageVector = feature.icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(FeatureIconSize)
+            )
+        }
+        val label = stringResource(feature.displayNameRes)
+        Text(
+            text = label,
+            modifier = Modifier.width(cardSize.labelWidth),
+            style = cardSize.labelStyle(label, featureLabelStyle()),
+            maxLines = FeatureLabelMaxLines,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

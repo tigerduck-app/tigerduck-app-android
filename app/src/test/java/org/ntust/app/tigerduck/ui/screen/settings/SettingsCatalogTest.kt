@@ -51,16 +51,17 @@ class SettingsCatalogTest {
             assertEquals(
                 case,
                 mapOf(
-                    SettingsRow.SHOW_FULL_DUE_DATE to null, SettingsRow.INVERT_SLIDER to null,
+                    SettingsRow.INVERT_SLIDER to null,
                     SettingsRow.ASSIGNMENT_REMINDERS to null, SettingsRow.LIVE_ACTIVITY to null,
                 ),
                 page(PageSettings.HOME, state),
             )
             assertEquals(
                 case,
-                listOf(
+                listOfNotNull(
+                    SettingsRow.CLASS_TABLE_EXPORT.takeIf { school },
                     SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM, SettingsRow.OUTLINE_REQUIRED_COURSES,
-                    SettingsRow.SHOW_ALL_PERIODS, SettingsRow.COURSE_NAME_SIZE,
+                    SettingsRow.SHOW_ALL_PERIODS, SettingsRow.SHOW_WITHDRAWN_COURSES, SettingsRow.COURSE_NAME_SIZE,
                     SettingsRow.REASSIGN_COURSE_COLORS, SettingsRow.CLASS_TABLE_STORAGE,
                 ).associateWith { null },
                 page(PageSettings.CLASS_TABLE, state),
@@ -157,6 +158,21 @@ class SettingsCatalogTest {
     }
 
     @Test
+    fun `Export class table is on the class table's page while signed in, right after the list`() {
+        val row = SettingsRow.CLASS_TABLE_EXPORT
+        assertEquals(R.string.class_table_export, row.title)
+        assertEquals(SettingsPlace.Page(PageSettings.CLASS_TABLE), row.place)
+        assertFalse(row.isShown(SettingsState()))
+        assertFalse(row.isShown(SettingsState(mailSignedIn = true, librarySignedIn = true, tigerSyncOn = true, hasImportedClassTables = true)))
+        assertTrue(row.isShown(SettingsState(schoolSignedIn = true)))
+        assertNull(row.closedReason(SettingsState(schoolSignedIn = true)))
+        assertEquals(
+            listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT),
+            PageSettings.CLASS_TABLE.rows.filter { it.isShown(SettingsState(schoolSignedIn = true, hasImportedClassTables = true)) }.take(2),
+        )
+    }
+
+    @Test
     fun `Moodle's notifications are on Moodle's page and the notification switches, gated on the school sign-in and not the demo's`() {
         val rows = listOf(SettingsRow.MOODLE_NOTIFICATIONS, SettingsRow.NOTIFICATION_MOODLE)
         assertEquals(
@@ -217,7 +233,10 @@ class SettingsCatalogTest {
         assertEquals(listOf(SettingsRow.LANGUAGE), section(SettingsSection.LANGUAGE))
         assertEquals(listOf(SettingsRow.APP_ICON, SettingsRow.STORAGE, SettingsRow.OTHER_SETTINGS), section(SettingsSection.OTHER))
         assertEquals(
-            listOf(SettingsRow.VERSION, SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE, SettingsRow.ABOUT_OTHERS),
+            listOf(
+                SettingsRow.VERSION, SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE,
+                SettingsRow.USER_GUIDE, SettingsRow.ABOUT_OTHERS,
+            ),
             section(SettingsSection.ABOUT),
         )
     }
