@@ -73,6 +73,9 @@ internal fun courseOverridesPolicy(
     floors = EntryFloors(PendingCourseOverride::madeAt, { it.madeAtClocks?.floor?.time }, PendingCourseOverride::withFloor),
 )
 
+/** What an override names [this], a course of [semester], by: its Moodle id, else its term and number, as the backend and the iPhone do. */
+internal fun Course.overrideId(semester: String): String = moodleIdNumber?.takeIf { it.isNotEmpty() } ?: "$semester$courseNo"
+
 /** Where a change's course is on this phone: its term and number. */
 internal data class CoursePlace(val semester: String, val courseNo: String) {
     /** The key the backend knows the course by. */

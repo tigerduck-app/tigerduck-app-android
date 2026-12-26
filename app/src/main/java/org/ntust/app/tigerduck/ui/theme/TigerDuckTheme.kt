@@ -186,7 +186,7 @@ fun buildCourseColorAssignments(courses: List<Course>): Map<String, Color> {
     val taken = mutableSetOf<Color>()
     val moodle = MoodleColorBook.shared.colorsFor(courses)
     courses.forEach { course ->
-        val pinned = parseHexOrNull(course.customColorHex) ?: moodle[course.courseNo]?.let { Color(0xFF000000L or it.toLong()) } ?: return@forEach
+        val pinned = parseHexOrNull(MoodleColorBook.shared.pinOf(course)) ?: moodle[course.courseNo]?.let { Color(0xFF000000L or it.toLong()) } ?: return@forEach
         map[course.courseNo] = pinned
         taken.add(pinned)
     }

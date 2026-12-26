@@ -200,7 +200,7 @@ class RefreshOverEditTest {
         syncedBefore = SyncCategory.entries.toSet(),
     )
 
-    private fun reconciler() = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs)
+    private fun reconciler() = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope))
 
     /**
      * Holds the names' lock until the returned gate is let go: a `/v4` pull's overrides step,

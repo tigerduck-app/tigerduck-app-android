@@ -253,6 +253,10 @@ class PushApiClient @Inject constructor(
         allowed: () -> Boolean = { true }, madeAt: EditTime? = null,
     ): WriteAnswer = overrides.patchCourse(target, signIn, colorHex, customName, locale, allowed, madeAt)
 
+    /** An automatic color of a course, stamped [hlc]; see [OverrideRequests.fillColor]. */
+    suspend fun fillCourseColor(target: CourseRef, colorHex: String, hlc: Long, signIn: SignIn, allowed: () -> Boolean): WriteAnswer =
+        overrides.fillColor(target, colorHex, hlc, signIn, allowed)
+
     /** Whether a course's assignments are ignored, with the backend's answer, while [allowed] lets it go; see [OverrideRequests.patchIgnore]. */
     suspend fun patchCourseIgnoreAnswered(
         target: CourseRef, ignore: Boolean?, moodleCourseId: Int?, signIn: SignIn, madeAt: EditTime?, allowed: () -> Boolean = { true },

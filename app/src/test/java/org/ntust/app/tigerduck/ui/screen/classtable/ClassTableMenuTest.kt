@@ -127,7 +127,8 @@ class ClassTableMenuTest {
                                 onCalendar = { picked += "export ICS" }.takeIf { calendarEnabled },
                             ),
                             onRename = { picked += "rename" },
-                            onDelete = { picked += "delete" }.takeUnless { penPal },
+                            isPenPal = penPal,
+                            onDelete = { picked += "delete" },
                             close = { picked += "close" },
                         )
                     }
@@ -160,14 +161,15 @@ class ClassTableMenuTest {
     }
 
     @Test
-    fun `a pen pal's menu has no delete`() {
+    fun `a pen pal's menu ends the pairing where another's removes the class table, as iOS`() {
         val picked = mutableListOf<String>()
         showPersonMenu(penPal = true, picked = picked)
 
         composeRule.onNodeWithText(string(R.string.class_table_remove)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.class_table_rename_title)).performClick()
         composeRule.onNodeWithText(string(R.string.action_settings)).assertExists()
-        assertEquals(listOf("rename"), picked)
+        composeRule.onNodeWithText(string(R.string.pen_pal_end)).performClick()
+        assertEquals(listOf("rename", "delete"), picked)
     }
 
     @Test

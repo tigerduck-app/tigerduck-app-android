@@ -66,7 +66,7 @@ internal object CourseColorPick {
         val displaced = if (picked == null || shared) {
             emptyList()
         } else {
-            courses.filter { it.courseNo != courseNo && it.customColorHex?.uppercase() == picked }
+            courses.filter { it.courseNo != courseNo && MoodleColorBook.shared.pinOf(it)?.uppercase() == picked }
                 .map { it.courseNo }
                 .distinct()
                 .sorted()
@@ -96,6 +96,14 @@ internal object CourseColorPick {
         return Result(updated, courseNo, applied, changed)
     }
 
+    /** [assign] as the student picks: the color a course had already too is chosen now, so a late Moodle id moves none of them. */
+    fun choose(courses: List<Course>, courseNo: String, hex: String?, shown: (String) -> Color): Result {
+        val pick = assign(courses, courseNo, hex, shown)
+        val chosen = pick.changed.keys + courseNo
+        MoodleColorBook.shared.settle(courses.filter { it.courseNo in chosen }.mapTo(mutableSetOf(), MoodleColorBook::identOf))
+        return pick
+    }
+
     /**
      * The colour each of [courses] shows: its pin, or the colour the palette
      * gives it among the pins, as the class table assigns them
@@ -109,7 +117,7 @@ internal object CourseColorPick {
     ): (String) -> Color {
         val shown = mutableMapOf<String, Color>()
         for (course in courses) {
-            course.customColorHex?.let(::parseHex)?.let { shown[course.courseNo] = it }
+            MoodleColorBook.shared.pinOf(course)?.let(::parseHex)?.let { shown[course.courseNo] = it }
         }
         for (course in courses) {
             if (course.courseNo in shown) continue
@@ -122,6 +130,12 @@ internal object CourseColorPick {
             taken += color
         }
         return { no -> shown[no] ?: pickFreeCourseColor(no, taken) }
+    }
+
+    /** [shownColors] of each of [courses], by course number, as `#RRGGBB`. */
+    fun shownHexes(courses: List<Course>): Map<String, String> {
+        val shown = shownColors(courses)
+        return courses.associate { it.courseNo to formatHex(shown(it.courseNo)) }
     }
 
     private fun parseHex(hex: String): Color? =

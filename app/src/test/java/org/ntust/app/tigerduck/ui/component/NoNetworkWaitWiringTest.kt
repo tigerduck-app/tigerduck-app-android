@@ -116,7 +116,7 @@ class NoNetworkWaitWiringTest {
     fun `a page's refresh that found no network is due again`() {
         fun screen(file: String) = "src/main/java/org/ntust/app/tigerduck/ui/screen/$file"
         for (file in listOf("home/HomeViewModel.kt", "classtable/ClassTableViewModel.kt", "calendar/CalendarViewModel.kt", "score/ScoreViewModel.kt")) {
-            assertTrue(file, source(screen(file)).any { "NetworkWait(isOnline = offlineRetry::online)" in it })
+            assertTrue(file, source(screen(file)).any { "NetworkWait(isOnline = offlineRetry::online" in it })
         }
         assertTrue("offlineRetry.watch {" in body(screen("home/HomeViewModel.kt"), "fetchRemote"))
         assertTrue("offlineRetry.watch {" in body(screen("calendar/CalendarViewModel.kt"), "loadNow"))

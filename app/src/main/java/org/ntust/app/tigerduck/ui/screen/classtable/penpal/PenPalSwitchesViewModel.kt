@@ -119,8 +119,7 @@ class PenPalSwitchesViewModel internal constructor(
     /**
      * Runs [make] on [scope], on the main thread, then [onEnd]: the list's write wakes [person] on
      * the main thread before the change returns, so the page never shows the switch's old value
-     * between the two. A failure is [Failure.OFFLINE] when the backend was never reached
-     * ([reachedNoBackend]), else [failed].
+     * between the two. A failure is [penPalFailure]'s.
      */
     private fun change(failed: Failure, onEnd: () -> Unit, make: suspend (SignIn) -> Unit): Job {
         val signIn = signIn()
@@ -130,27 +129,18 @@ class PenPalSwitchesViewModel internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _failure.value = if (reachedNoBackend(e)) Failure.OFFLINE else failed
+                _failure.value = penPalFailure(e, failed, hasNetwork)
             } finally {
                 onEnd()
             }
         }
     }
 
-    /**
-     * Whether [error] is the device not reaching the backend: a transport failure ([isOffline]),
-     * the one that kept the session's renewal from an answer included, which the
-     * [NotSignedInException] of a request with no header carries; or a request with no session at
-     * all while the device has no network. iOS says the change failed for a request with no session.
-     */
-    private fun reachedNoBackend(error: Exception): Boolean =
-        isOffline(error) || (error is NotSignedInException && !hasNetwork())
-
     private fun penPalIn(tables: ImportedClassTables): ImportedPerson? = tables.people.firstOrNull { it.id == id && it.penPal != null }
 
     /**
      * Why a change did not go through, which names the page's alert (iOS PenPalSwitchesModel.Failure,
-     * tigerduck-app#1230): the network only when the backend was never reached ([reachedNoBackend]).
+     * tigerduck-app#1230): the network only when the backend was never reached ([penPalFailure]).
      */
     enum class Failure {
         /** The backend could not be reached. */
@@ -168,3 +158,17 @@ class PenPalSwitchesViewModel internal constructor(
         const val ARG_ID = "id"
     }
 }
+
+/**
+ * What [error], a change of a pen pal that did not go through, is told as: [PenPalSwitchesViewModel.Failure.OFFLINE] when
+ * the device never reached the backend, else [failed]. That is a transport failure ([isOffline]),
+ * the one that kept the session's renewal from an answer included, which the
+ * [NotSignedInException] of a request with no header carries; or a request with no session at all
+ * while the device has no network. iOS says the change failed for a request with no session.
+ */
+internal fun penPalFailure(
+    error: Exception,
+    failed: PenPalSwitchesViewModel.Failure,
+    hasNetwork: () -> Boolean,
+): PenPalSwitchesViewModel.Failure =
+    if (isOffline(error) || (error is NotSignedInException && !hasNetwork())) PenPalSwitchesViewModel.Failure.OFFLINE else failed
