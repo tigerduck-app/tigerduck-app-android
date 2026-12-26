@@ -546,7 +546,7 @@ class ClassTableViewModel @Inject constructor(
                 val fresh = resolveCustomNames(dataCache.loadCourses(semester))
                 if (fresh.isNotEmpty()) {
                     showCourses(fresh, semester)
-                    TigerDuckTheme.buildCourseColorMap(fresh)
+                    TigerDuckTheme.redrawCourseColors(fresh)
                     // Widget refresh is driven by CourseColorStore itself, so
                     // subscribers don't need to re-trigger it.
                 }

@@ -178,13 +178,15 @@ internal fun appSyncRig(
 }
 
 /** The automatic colors' step over [w]'s stores as Hilt builds it, Home's sends on [scope]; [MoodleColorBook.shared] is the test's to load. */
-internal fun testAutomaticColors(w: AccountWorld, overrides: PendingCourseOverrides, pushApi: PushApiClient, scope: CoroutineScope): AutomaticColors {
+internal fun testAutomaticColors(
+    w: AccountWorld, overrides: PendingCourseOverrides, pushApi: PushApiClient, scope: CoroutineScope, onTaken: () -> Unit = {},
+): AutomaticColors {
     val policies = SyncPolicies(w.appPrefs)
     val sends = { policies.current.sends(SyncCategory.COURSE_COLORS) }
     return AutomaticColors(
         w.dataCache, overrides, sends,
         send = { fill, signIn -> pushApi.fillCourseColor(CourseRef(fill.courseKey), fill.colorHex, fill.hlc, signIn, sends) },
-        onTaken = {}, scope = scope,
+        onTaken = onTaken, scope = scope,
     )
 }
 

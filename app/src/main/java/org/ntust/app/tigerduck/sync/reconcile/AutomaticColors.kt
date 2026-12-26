@@ -176,10 +176,13 @@ class AutomaticColors internal constructor(
         val applied = answer.applied ?: return false
         if (COLOR in applied) return false
         val kept = MoodleColorBook.parseHex(answer.values[COLOR] as? String)?.let(MoodleColorBook::formatHex) ?: return false
-        return dataCache.updateCoursesIfChanged(fill.term, signIn) { courses ->
+        // Told to the screens though the stored list stays as it is: the book may have hidden this very color.
+        var taken = false
+        dataCache.updateCoursesIfChanged(fill.term, signIn) { courses ->
             val edited = SyncField.color(fill.courseKey) in pendingCourseOverrides.heldFields()
             val course = courses.find { it.courseNo == fill.courseNo }
             if (course == null || edited || shownIn(courses)[fill.courseNo] != fill.colorHex) return@updateCoursesIfChanged courses
+            taken = true
             val ident = MoodleColorBook.identOf(course)
             // Another device's fill has this one's stamp; anything later was chosen.
             when ((answer.values[COLOR_HLC] as? Number)?.toLong()) {
@@ -189,7 +192,8 @@ class AutomaticColors internal constructor(
             }
             val holders = courses.filter { it.courseNo != fill.courseNo && book.pinOf(it)?.uppercase() == kept && book.isPicked(it) }
             colorPicksApplied(courses, courses, (listOf(course) + holders).map { it.courseNo to kept }) ?: courses
-        } != null
+        }
+        return taken
     }
 
     private companion object {
