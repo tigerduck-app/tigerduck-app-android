@@ -135,7 +135,7 @@ class LwwOverridesTest {
         syncedBefore = syncedBefore,
     )
 
-    private fun reconciler() = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs)
+    private fun reconciler() = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope))
 
     private val locale get() = AppLanguageManager.resolvedCourseApiLanguage(w.appPrefs.appLanguage)
 

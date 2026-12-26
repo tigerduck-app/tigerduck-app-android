@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.onboarding
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,8 +29,8 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
  * The privacy page: the wizard's second, and shown again on its own ([PrivacyPageAgain]). Both
- * boxes open [onContinue]. [onLater], when given, is a second button under it, and [whatChanged] a
- * line above the boxes. The analytics switch is left out where there are none.
+ * boxes open [onContinue]. [whatChanged], when given, is a line above the boxes. The analytics
+ * switch is left out where there are none.
  */
 @Composable
 internal fun PrivacyPage(
@@ -45,7 +43,6 @@ internal fun PrivacyPage(
     continueLabel: String,
     onContinue: () -> Unit,
     whatChanged: String? = null,
-    onLater: (() -> Unit)? = null,
 ) {
     val bothAccepted = policyAccepted && deleteAccountAccepted
     OnboardingPageScaffold(
@@ -66,9 +63,6 @@ internal fun PrivacyPage(
                 enabled = bothAccepted,
                 modifier = Modifier.fillMaxWidth(0.6f)
             ) { Text(continueLabel) }
-            if (onLater != null) {
-                TextButton(onClick = onLater) { Text(stringResource(R.string.update_action_later)) }
-            }
         },
     ) {
         if (whatChanged != null) {
@@ -120,8 +114,8 @@ internal fun SetupPage(appState: AppState, analyticsLogger: AnalyticsLogger) {
 
 /**
  * The privacy page over the whole screen for a student who agreed to an older one ([PrivacyPageState]),
- * before anything else the start would show. Later, and back, close it until the next start; the
- * analytics switch shows and moves the student's own.
+ * before anything else the start would show. Only agreeing closes it: back is left to the system,
+ * which leaves the app. The analytics switch shows and moves the student's own.
  */
 @Composable
 internal fun PrivacyPageAgain(
@@ -132,7 +126,6 @@ internal fun PrivacyPageAgain(
     var policyAccepted by rememberSaveable { mutableStateOf(false) }
     var deleteAccountAccepted by rememberSaveable { mutableStateOf(false) }
     var analytics by rememberSaveable { mutableStateOf(initialAnalytics) }
-    BackHandler(onBack = state::postpone)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         PrivacyPage(
             policyAccepted = policyAccepted,
@@ -147,7 +140,6 @@ internal fun PrivacyPageAgain(
             continueLabel = stringResource(R.string.action_continue),
             onContinue = state::agree,
             whatChanged = PrivacyPageBuild.whatChanged?.let { stringResource(it) },
-            onLater = state::postpone,
         )
     }
 }
