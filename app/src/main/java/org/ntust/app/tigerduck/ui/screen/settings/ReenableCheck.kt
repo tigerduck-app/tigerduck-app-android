@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.reconcile.LocalChoices
 import org.ntust.app.tigerduck.sync.reconcile.holdsMarks
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
 import org.ntust.app.tigerduck.ui.screen.home.LocalEdits
 import org.ntust.app.tigerduck.util.logSummary
 import java.util.concurrent.atomic.AtomicInteger
@@ -205,12 +206,15 @@ class ReenableCheck @Inject constructor(
         }
 
         if ("course_colors" in pending) {
-            val courses = dataCache.loadCourses()
-            val localColors = courses.associate { it.courseNo to it.customColorHex }
+            // As this phone shows them, the automatic ones too: the backend holds those as well. Of its
+            // term alone, whose colors a pull takes; another's say nothing here.
+            val localColors = CourseColorPick.shownHexes(dataCache.loadCourses())
+            val term = dataCache.currentSemesterCode()
             var colorMismatches = 0
             for (override in result.courseOverrides) {
+                if (override.semester != null && override.semester != term) continue
                 val courseNo = override.courseNo ?: continue
-                val serverHex = override.colorHex ?: continue
+                val serverHex = override.colorHex?.uppercase() ?: continue
                 val localHex = localColors[courseNo]
                 if (localHex != serverHex) {
                     colorMismatches++

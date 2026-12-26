@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.settings
 
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -12,6 +13,7 @@ import org.ntust.app.tigerduck.sync.reconcile.clearsTerm
 import org.ntust.app.tigerduck.sync.reconcile.holdsMarks
 import org.ntust.app.tigerduck.sync.reconcile.holdsTerm
 import org.ntust.app.tigerduck.sync.reconcile.scopedHides
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
 
 /**
  * Use Server, the answer to a re-enable question ([ReenableCheck]) that takes the server's copy of
@@ -79,10 +81,18 @@ internal class UseServer(
 
     private suspend fun takeColors(result: BackendSyncResult, signIn: SignIn) {
         if (result.courseOverrides.isEmpty()) return
-        val updated = dataCache.loadCourses().map { course ->
-            val hex = result.courseOverrides.find { it.courseNo == course.courseNo }?.colorHex
-            if (hex == null) course else course.copy(customColorHex = hex)
+        val term = dataCache.currentSemesterCode()
+        val taken = mutableSetOf<String>()
+        val courses = dataCache.loadCourses()
+        val shown = CourseColorPick.shownHexes(courses)
+        val updated = courses.map { course ->
+            val hex = result.courseOverrides.find { it.courseNo == course.courseNo && (it.semester == null || it.semester == term) }?.colorHex
+                ?: return@map course
+            if (hex.uppercase() != shown[course.courseNo]) taken += MoodleColorBook.identOf(course)
+            course.copy(customColorHex = hex)
         }
+        // The server's color was chosen over this phone's, so none of these moves to Moodle's later.
+        MoodleColorBook.shared.settle(taken)
         dataCache.saveCourses(updated, signIn)
     }
 

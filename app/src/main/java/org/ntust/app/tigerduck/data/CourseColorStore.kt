@@ -40,6 +40,12 @@ class CourseColorStore @Inject constructor(
      */
     suspend fun ensureMoodleColorsLoaded() = moodleColorStore.ensureLoaded()
 
+    /** The backend's color replaced a stored one after a pull (`AutomaticColors`): the screens and the widgets read the courses again. */
+    fun colorsTaken() {
+        widgetUpdater.requestUpdate()
+        _changeEvent.tryEmit(Unit)
+    }
+
     /** [DataCache.loadCourses] for [semester], once the Moodle colors are loaded, so the screens may color them. */
     suspend fun loadCourses(semester: String): List<Course> {
         ensureMoodleColorsLoaded()

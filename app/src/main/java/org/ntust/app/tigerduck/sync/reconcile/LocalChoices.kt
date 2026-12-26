@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.sync.reconcile
 
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseIgnores
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.PendingCourseDeletes
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.UnsentMarks
@@ -140,7 +141,7 @@ class LocalChoices @Inject constructor(
 
     private suspend fun queueColors(signIn: SignIn, terms: (String) -> Boolean, madeAt: EditTime) {
         for ((term, course) in coursesOf(terms)) {
-            val hex = course.customColorHex ?: continue
+            val hex = MoodleColorBook.shared.pinOf(course) ?: continue
             val moodleId = course.moodleIdNumber ?: continue
             pendingCourseOverrides.queueAsOldest(
                 PendingCourseOverrides.Change(moodleId, colorHex = hex, semester = term, courseNo = course.courseNo), signIn, madeAt,

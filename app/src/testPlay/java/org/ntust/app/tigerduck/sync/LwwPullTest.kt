@@ -220,7 +220,7 @@ class LwwPullTest {
     private fun reconcilers() = listOf(
         MarksReconciler(w.appPrefs, w.dataCache),
         IgnoresReconciler(ignores),
-        OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, SyncPolicies(w.appPrefs), w.appPrefs),
+        OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, SyncPolicies(w.appPrefs), w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope)),
         HolidaysReconciler(holidays, w.academicCalendar),
     )
 

@@ -70,6 +70,22 @@ class CourseOverrideParseTest {
         assertNull(older.colorHexUpdatedAt)
     }
 
+    /** As the iPhone's `overrideIdentity`: its color is the backend's too, and an automatic one would go up at every pull unread. */
+    @Test
+    fun `the row of a course with no Moodle id is read by its term and number`() {
+        val json = JSONObject(
+            """{"course_overrides":[
+              {"moodle_id":null,"course_no":"CS1001301","semester":"1141","color_hex":"#FF0000"},
+              {"moodle_id":null,"course_no":"CS1001302","color_hex":"#00FF00"}
+            ]}"""
+        )
+
+        val override = parseCourseOverrides(json, emptyMap()).single()
+
+        assertEquals("1141CS1001301", override.moodleCourseId)
+        assertEquals("#FF0000", override.colorHex)
+    }
+
     /**
      * tigerduck-backend#122: the backend keeps `""` for a name the user cleared, so a device
      * that pulls it takes that language off, and the last one off drops the course's entry.

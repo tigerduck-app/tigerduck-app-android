@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -151,7 +152,7 @@ class SignOutLossCheck @Inject constructor(
         val edits = LocalEdits(
             courses = courses.any { it.isManual } || dataCache.loadDeletedCourseNos().isNotEmpty(),
             courseNames = courses.any { it.customCourseName != null } || names.values.any { it.isNotEmpty() },
-            courseColours = courses.any { it.customColorHex != null },
+            courseColours = courses.any(MoodleColorBook.shared::isPicked),
             assignmentMarks = dataCache.loadIgnoredAssignments().isNotEmpty(),
             ignoredCourses = dataCache.loadIgnoredCourses().isNotEmpty(),
             holidays = prefs.holidayNotifyOverrides.isNotEmpty(),

@@ -25,9 +25,8 @@ import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
 internal object StampedCourseOverrides {
 
     /**
-     * [courses], [term]'s, with the colors of [overrides] as D12 has them, and the courses moved
-     * off a color a later pick took ([CourseSyncReconciler.ColorOutcome]); null
-     * when nothing changes. The snapshot's picks go oldest first by their stamp, a color this phone
+     * [courses], [term]'s, with the colors of [overrides] as D12 has them, a course moved off a
+     * color a later pick took ([colorPicksApplied]); null when nothing changes. The snapshot's picks go oldest first by their stamp, a color this phone
      * keeps last, as the latest pick, so a course on its color moves off it here as it will
      * everywhere once the color lands.
      */
@@ -36,9 +35,8 @@ internal object StampedCourseOverrides {
         term: String,
         overrides: List<CourseOverrideResult>,
         keeps: (String) -> Boolean,
-    ): CourseSyncReconciler.ColorOutcome? {
+    ): List<Course>? {
         if (courses.isEmpty()) return null
-        val serverHex = mutableMapOf<String, String>()
         val cleared = mutableSetOf<String>()
         val picks = courses.mapNotNull { course ->
             val key = SyncField.courseKey(term, course.courseNo)
@@ -50,11 +48,10 @@ internal object StampedCourseOverrides {
                 if (course.customColorHex != null && !course.moodleIdNumber.isNullOrEmpty()) cleared += course.courseNo
                 return@mapNotNull null
             }
-            serverHex[course.courseNo] = hex.uppercase()
             Triple(course.courseNo, hex, if (held) Long.MAX_VALUE else row?.colorHexHlc ?: Long.MIN_VALUE)
         }.sortedWith(compareBy({ it.third }, { it.first }))
         val start = courses.map { if (it.courseNo in cleared) it.copy(customColorHex = null) else it }
-        return colorPicksApplied(courses, start, picks.map { it.first to it.second }, serverHex)
+        return colorPicksApplied(courses, start, picks.map { it.first to it.second })
     }
 
     /**
@@ -123,29 +120,21 @@ internal object StampedCourseOverrides {
 
 /**
  * [start], [original] with the colors that went cleared, with each of [picks] (course number and
- * color, in the order they were made) made as a pick on the class table is ([CourseColorPick]), and
- * the courses that moved off a color a later pick took, those whose color is not [serverHex]'s. Null
- * when nothing changed. Both apps apply the server's colors this way
+ * color, in the order they were made) made as a pick on the class table is ([CourseColorPick]), which
+ * moves a course off a color a later pick took. Null when nothing changed. The new color of one
+ * moved goes up as an automatic one (`AutomaticColors`). Both apps apply the server's colors this way
  * (tigerduck-app-android#295, tigerduck-app/tigerduck-app#252).
  */
 internal fun colorPicksApplied(
     original: List<Course>,
     start: List<Course>,
     picks: List<Pair<String, String>>,
-    serverHex: Map<String, String>,
-): CourseSyncReconciler.ColorOutcome? {
+): List<Course>? {
     var updated = start
-    val displaced = mutableSetOf<String>()
     for ((courseNo, hex) in picks) {
-        val pick = CourseColorPick.assign(updated, courseNo, hex, CourseColorPick.shownColors(updated))
-        updated = pick.courses
-        displaced += pick.changed.keys - courseNo
+        updated = CourseColorPick.assign(updated, courseNo, hex, CourseColorPick.shownColors(updated)).courses
     }
-    val moved = updated
-        .filter { it.courseNo in displaced && it.customColorHex?.uppercase() != serverHex[it.courseNo] }
-        .mapNotNull { course -> course.customColorHex?.let { course.courseNo to it } }
-        .toMap()
-    return if (updated == original && moved.isEmpty()) null else CourseSyncReconciler.ColorOutcome(updated, moved)
+    return updated.takeIf { it != original }
 }
 
 /**
@@ -185,7 +174,7 @@ internal class StampedMerges(
     }
 
     /** [courses] with the colors as [StampedCourseOverrides.colors] has them. */
-    suspend fun colors(courses: List<Course>): CourseSyncReconciler.ColorOutcome? {
+    suspend fun colors(courses: List<Course>): List<Course>? {
         // Read before the acknowledgments, which [PullHolds.keeps] reads as each color is asked; see [names].
         val held = waiting()
         return StampedCourseOverrides.colors(courses, term, overrides) { holds.keeps(it) || it in held }

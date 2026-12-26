@@ -276,14 +276,7 @@ class SettingsViewModel @Inject constructor(
             // hold; one that fails to land is sent again at the next sync.
             val version = pendingCourseOverrides.reserveVersion()
             if ("course_colors" in conflict.categories) {
-                pendingCourseOverrides.queue(
-                    dataCache.loadCourses().mapNotNull { course ->
-                        val hex = course.customColorHex ?: return@mapNotNull null
-                        val moodleId = course.moodleIdNumber ?: return@mapNotNull null
-                        PendingCourseOverrides.Change(moodleId, colorHex = hex)
-                    },
-                    version, signIn,
-                )
+                pendingCourseOverrides.queue(shownColorChanges(dataCache.loadCourses()), version, signIn)
             }
             if ("course_names" in conflict.categories) {
                 val noToMoodle = dataCache.loadCourses().mapNotNull { c ->

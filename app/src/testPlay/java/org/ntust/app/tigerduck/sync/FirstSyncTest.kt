@@ -145,7 +145,7 @@ class FirstSyncTest {
         FirstSyncReconciler(w.dataCache, marks, ignores, overrides, deletes),
         MarksReconciler(w.appPrefs, w.dataCache),
         IgnoresReconciler(ignores),
-        OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs),
+        OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope)),
         RosterReconciler(
             w.dataCache, w.auth, w.pushApi, w.courseService, w.semesterCatalog, w.widgetUpdater, adds, deletes, overrides,
             idleTermSync(w), idleScope, policies,

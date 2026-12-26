@@ -18,6 +18,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.sync.FirstPullGate
 import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.Synchronizer
+import org.ntust.app.tigerduck.sync.testAutomaticColors
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import org.ntust.app.tigerduck.sync.reconcile.HolidaysReconciler
 import org.ntust.app.tigerduck.sync.reconcile.IgnoresReconciler
@@ -64,7 +65,7 @@ internal fun homeSyncRig(
     val policies = SyncPolicies(w.appPrefs)
     val gate = FirstPullGate(w.sessions, idleScope)
     val marksReconciler = MarksReconciler(w.appPrefs, w.dataCache)
-    val overridesReconciler = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs)
+    val overridesReconciler = OverridesReconciler(w.dataCache, w.widgetUpdater, overrides, policies, w.appPrefs, testAutomaticColors(w, overrides, w.pushApi, idleScope))
     val synchronizer = Synchronizer(
         prefs = w.appPrefs,
         syncPolicies = policies,

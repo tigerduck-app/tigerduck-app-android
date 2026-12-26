@@ -1325,7 +1325,7 @@ class ClassTableViewModel @Inject constructor(
      */
     fun updateCourseColor(courseNo: String, newHex: String?) {
         if (isShowingSomeoneElse) return
-        val pick = CourseColorPick.assign(
+        val pick = CourseColorPick.choose(
             courses = _courses.value,
             courseNo = courseNo,
             hex = newHex,
