@@ -47,6 +47,7 @@ class Release420DemosTest {
                 penPalsPage(),
                 WhatsNewText(en = "Demo: one phone shows its pen pal QR code", zhHant = "示範：一支手機顯示筆友 QR Code"),
                 listOf(
+                    string(R.string.action_scan),
                     string(R.string.pen_pal_add_title),
                     string(R.string.pen_pal_request_title),
                     string(R.string.pen_pal_refuse),
