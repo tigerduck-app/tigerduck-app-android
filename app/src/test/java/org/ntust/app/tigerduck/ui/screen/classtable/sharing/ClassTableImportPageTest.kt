@@ -122,6 +122,22 @@ class ClassTableImportPageTest {
         assertEquals(28f * app.resources.displayMetrics.density, close.center.y, 1f)
     }
 
+    /** As iOS's inline title: in the middle of the page, with Share's button at the start or without it. */
+    @Test
+    @Config(qualifiers = "w411dp-h900dp")
+    fun `the title stands in the middle of the page, with or without Share`() {
+        var share by mutableStateOf<(() -> Unit)?>({})
+        composeRule.setContent {
+            ClassTableImportPage(model, onClose = {}, onFinished = {}, onPickPicture = {}, onShare = share)
+        }
+        for (sharing in listOf(true, false)) {
+            share = {}.takeIf { sharing }
+            composeRule.waitForIdle()
+            val title = composeRule.onNodeWithText(app.getString(R.string.action_scan)).getUnclippedBoundsInRoot()
+            assertEquals(411f / 2, (title.left + title.right).value / 2, 1f)
+        }
+    }
+
     /** A link's page has no camera: titled as 4.1.1 titled it, and as the iPhone titles a link's import. */
     @Test
     fun `a link's page is titled as the import, not Scan`() {

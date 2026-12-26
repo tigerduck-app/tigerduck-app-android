@@ -185,7 +185,7 @@ private fun ImportPage(
             onAccentColor = MaterialTheme.colorScheme.onPrimary,
         ) {
             PageScaffold(
-                title = stringResource(if (state.fromLink) R.string.class_table_import else R.string.action_scan),
+                title = stringResource(if (state.fromLink) R.string.class_table_import else R.string.action_scan), centeredTitle = true,
                 // As the iOS scanner: the way to Share class table at the start, mirroring the
                 // pairing code's way here, and Close at the end, as its Done.
                 navigationIcon = {

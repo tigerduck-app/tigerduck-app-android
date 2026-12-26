@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonColors
@@ -153,6 +154,8 @@ object PageDefaults {
  * @param onBack draws the back arrow; null hides it.
  * @param navigationIcon takes the arrow's place, for a page whose start edge isn't a way back.
  * @param oneLineTitle ends a long title with an ellipsis rather than wrapping it.
+ * @param centeredTitle puts a pinned bar's title in the middle of the page, as iOS's inline title,
+ *   moved only as far as the buttons beside it need.
  * @param syncDot the page's `SyncStatusDot`, first of what sits after the title.
  * @param decoration a mark that isn't an action, between the dot and the actions.
  * @param menu the three-dot menu, last on the row. Null, for a page with nothing to put in one,
@@ -167,6 +170,7 @@ fun PageScaffold(
     navigationIcon: (@Composable () -> Unit)? = null,
     titleStyle: TextStyle = PageDefaults.titleStyle,
     oneLineTitle: Boolean = false,
+    centeredTitle: Boolean = false,
     syncDot: @Composable () -> Unit = {},
     decoration: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -194,18 +198,20 @@ fun PageScaffold(
     val pageScope = remember { PageContentScope() }
     val placedHeader: @Composable () -> Unit = header ?: {
         if (pinned) {
-            TopAppBar(
-                windowInsets = barWindowInsets,
-                // The bar hands its title the style around it, so a style given here is merged over
-                // that and not in its place: the shift CjkCentering puts on the text comes through.
-                title = {
-                    if (title.isNotEmpty()) PageTitle(title, LocalTextStyle.current.merge(titleStyle), oneLineTitle)
-                },
-                navigationIcon = navigation,
-                actions = afterTitle,
-                expandedHeight = PageDefaults.BarHeight,
-                colors = barColors,
-            )
+            // The bar hands its title the style around it, so a style given here is merged over
+            // that and not in its place: the shift CjkCentering puts on the text comes through.
+            val barTitle: @Composable () -> Unit = {
+                if (title.isNotEmpty()) PageTitle(title, LocalTextStyle.current.merge(titleStyle), oneLineTitle)
+            }
+            if (centeredTitle) {
+                CenterAlignedTopAppBar(
+                    barTitle, Modifier, navigation, afterTitle, PageDefaults.BarHeight, windowInsets = barWindowInsets, colors = barColors,
+                )
+            } else {
+                TopAppBar(
+                    barTitle, Modifier, navigation, afterTitle, PageDefaults.BarHeight, windowInsets = barWindowInsets, colors = barColors,
+                )
+            }
         } else {
             PageHeader(
                 title = title,

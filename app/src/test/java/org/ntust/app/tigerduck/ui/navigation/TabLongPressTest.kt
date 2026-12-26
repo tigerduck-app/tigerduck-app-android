@@ -1,18 +1,23 @@
 package org.ntust.app.tigerduck.ui.navigation
 
 import android.app.Application
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
@@ -36,8 +41,8 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The tabs' long presses on the real bottom bar (#892, iOS tigerduck-app#1138): the class table
- * tab's opens its switcher, Home's the scanner and More's Settings, each offered to TalkBack under
- * its own label; a tap is still the tab's.
+ * tab's opens its switcher, Home's a menu with Scan and More's one with Settings, each offered to
+ * TalkBack under its own label; a tap is still the tab's.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TabLongPressTest.App::class)
@@ -110,8 +115,41 @@ class TabLongPressTest {
         composeRule.waitForIdle()
     }
 
+    /** [feature]'s long press, then the one row of its menu. */
+    private fun longPressAndPick(feature: AppFeature) {
+        longPress(feature)
+        pick(feature)
+    }
+
+    private fun pick(feature: AppFeature) {
+        composeRule.onNodeWithText(text(if (feature == AppFeature.HOME) R.string.action_scan else R.string.feature_settings)).performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun tapOutsideMenu() {
+        val menu = composeRule.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest
+        composeRule.runOnIdle {
+            val now = SystemClock.uptimeMillis()
+            menu.view.rootView.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0))
+        }
+    }
+
     private fun longClickLabel(feature: AppFeature): String? =
         tab(feature).fetchSemanticsNode().config.getOrElseNullable(SemanticsActions.OnLongClick) { null }?.label
+
+    @Test
+    fun `a long press on Home or More only opens a menu, which goes with nothing done when put away, as iOS`() {
+        for ((feature, action) in listOf(AppFeature.HOME to R.string.action_scan, AppFeature.MORE to R.string.feature_settings)) {
+            longPress(feature)
+            composeRule.onNodeWithText(text(action)).assertExists()
+
+            tapOutsideMenu()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(text(action)).assertDoesNotExist()
+        }
+        assertEquals(0, scans)
+        assertEquals(listOf(Screen.Home.route), routes)
+    }
 
     @Test
     fun `TalkBack offers each tab's long press under its own label, and none on a tab without one`() {
@@ -122,10 +160,10 @@ class TabLongPressTest {
     }
 
     @Test
-    fun `Home's long press opens the scanner over the page on screen, and letting go opens no tab`() {
+    fun `Scan in Home's long press opens the scanner over the page on screen, and letting go opens no tab`() {
         step { navigateToTab(Screen.Library.route, firstTab = Screen.Home.route, tabTap) }
 
-        longPress(AppFeature.HOME)
+        longPressAndPick(AppFeature.HOME)
 
         assertEquals(1, scans)
         assertEquals(listOf(Screen.Home.route, Screen.Library.route), routes)
@@ -135,25 +173,27 @@ class TabLongPressTest {
     fun `TalkBack's long click on Home opens the scanner too`() {
         tab(AppFeature.HOME).performSemanticsAction(SemanticsActions.OnLongClick)
         composeRule.waitForIdle()
+        pick(AppFeature.HOME)
 
         assertEquals(1, scans)
     }
 
     @Test
     fun `More's long press opens Settings on the More tab, as iOS opens it`() {
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
 
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
     }
 
     @Test
     fun `More's long press opens Settings once, with Settings on top already`() {
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
         val settings = navController.currentBackStackEntry?.id
 
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
         tab(AppFeature.MORE).performSemanticsAction(SemanticsActions.OnLongClick)
         composeRule.waitForIdle()
+        pick(AppFeature.MORE)
 
         // The same page, not one opened again in its place.
         assertEquals(settings, navController.currentBackStackEntry?.id)
@@ -165,7 +205,7 @@ class TabLongPressTest {
         // As the signed-out lock opens Settings over the page it is on.
         step { navigate(Screen.Settings.route) }
 
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
 
         assertEquals(listOf(Screen.Home.route, Screen.Settings.route), routes)
     }
@@ -176,13 +216,24 @@ class TabLongPressTest {
         step { navigate(Screen.Settings.route) }
         step { navigate(Screen.LanguagePicker.route) }
 
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
 
         step { navigateToTab(Screen.More.route, firstTab = Screen.Home.route, tabTap) }
         step { navigate(Screen.Library.route) }
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
+    }
+
+    @Test
+    fun `a link that opens another page puts the menu away`() {
+        longPress(AppFeature.HOME)
+        composeRule.onNodeWithText(text(R.string.action_scan)).assertExists()
+
+        step { navigate(Screen.LanguagePicker.route) }
+
+        composeRule.onNodeWithText(text(R.string.action_scan)).assertDoesNotExist()
+        assertEquals(0, scans)
     }
 
     /** A page that asks before it is left, as a mail being written does, over Home; its answer held. */
@@ -197,7 +248,7 @@ class TabLongPressTest {
     fun `Home's long press asks a page that asks first, which closes as it lets go, under the scanner`() {
         val held = askingPage()
 
-        longPress(AppFeature.HOME)
+        longPressAndPick(AppFeature.HOME)
         assertEquals(0, scans)
 
         // Saved or discarded: the page goes, rather than stay open under the scanner, done with.
@@ -212,7 +263,7 @@ class TabLongPressTest {
         step { navigate(Screen.LanguagePicker.route) }
         leaveGuard.register { proceed -> proceed() }
 
-        longPress(AppFeature.HOME)
+        longPressAndPick(AppFeature.HOME)
 
         assertEquals(1, scans)
         assertEquals(listOf(Screen.Home.route, Screen.LanguagePicker.route), routes)
@@ -222,7 +273,7 @@ class TabLongPressTest {
     fun `More's long press asks a page that asks first`() {
         val held = askingPage()
 
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
         assertEquals(listOf(Screen.Home.route, Screen.LanguagePicker.route), routes)
 
         held.single()()
@@ -235,7 +286,7 @@ class TabLongPressTest {
         step { navigateToTab(Screen.More.route, firstTab = Screen.Home.route, tabTap) }
         val more = navController.currentBackStackEntry?.id
 
-        longPress(AppFeature.MORE)
+        longPressAndPick(AppFeature.MORE)
 
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
         assertEquals(more, navController.getBackStackEntry(Screen.More.route).id)
@@ -251,7 +302,7 @@ class TabLongPressTest {
 
         tabs = listOf(AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.LIBRARY, AppFeature.MORE)
         composeRule.waitForIdle()
-        longPress(AppFeature.HOME)
+        longPressAndPick(AppFeature.HOME)
 
         assertEquals(1, scans)
         assertEquals(0, switcherOpened)
