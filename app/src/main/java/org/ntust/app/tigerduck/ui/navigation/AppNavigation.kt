@@ -87,7 +87,6 @@ import org.ntust.app.tigerduck.ui.screen.settings.OpenSourceLicensesScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AppIconScreen
 import org.ntust.app.tigerduck.ui.screen.settings.CloudSyncSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SyncContentScreen
-import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 import org.ntust.app.tigerduck.ui.screen.settings.SourceCodePickerScreen
 import org.ntust.app.tigerduck.ui.screen.settings.TabEditorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.VibrationSettingsScreen
@@ -730,8 +729,7 @@ internal fun MainNavigation(
     }
 
     // Over every page: the tab's menu can start an import from any of them.
-    val openSyncSettings = { navController.openSettings(SettingsLink.CLOUD_SYNC) }
-    ClassTableOverlays(classTableSheets, classTableViewModel, classTableImportViewModel, signedIn, openSyncSettings) {
+    ClassTableOverlays(classTableSheets, classTableViewModel, classTableImportViewModel, signedIn, navController) {
         // The class table shows the person just imported.
         if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
             openTab(Screen.ClassTable.route)

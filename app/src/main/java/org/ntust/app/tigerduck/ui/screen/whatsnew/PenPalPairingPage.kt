@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,7 @@ import org.ntust.app.tigerduck.ui.theme.courseColorPaletteDark
 
 /**
  * "Pen pals": one phone shows its pairing code from Share class table; the other reads it with
- * the scanner, a long press on Home away, and asks to pair; the code's owner accepts; both name
+ * the scanner, in the menu of a long press on Home, and asks to pair; the code's owner accepts; both name
  * the new pen pal, whose class table the class table tab's menu then lists.
  */
 internal fun penPalsPage() = WhatsNewPage.Feature(
@@ -61,8 +63,8 @@ internal fun penPalsPage() = WhatsNewPage.Feature(
 )
 
 private val pairingDemoDescription = WhatsNewText(
-    en = "Demo: one phone shows its pen pal QR code, from Share class table. On the other, a long press on Home opens the scanner, which reads the code and asks Add pen pal, and Accept sends the request. The first phone asks Pen pal request, and Accept pairs them. Each names the new pen pal, then the class table tab's menu lists them, and a tap shows their class table.",
-    zhHant = "示範：一支手機顯示筆友 QR Code（從「分享課表」打開）。另一支長按「首頁」打開掃描器，掃描後詢問「新增筆友」，點「接受」送出邀請。第一支手機出現「筆友邀請」，點「接受」就配對完成。雙方替新筆友取暱稱，課表分頁的選單就會列出對方，點一下就看到對方的課表。",
+    en = "Demo: one phone shows its pen pal QR code, from Share class table. On the other, a long press on Home, then Scan, opens the scanner, which reads the code and asks Add pen pal, and Accept sends the request. The first phone asks Pen pal request, and Accept pairs them. Each names the new pen pal, then the class table tab's menu lists them, and a tap shows their class table.",
+    zhHant = "示範：一支手機顯示筆友 QR Code（從「分享課表」打開）。另一支長按「首頁」，點「掃描」打開掃描器，掃描後詢問「新增筆友」，點「接受」送出邀請。第一支手機出現「筆友邀請」，點「接受」就配對完成。雙方替新筆友取暱稱，課表分頁的選單就會列出對方，點一下就看到對方的課表。",
 )
 private val scanCaption = WhatsNewText(en = "Scan their QR code", zhHant = "掃描對方的 QR Code")
 private val acceptCaption = WhatsNewText(en = "Confirm, and they accept", zhHant = "確認後由對方接受")
@@ -73,11 +75,12 @@ private const val PAIRING_LOOP_MILLIS = 15_000
 /** [millis] into the loop, as a part of it. */
 private fun at(millis: Int) = millis / PAIRING_LOOP_MILLIS.toFloat()
 
-// The steps: the reader's long press on Home and the scanner, the read code's dialog and its
+// The steps: the reader's long press on Home, Scan in its menu and the scanner, the read code's dialog and its
 // Accept, the owner's request and its Accept, both nicknames, then the reader's class table tab:
 // its menu, the pen pal, and their class table.
-private val HOME_PRESS = at(900)
-private val SCANNER_OPEN = at(1_900)
+private val HOME_PRESS = at(600)
+private val HOME_MENU = at(1_300)
+private val SCANNER_OPEN = at(2_200)
 private val SCANNED = at(4_000)
 private val READER_ACCEPT = at(5_200)
 private val REQUEST_SHOWN = at(5_600)
@@ -157,8 +160,15 @@ private fun BoxScope.ReaderPhone(t: () -> Float) {
         penPal = penPalMei.resolve(),
         pressed = { window(t(), PEN_PAL_TAPPED - 0.02f, PEN_PAL_TAPPED + 0.01f) },
     )
-    // A long press on Home, Accept, Done, a long press on Class table, then the pen pal.
-    Fingertip("tab home", shown = { window(t(), at(500), SCANNER_OPEN + 0.01f) }, press = { span(t(), HOME_PRESS, SCANNER_OPEN) })
+    MockMenu(shown = { window(t(), HOME_MENU, SCANNER_OPEN + 0.01f, fade = 0.02f) }, width = 72.dp) {
+        SwitcherRow(
+            Icons.Filled.QrCodeScanner, stringResource(R.string.action_scan), Modifier.tapTarget("scan"),
+            pressed = { window(t(), SCANNER_OPEN - 0.02f, SCANNER_OPEN + 0.01f) },
+        )
+    }
+    // A long press on Home, Scan, Accept, Done, a long press on Class table, then the pen pal.
+    Fingertip("tab home", shown = { window(t(), at(300), HOME_MENU + 0.01f) }, press = { span(t(), HOME_PRESS, HOME_MENU) })
+    Fingertip("scan", shown = { window(t(), HOME_MENU + 0.02f, SCANNER_OPEN + 0.01f) }, press = { span(t(), SCANNER_OPEN - 0.02f, SCANNER_OPEN) })
     Fingertip("reader accept", shown = { window(t(), READER_ACCEPT - 0.05f, READER_ACCEPT + 0.01f) }, press = { pressOf(t(), "reader accept") })
     Fingertip("reader done", shown = { window(t(), NAMED - 0.05f, NAMED + 0.01f) }, press = { pressOf(t(), "reader done") })
     Fingertip("tab classTable", shown = { window(t(), TAB_PRESS - 0.03f, MENU_OPEN + 0.01f) }, press = { span(t(), TAB_PRESS, MENU_OPEN) })
@@ -295,7 +305,16 @@ private fun PhoneCourse(block: PhoneBlock) {
  * student's own class table and the new pen pal's, the pen pal lit by [pressed].
  */
 @Composable
-private fun SwitcherMenu(shown: () -> Float, own: String, penPal: String, pressed: () -> Float) {
+private fun SwitcherMenu(shown: () -> Float, own: String, penPal: String, pressed: () -> Float) = MockMenu(shown, width = 104.dp) {
+    SwitcherRow(Icons.Filled.QrCode, stringResource(R.string.class_table_share))
+    HorizontalDivider(Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    SwitcherRow(Icons.Filled.Check, own)
+    SwitcherRow(null, penPal, Modifier.tapTarget("switch pen pal").graphicsLayer { alpha = 1f }, pressed)
+}
+
+/** A tab's menu, opened over the bar by [shown]. */
+@Composable
+private fun MockMenu(shown: () -> Float, width: Dp, rows: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.fillMaxSize().padding(start = 18.dp, bottom = 36.dp), contentAlignment = Alignment.BottomStart) {
@@ -307,17 +326,13 @@ private fun SwitcherMenu(shown: () -> Float, own: String, penPal: String, presse
                     scaleY = scaleX
                     transformOrigin = TransformOrigin(0.3f, 1f)
                 }
-                .width(104.dp)
+                .width(width)
                 .shadow(4.dp, shape)
                 .clip(shape)
                 .background(colors.surfaceContainerHigh)
                 .padding(vertical = 4.dp),
-        ) {
-            SwitcherRow(Icons.Filled.QrCode, stringResource(R.string.class_table_share))
-            HorizontalDivider(Modifier.padding(vertical = 2.dp), color = colors.outlineVariant)
-            SwitcherRow(Icons.Filled.Check, own)
-            SwitcherRow(null, penPal, Modifier.tapTarget("switch pen pal").graphicsLayer { alpha = 1f }, pressed)
-        }
+            content = rows,
+        )
     }
 }
 

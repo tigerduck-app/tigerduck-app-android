@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.ui.navigation.SyncSettingsTrip
 import java.time.Instant
 
 /** The pairing code held at the activity: one at a time, ended by its dismissal or a sign-out. */
@@ -86,6 +87,54 @@ class PenPalCodeViewModelTest {
         assertNull(viewModel.model.value)
         assertEquals(1, backend.count("take-back $CODE_ID"))
         assertEquals(AppIcon.NAIHU, viewModel.icon.value)
+    }
+
+    private val trip = SyncSettingsTrip("page", from = "classTable")
+
+    @Test
+    fun `back from TigerSync's page the code shows again, once, when this device may pair now`() {
+        viewModel.tripStarted(trip)
+        assertNull("not over the settings", viewModel.model.value)
+
+        viewModel.tripEnded(cameBack = true)
+        val again = viewModel.model.value
+        assertNotNull(again)
+        assertNull(viewModel.trip.value)
+
+        viewModel.dismiss()
+        viewModel.tripEnded(cameBack = true)
+        assertNull(viewModel.model.value)
+    }
+
+    @Test
+    fun `it stays gone with sync still off, or when the student went elsewhere`() {
+        failure = PenPalPairingFailure.NEEDS_SYNC
+        viewModel.tripStarted(trip)
+        viewModel.tripEnded(cameBack = true)
+        assertNull(viewModel.model.value)
+
+        failure = null
+        viewModel.tripStarted(trip)
+        viewModel.tripEnded(cameBack = false)
+        assertNull(viewModel.model.value)
+    }
+
+    @Test
+    fun `a sign-out, a link, or a code opened meanwhile ends the wait`() {
+        val _ = viewModel.icon
+        viewModel.tripStarted(trip)
+        school.value = false
+        assertNull("signed out", viewModel.trip.value)
+
+        viewModel.tripStarted(trip)
+        // What a link does (ClassTableSheets.closeForLink).
+        viewModel.dismiss()
+        viewModel.tripEnded(cameBack = true)
+        assertNull(viewModel.model.value)
+
+        viewModel.tripStarted(trip)
+        viewModel.open()
+        assertNull("opened by hand", viewModel.trip.value)
     }
 
     @Test

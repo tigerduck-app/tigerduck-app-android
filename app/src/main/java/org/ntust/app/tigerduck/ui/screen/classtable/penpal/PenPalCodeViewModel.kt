@@ -24,6 +24,7 @@ import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalGate
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.navigation.SyncSettingsTrip
 import javax.inject.Inject
 
 /**
@@ -67,6 +68,11 @@ class PenPalCodeViewModel internal constructor(
     /** The code shown, null while none is. */
     val model: StateFlow<PenPalCodeModel?> = _model.asStateFlow()
 
+    private val _trip = MutableStateFlow<SyncSettingsTrip?>(null)
+
+    /** The visit to TigerSync's page that Go to settings began, over which the sheet has closed; null while none is. */
+    val trip: StateFlow<SyncSettingsTrip?> = _trip.asStateFlow()
+
     /** The launcher's icon, which the code's center shows (iOS PenPalCodeSheet.swift:89). */
     val icon: StateFlow<AppIcon> = launcherIcon.stateIn(viewModelScope, SharingStarted.Eagerly, AppIcon.DEFAULT)
 
@@ -82,11 +88,32 @@ class PenPalCodeViewModel internal constructor(
     /** Shows a code for whoever is signed in; nothing signed out, on a build that cannot pair, or with one shown. */
     fun open() {
         if (_model.value != null || !pairs) return
+        _trip.value = null
         _model.value = newModel()
     }
 
-    /** The sheet is gone: the model is closed, which takes the code back unless it paired. */
+    /** Go to settings has opened TigerSync's page: the sheet waits for [trip] to end. */
+    fun tripStarted(trip: SyncSettingsTrip?) {
+        _trip.value = trip
+    }
+
+    /**
+     * TigerSync's page has closed. When the student [cameBack], a sheet with a code opens again if
+     * this device may pair now, as iOS's then clears its failure (PenPalCodeSheet.swift:66); with
+     * sync still off it stays gone, as iOS closes it.
+     */
+    fun tripEnded(cameBack: Boolean) {
+        if (_trip.value == null) return
+        _trip.value = null
+        if (cameBack && _model.value == null) _model.value = newModel()?.takeIf { it.mayPairNow }
+    }
+
+    /**
+     * The sheet is gone: the model is closed, which takes the code back unless it paired. So is the
+     * wait for a [trip], as a link, an import or a sign-out ends it.
+     */
     fun dismiss() {
+        _trip.value = null
         _model.value?.close()
         _model.value = null
     }
