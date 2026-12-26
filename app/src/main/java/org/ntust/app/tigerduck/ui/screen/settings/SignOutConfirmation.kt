@@ -146,6 +146,7 @@ class SignOutLossCheck @Inject constructor(
     private val unsentMarks: UnsentMarks? = null,
 ) {
     suspend fun losses(): Set<SignOutLoss> {
+        MoodleColorBook.shared.ensureLoaded()
         val terms = dataCache.loadEveryTermCourses()
         val courses = terms.values.flatten()
         val names = dataCache.loadCourseCustomNames()

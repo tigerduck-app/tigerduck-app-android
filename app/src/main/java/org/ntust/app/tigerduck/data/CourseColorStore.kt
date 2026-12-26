@@ -85,6 +85,7 @@ class CourseColorStore @Inject constructor(
         // Reserved before the colours are read: a pick made from here on is
         // the newer, and the reset's own colour for that course gives way.
         val version = pendingCourseOverrides.reserveVersion()
+        val term = dataCache.currentSemesterCode()
         val courses = dataCache.loadCourses()
         if (courses.isEmpty()) return
 
@@ -113,8 +114,7 @@ class CourseColorStore @Inject constructor(
         pendingCourseOverrides.queue(
             updated.mapNotNull { course ->
                 val hex = course.customColorHex ?: return@mapNotNull null
-                val moodleId = course.moodleIdNumber ?: return@mapNotNull null
-                PendingCourseOverrides.Change(moodleId, colorHex = hex)
+                PendingCourseOverrides.Change(course.overrideId(term), colorHex = hex, semester = term, courseNo = course.courseNo)
             },
             version,
             signIn,

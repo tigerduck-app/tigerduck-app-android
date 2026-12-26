@@ -24,15 +24,13 @@ data class MoodleColorState(
      */
     val upgradeTerm: String? = null,
     /**
-     * Automatic colors a pull gave back, by course, as `#RRGGBB`: a course holding one as its
-     * `customColorHex` has no pick of the student's.
+     * The last automatic colors the backend gave each course, this phone's own or another device's,
+     * as `#RRGGBB`, the latest last: a course holding one as its `customColorHex` has no pick of the
+     * student's.
      */
-    val filled: Map<String, String>? = null,
-    /**
-     * Courses moved to their Moodle color that the backend has not been seen holding yet, each with
-     * the `customColorHex` it moved off, `""` for none.
-     */
-    val unsent: Map<String, String>? = null,
+    val filled: Map<String, List<String>>? = null,
+    /** Courses moved to their Moodle color that the backend has not been seen holding yet. */
+    val unsent: List<String>? = null,
     /** A hash of the student this belongs to, so a file a sign-out cut short is not the next student's. */
     val owner: String? = null,
 )

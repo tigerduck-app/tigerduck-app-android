@@ -184,7 +184,7 @@ internal fun testAutomaticColors(w: AccountWorld, overrides: PendingCourseOverri
     return AutomaticColors(
         w.dataCache, overrides, sends,
         send = { fill, signIn -> pushApi.fillCourseColor(CourseRef(fill.courseKey), fill.colorHex, fill.hlc, signIn, sends) },
-        loadBook = {}, onTaken = {}, scope = scope,
+        onTaken = {}, scope = scope,
     )
 }
 

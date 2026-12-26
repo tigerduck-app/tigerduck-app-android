@@ -658,6 +658,13 @@ class SyncWiringTest {
         assertEquals(setOf("KeepLocalCourses.kt", "PendingCourseOverrides.kt"), callers)
     }
 
+    /** A color of a course with no Moodle id went nowhere, and an automatic one came back over it (#1016). */
+    @Test
+    fun `a picked color goes up whatever the course has for an id, and goes with the course`() {
+        assertCalls("ui/screen/classtable/ClassTableViewModel.kt", "syncCourseOverride", "if (colorHex != null) course.overrideId(semester)")
+        assertCalls("ui/screen/classtable/ClassTableViewModel.kt", "wipeTerm", "map { it.overrideId(semester) }")
+    }
+
     /** An automatic color is no edit: queued as one, it would win over a pick made before it (`AutomaticColors`). */
     @Test
     fun `both pulls run the automatic colors around the colors they apply`() {

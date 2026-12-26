@@ -21,8 +21,8 @@ import kotlin.math.roundToInt
  * not known yet takes the app's palette and waits ([MoodleColorState.awaiting]); when the id map
  * later holds its id, it moves. A pick (its `customColorHex`) ends the wait, whether made here or
  * pulled from the server, and so does a reset. An automatic color goes to the backend too
- * (`AutomaticColors`), and comes back with every pull as a `customColorHex`: one the book knows for
- * its own ([noteFilled]) is no pick and ends no wait. A course that moves is kept until the backend
+ * (`AutomaticColors`), and comes back with every pull as a `customColorHex`, as another device's
+ * does: one the book was told of ([noteFilled]) is no pick and ends no wait. A course that moves is kept until the backend
  * is seen holding its new color ([late]), and its old one shows nowhere meanwhile ([pinOf]).
  */
 class MoodleColorBook {
@@ -32,8 +32,19 @@ class MoodleColorBook {
     private var loaded = false
     private var onChange: ((MoodleColorState) -> Unit)? = null
 
+    @Volatile
+    private var load: suspend () -> Unit = {}
+
     @Synchronized
     fun isLoaded(): Boolean = loaded
+
+    /** How the book is loaded, for [ensureLoaded]: `MoodleColorStore`'s to say, as the process starts. */
+    fun loadWith(load: suspend () -> Unit) {
+        this.load = load
+    }
+
+    /** Loads the book unless it is loaded: first of all, wherever courses' colors are read past the screens that show them. */
+    suspend fun ensureLoaded() = load()
 
     /** Called, under the book's lock, with the state to keep each time it changes. */
     @Synchronized
@@ -82,7 +93,7 @@ class MoodleColorBook {
         val awaiting = state.awaiting.orEmpty().toMutableSet()
         val moodle = state.moodle.orEmpty().toMutableMap()
         val filled = state.filled.orEmpty().toMutableMap()
-        val unsent = state.unsent.orEmpty().toMutableMap()
+        val unsent = state.unsent.orEmpty().toMutableSet()
         val upgradeTerm = state.upgradeTerm?.let(AcademicTerm::parse)
         var colorsChanged = false
         for (course in courses) {
@@ -111,13 +122,12 @@ class MoodleColorBook {
                     }
                 }
                 ident in awaiting -> {
-                    if (hasPick(course) && filled[ident] != hexOf(course)) {
+                    if (hasPick(course) && hexOf(course) !in filled[ident].orEmpty()) {
                         awaiting -= ident
                     } else if (color != null) {
                         awaiting -= ident
                         moodle[ident] = color
-                        filled -= ident
-                        unsent[ident] = hexOf(course).orEmpty()
+                        unsent += ident
                         colorsChanged = true
                     }
                 }
@@ -128,43 +138,46 @@ class MoodleColorBook {
             awaiting = awaiting.sorted(),
             moodle = moodle.toSortedMap(),
             filled = filled.kept(),
-            unsent = unsent.kept(),
+            unsent = unsent.sorted().ifEmpty { null },
         )
         change(next)
         return colorsChanged
     }
 
     /**
-     * [course]'s own color, its `customColorHex`; null when it has none, or only the automatic one
-     * a late Moodle id moved it off.
+     * [course]'s own color, its `customColorHex`; null when it has none, or only an automatic one
+     * while it is moved to its Moodle color.
      */
     @Synchronized
     fun pinOf(course: Course): String? =
-        course.customColorHex?.takeIf { hasPick(course) && state.unsent?.get(identOf(course)) != hexOf(course) }
+        course.customColorHex?.takeIf {
+            val ident = identOf(course)
+            hasPick(course) && (ident !in state.unsent.orEmpty() || hexOf(course) !in state.filled?.get(ident).orEmpty())
+        }
 
     /** Whether [course]'s color is one the student, here or on another device, chose. */
     @Synchronized
     fun isPicked(course: Course): Boolean {
         val pin = pinOf(course)?.uppercase() ?: return false
         val ident = identOf(course)
-        return pin != state.filled?.get(ident) && pin != state.moodle?.get(ident)
+        return pin !in state.filled?.get(ident).orEmpty() && pin != state.moodle?.get(ident)
     }
 
-    /** Whether [course] waits for its Moodle id. */
-    @Synchronized
-    fun awaits(course: Course): Boolean = identOf(course) in state.awaiting.orEmpty()
-
-    /** Notes [colors] (course, as [identOf] names it, to `#RRGGBB`) as automatic ones a pull gives back. */
+    /**
+     * Notes [colors] (course, as [identOf] names it, to `#RRGGBB`) as automatic ones the backend holds.
+     * The ones before stay noted a while: a list read before the pull still has one.
+     */
     @Synchronized
     fun noteFilled(colors: Map<String, String>) {
         if (!loaded || colors.isEmpty()) return
-        change(state.copy(filled = (state.filled.orEmpty() + colors).kept()))
+        val known = state.filled.orEmpty()
+        change(state.copy(filled = (known + colors.mapValues { (ident, hex) -> (known[ident].orEmpty() - hex + hex).takeLast(KEPT_FILLS) }).kept()))
     }
 
     /** The courses a late Moodle id moved, with their color, until the backend is seen holding it ([settle]). */
     @Synchronized
     fun late(): Map<String, String> =
-        state.unsent.orEmpty().keys.mapNotNull { ident -> state.moodle?.get(ident)?.let { ident to it } }.toMap()
+        state.unsent.orEmpty().mapNotNull { ident -> state.moodle?.get(ident)?.let { ident to it } }.toMap()
 
     /** A color was chosen for each of [idents], or the backend holds its move: it waits for nothing any more. */
     @Synchronized
@@ -174,7 +187,7 @@ class MoodleColorBook {
             state.copy(
                 awaiting = state.awaiting?.filter { it !in idents },
                 filled = state.filled?.minus(idents)?.kept(),
-                unsent = state.unsent?.minus(idents)?.kept(),
+                unsent = state.unsent?.minus(idents)?.ifEmpty { null },
             ),
         )
     }
@@ -223,7 +236,7 @@ class MoodleColorBook {
             moodle = (kept.filterKeys { it !in idents } +
                 courses.mapNotNull { c -> fresh[c.courseNo]?.let { identOf(c) to formatHex(it) } }).toSortedMap(),
             filled = state.filled?.minus(idents)?.kept(),
-            unsent = state.unsent?.minus(idents)?.kept(),
+            unsent = state.unsent?.minus(idents)?.ifEmpty { null },
         )
         change(next)
         return fresh
@@ -279,6 +292,9 @@ class MoodleColorBook {
 
         /** The dark-mode variant of Moodle color [rgb], or null for any other color. */
         fun darkFor(rgb: Int): Int? = READABLE.indexOf(rgb).takeIf { it >= 0 }?.let(DARK::get)
+
+        // How many of a course's automatic colors are kept: a list on a screen may be a pull or two behind.
+        private const val KEPT_FILLS = 4
 
         private const val DARK_CARD = 0x181818
         private const val LIGHT_CARD = 0xFCFCFD
@@ -337,6 +353,6 @@ class MoodleColorBook {
         private fun hexOf(course: Course): String? = parseHex(course.customColorHex)?.let(::formatHex)
 
         // Null for none, as in a file from before the field.
-        private fun Map<String, String>.kept(): Map<String, String>? = takeIf { it.isNotEmpty() }?.toSortedMap()
+        private fun Map<String, List<String>>.kept(): Map<String, List<String>>? = takeIf { it.isNotEmpty() }?.toSortedMap()
     }
 }

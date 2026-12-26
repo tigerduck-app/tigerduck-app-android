@@ -99,7 +99,7 @@ class ColorFillsTest {
     }
 
     @Test
-    fun `a color chosen elsewhere, another's automatic one or a pick here ends the wait`() {
+    fun `a color chosen elsewhere or picked here ends the wait`() {
         for (end in listOf<(MoodleColorBook) -> Unit>({ it.settle(setOf("1151CS1")) }, { it.reconcile(listOf(course("CS1", TEAL))) })) {
             val book = book()
             book.reconcile(listOf(course("CS1")))
@@ -112,6 +112,23 @@ class ColorFillsTest {
             assertEquals(TEAL, book.shows(course("CS1", TEAL)))
             assertEquals(emptyMap<String, String>(), book.late())
         }
+    }
+
+    /** A list on a screen still holds the color before, which was as automatic. */
+    @Test
+    fun `another device's automatic color ends no wait, nor does a list from before it`() {
+        val book = book()
+        book.reconcile(listOf(course("CS1")))
+        book.noteFilled(mapOf("1151CS1" to RED))
+        book.noteFilled(mapOf("1151CS1" to TEAL))
+        book.reconcile(listOf(course("CS1", RED)))
+        book.reconcile(listOf(course("CS1", TEAL)))
+
+        book.setIds(mapOf("1151CS1" to 4127))
+        book.reconcile(listOf(course("CS1", TEAL)))
+
+        for (hex in listOf(RED, TEAL)) assertEquals(MOODLE, book.shows(course("CS1", hex)))
+        assertEquals("a pick shows", "#123456", book.shows(course("CS1", "#123456")))
     }
 
     @Test
@@ -153,6 +170,9 @@ class ColorFillsTest {
 
         assertEquals(listOf("CS2"), server.chosenColors(server.courseColors()) { false }.map { it.courseNo })
         assertEquals(0, server.chosenColors(server.courseColors()) { true }.size)
+        // One filled over a color the backend had reads as chosen, on the iPhone too (`colorChoices`): the devices must agree.
+        val refilled = snapshot(listOf(color("1151", "CS1", RED, RESET + 2_000)))
+        assertEquals(listOf("CS1"), refilled.chosenColors(refilled.courseColors()) { false }.map { it.courseNo })
     }
 
     private companion object {

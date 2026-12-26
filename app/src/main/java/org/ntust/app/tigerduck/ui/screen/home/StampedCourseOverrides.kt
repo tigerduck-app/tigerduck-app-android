@@ -17,8 +17,8 @@ import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
  * ([org.ntust.app.tigerduck.data.fieldOf]); its field is asked by that id too, so it holds the
  * course whatever term the snapshot's row is in.
  *
- * A course with no Moodle id, added by hand here, has a color and names no device here can send:
- * the class table and a first sync send an override only by a Moodle id. No snapshot can hold one
+ * A course with no Moodle id, added by hand here, has names no device here can send, and a color
+ * an older build never sent: this one names it by its term and number. No snapshot need hold one
  * this phone set, so their absence takes nothing away; a value the snapshot does hold, another
  * device's, is still taken.
  */
@@ -44,7 +44,7 @@ internal object StampedCourseOverrides {
             val row = rowOf(course, key, term, overrides)
             val hex = if (held) course.customColorHex else row?.colorHex
             if (hex == null) {
-                // One no device here can send stays, as a course no pick names.
+                // One that may never have gone stays, as a course no pick names.
                 if (course.customColorHex != null && !course.moodleIdNumber.isNullOrEmpty()) cleared += course.courseNo
                 return@mapNotNull null
             }

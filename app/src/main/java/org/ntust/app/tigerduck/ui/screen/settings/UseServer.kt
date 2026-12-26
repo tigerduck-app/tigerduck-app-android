@@ -81,6 +81,7 @@ internal class UseServer(
 
     private suspend fun takeColors(result: BackendSyncResult, signIn: SignIn) {
         if (result.courseOverrides.isEmpty()) return
+        MoodleColorBook.shared.ensureLoaded()
         val term = dataCache.currentSemesterCode()
         val taken = mutableSetOf<String>()
         val courses = dataCache.loadCourses()

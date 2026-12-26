@@ -5,6 +5,7 @@ import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.CourseDeleteKind
+import org.ntust.app.tigerduck.data.overrideId
 import org.ntust.app.tigerduck.data.schoolLists
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -230,6 +231,7 @@ internal class PushCourseSyncBackend(
         // Removed or hidden meanwhile, the course holds nothing to send, its names neither: they
         // are stored apart and outlast it, but its waiting overrides went with it.
         if (course == null || hidden) return LocalChoices(colorHex = null, names = emptyMap())
+        MoodleColorBook.shared.ensureLoaded()
         return LocalChoices(MoodleColorBook.shared.pinOf(course), names.filterValues { it.isNotEmpty() })
     }
 
@@ -353,8 +355,9 @@ private suspend fun sendStampedOverrides(
     }
 }
 
-/** The colors of [courses] Use Local sends: each as this phone shows it, an automatic one too, which the server's would replace otherwise. */
-internal fun shownColorChanges(courses: List<Course>): List<PendingCourseOverrides.Change> {
+/** The colors of [courses], [semester]'s, Use Local sends: each as this phone shows it, an automatic one too, which the server's would replace otherwise. */
+internal suspend fun shownColorChanges(courses: List<Course>, semester: String): List<PendingCourseOverrides.Change> {
+    MoodleColorBook.shared.ensureLoaded()
     val shown = CourseColorPick.shownHexes(courses)
-    return courses.mapNotNull { course -> course.moodleIdNumber?.let { PendingCourseOverrides.Change(it, colorHex = shown[course.courseNo]) } }
+    return courses.map { PendingCourseOverrides.Change(it.overrideId(semester), colorHex = shown[it.courseNo], semester = semester, courseNo = it.courseNo) }
 }

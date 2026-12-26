@@ -23,13 +23,19 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.AccountWorld
 import org.ntust.app.tigerduck.auth.ScriptedBackend
 import org.ntust.app.tigerduck.auth.accountWorld
+import org.ntust.app.tigerduck.data.CourseColorStore
 import org.ntust.app.tigerduck.data.MoodleColorBook
+import org.ntust.app.tigerduck.data.MoodleColorStore
+import org.ntust.app.tigerduck.data.PendingCourseOverrides
+import org.ntust.app.tigerduck.data.model.MoodleColorState
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.reconcile.LocalChoices
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
 import org.ntust.app.tigerduck.ui.screen.home.HomeSyncState
+import org.ntust.app.tigerduck.ui.screen.settings.shownColorChanges
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -281,6 +287,132 @@ class AutomaticColorsSyncTest {
         assertEquals(automatic, shown().getValue("CA1"))
         assertEquals(automatic, serverColors().getValue("CA1"))
         assertTrue(book.isPicked(runBlocking { w.dataCache.loadCourses(term) }.single()))
+    }
+
+    /** The backend's other device filled first: its color shows, and is still no pick, so the Moodle id moves the course for both. */
+    @Test
+    fun `another device's automatic color ends no wait, taken in a pull or from a fill's answer`() {
+        for (inAnswer in listOf(false, true)) {
+            server.dropAll()
+            patched.clear()
+            book.clear()
+            book.load(saved = null, legacyIdents = emptySet())
+            show(term, course(term, "CA1"))
+            val theirs = if (shown().getValue("CA1") == "#4ECDC4") "#FF6B6B" else "#4ECDC4"
+            if (inAnswer) listen { if (patched.size == 1) setOnServer(term, "CA1", theirs, 1_000L) } else setOnServer(term, "CA1", theirs, 1_000L)
+            book.reconcile(runBlocking { w.dataCache.loadCourses(term) })
+
+            pull()
+            val stored = runBlocking { w.dataCache.loadCourses(term) }
+            assertEquals(theirs, stored.single().customColorHex)
+            // The screens lay their lists out again.
+            book.reconcile(stored)
+            assertTrue("no pick, in the answer $inAnswer", !book.isPicked(stored.single()))
+
+            book.setIds(mapOf("${term}CA1" to 4127))
+            repeat(2) { pull() }
+            assertEquals("#AF8C4C", shown().getValue("CA1"))
+            assertEquals("#AF8C4C", serverColors().getValue("CA1"))
+            listen()
+        }
+    }
+
+    /** A late move meets another device's automatic color: the move stays, and goes just after it. */
+    @Test
+    fun `another device's automatic color does not undo a late Moodle id's move`() {
+        book.load(saved = null, legacyIdents = emptySet())
+        show(term, course(term, "CA1"))
+        book.reconcile(runBlocking { w.dataCache.loadCourses(term) })
+        book.setIds(mapOf("${term}CA1" to 4127))
+        listen { if (patched.size == 1) setOnServer(term, "CA1", "#FF6B6B", 1_000L) }
+
+        repeat(3) { pull() }
+
+        assertEquals("#AF8C4C", shown().getValue("CA1"))
+        assertEquals("#AF8C4C", serverColors().getValue("CA1"))
+        assertEquals(emptyMap<String, String>(), book.late())
+    }
+
+    /** Greptile on #1016: the answer's color for one course is the very one the student just gave another. */
+    @Test
+    fun `a fill's answer moves no pick of another course's`() {
+        show(term, course(term, "CA1"), course(term, "CB2"))
+        var picked = false
+        listen { path ->
+            if ("CA1" in path && !picked) {
+                picked = true
+                setOnServer(term, "CA1", "#123456", 1_000L)
+                runBlocking {
+                    w.dataCache.saveCourses(w.dataCache.loadCourses(term).map { if (it.courseNo == "CB2") it.copy(customColorHex = "#123456") else it }, term, signIn)
+                    rig.home.overrides.queueAsOldest(
+                        PendingCourseOverrides.Change("${term}CB2", colorHex = "#123456", semester = term, courseNo = "CB2"), signIn, DeviceClocks.WALL.now(),
+                    )
+                }
+            }
+        }
+
+        pull()
+
+        assertEquals("#123456", shown().getValue("CB2"))
+        assertNotEquals("the other moves off it", "#123456", shown().getValue("CA1"))
+        listen()
+        repeat(3) { pull() }
+        assertEquals("#123456", shown().getValue("CB2"))
+        assertEquals(serverColors(), shown())
+        assertEquals("#123456", serverColors().getValue("CB2"))
+    }
+
+    /** DeepSeek on #1016: added by hand, a course has no Moodle id, and what went up as automatic came back over a pick never sent. */
+    @Test
+    fun `a color chosen for a course with no Moodle id goes up and stays, reset or kept by Use Local`() = runBlocking {
+        val added = Course(courseNo = "CH4", courseName = "By hand", isManual = true)
+        show(term, added)
+        repeat(2) { pull() }
+        val automatic = serverColors().getValue("CH4")
+        assertEquals(automatic, shown().getValue("CH4"))
+
+        val store = CourseColorStore(w.dataCache, w.widgetUpdater, rig.home.overrides, MoodleColorStore(java.io.File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null })
+        var reset = automatic
+        while (reset == automatic) {
+            store.resetAllColors(signIn)
+            reset = shown().getValue("CH4")
+        }
+        repeat(2) { pull() }
+        assertEquals("the reset's", reset, shown().getValue("CH4"))
+        assertEquals(reset, serverColors().getValue("CH4"))
+
+        w.dataCache.saveCourses(listOf(added.copy(customColorHex = "#654321")), term, signIn)
+        rig.home.overrides.queue(shownColorChanges(w.dataCache.loadCourses(term), term), rig.home.overrides.reserveVersion(), signIn)
+        repeat(2) { pull() }
+        assertEquals("Use Local's", "#654321", shown().getValue("CH4"))
+        assertEquals("#654321", serverColors().getValue("CH4"))
+    }
+
+    /** A pick made by an older build, which sent none of such a course, goes again as old as can be once the backend lost the term. */
+    @Test
+    fun `a color of a past term's course with no Moodle id goes up again once the backend holds nothing of the term`() = runBlocking {
+        show(term, course(term, "CZ1"))
+        w.dataCache.saveCourses(listOf(Course(courseNo = "CH4", courseName = "By hand", isManual = true, customColorHex = "#654321")), PAST, signIn)
+        val nothing = rig.syncApi.fetchFullSync(signIn)
+
+        LocalChoices(w.dataCache, rig.home.marks, rig.home.ignores, rig.home.overrides, rig.home.deletes).queueUnstored(SyncCategory.COURSE_COLORS, nothing, signIn)
+
+        assertTrue(SyncField.color(SyncField.courseKey(PAST, "CH4")) in rig.home.overrides.heldFields())
+    }
+
+    /** DeepSeek on #1016: Settings may read the colors before any screen loaded the book. */
+    @Test
+    fun `what Settings compares and sends reads the Moodle colors, loaded first`() = runBlocking {
+        show(term, course(term, "CA1", "#111111"), course(term, "CB2"))
+        // The store's load, which the screens would have asked for.
+        book.loadWith { book.load(MoodleColorState(known = listOf("${term}CB2"), moodle = mapOf("${term}CB2" to "#AF8C4C")), emptySet()) }
+        try {
+            val sent = shownColorChanges(w.dataCache.loadCourses(term), term).associate { it.courseNo to it.colorHex }
+
+            assertEquals("#AF8C4C", sent["CB2"])
+        } finally {
+            book.loadWith {}
+        }
     }
 
     @Test

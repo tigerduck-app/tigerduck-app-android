@@ -19,6 +19,7 @@ import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.data.overrideId
 import org.ntust.app.tigerduck.evaluation.EvaluationReminder
 import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.push.BackendSyncResult
@@ -243,7 +244,7 @@ internal suspend fun commitReconciledTerm(
                 removed = current.filter { it.courseNo !in stays }
             }
         }
-        overrides.forget(removed.mapNotNull { it.moodleIdNumber }, madeBefore = before, signIn = signIn)
+        overrides.forget(removed.map { it.overrideId(semester) }, madeBefore = before, signIn = signIn)
     }
     return true
 }

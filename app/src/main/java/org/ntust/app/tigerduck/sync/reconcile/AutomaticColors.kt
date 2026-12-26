@@ -49,7 +49,6 @@ class AutomaticColors internal constructor(
     private val pendingCourseOverrides: PendingCourseOverrides,
     private val sends: () -> Boolean,
     private val send: suspend (ColorFill, SignIn) -> WriteAnswer,
-    private val loadBook: suspend () -> Unit,
     /** Hears that the backend's color replaced one here after the pull. */
     private val onTaken: () -> Unit,
     private val scope: CoroutineScope,
@@ -67,7 +66,6 @@ class AutomaticColors internal constructor(
         send = { fill, signIn ->
             pushApiClient.fillCourseColor(CourseRef(fill.courseKey), fill.colorHex, fill.hlc, signIn) { policies.current.sends(SyncCategory.COURSE_COLORS) }
         },
-        loadBook = { courseColorStore.get().ensureMoodleColorsLoaded() },
         onTaken = { courseColorStore.get().colorsTaken() },
         scope = scope,
     )
@@ -81,7 +79,7 @@ class AutomaticColors internal constructor(
      * here, their moves not there yet.
      */
     suspend fun beforeColors(server: BackendSyncResult, holds: PullHolds, signIn: SignIn): Set<String> {
-        loadBook()
+        book.ensureLoaded()
         if (!signIn.isCurrent) return emptySet()
         dropMovedOffColors(signIn)
         val terms = dataCache.loadEveryTermCourses()
@@ -91,11 +89,10 @@ class AutomaticColors internal constructor(
         val identOf = { color: SnapshotColor -> terms.courseOf(color)?.let(MoodleColorBook::identOf) }
         val late = server.lateColors(colors, book.late(), identOf)
         val chosen = server.chosenColors(colors) { it.isHeld(keeps) || it in late.holding }
-        val shown = terms.mapValues { (_, courses) -> shownIn(courses) }
         val given = colors.filter { color ->
             val course = terms.courseOf(color)
             course != null && color.hex != null && color.hlc != null && server.isAutomatic(color.term, color.hlc) && !color.isHeld(keeps) &&
-                !book.isPicked(course) && (!book.awaits(course) || shown[color.term]?.get(color.courseNo) == color.hex)
+                !book.isPicked(course)
         }
         signIn.ifCurrent {
             book.settle(late.sent + chosen.mapNotNull(identOf))
@@ -173,20 +170,31 @@ class AutomaticColors internal constructor(
         if (taken) onTaken()
     }
 
-    // The backend kept a later color: that one shows here, unless the course took another since the fill was worked out.
+    // The backend kept another color: that one shows here, unless the course took another since the
+    // fill was worked out. A course the student gave that very color keeps it, and this one moves off.
     private suspend fun takeKept(fill: ColorFill, answer: WriteAnswer, signIn: SignIn): Boolean {
         val applied = answer.applied ?: return false
         if (COLOR in applied) return false
         val kept = MoodleColorBook.parseHex(answer.values[COLOR] as? String)?.let(MoodleColorBook::formatHex) ?: return false
         return dataCache.updateCoursesIfChanged(fill.term, signIn) { courses ->
             val edited = SyncField.color(fill.courseKey) in pendingCourseOverrides.heldFields()
-            if (edited || shownIn(courses)[fill.courseNo] != fill.colorHex) return@updateCoursesIfChanged courses
-            colorPicksApplied(courses, courses, listOf(fill.courseNo to kept)) ?: courses
+            val course = courses.find { it.courseNo == fill.courseNo }
+            if (course == null || edited || shownIn(courses)[fill.courseNo] != fill.colorHex) return@updateCoursesIfChanged courses
+            val ident = MoodleColorBook.identOf(course)
+            // Another device's fill has this one's stamp; anything later was chosen.
+            when ((answer.values[COLOR_HLC] as? Number)?.toLong()) {
+                null -> Unit
+                fill.hlc -> signIn.ifCurrent { book.noteFilled(mapOf(ident to kept)) }
+                else -> signIn.ifCurrent { book.settle(setOf(ident)) }
+            }
+            val holders = courses.filter { it.courseNo != fill.courseNo && book.pinOf(it)?.uppercase() == kept && book.isPicked(it) }
+            colorPicksApplied(courses, courses, (listOf(course) + holders).map { it.courseNo to kept }) ?: courses
         } != null
     }
 
     private companion object {
         const val TAG = "AutomaticColors"
         const val COLOR = "color_hex"
+        const val COLOR_HLC = "color_hex_hlc"
     }
 }

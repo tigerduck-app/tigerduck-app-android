@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
@@ -208,6 +209,7 @@ class ReenableCheck @Inject constructor(
         if ("course_colors" in pending) {
             // As this phone shows them, the automatic ones too: the backend holds those as well. Of its
             // term alone, whose colors a pull takes; another's say nothing here.
+            MoodleColorBook.shared.ensureLoaded()
             val localColors = CourseColorPick.shownHexes(dataCache.loadCourses())
             val term = dataCache.currentSemesterCode()
             var colorMismatches = 0
