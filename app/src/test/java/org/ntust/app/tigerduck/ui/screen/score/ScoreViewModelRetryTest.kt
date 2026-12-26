@@ -38,6 +38,7 @@ class ScoreViewModelRetryTest {
     private val recorded = mutableListOf<Pair<ServerKind, ServerStatus>>()
     private val attemptsAt = mutableListOf<Long>()
     private var online = true
+    private var look: () -> Unit = {}
 
     /** How many times the school fails before it answers, and with what. */
     private var failures = 0
@@ -49,6 +50,9 @@ class ScoreViewModelRetryTest {
     /** Whether each fetch was to pass the day-long cache. */
     private val forced = mutableListOf<Boolean>()
     private val networkReturns = MutableSharedFlow<Unit>()
+
+    /** How far the clock that times the looks for a network runs ahead, as on a phone slow to answer. */
+    private var slowness = 0L
 
     private fun viewModel() = ScoreViewModel(
         authState = MutableStateFlow(true),
@@ -62,12 +66,13 @@ class ScoreViewModelRetryTest {
             if (attemptsAt.size <= failures) throw failure()
             ScoreReport.EMPTY.copy(student = STUDENT, courses = listOf(CourseGrade(term = "1141", code = "CS1001301", name = "Course")))
         },
-        isOnline = { online },
+        isOnline = { online.also { look() } },
         session = testSession(),
         strings = { "string $it" },
         rosterCourses = { emptyList() },
         recordStatus = { server, status -> recorded += server to status },
         networkReturns = networkReturns,
+        waitClock = { scheduler.currentTime + slowness },
     )
 
     @Test
@@ -168,6 +173,20 @@ class ScoreViewModelRetryTest {
 
         assertEquals(listOf(4_000L), attemptsAt)
         assertEquals(STUDENT, vm.report.value.student)
+    }
+
+    /** The scheduler's clock alone in these tests: a real one made a slow machine's wait shorter. */
+    @Test
+    fun `the time a look for the network takes comes off the wait after it`() {
+        online = false
+        look = { slowness += 400 }
+        viewModel()
+        scheduler.advanceTimeBy(500)
+
+        online = true
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(600L), attemptsAt)
     }
 
     /** The page fetches at launch and on a pull alone: an offline launch used to leave it empty until a pull (tigerduck-app#1249). */

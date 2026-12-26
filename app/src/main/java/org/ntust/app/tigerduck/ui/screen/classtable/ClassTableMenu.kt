@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
@@ -72,14 +73,15 @@ internal fun ColumnScope.OwnClassTableMenuItems(
 /**
  * The ⋮ menu over someone else's class table, which is read-only: export as on the user's own,
  * then what applies to the person, with the page's settings right above its delete, as on the
- * iPhone (ClassTableSwitcher.swift:117-125). A pen pal has no delete ([onDelete] null): a pairing
- * ends on the pen pal's page in the class table list, which asks the backend.
+ * iPhone (ClassTableSwitcher.swift:117-125). For a pen pal ([isPenPal]) the delete is the end of
+ * the pairing, as on their page in the class table list.
  */
 @Composable
 internal fun ColumnScope.PersonClassTableMenuItems(
     exports: ClassTableExports,
     onRename: () -> Unit,
-    onDelete: (() -> Unit)?,
+    isPenPal: Boolean,
+    onDelete: () -> Unit,
     close: () -> Unit,
 ) {
     ClassTableExportItems(exports)
@@ -90,15 +92,21 @@ internal fun ColumnScope.PersonClassTableMenuItems(
         onClick = onRename,
     )
     PageSettingsItem(PageSettings.CLASS_TABLE, close)
-    if (onDelete != null) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.class_table_remove), color = MaterialTheme.colorScheme.error) },
-            leadingIcon = {
-                Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-            },
-            onClick = onDelete,
-        )
-    }
+    DropdownMenuItem(
+        text = {
+            Text(
+                stringResource(if (isPenPal) R.string.pen_pal_end else R.string.class_table_remove),
+                color = MaterialTheme.colorScheme.error,
+            )
+        },
+        leadingIcon = {
+            Icon(
+                if (isPenPal) Icons.Filled.PersonRemove else Icons.Filled.Delete,
+                contentDescription = null, tint = MaterialTheme.colorScheme.error,
+            )
+        },
+        onClick = onDelete,
+    )
 }
 
 /**

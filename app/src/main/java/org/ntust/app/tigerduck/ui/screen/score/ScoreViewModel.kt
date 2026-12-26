@@ -67,6 +67,8 @@ class ScoreViewModel internal constructor(
     private val recordStatus: (ServerKind, ServerStatus) -> Unit = { server, status -> ServerStatusTracker.set(status, server) },
     /** When a refresh that found no network is worth another try: [NetworkChecker.returns]. */
     networkReturns: Flow<Unit> = emptyFlow(),
+    /** The clock [NetworkWait] times its looks with, in ms. */
+    waitClock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ViewModel() {
 
     @OptIn(StartsAccountWork::class)
@@ -101,7 +103,7 @@ class ScoreViewModel internal constructor(
     }
 
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
-    private val networkWait = NetworkWait(isOnline = offlineRetry::online)
+    private val networkWait = NetworkWait(isOnline = offlineRetry::online, now = waitClock)
 
     /** A refresh found no network; the page says so, as the other tabs do. */
     private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

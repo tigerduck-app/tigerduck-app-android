@@ -74,7 +74,7 @@ import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonDeleteDialog
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PersonRemovalPrompts
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRenameDialog
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubSheetsHost
@@ -318,11 +318,12 @@ fun ClassTableScreen(
         ) { close ->
             if (shownPerson != null) {
                 // Someone else's class table is read-only: export as on the user's own, then what
-                // applies to the person; a pen pal is not deleted here.
+                // applies to the person.
                 PersonClassTableMenuItems(
                     exports = exports(close),
                     onRename = { close(); renamingPerson = shownPerson },
-                    onDelete = { close(); deletingPerson = shownPerson }.takeIf { shownPerson.penPal == null },
+                    isPenPal = shownPerson.penPal != null,
+                    onDelete = { close(); deletingPerson = shownPerson },
                     close = close,
                 )
             } else {
@@ -740,9 +741,7 @@ fun ClassTableScreen(
         ImportedPersonRenameDialog(person, { viewModel.renamePerson(person.id, it); renamingPerson = null }) { renamingPerson = null }
     }
 
-    deletingPerson?.let { person ->
-        ImportedPersonDeleteDialog(person, { viewModel.deletePerson(person.id); deletingPerson = null }) { deletingPerson = null }
-    }
+    PersonRemovalPrompts(deletingPerson, onDelete = { viewModel.deletePerson(it.id) }, onDone = { deletingPerson = null })
 
     importedTableProblem?.let { problem ->
         TigerDuckDialog(
