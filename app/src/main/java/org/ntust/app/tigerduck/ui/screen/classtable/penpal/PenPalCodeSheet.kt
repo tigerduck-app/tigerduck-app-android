@@ -51,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
+import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -212,7 +213,7 @@ private fun CodeHeader(link: String?, onScan: () -> Unit, onDone: () -> Unit) {
         },
     ) {
         // The code is a secret for its 10 minutes.
-        CopyLinkButton(link = link, secret = true)
+        CopyLinkButton(link = link?.let(ClassTableShare::link), secret = true)
         TextButton(onClick = onDone) { Text(stringResource(R.string.action_done)) }
     }
 }

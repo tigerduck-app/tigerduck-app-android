@@ -74,8 +74,9 @@ class ClassTableShare(studentId: String, val terms: List<Term>, val exported: Bo
 
     companion object {
         /**
-         * [code] to paste as a link, as the share sheet's Copy link hands it over. The upper case
-         * that keeps the QR code small reads oddly in a scheme and host, so those are lower case,
+         * [code], a share code or a pairing code's link, to paste as a link, as both sheets' Copy
+         * link hands it over. The upper case that keeps the QR code small reads oddly in a scheme and
+         * host, and chat apps make no link of `HTTPS://`, so those are lower case,
          * and the path is percent-encoded as a URL path: a pasted link would end at the spaces TAT
          * pads a short student ID with. The decoder reads it back as the code (iOS's
          * `ClassTableShareModel.link`).
