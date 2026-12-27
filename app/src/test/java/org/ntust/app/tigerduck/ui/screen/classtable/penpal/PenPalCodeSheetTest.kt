@@ -85,7 +85,10 @@ class PenPalCodeSheetTest {
 
         composeRule.onNodeWithContentDescription(string(R.string.class_table_share_copy_link)).performClick()
         val copied = app.getSystemService(ClipboardManager::class.java).primaryClip!!
-        assertEquals(PenPalLink.DEMO, copied.getItemAt(0).text.toString())
+        val link = copied.getItemAt(0).text.toString()
+        // Chat apps make no link of the code's own HTTPS://.
+        assertEquals("https://share.tigerduck.app/PENPAL/" + "0".repeat(26), link)
+        assertEquals(PenPalLink.code(PenPalLink.DEMO), PenPalLink.code(link))
         // A secret for its 10 minutes: the system's clipboard preview hides it.
         assertTrue(copied.description.extras!!.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
         assertTrue(backend.requests.isEmpty())
