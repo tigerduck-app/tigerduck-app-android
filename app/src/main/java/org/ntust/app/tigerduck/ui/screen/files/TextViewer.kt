@@ -19,6 +19,10 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.WrapText
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -252,9 +256,9 @@ internal fun TruncatedNote(text: String, color: Color, modifier: Modifier = Modi
 internal fun textFileMenu(options: TextFileOptions, onOptions: (TextFileOptions) -> Unit) =
     PageMenu(label = stringResource(R.string.action_more_actions)) {
         TextSizeRow(options.textZoom) { onOptions(options.copy(textZoom = it)) }
-        PageMenuSwitch(stringResource(R.string.file_viewer_wrap_lines), options.wrapsLines, { onOptions(options.copy(wrapsLines = it)) })
-        PageMenuSwitch(stringResource(R.string.file_viewer_line_numbers), options.showsLineNumbers, { onOptions(options.copy(showsLineNumbers = it)) })
-        PageMenuSwitch(stringResource(R.string.file_viewer_dark_theme), options.darkTheme, { onOptions(options.copy(darkTheme = it)) })
+        PageMenuSwitch(stringResource(R.string.file_viewer_wrap_lines), options.wrapsLines, { onOptions(options.copy(wrapsLines = it)) }, icon = Icons.AutoMirrored.Filled.WrapText)
+        PageMenuSwitch(stringResource(R.string.file_viewer_line_numbers), options.showsLineNumbers, { onOptions(options.copy(showsLineNumbers = it)) }, icon = Icons.Filled.FormatListNumbered)
+        PageMenuSwitch(stringResource(R.string.file_viewer_dark_theme), options.darkTheme, { onOptions(options.copy(darkTheme = it)) }, icon = Icons.Filled.DarkMode)
     }
 
 /** Xcode's default editor colors, which the iPhone's viewer uses too. */

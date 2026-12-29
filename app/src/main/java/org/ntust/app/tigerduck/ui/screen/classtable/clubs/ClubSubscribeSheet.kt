@@ -107,7 +107,7 @@ private fun ClubSubscribeContent(
         TigerDuckTextField(
             value = searchText,
             onValueChange = { searchText = it },
-            placeholder = { Text(stringResource(R.string.class_table_club_search_prompt)) },
+            placeholder = { Text(stringResource(R.string.action_search)) },
             leadingIcon = { SearchFieldIcon(searching = loading && query.isNotEmpty()) },
             singleLine = true,
             shape = FieldShape,

@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
@@ -122,6 +123,7 @@ import kotlinx.coroutines.delay
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.BrowserAppearance
 import org.ntust.app.tigerduck.browser.BrowserDownload
+import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.browser.CertificateInfo
@@ -635,9 +637,7 @@ private fun CertificateGroup(title: String, rows: List<Pair<String, String?>>, m
 internal fun BrowserDownloadsPage(downloads: List<BrowserDownload>, actions: BrowserActions, onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth()) {
         PageTitle(stringResource(R.string.browser_downloads), onBack, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        if (downloads.isEmpty()) {
-            Text(stringResource(R.string.browser_downloads_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-        }
+        if (downloads.isEmpty()) EmptyStateView(Icons.Outlined.FileDownload, stringResource(R.string.browser_downloads_empty), message = null)
         downloads.forEach { DownloadRow(it, actions) }
     }
 }

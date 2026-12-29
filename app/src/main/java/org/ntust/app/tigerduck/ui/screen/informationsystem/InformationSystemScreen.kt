@@ -158,7 +158,7 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        placeholder = { Text(stringResource(R.string.information_system_search_prompt)) },
+        placeholder = { Text(stringResource(R.string.action_search)) },
         singleLine = true,
         shape = FieldShape,
     )
