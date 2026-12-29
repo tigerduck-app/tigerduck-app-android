@@ -125,7 +125,7 @@ default is silently dropped and the field is null at runtime.
 
 - **Assets the licences page reads are copied in by `copyLicenseAssets`**,
   each under its own name — `tigerduck-license.txt`, `name-abbr-license.txt`
-  — together with name-abbr's three JSONs. Do not map `name-abbr/` in as a
+  — together with name-abbr's two JSONs. Do not map `name-abbr/` in as a
   whole asset directory: that ships its README and scraper script to every
   user, and lands its `LICENSE` on `assets/LICENSE`, the same path the app's
   own licence used to be copied to, leaving the merge order to decide which
