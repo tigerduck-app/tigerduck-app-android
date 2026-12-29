@@ -228,6 +228,7 @@ internal fun settingsState(hasWhatsNew: Boolean = false, gates: SettingsGatesVie
     val hasLiveUpdateGradient = remember { LiveUpdateSegments.canShowGradient() }
     val hasMoodleApp = rememberMoodleAppInstalled()
     val appState = gates.appState
+    val isFdroid = BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true)
     return SettingsState(
         schoolSignedIn = accounts.school,
         mailSignedIn = accounts.mail,
@@ -240,10 +241,11 @@ internal fun settingsState(hasWhatsNew: Boolean = false, gates: SettingsGatesVie
         hasWatch = watchSeen,
         hasLiveUpdateGradient = hasLiveUpdateGradient,
         // fdroid leaves update notifications to the F-Droid client app.
-        hasUpdateCheck = !BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true),
+        hasUpdateCheck = !isFdroid,
         hasWhatsNew = hasWhatsNew,
         hasMoodleApp = hasMoodleApp,
         hasImportedClassTables = importedTables.hasPeople,
+        pairsPenPals = !isFdroid,
         mailQuietHoursOn = remember(gates) { gates.mailQuietHoursOn() },
         // Read again at each composition: the demo's sign-in and its exit each come with a change of [accounts].
         hasMoodleNotifications = gates.hasMoodleNotifications(),

@@ -44,7 +44,7 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 enum class SettingsLink(val debugOnly: Boolean = false) {
     TAB_EDITOR, ACCENT_COLOR, GRADIENT_USAGE, DISPLAY_SIZE, NOTIFICATION_PERMISSIONS, NOTIFICATION_SWITCHES, CLOUD_SYNC,
     LANGUAGE, APP_ICON, STORAGE, OTHER_SETTINGS, VIBRATION, API_ENDPOINT, ABOUT_OTHERS, LICENSES, SOURCE_CODE,
-    ASSIGNMENT_REMINDERS, LIVE_ACTIVITY, COURSE_NAME_SIZE, MAIL_NOTIFICATIONS, MOODLE_NOTIFICATIONS, CLASS_TABLE_LIST,
+    ASSIGNMENT_REMINDERS, LIVE_ACTIVITY, COURSE_NAME_SIZE, MAIL_NOTIFICATIONS, MOODLE_NOTIFICATIONS, CLASS_TABLE_LIST, PEN_PAL_LIST,
     DEBUG_TIME(true), DEBUG_NOTIFICATION(true), DEBUG_TRIGGERS(true), DEBUG_SERVER_FAILURE(true),
     DEBUG_OUTSIDE_APPS(true), DEBUG_MAIL_SERVER(true), DEBUG_BROWSER_ALLOWLIST(true), DEBUG_VIEWER_SAMPLES(true),
     DEBUG_MOODLE_BACKEND(true),
@@ -164,7 +164,7 @@ private fun ClassTablePageSettings(
     export: ClassTableExportRow,
 ) {
     val appState = viewModel.appState
-    val sharing = listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT).filter { it.isShown(state) }
+    val sharing = listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.PEN_PAL_LIST, SettingsRow.CLASS_TABLE_EXPORT).filter { it.isShown(state) }
     // Dimmed while no term has a course a share code can carry.
     val canExport by export.available.collectAsStateWithLifecycle()
     LaunchedEffect(export) { export.follow() }
@@ -173,8 +173,13 @@ private fun ClassTablePageSettings(
             Column {
                 sharing.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider()
-                    val isList = row == SettingsRow.CLASS_TABLE_LIST
-                    PageLinkRow(row, state, enabled = isList || canExport) { if (isList) open(SettingsLink.CLASS_TABLE_LIST) else export.open() }
+                    PageLinkRow(row, state, enabled = row != SettingsRow.CLASS_TABLE_EXPORT || canExport) {
+                        when (row) {
+                            SettingsRow.CLASS_TABLE_LIST -> open(SettingsLink.CLASS_TABLE_LIST)
+                            SettingsRow.PEN_PAL_LIST -> open(SettingsLink.PEN_PAL_LIST)
+                            else -> export.open()
+                        }
+                    }
                 }
             }
         }

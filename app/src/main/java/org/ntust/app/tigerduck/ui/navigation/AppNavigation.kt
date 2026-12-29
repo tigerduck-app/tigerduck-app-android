@@ -120,6 +120,7 @@ sealed class Screen(val route: String) {
     object Settings : Screen("settings")
     object TabEditor : Screen("tabEditor")
     object ClassTableList : Screen("classTableList")
+    object PenPalList : Screen("penPalList")
     object LanguagePicker : Screen("languagePicker")
     object AccentColor : Screen("accentColor")
     object LiveActivitySettings : Screen("liveActivitySettings")

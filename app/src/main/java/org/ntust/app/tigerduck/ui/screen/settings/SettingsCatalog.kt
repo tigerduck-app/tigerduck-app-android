@@ -33,6 +33,8 @@ internal data class SettingsState(
     val hasMoodleApp: Boolean = false,
     /** Someone's class table is imported, so the class tables have a list to manage. */
     val hasImportedClassTables: Boolean = false,
+    /** This build can have pen pals, which an F-Droid build, without TigerSync, cannot. */
+    val pairsPenPals: Boolean = false,
     /** School Mail's quiet hours are on, so their start, end and days are on its notification page. */
     val mailQuietHoursOn: Boolean = false,
     /**
@@ -146,6 +148,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     ASSIGNMENT_REMINDERS(R.string.settings_assignment_due_reminder),
     LIVE_ACTIVITY(R.string.live_activity_channel_name),
     CLASS_TABLE_LIST(R.string.class_table_list_title),
+    PEN_PAL_LIST(R.string.pen_pal_list_title),
     CLASS_TABLE_EXPORT(R.string.class_table_export),
     PIN_TODAY_COURSES(R.string.settings_class_table_pin_today),
     SHOW_CLASSROOM(R.string.settings_class_table_show_classroom),
@@ -187,8 +190,8 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             VERSION, CHECK_FOR_UPDATES, WHATS_NEW, WEBSITE, USER_GUIDE, ABOUT_OTHERS -> SettingsPlace.Section(SettingsSection.ABOUT)
             SERVER_STATUS -> SettingsPlace.SubPage(SettingsSubPage.ABOUT_OTHERS)
             INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
-            CLASS_TABLE_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES, SHOW_ALL_PERIODS,
-            SHOW_WITHDRAWN_COURSES, COURSE_NAME_SIZE, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
+            CLASS_TABLE_LIST, PEN_PAL_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES,
+            SHOW_ALL_PERIODS, SHOW_WITHDRAWN_COURSES, COURSE_NAME_SIZE, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
             REASSIGN_COURSE_COLORS, CLASS_TABLE_STORAGE -> SettingsPlace.Page(PageSettings.CLASS_TABLE)
             BULLETIN_PUSH -> SettingsPlace.Page(PageSettings.BULLETINS)
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, MAIL_STORAGE -> SettingsPlace.Page(PageSettings.MAIL)
@@ -220,6 +223,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
         FLIP_TO_LIBRARY -> state.hasFlipToLibrary
         MOODLE_OPEN_IN -> state.hasMoodleApp
         CLASS_TABLE_LIST -> state.hasImportedClassTables
+        PEN_PAL_LIST -> state.pairsPenPals
         // The share code names the student signed in, as iOS's row (SettingsPlace.swift:97).
         CLASS_TABLE_EXPORT -> state.schoolSignedIn
         MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE -> state.hasMoodleNotifications
