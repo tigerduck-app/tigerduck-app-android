@@ -121,7 +121,9 @@ class MoodleStatusRequestsTest {
 
         assertAnswered(ids - refused, ask(ids))
 
-        assertEquals("a refused one is asked about once", 1, (together.flatten() + singly).count { it == 5 })
+        val asked = together.flatten() + singly
+        assertEquals("a refused one is asked about once", 1, asked.count { it == 5 })
+        assertEquals("the one after it, refused in its turn, was asked again", 2, asked.count { it == 9 })
     }
 
     @Test

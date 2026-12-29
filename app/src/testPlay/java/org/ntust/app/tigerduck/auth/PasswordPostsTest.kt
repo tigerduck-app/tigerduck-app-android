@@ -26,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.network.FakeSchool
+import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -138,6 +139,8 @@ class PasswordPostsTest {
         val w = world()
 
         assertFalse(w.auth.login(STUDENT, "mistyped"))
+        // What follows a sign-in finds no password kept to post.
+        assertTrue(runCatching { w.settled() }.exceptionOrNull() is MoodleWebserviceError.MissingStoredCredentials)
 
         assertEquals(1, school.passwordPosts.size)
         assertTrue(school.requests.none { FakeSchool.MOODLE in it })
