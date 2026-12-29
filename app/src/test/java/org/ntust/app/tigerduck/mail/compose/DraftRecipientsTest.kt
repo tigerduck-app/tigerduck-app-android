@@ -51,6 +51,7 @@ class DraftRecipientsTest {
     fun `an address before the brackets is another recipient, unless it is the same one as its own name`() {
         assertEquals(emptyList<String>(), sendable("a@x.tw Bob <b@x.tw>"))
         assertEquals(emptyList<String>(), sendable("a@x.tw <b@x.tw>"))
+        assertEquals(emptyList<String>(), sendable("a@x.tw\tBob <b@x.tw>"))
         assertEquals(listOf("a@x.tw"), sendable("A@x.tw <a@x.tw>"))
         assertEquals(listOf("b@x.tw"), sendable("\"a@x.tw\" (a@x.tw) <b@x.tw>"))
         assertEquals(listOf("b@x.tw"), sendable("Bob @ Lab <b@x.tw>"))

@@ -4,6 +4,7 @@ import org.ntust.app.tigerduck.mail.model.MailAddress
 
 /** Address lists from headers or from the compose fields. Names are decoded and cleaned. */
 object AddressParser {
+    private val WHITESPACE = Regex("\\s+")
     private val FOLD = Regex("\r?\n[ \t]")
     private val ADDRESS = Regex("^[^\\s@<>()\",;:]+@[^\\s@<>()\",;:]+\\.[^\\s@<>()\",;:]+$")
 
@@ -101,7 +102,7 @@ object AddressParser {
         if (outside.any { it in ",;" }) return null
         val only = parseOne(raw) ?: return null
         // Its own address may stand as its name: `a@x.tw <a@x.tw>`.
-        return only.takeIf { outside.split(' ').none { word -> looksLikeAddress(word) && !word.equals(only.address, ignoreCase = true) } }
+        return only.takeIf { outside.split(WHITESPACE).none { word -> looksLikeAddress(word) && !word.equals(only.address, ignoreCase = true) } }
     }
 
     /**
