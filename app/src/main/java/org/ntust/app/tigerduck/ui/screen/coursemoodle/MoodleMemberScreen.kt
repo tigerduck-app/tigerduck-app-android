@@ -77,7 +77,6 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
-import org.ntust.app.tigerduck.data.moodle.MoodleCommonTerm
 import org.ntust.app.tigerduck.data.moodle.MoodleLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleMemberPlacement
 import org.ntust.app.tigerduck.data.moodle.MoodleMembers
@@ -97,6 +96,7 @@ fun MoodleMemberScreen(
     memberId: Int,
     onBack: () -> Unit,
     onComposeSchoolMail: (address: String) -> Unit,
+    onOpenRoute: (String) -> Unit,
     viewModel: MoodleCourseViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -109,7 +109,6 @@ fun MoodleMemberScreen(
     val openingPictures = current?.openingPictures?.collectAsStateWithLifecycle()?.value.orEmpty()
     val scope = rememberCoroutineScope()
     val member = members?.members?.firstOrNull { it.id == memberId }
-    val commonCourses = rememberCommonCourses(current, memberId, members?.ownId)
     LaunchedEffect(member?.pictureUrl) { if (member != null) current.loadPicture(member) }
     // One's own picture can be changed where the site allows it: picked, cropped here, uploaded.
     val ownPage = member != null && isOwnPage(member, members.ownId)
@@ -204,7 +203,7 @@ fun MoodleMemberScreen(
                         null
                     },
                     changingPicture = changingPicture,
-                    commonCourses = commonCourses,
+                    commonCourses = { MemberCommonCourses(current, memberId, members.ownId, onOpenRoute) },
                 )
             }
         }
@@ -346,7 +345,7 @@ internal fun MemberPage(
     onChangePicture: (() -> Unit)? = null,
     changingPicture: Boolean = false,
     /** The member's courses in common with the account, by term; none on the account's own page. */
-    commonCourses: List<MoodleCommonTerm> = emptyList(),
+    commonCourses: @Composable () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
         // Room below the profile for the pencil, so it covers none of it at the end of the scroll.
@@ -378,7 +377,7 @@ private fun MemberProfile(
     onWrite: (String) -> Unit,
     onChangePicture: (() -> Unit)?,
     changingPicture: Boolean,
-    commonCourses: List<MoodleCommonTerm>,
+    commonCourses: @Composable () -> Unit,
     bottom: Dp,
 ) {
     val rows = memberRows(member)
@@ -443,7 +442,7 @@ private fun MemberProfile(
                 }
             }
         }
-        if (commonCourses.isNotEmpty()) MemberCommonCourses(commonCourses)
+        commonCourses()
     }
 }
 

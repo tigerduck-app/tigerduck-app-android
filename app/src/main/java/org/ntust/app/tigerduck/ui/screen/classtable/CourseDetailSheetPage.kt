@@ -65,7 +65,6 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePage
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.cardDividerColor
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.openMoodlePage
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
-import org.ntust.app.tigerduck.util.formatCredits
 import java.time.format.DateTimeFormatter
 
 /**
@@ -329,14 +328,7 @@ internal fun CourseDetailContent(
                 value = stringResource(it),
             )
         }
-        InfoRow(
-            label = stringResource(R.string.course_detail_credits_label),
-            value = course.credits.formatCredits(),
-        )
-        InfoRow(
-            label = stringResource(R.string.course_detail_enrollment_label),
-            value = "${course.enrolledCount} / ${course.maxCount}",
-        )
+        CourseCounts(course)
     }
 
     if (changeRows.isNotEmpty()) {

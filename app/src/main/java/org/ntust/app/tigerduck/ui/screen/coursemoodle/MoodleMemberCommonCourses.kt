@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,10 +21,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.moodle.MoodleCommonCourse
 import org.ntust.app.tigerduck.data.moodle.MoodleCommonTerm
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.ui.component.CourseListRow
+import org.ntust.app.tigerduck.ui.screen.classtable.OpenedCourseRoutes
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -32,7 +35,7 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
  * the members list names the account ([ownId]), which it may do after the page opens.
  */
 @Composable
-internal fun rememberCommonCourses(store: MoodleCourseStore?, memberId: Int, ownId: Int?): List<MoodleCommonTerm> {
+private fun rememberCommonCourses(store: MoodleCourseStore?, memberId: Int, ownId: Int?): List<MoodleCommonTerm> {
     val courses = store?.memberCourses ?: return emptyList()
     val feed = remember(courses, memberId) { courses.feed(memberId) }
     MoodleAutoRefresh(listOf(courses, memberId, ownId), feed.ttlMs, feed::awaitCache, { feed.state.value.fetchedAtMs }) {
@@ -42,12 +45,23 @@ internal fun rememberCommonCourses(store: MoodleCourseStore?, memberId: Int, own
     return terms
 }
 
+/** Member [memberId]'s courses in common ([rememberCommonCourses]), each opening its details' page by [onOpenRoute]. */
+@Composable
+internal fun MemberCommonCourses(store: MoodleCourseStore?, memberId: Int, ownId: Int?, onOpenRoute: (String) -> Unit) {
+    val terms = rememberCommonCourses(store, memberId, ownId)
+    if (terms.isEmpty()) return
+    MemberCommonCourses(terms) { term, course ->
+        course.courseNo?.let { onOpenRoute(OpenedCourseRoutes.course(course.id, term, it, course.name)) }
+    }
+}
+
 /**
  * The courses in common on a member's page, by term, newest first, those of no term under
- * Other; the rows do nothing on a tap. As the iPhone's (tigerduck-app#984).
+ * Other; a row of a term opens the course's details ([onOpen], the course of a term by its code).
+ * As the iPhone's (tigerduck-app#984, #1310).
  */
 @Composable
-internal fun MemberCommonCourses(terms: List<MoodleCommonTerm>) {
+internal fun MemberCommonCourses(terms: List<MoodleCommonTerm>, onOpen: (term: String, course: MoodleCommonCourse) -> Unit) {
     val other = stringResource(R.string.course_member_common_courses_other)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -67,7 +81,9 @@ internal fun MemberCommonCourses(terms: List<MoodleCommonTerm>) {
                 Column {
                     term.courses.forEachIndexed { index, course ->
                         if (index > 0) HorizontalDivider(modifier = Modifier.padding(start = 44.dp), color = cardDividerColor())
-                        CourseListRow(course.colorKey, course.name, course.details)
+                        val code = term.term
+                        val opens = if (code != null && course.courseNo != null) Modifier.clickable { onOpen(code, course) } else Modifier
+                        CourseListRow(course.colorKey, course.name, course.details, opens)
                     }
                 }
             }
