@@ -394,7 +394,7 @@ class AuthService @Inject constructor(
     }
 
     internal companion object {
-        // The service the school sign-in signs in to.
-        const val SSO_SERVICE_URL = "https://courseselection.ntust.edu.tw/"
+        // SSO's own page, which shows its form only without a session: each site then signs itself in through that session.
+        const val SSO_SERVICE_URL = "https://ssoam2.ntust.edu.tw/"
     }
 }

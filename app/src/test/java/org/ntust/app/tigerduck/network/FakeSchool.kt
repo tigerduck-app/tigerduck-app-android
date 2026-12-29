@@ -46,12 +46,15 @@ internal class FakeSchool(private val password: String) {
     /** How many wstokens Moodle has handed out. */
     val tokens = AtomicInteger()
 
-    /** Whether the campus portal answers for course selection without a session of its own. */
-    var lapsedGoesToPortal = false
+    /** The status of ssoam2's home page. */
+    var homeCode = 200
+
+    /** What ssoam2's front page shows in place of its form. */
+    var ownPage: String? = null
 
     fun client(jar: CookieJar): OkHttpClient = OkHttpClient.Builder().cookieJar(jar).addInterceptor(::answer).build()
 
-    private class Page(val url: HttpUrl, val html: String, val location: String? = null)
+    private class Page(val url: HttpUrl, val html: String, val location: String? = null, val code: Int = 200)
 
     private fun answer(chain: Interceptor.Chain): Response {
         val client = (chain.call() as RealCall).client
@@ -62,7 +65,7 @@ internal class FakeSchool(private val password: String) {
             page = serve(request, client.cookieJar)
         }
         return Response.Builder().request(chain.request().newBuilder().url(page.url).build()).protocol(Protocol.HTTP_1_1)
-            .code(if (page.location != null) 302 else 200).message("OK")
+            .code(if (page.location != null) 302 else page.code).message("OK")
             .apply { page.location?.let { header("Location", it) } }
             .body(page.html.toResponseBody("text/html; charset=utf-8".toMediaType())).build()
     }
@@ -77,8 +80,8 @@ internal class FakeSchool(private val password: String) {
             jar.saveFromResponse(url, listOf(Cookie.Builder().name(name).value(value).hostOnlyDomain(url.host).path("/").secure().build()))
         if (url.host == SSO.host) devices += jar.loadForRequest(url).singleOrNull { it.name == SsoDeviceCookiePrefs.NAME }?.value
         return when ("${request.method} ${url.host}${url.encodedPath}") {
-            "GET ${SSO.host}/" -> if (holds(SESSION)) to("/Home/Index") else page(form("/"))
-            "GET ${SSO.host}/Home/Index" -> if (holds(SESSION)) page("Your applications") else to("/")
+            "GET ${SSO.host}/" -> if (holds(SESSION)) to("/Home/Index") else page(ownPage ?: form("/"))
+            "GET ${SSO.host}/Home/Index" -> if (holds(SESSION)) Page(url, "Your applications", code = homeCode) else to("/")
             "GET ${SSO.host}/connect/authorize" ->
                 if (holds(SESSION)) page(bridge(url.queryParameter("for")!!)) else page(form("${url.encodedPath}?${url.encodedQuery}"))
             "POST ${SSO.host}/account/login" -> {
@@ -94,12 +97,8 @@ internal class FakeSchool(private val password: String) {
                     page("""<div class="validation-summary-errors">${SsoFixtures.WRONG_PASSWORD_LINE}</div>${form("/")}""")
                 }
             }
-            "GET $SELECTION/", "GET $SELECTION/ChooseList/D01/D01" -> when {
-                holds(SITE) -> page("Course selection")
-                lapsedGoesToPortal && "D01" in url.encodedPath -> to("https://i.ntust.edu.tw/student")
-                else -> to("https://${SSO.host}/connect/authorize?for=$SELECTION")
-            }
-            "GET i.ntust.edu.tw/student" -> page("The campus portal")
+            "GET $SELECTION/" ->
+                if (holds(SITE)) page("Course selection") else to("https://${SSO.host}/connect/authorize?for=$SELECTION")
             "POST $SELECTION/signin-oidc" -> {
                 set(SITE)
                 to("/")

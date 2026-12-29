@@ -326,7 +326,7 @@ internal fun accountWorld(
     )
 }
 
-/** The school's pages: its sign-in form for every visit, and the service once a password is posted. */
+/** The school's pages: its sign-in form for every visit, and SSO's home page once a password is posted. */
 private fun schoolPage(request: Request): Response {
     val (url, html) = if (request.method == "POST") SERVICE to SERVICE_PAGE else LOGIN_URL to LOGIN_PAGE
     return Response.Builder()
@@ -339,9 +339,9 @@ private fun schoolPage(request: Request): Response {
         .build()
 }
 
-private const val SERVICE = "https://courseselection.ntust.edu.tw/"
+private const val SERVICE = "https://ssoam2.ntust.edu.tw/Home/Index"
 private const val LOGIN_URL = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect"
-private const val SERVICE_PAGE = "<html><body>Course selection</body></html>"
+private const val SERVICE_PAGE = "<html><body>Your applications</body></html>"
 
 private val LOGIN_PAGE = """
     <html><body>

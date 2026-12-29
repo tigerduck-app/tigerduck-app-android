@@ -3,8 +3,10 @@ package org.ntust.app.tigerduck.network
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.ntust.app.tigerduck.shared.CredentialPost
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 
@@ -15,13 +17,14 @@ import org.ntust.app.tigerduck.shared.executeCredentialPost
  */
 internal class SsoPages(private val client: OkHttpClient) {
 
-    fun fetchPage(url: String): Pair<String, HttpUrl> {
+    fun fetchPage(url: String): Pair<String, HttpUrl> = get(client, url) { it.body.string() to it.request.url }
+
+    private fun <T> get(client: OkHttpClient, url: String, read: (Response) -> T): T {
         try {
             val request = Request.Builder().url(url).get().build()
             client.newCall(request).execute().use { response ->
                 SsoLoginError.checkStatus(response)
-                val body = response.body.string()
-                return body to (response.request.url)
+                return read(response)
             }
         } catch (e: SsoLoginError) {
             throw e
@@ -29,6 +32,33 @@ internal class SsoPages(private val client: OkHttpClient) {
             throw SsoLoginError.NetworkError(e)
         }
     }
+
+    /**
+     * [fetchPage], but SSO's own front page stops at its redirect to its home page, which only a
+     * session gets: that says all a sign-in asks, without the page behind it.
+     */
+    fun visit(url: String): Pair<String, HttpUrl> {
+        if (!isSsoItself(url)) return fetchPage(url)
+        val still = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+        val (page, next) = get(still, url) { response ->
+            val next = response.header("Location")?.takeIf { response.isRedirect }?.let(response.request.url::resolve)
+            (response.body.string() to response.request.url) to next
+        }
+        return when {
+            next == null -> page
+            isSsoHome(next) -> "" to next
+            else -> fetchPage(next.toString())
+        }
+    }
+
+    /**
+     * Whether a visit to [serviceUrl] that ended on [url] with [html] found the session signed in: a
+     * service's by any page but SSO's form, SSO itself by its home page alone.
+     */
+    fun foundSignedIn(serviceUrl: String, html: String, url: HttpUrl): Boolean =
+        !HtmlParser.isSSOLoginPage(html, url) && (!isSsoItself(serviceUrl) || isSsoHome(url))
+
+    private fun isSsoItself(serviceUrl: String): Boolean = serviceUrl.toHttpUrlOrNull()?.host == SSO_SITE.host
 
     fun resolveOIDCBridgeForms(
         html: String,
@@ -93,3 +123,7 @@ internal class SsoPages(private val client: OkHttpClient) {
         }
     }
 }
+
+/** Where SSO's front page sends a browser it holds a session for, and no other. */
+internal fun isSsoHome(url: HttpUrl): Boolean =
+    url.host == SSO_SITE.host && url.encodedPath.startsWith("/Home/Index", ignoreCase = true)
