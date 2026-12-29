@@ -423,4 +423,12 @@ class DemoFixtureTest {
         assertTrue(fixture.matches(id, root.get("school-password").asString))
         assertTrue(fixture.matchesLibrary(id, root.get("library-password").asString))
     }
+
+    @Test
+    fun `a grade that names its assignment opens that assignment in Moodle`() {
+        val course = DemoFixture.parse(File("src/main/assets/demo.json").readText(), DemoFixture.LANG_EN).moodle!!.courses.first()
+
+        assertEquals(listOf(950004, 950005, 950001), course.grades.filter { it.module == "assign" }.map { it.cmid })
+        assertNull("the total is no activity", course.grades.single { it.type == "course" }.cmid)
+    }
 }

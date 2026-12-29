@@ -309,7 +309,7 @@ object DemoMoodleFixture {
             name = localized(o, "name", lang),
             type = type,
             module = o.str("module"),
-            cmid = if (type == "mod") moodleId * 100 + index + 1 else null,
+            cmid = if (type == "mod") o.int("cmid") ?: (moodleId * 100 + index + 1) else null,
             grade = o.str("grade"),
             maxGrade = o.double("max"),
             isHidden = false,

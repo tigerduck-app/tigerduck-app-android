@@ -51,6 +51,21 @@ class ClassTableClubsStoresTest {
     private fun clubs(): ClassTableClubsViewModel = testClubsViewModel(counted, scope)
 
     @Test
+    fun `the subscribe screen's search takes a club's keywords too`() = runBlocking {
+        context.getSharedPreferences("club_directory", 0).edit()
+            .putString("payload", envelope(club(9001, "測試棋藝社", "Test Chess Club") + "," + club(9002, "登山社", "Hiking Club"))).commit()
+        val clubs = clubs()
+        try {
+            withTimeout(10_000) { while (clubs.directoryState.value.clubs.isEmpty()) delay(5) }
+
+            assertEquals(listOf(9001), clubs.search("gmaster").map { it.id })
+            assertEquals(listOf(9002), clubs.search("hiking").map { it.id })
+        } finally {
+            clubs.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun `opening the class table builds no club store on its thread, and the clubs come once the stores are in`() = runBlocking {
         // What the stores hold from before: a subscribed club, its activity today, and the directory.
         ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)).subscribe(9001, testSignIn())
