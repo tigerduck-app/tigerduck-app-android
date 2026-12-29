@@ -93,7 +93,7 @@ internal fun CourseDetailSheetPage(
 ) {
     val selected by viewModel.selectedCourse.collectAsStateWithLifecycle()
     val courses by viewModel.courses.collectAsStateWithLifecycle()
-    val liveCourses by viewModel.liveSemesterCourses.collectAsStateWithLifecycle()
+    val liveCourses = viewModel.selectedLiveCopies(viewModel.liveSemesterCourses.collectAsStateWithLifecycle().value)
     val moodleIds by viewModel.moodleCourseIdMap.collectAsStateWithLifecycle()
     val shown by viewModel.shownTable.collectAsStateWithLifecycle()
     val readOnly = viewModel.selectedCourseIsSomeoneElses
@@ -101,7 +101,7 @@ internal fun CourseDetailSheetPage(
     // Every edit of the user's own class table waits while someone else's shows, a rename of a
     // course opened from Home included.
     val isWithdrawn = !viewModel.selectedFromAnotherTerm && selected?.let { shown.isWithdrawn(it.courseNo) } == true
-    val canRename = !readOnly && shown.person == null && !isWithdrawn
+    val canRename = !readOnly && shown.person == null && !isWithdrawn && ClassTableSelection.renames(selected, courses, liveCourses, viewModel.selectedFromAnotherTerm)
 
     // The course as it is now, so a rename made here shows at once. Someone else's from their
     // class table, not the user's copy of a course both take.

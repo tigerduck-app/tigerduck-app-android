@@ -965,17 +965,14 @@ class ClassTableViewModel @Inject constructor(
     // when the assignments fetch landed. The screen now collects
     // [courseNosWithAssignments] and [outstandingAssignments] instead.
 
-    /**
-     * [fromLiveTerm] is for the today carousel, whose courses come from the
-     * live term rather than the one the picker is showing.
-     */
-    /**
-     * Whether the selected course is of a term other than the grid's: the live term, picked from
-     * the today strip while the grid shows another, whose copy is in [liveSemesterCourses].
-     */
+    /** Whether the selected course is of a term other than the grid's. */
     val selectedFromAnotherTerm: Boolean
         get() = selectedCourseSemester.let { it != null && it != _currentSemester.value }
 
+    /** [live], [liveSemesterCourses], for a course picked from its term; no copies for one of an older term, which neither list holds. */
+    fun selectedLiveCopies(live: List<Course>): List<Course> = if (selectedCourseSemester == liveCoursesTerm) live else emptyList()
+
+    /** [fromLiveTerm] is for the today carousel, whose courses are the live term's whatever the picker shows. */
     fun selectCourse(
         course: Course,
         weekday: Int,
