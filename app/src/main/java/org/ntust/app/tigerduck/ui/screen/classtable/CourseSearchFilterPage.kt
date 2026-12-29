@@ -190,10 +190,11 @@ private fun ColumnScope.PeriodsPage(model: CourseSearchModel, busy: Set<CourseSl
         onSelection = { model.filters = model.filters.copy(periods = it) },
         modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
     )
+    val clears = CourseSearch.picksEveryFreeSlot(periods, busy)
     OutlinedButton(
-        onClick = { model.filters = model.filters.copy(periods = CourseSearch.freeSlots(busy)) },
+        onClick = { model.filters = model.filters.copy(periods = if (clears) emptySet() else CourseSearch.freeSlots(busy)) },
         modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp),
-    ) { Text(stringResource(R.string.course_search_select_free_periods)) }
+    ) { Text(stringResource(if (clears) R.string.course_search_clear_periods else R.string.course_search_select_free_periods)) }
 }
 
 @Composable

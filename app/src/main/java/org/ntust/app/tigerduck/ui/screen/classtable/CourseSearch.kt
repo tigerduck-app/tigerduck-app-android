@@ -29,13 +29,6 @@ data class CourseSearchFilters(
     enum class Level { All, Undergraduate, Graduate }
 
     val isDefault: Boolean get() = this == CourseSearchFilters()
-
-    /**
-     * The filters the catalog search applies. The others only narrow its results on the sheet,
-     * so a change to them runs no search.
-     */
-    val searched: CourseSearchFilters
-        get() = copy(hideConflicts = CourseSearchFilters().hideConflicts, periods = emptySet())
 }
 
 /** The Add course search over the term's catalogs, on the device; as the iPhone's `CourseSearch`. */
@@ -51,13 +44,15 @@ object CourseSearch {
     /**
      * Each language's rows that pass the filters and match, in catalog order; a language that
      * found nothing has no entry. A query of letters and digits is first a course-number prefix,
-     * and the name and teacher are matched only when no course number starts with it.
+     * and the name and teacher are matched only when no course number starts with it. An empty
+     * query matches every course.
      */
     fun search(
         query: String,
         catalogs: Map<String, List<CourseCatalog.Course>>,
         filters: CourseSearchFilters,
     ): Map<String, List<CourseSearchResult>> {
+        if (query.isEmpty()) return rows(catalogs, filters) { _, _ -> true }
         if (isCourseNumber(query)) {
             val prefix = query.uppercase(Locale.ROOT)
             val found = rows(catalogs, filters) { _, course -> course.numberKey.startsWith(prefix) }
@@ -145,6 +140,12 @@ object CourseSearch {
 
     fun freeSlots(busy: Set<CourseSlot>): Set<CourseSlot> =
         gridDays.flatMap { day -> Periods.chronologicalOrder.map { CourseSlot(day, it) } }.toSet() - busy
+
+    /** Whether [picked] holds every period the class table leaves free, of which there are some. */
+    fun picksEveryFreeSlot(picked: Set<CourseSlot>, busy: Set<CourseSlot>): Boolean {
+        val free = freeSlots(busy)
+        return free.isNotEmpty() && picked.containsAll(free)
+    }
 
     /** The colleges with only the departments whose code or name holds [query], ignoring case. */
     fun colleges(colleges: List<CourseSearchOptions.College>, query: String): List<CourseSearchOptions.College> {

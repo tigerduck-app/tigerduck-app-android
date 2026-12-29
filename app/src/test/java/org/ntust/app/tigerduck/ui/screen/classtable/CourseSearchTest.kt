@@ -2,7 +2,6 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,11 +138,13 @@ class CourseSearchTest {
     }
 
     @Test
-    fun `hide conflicts and periods stay on the device, and reset means every default`() {
-        val filters = CourseSearchFilters(hideConflicts = true, periods = setOf(CourseSlot(1, "3")))
-        assertFalse(filters.isDefault)
-        assertEquals(CourseSearchFilters(), filters.searched)
-        assertNotEquals(CourseSearchFilters(), filters.copy(generalOnly = true).searched)
+    fun `the free periods are all picked once none is left, others picked too or not`() {
+        val busy = setOf(CourseSlot(2, "3"))
+        val free = CourseSearch.freeSlots(busy)
+        assertTrue(CourseSearch.picksEveryFreeSlot(free, busy))
+        assertTrue(CourseSearch.picksEveryFreeSlot(free + busy, busy))
+        assertFalse(CourseSearch.picksEveryFreeSlot(free - CourseSlot(1, "1"), busy))
+        assertFalse(CourseSearch.picksEveryFreeSlot(emptySet(), CourseSearch.freeSlots(emptySet())))
     }
 
     @Test

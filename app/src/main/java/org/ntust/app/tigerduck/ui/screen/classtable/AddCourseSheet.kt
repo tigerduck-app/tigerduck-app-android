@@ -110,8 +110,8 @@ internal fun AddCourseSheet(
     }
 
     // Every keystroke searches the stored catalog at once: no wait, and no request to the school.
-    LaunchedEffect(model, semester, query, model.filters.searched, model.searchAgainCount) {
-        model.search(query, semester, fetch)
+    LaunchedEffect(model, semester, query, model.filters, table, model.searchAgainCount) {
+        model.search(query, semester, fetch, language, table)
     }
 
     if (page != AddCoursePage.Search) {
@@ -119,22 +119,19 @@ internal fun AddCourseSheet(
         CourseSearchFilterPages(page, { page = it }, model, busy, language)
         return
     }
-    val shown = remember(model.results, table, model.filters) {
-        AddCourseResults.shown(model.results, language, table, model.filters, CourseService::parseNodeToSchedule)
-    }
     val rows = AddCourseRows(model, query, language, table, sessionAddedCourseNos)
     AddCourseSearchPage(
         searchText = searchText,
         onSearchText = { searchText = it },
         model = model,
-        hasResults = shown.isNotEmpty(),
+        hasResults = model.shown.isNotEmpty(),
         sheetState = sheetState,
         focus = !focused,
         onFocused = { focused = true },
         onFilters = { page = AddCoursePage.Filters },
         onDismiss = onDismiss,
     ) {
-        items(shown, key = { it.course.courseNo }) { item ->
+        items(model.shown, key = { it.course.courseNo }) { item ->
             val course = item.course
             val names = rows.names(course)
             val state = rows.state(course)
@@ -258,7 +255,7 @@ private fun AddCourseSearchPage(
                 Spacer(modifier = Modifier.weight(1f))
             }
         }
-        if (!hasResults) EmptyState(searchText.isBlank(), model, visibleSheetHeight(sheetState))
+        if (!hasResults) EmptyState(model, visibleSheetHeight(sheetState))
     }
 }
 
@@ -315,14 +312,14 @@ private fun visibleSheetHeight(sheetState: DetentSheetState): Dp {
     return height
 }
 
-/** "Searching…" while nothing is stored yet, the field's prompt before a query, and "not found" after one. */
+/** "Searching…" while nothing is stored yet, the field's prompt before a query or a filter, and "not found" after one. */
 @Composable
-private fun EmptyState(blank: Boolean, model: CourseSearchModel, visibleHeight: Dp) {
+private fun EmptyState(model: CourseSearchModel, visibleHeight: Dp) {
     val message = when {
         model.isSearching -> null
-        blank -> R.string.add_course_placeholder
-        model.hasSearched && model.failure == null -> R.string.add_course_not_found
-        else -> return
+        model.failure != null -> return
+        model.hasSearched -> R.string.add_course_not_found
+        else -> R.string.add_course_placeholder
     }
     Box(modifier = Modifier.fillMaxWidth().height(visibleHeight), contentAlignment = Alignment.Center) {
         if (message == null) {
