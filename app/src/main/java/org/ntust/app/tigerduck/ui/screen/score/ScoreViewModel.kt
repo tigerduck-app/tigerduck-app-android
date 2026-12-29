@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.demo.looksUpCourses
 import org.ntust.app.tigerduck.demo.opensSchoolWebPages
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
@@ -37,6 +38,7 @@ import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.AccountKey
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.NtustScoreError
@@ -68,6 +70,10 @@ class ScoreViewModel internal constructor(
     private val strings: (Int) -> String,
     /** The class table's cached courses of a term, portal and hand-added together; see [DataCache.loadCourses]. */
     private val rosterCourses: suspend (term: String) -> List<Course>,
+    /** The courses withdrawn from in a term, as this phone kept them; see [WithdrawnCourseRows][org.ntust.app.tigerduck.data.WithdrawnCourseRows]. */
+    private val withdrawnCourses: suspend (term: String) -> List<Course> = { emptyList() },
+    /** A course as the school's public course query has it, null when it has none or can't be asked. */
+    private val listedCourse: suspend (term: String, courseNo: String) -> Course? = { _, _ -> null },
     /** The grades the student picked, on this phone alone; see [SchoolKeys.manualGrades][org.ntust.app.tigerduck.data.preferences.SchoolKeys.manualGrades]. */
     private val manualGrades: AccountKey<Map<String, String>> = AccountKey(read = { emptyMap() }, write = {}, empty = emptyMap()),
     /** Where the score system's answer is reported, for the sync dot; [ServerStatusTracker] in the app. */
@@ -88,6 +94,7 @@ class ScoreViewModel internal constructor(
         dataCache: DataCache,
         sessions: AccountSessions,
         prefs: AppPreferences,
+        courseService: CourseService,
     ) : this(
         authState = authService.authState,
         accountChanges = sessions.school.changes,
@@ -102,6 +109,8 @@ class ScoreViewModel internal constructor(
         session = sessions.school,
         strings = context::getString,
         rosterCourses = { term -> dataCache.loadCourses(term) },
+        withdrawnCourses = { term -> dataCache.withdrawnRows.toUpload(term) },
+        listedCourse = { term, courseNo -> courseService.lookupOrFallback(term, courseNo, moodle = null).course },
         manualGrades = prefs.school.manualGrades,
         networkReturns = networkChecker.returns,
     )
@@ -265,7 +274,8 @@ class ScoreViewModel internal constructor(
 
     /**
      * The class-table course [course] is, from the cached roster of its own
-     * term, or null when the app has none: the score page names a course only
+     * term, else the courses kept of those withdrawn from, else the school's
+     * course query, or null when none has it: the score page names a course only
      * by number and term, and NTUST reissues numbers across terms when a
      * student retakes, so another term's roster is never consulted. Read on
      * demand, not with the report: a transcript spans years of terms, and
@@ -275,7 +285,11 @@ class ScoreViewModel internal constructor(
         // The cache is keyed by the class table's semester code, which the
         // score page's term may not spell the same way; see semesterCode.
         val semester = ScoreCourseRoster.semesterCode(course.term) ?: return null
-        return ScoreCourseRoster.match(rosterCourses(semester), course)
+        ScoreCourseRoster.match(rosterCourses(semester), course)?.let { return it }
+        ScoreCourseRoster.match(withdrawnCourses(semester), course)?.let { return it }
+        val courseNo = course.code.trim()
+        if (courseNo.isEmpty() || !session.looksUpCourses) return null
+        return listedCourse(semester, courseNo)
     }
 
     private suspend fun refresh(force: Boolean) {

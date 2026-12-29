@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,10 +57,9 @@ internal fun CourseDetailDialog(
     onPickGrade: (ManualGrade?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Looked up once per course shown. Until the cache answers, the roster
-    // part is left out rather than shown as "no roster": the answer is a
-    // file read away, and a course the cache does know must not flash the
-    // card first.
+    // Looked up once per course shown. Until the cache, or the school's course
+    // query for a course it lacks, answers, a spinner stands in for the roster
+    // part: a course one of them does know must not flash "no roster" first.
     val roster by produceState<RosterLookup>(RosterLookup.Pending, course.id) {
         value = lookupRoster(course)?.let { RosterLookup.Found(it) } ?: RosterLookup.None
     }
@@ -94,7 +94,11 @@ internal fun CourseDetailDialogContent(course: CourseGrade, roster: RosterLookup
                 rows.forEach { (label, value) -> InfoRow(label, value) }
             }
         }
-        if (roster == RosterLookup.None) NoRosterCard()
+        when (roster) {
+            RosterLookup.Pending -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(24.dp))
+            RosterLookup.None -> NoRosterCard()
+            is RosterLookup.Found -> Unit
+        }
 
         if (course.remark.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -169,7 +173,7 @@ private fun HeaderGrade(course: CourseGrade) {
     )
 }
 
-/** The card for a course the class-table cache has never held, as the iPhone shows it. */
+/** The card for a course neither this phone nor the school's course query has, as the iPhone shows it. */
 @Composable
 private fun NoRosterCard() {
     Row(
