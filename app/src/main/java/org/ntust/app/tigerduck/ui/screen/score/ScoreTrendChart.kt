@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
@@ -195,7 +196,7 @@ private fun TrendChart(
     val pointTemplate = stringResource(R.string.a11y_rankings_trend_point)
     val provisionalLabel = stringResource(R.string.score_gpa_provisional)
     fun describe(point: GpaTrendPoint, value: Double): String =
-        trendPointLabel(pointTemplate, provisionalLabel, point, value)
+        trendPointLabel(pointTemplate, provisionalLabel, point, value, point.isEstimate(scope))
     val selection = resolvedSelection(points, selectedTerm)
     val selectionValue = selection?.let { gpa(it, scope) }
     val selectionLabel = if (selection != null && selectionValue != null) {
@@ -291,7 +292,7 @@ private fun TrendChart(
             var run = mutableListOf<Offset>()
             points.forEachIndexed { index, point ->
                 val offset = offsets[index]
-                if (point.isProvisional || offset == null) {
+                if (point.isEstimate(scope) || offset == null) {
                     if (run.size >= 2) runs.add(run)
                     run = mutableListOf()
                 } else {
@@ -315,16 +316,15 @@ private fun TrendChart(
                 )
             }
 
-            // Each estimate joined back to the term before it, dashed, so the
-            // line carries on into the estimate instead of leaving it floating
-            // — while still reading as a different kind of line.
+            // Each estimate joined to the terms on both sides of it, dashed, so
+            // the line carries on through the estimate instead of leaving it
+            // floating — while still reading as a different kind of line.
             val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
                 floatArrayOf(5.dp.toPx(), 4.dp.toPx())
             )
-            points.forEachIndexed { index, point ->
-                if (!point.isProvisional || index == 0) return@forEachIndexed
-                val start = offsets[index - 1] ?: return@forEachIndexed
-                val end = offsets[index] ?: return@forEachIndexed
+            dashedStretches(points, scope).forEach { index ->
+                val start = offsets[index - 1] ?: return@forEach
+                val end = offsets[index] ?: return@forEach
                 drawLine(
                     color = trendAccent,
                     start = start,
@@ -343,7 +343,7 @@ private fun TrendChart(
                 val center = offsets[index] ?: return@forEachIndexed
                 val isSel = point.term == selected?.term
                 val radius = if (isSel) 7.dp.toPx() else 3.5.dp.toPx()
-                if (point.isProvisional) {
+                if (point.isEstimate(scope)) {
                     val ring = 2.dp.toPx()
                     drawCircle(color = cardColor, radius = radius, center = center)
                     drawCircle(
@@ -377,7 +377,7 @@ private fun TrendChart(
                 // primary is too light for white to show on. An estimate's
                 // hollow point keeps white on the card.
                 drawCircle(
-                    color = if (sel.isProvisional) Color.White else onTrendAccent,
+                    color = if (sel.isEstimate(scope)) Color.White else onTrendAccent,
                     radius = 3.dp.toPx(),
                     center = Offset(cx, y(v))
                 )
@@ -421,11 +421,12 @@ internal fun trendPointLabel(
     provisionalLabel: String,
     point: GpaTrendPoint,
     value: Double,
+    isEstimate: Boolean,
 ): String {
     val base = template
         .replaceIosArg(1, displayTermShort(point.term))
         .replaceIosArg(2, "%.2f".format(value))
-    return if (point.isProvisional) "$base · $provisionalLabel" else base
+    return if (isEstimate) "$base · $provisionalLabel" else base
 }
 @Composable
 private fun TrendSummaryRow(
@@ -451,11 +452,7 @@ private fun TrendSummaryRow(
     }
     // An estimate says so here too: the summary is where the number is read
     // off, and the hollow dot alone is easy to miss.
-    val gpaLabel = if (source.isProvisional) {
-        gpaTitle + " · " + stringResource(R.string.score_gpa_provisional)
-    } else {
-        gpaTitle
-    }
+    val gpa = gpaText(stats.gpa, source.isEstimate(scope), stringResource(R.string.score_gpa_provisional))
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -464,9 +461,9 @@ private fun TrendSummaryRow(
         verticalAlignment = Alignment.Top
     ) {
         SummaryCell(
-            title = gpaLabel,
-            value = stats.gpa?.let { "%.2f".format(it) } ?: "—",
-            modifier = Modifier.weight(1f)
+            title = gpaTitle,
+            value = gpa.shown,
+            modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = "$gpaTitle, ${gpa.spoken}" }
         )
         SummaryCell(
             title = stringResource(R.string.score_rank_class),

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
@@ -81,48 +82,7 @@ internal fun SemesterSection(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = displayTerm(term),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    val totalCredits = courses.fold(0f) { acc, c -> acc + (c.credits ?: 0f) }
-                    val parts = buildList {
-                        add(stringResource(R.string.score_semester_total_credits, totalCredits.formatCredits()))
-                        // Before the school posts the ranking the GPA here is
-                        // the estimate from the grades in so far, and says so
-                        // — an unlabelled number this close to the official
-                        // one would be read as the official one.
-                        val gpa = gpaPoint?.semester?.gpa
-                        if (gpa != null) {
-                            val estimate = if (gpaPoint.isProvisional) {
-                                " · " + stringResource(R.string.score_gpa_provisional)
-                            } else {
-                                ""
-                            }
-                            add("GPA %.2f".format(gpa) + estimate)
-                        }
-                        // Ranks only ever come from a published ranking, so
-                        // this row simply does not appear on an estimate.
-                        gpaPoint?.semester?.let {
-                            if (it.classRank != null && it.deptRank != null) {
-                                add(
-                                    stringResource(
-                                        R.string.score_semester_ranking,
-                                        it.deptRank,
-                                        it.classRank
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = parts.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-                    )
-                }
+                SemesterHeading(term, courses, gpaPoint, Modifier.weight(1f))
                 Icon(
                     imageVector = if (isCollapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
                     contentDescription = null,
@@ -144,6 +104,39 @@ internal fun SemesterSection(
                 }
             }
         }
+    }
+}
+
+/** A semester's name over its credits, GPA and ranks. */
+@Composable
+private fun SemesterHeading(term: String, courses: List<CourseGrade>, gpaPoint: GpaTrendPoint?, modifier: Modifier) {
+    val credits = stringResource(
+        R.string.score_semester_total_credits,
+        courses.fold(0f) { acc, c -> acc + (c.credits ?: 0f) }.formatCredits(),
+    )
+    // Before the school posts the ranking the GPA here is the estimate from the
+    // grades in so far, and says so — an unmarked number this close to the
+    // official one would be read as the official one.
+    val provisional = stringResource(R.string.score_gpa_provisional)
+    val gpa = gpaPoint?.semester?.gpa?.let { gpaText(it, gpaPoint.semesterIsEstimate, provisional) }
+    // Ranks only ever come from a published ranking, so an estimate shows none.
+    val ranks = gpaPoint?.semester?.let {
+        if (it.classRank == null || it.deptRank == null) return@let null
+        stringResource(R.string.score_semester_ranking, it.deptRank, it.classRank)
+    }
+    fun line(gpa: String?) = listOfNotNull(credits, gpa?.let { "GPA $it" }, ranks).joinToString(" · ")
+    Column(modifier) {
+        Text(
+            text = displayTerm(term),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = line(gpa?.shown),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+            modifier = Modifier.semantics { contentDescription = line(gpa?.spoken) },
+        )
     }
 }
 
@@ -248,10 +241,6 @@ internal fun gradeStatusIcon(course: CourseGrade): ImageVector? = when (course.s
     GradeStatus.PASS_FAIL_GRADED -> if (course.passedPassFail) Icons.Filled.Check else Icons.Filled.Close
     GradeStatus.GRADED, GradeStatus.UNKNOWN -> null
 }
-
-/** The outcome of a pass-fail course, which [GradeStatus.PASS_FAIL_GRADED] leaves in the raw grade. */
-private val CourseGrade.passedPassFail: Boolean
-    get() = grade == "通過"
 
 @Composable
 internal fun gradeDescriptor(course: CourseGrade): Pair<String, Color> = when (course.status) {

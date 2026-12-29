@@ -16,6 +16,17 @@ data class ScoreReport(
             creditSummary = CreditSummary.EMPTY
         )
     }
+
+    /**
+     * This report with the grades the student picked ([ManualGrade.raw] by [CourseGrade.manualGradeKey])
+     * on its pending courses. A course the school graded takes none, so the school's grade replaces the pick.
+     */
+    fun applying(manualGrades: Map<String, String>): ScoreReport = copy(
+        courses = courses.map { course ->
+            if (course.status != GradeStatus.PENDING) return@map course
+            course.copy(manualGrade = ManualGrade.ofRaw(manualGrades[course.manualGradeKey]))
+        },
+    )
 }
 
 data class SemesterRanking(
@@ -42,9 +53,33 @@ data class CourseGrade(
     val status: GradeStatus = GradeStatus.UNKNOWN,
     val remark: String = "",
     val geDimension: String? = null,
-    val distanceLearning: Boolean = false
+    val distanceLearning: Boolean = false,
+    /**
+     * The grade the student picked while the school has none: see [ScoreReport.applying]. Transient,
+     * so the cached report never holds it, and null in every report read from the cache.
+     */
+    @Transient val manualGrade: ManualGrade? = null,
 ) {
     val id: String get() = "$term-$code-${index ?: -1}"
+
+    /** What a picked grade is kept under. */
+    val manualGradeKey: String get() = "$term-$code"
+
+    /** The outcome of a pass-fail course, which [GradeStatus.PASS_FAIL_GRADED] leaves in the raw grade. */
+    val passedPassFail: Boolean get() = grade == "通過"
+}
+
+/** A grade the student may pick for a course the school has not graded, in the menu's order. */
+enum class ManualGrade(val raw: String) {
+    A_PLUS("A+"), A("A"), A_MINUS("A-"),
+    B_PLUS("B+"), B("B"), B_MINUS("B-"),
+    C_PLUS("C+"), C("C"), C_MINUS("C-"),
+    D("D"), E("E"), X("X"),
+    WITHDREW("withdrew");
+
+    companion object {
+        fun ofRaw(raw: String?): ManualGrade? = entries.firstOrNull { it.raw == raw }
+    }
 }
 
 enum class CreditType {

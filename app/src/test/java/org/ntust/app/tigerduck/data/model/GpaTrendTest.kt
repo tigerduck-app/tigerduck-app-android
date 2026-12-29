@@ -1,7 +1,7 @@
 package org.ntust.app.tigerduck.data.model
 
+import com.google.gson.Gson
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,15 +102,15 @@ class GpaTrendPointTest {
     fun `published ranking wins and an unranked term gets a provisional point`() {
         val trend = GpaTrendPoint.trendFor(report)
         assertEquals(listOf("1141", "1142"), trend.map { it.term })
-        assertFalse(trend[0].isProvisional)
+        assertEquals(listOf(false, true), trend.map { it.semesterIsEstimate })
+        assertEquals(listOf(false, true), trend.map { it.cumulativeIsEstimate })
         assertEquals(3.9, trend[0].semester.gpa)
-        assertTrue(trend[1].isProvisional)
         assertEquals(3.65, trend[1].semester.gpa!!, 1e-9)
     }
 
     @Test
     fun `an estimate carries no ranks`() {
-        val provisional = GpaTrendPoint.trendFor(report).first { it.isProvisional }
+        val provisional = GpaTrendPoint.trendFor(report).first { it.semesterIsEstimate }
         assertNull(provisional.semester.classRank)
         assertNull(provisional.semester.deptRank)
     }
@@ -139,8 +139,74 @@ class GpaTrendPointTest {
             ),
         )
         val point = GpaTrendPoint.trendFor(unpublishedGpa).first { it.term == "1142" }
-        assertTrue(point.isProvisional)
+        assertTrue(point.semesterIsEstimate)
         assertEquals(3.65, point.semester.gpa!!, 1e-9)
+    }
+
+    private fun pending(term: String, code: String, credits: Float) =
+        course(term, code, credits, grade = "成績未到", status = GradeStatus.PENDING)
+
+    @Test
+    fun `a term with every grade in and no ranking is computed, and no estimate`() {
+        val point = GpaTrendPoint.trendFor(
+            ScoreReport.EMPTY.copy(courses = listOf(course("1142", "B", credits = 2f, grade = "B"))),
+        ).single()
+        assertEquals(3.0, point.semester.gpa)
+        assertEquals(3.0, point.cumulative.gpa)
+        assertEquals(listOf(false, false), listOf(point.semesterIsEstimate, point.cumulativeIsEstimate))
+    }
+
+    @Test
+    fun `a picked grade makes an estimate, even in a ranked term, until the school's own comes`() {
+        val waiting = report.copy(
+            courses = listOf(
+                course("1141", "A", credits = 3f, grade = "A"), pending("1141", "P", 1f), pending("1142", "Q", 2f),
+            ),
+        )
+        assertEquals(listOf(3.9), GpaTrendPoint.trendFor(waiting).map { it.semester.gpa })
+
+        val picked = mapOf("1141-P" to "B", "1142-Q" to "A+")
+        val trend = GpaTrendPoint.trendFor(waiting.applying(picked))
+        assertEquals(listOf((4.0 * 3 + 3.0) / 4, 4.3), trend.map { it.semester.gpa })
+        assertTrue(trend.all { it.semesterIsEstimate && it.semester.classRank == null })
+
+        val withdrawn = waiting.applying(mapOf("1141-P" to "withdrew", "1142-Q" to "withdrew"))
+        assertEquals(listOf(4.0), GpaTrendPoint.trendFor(withdrawn).map { it.semester.gpa })
+        val failed = waiting.applying(mapOf("1141-P" to "X"))
+        assertEquals(listOf(3.0), GpaTrendPoint.trendFor(failed).map { it.semester.gpa })
+
+        val graded = waiting.copy(courses = waiting.courses.map { if (it.code == "P") course("1141", "P", 1f, "C") else it })
+        assertNull(graded.applying(picked).courses.first { it.code == "P" }.manualGrade)
+        assertEquals(3.9, GpaTrendPoint.trendFor(graded.applying(picked)).first().semester.gpa)
+    }
+
+    @Test
+    fun `a pick in an earlier term changes the later terms' cumulative GPA alone`() {
+        val stats = RankingStats(classRank = 1, deptRank = 2, gpa = 4.0)
+        val ranked = ScoreReport.EMPTY.copy(
+            rankings = listOf("1132", "1141", "1142").map { SemesterRanking(it, stats, stats) },
+            courses = listOf(
+                course("1132", "A", 3f, "A"), course("1141", "B", 3f, "A"), pending("1141", "P", 3f), course("1142", "C", 3f, "A"),
+            ),
+        )
+        assertTrue(GpaTrendPoint.trendFor(ranked).all { !it.cumulativeIsEstimate && it.cumulative == stats })
+
+        val trend = GpaTrendPoint.trendFor(ranked.applying(mapOf("1141-P" to "E")))
+        assertEquals(listOf(4.0, 2.0, 4.0), trend.map { it.semester.gpa })
+        assertEquals(listOf(false, true, false), trend.map { it.semesterIsEstimate })
+        assertEquals(listOf(1, null, 1), trend.map { it.semester.classRank })
+        assertEquals(listOf(4.0, 24.0 / 9, 3.0), trend.map { it.cumulative.gpa })
+        assertEquals(listOf(false, true, true), trend.map { it.cumulativeIsEstimate })
+        assertEquals(listOf(1, null, null), trend.map { it.cumulative.classRank })
+    }
+
+    @Test
+    fun `a picked grade never reaches the cached report`() {
+        val picked = ScoreReport.EMPTY.copy(courses = listOf(pending("1142", "Q", 2f))).applying(mapOf("1142-Q" to "A+"))
+        assertEquals(ManualGrade.A_PLUS, picked.courses.single().manualGrade)
+
+        val stored = Gson().fromJson(Gson().toJson(picked), ScoreReport::class.java)
+        assertNull(stored.courses.single().manualGrade)
     }
 
     @Test
