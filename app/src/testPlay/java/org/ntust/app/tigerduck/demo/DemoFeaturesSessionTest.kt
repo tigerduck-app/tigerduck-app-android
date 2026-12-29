@@ -87,9 +87,9 @@ class DemoFeaturesSessionTest {
         assertEquals(world.dataCache.currentSemesterCode(), shows.courseChanges.current().term)
         val report = world.dataCache.loadScoreReport(demoStudent)?.report
         assertEquals(58f, report?.creditSummary?.earned?.total)
-        assertEquals(listOf(990001, 990002), shows.clubDirectory.state.value.clubs.map { it.id }.sorted())
+        assertEquals(81, shows.clubDirectory.state.value.clubs.size)
         assertEquals(setOf(991001, 991002), shows.clubActivities.activities.value.map { it.id }.toSet())
-        assertEquals(setOf(990001, 990002), shows.clubSubscriptions.subscribedIds.toSet())
+        assertEquals(setOf(139, 93), shows.clubSubscriptions.subscribedIds.toSet())
         assertEquals("the stored directory stays on the device", envelope(club(9001, "測試棋藝社")), clubPrefs("club_directory"))
         assertNull("the activities are in memory alone", clubPrefs("club_activities"))
 
@@ -109,12 +109,12 @@ class DemoFeaturesSessionTest {
     fun `a demo club unsubscribed stays so when the demo's data is written again`() = runBlocking {
         val world = world()
         assertTrue(world.demoSignIn())
-        world.demoShows.clubSubscriptions.unsubscribe(990001, world.sessions.school.current)
+        world.demoShows.clubSubscriptions.unsubscribe(139, world.sessions.school.current)
 
         world.demoAccount.reapply()
 
-        assertEquals(listOf(990002), world.demoShows.clubSubscriptions.subscribedIds)
-        assertEquals("still in the directory", listOf(990001, 990002), world.demoShows.clubDirectory.state.value.clubs.map { it.id }.sorted())
+        assertEquals(listOf(93), world.demoShows.clubSubscriptions.subscribedIds)
+        assertTrue("still in the directory", world.demoShows.clubDirectory.state.value.clubs.any { it.id == 139 })
     }
 
     @Test

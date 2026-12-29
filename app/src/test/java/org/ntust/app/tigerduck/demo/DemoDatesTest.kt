@@ -69,8 +69,9 @@ class DemoDatesTest {
         val due = fixture.assignments!!.map {
             LocalDateTime.ofInstant(it.dueDate!!.toInstant(), TaipeiClock.zone).toLocalDate()
         }
-        assertEquals(listOf(today, today.plusDays(5), today.minusDays(5)), due)
-        assertTrue("the one five days ago was handed in", fixture.assignments.last().isCompleted)
+        assertEquals(listOf(today, today.plusDays(5), today.minusDays(5)), due.take(3))
+        assertTrue("the earlier ones, which Moodle's grades are for, are further back", due.drop(3).all { it < today.minusDays(5) })
+        assertTrue("the past ones were handed in", fixture.assignments.drop(2).all { it.isCompleted })
         val mail = DemoMailFixture.parse(DemoDates.shifted(file, today), "en")!!
         assertTrue("the mail is from the last three days", mail.messages.isNotEmpty() && mail.messages.all {
             val day = it.summary.receivedAt!!.atZone(TaipeiClock.zone).toLocalDate()

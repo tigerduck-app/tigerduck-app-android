@@ -83,20 +83,22 @@ class DemoFeaturesTest {
     @Test
     fun `the clubs are the directory's cards, and their activities fall on the coming weekday`() {
         val clubs = shipped().clubs!!
-        assertEquals(listOf(990001, 990002), clubs.map { it.id })
-        assertTrue(clubs.all { it.subscribed })
-        val card = DemoFeatures.card(clubs.first())
+        // The school's own, under their own ids, which the club keywords and the web go by.
+        assertEquals(81, clubs.map { it.id }.toSet().size)
+        assertEquals(setOf(139, 93), clubs.filter { it.subscribed }.map { it.id }.toSet())
+        val openSource = clubs.single { it.id == 139 }
+        val card = DemoFeatures.card(openSource)
         assertEquals("開源技術開發研究社", card.name)
         assertEquals("Open Source Technology Development Research Club", card.enName)
         assertEquals("學藝性", card.attribute)
-        val meeting = DemoFeatures.activities(clubs.first(), thursday).single()
+        val meeting = DemoFeatures.activities(openSource, thursday).single()
         assertEquals(OneDay("2026-12-02", 19 * 60, 21 * 60), meeting.oneDay)
         assertEquals("開源技術開發研究社", meeting.clubName)
         assertEquals("Start-of-term general meeting", meeting.name)
         assertEquals("TR-214", meeting.location)
         assertEquals(ClubActivityKind.Meeting, meeting.kind)
-        val monday = DemoFeatures.activities(clubs.last(), LocalDate.parse("2026-11-24")).single()
+        val monday = DemoFeatures.activities(clubs.single { it.id == 93 }, LocalDate.parse("2026-11-24")).single()
         assertEquals("a Monday activity seen on a Tuesday is next Monday's", "2026-11-30", monday.date)
-        assertEquals("期初社員大會", DemoFeatures.activities(shipped(DemoFixture.LANG_ZH).clubs!!.first(), thursday).single().name)
+        assertEquals("期初社員大會", DemoFeatures.activities(shipped(DemoFixture.LANG_ZH).clubs!!.single { it.id == 139 }, thursday).single().name)
     }
 }

@@ -376,7 +376,7 @@ class DemoFixtureTest {
         for (lang in listOf(DemoFixture.LANG_EN, DemoFixture.LANG_ZH)) {
             val fixture = DemoFixture.parse(json, lang)
             assertEquals(5, fixture.courses!!.size)
-            assertEquals(3, fixture.assignments!!.size)
+            assertEquals(5, fixture.assignments!!.size)
             assertEquals(2, fixture.bulletins!!.size)
             assertEquals(3, fixture.calendar!!.size)
             assertTrue(fixture.libraryFakeSignedIn)
