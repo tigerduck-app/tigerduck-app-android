@@ -299,7 +299,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      *  once") but is otherwise unguarded -- the screen only ever wires this to the Retry action it
      *  shows while [UiState.loadError] is set. */
     fun retryPrefill(labels: ComposePrefill.Labels) {
-        if (_state.value.loading) return
+        if (_state.value.loading || _state.value.savesOnceAttached) return
         runPrefill(labels)
     }
 
@@ -469,8 +469,6 @@ class SchoolMailComposeViewModel @Inject constructor(
     /** A field takes the focus, [slot] when it is a recipient one ([withFocusOn]). */
     fun fieldFocused(slot: RecipientSlot?) = _state.update { it.withFocusOn(slot) }
 
-    fun clearError() = _state.update { it.copy(error = null, errorAcknowledged = false) }
-
     /** Dismisses the error popup without touching [UiState.error] -- the inline message stays. */
     fun acknowledgeError() = _state.update { it.copy(errorAcknowledged = true) }
 
@@ -492,7 +490,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             addAttachments(withContext(io) { uris.map { runCatching { pickedAttachmentReader.describe(it) }.getOrNull() } })
             val waited = _state.value.savesOnceAttached
             _state.update { it.pickEnded() }
-            if (waited && _state.value.run { !savesOnceAttached && error == null && !done && pendingPicks == 0 }) saveDraft()
+            if (waited && _state.value.run { !savesOnceAttached && !pickRefused && !done && pendingPicks == 0 }) saveDraft()
         }
     }
 
@@ -502,9 +500,9 @@ class SchoolMailComposeViewModel @Inject constructor(
         val to = ComposeRules.parseRecipients(s.to.entries)
         val cc = ComposeRules.parseRecipients(s.cc.entries)
         val bcc = ComposeRules.parseRecipients(s.bcc.entries)
-            !stillTheirs -> ComposeError.SendFailed(MailError.Abandoned())
         val invalid = to.invalid + cc.invalid + bcc.invalid
         return when {
+            !stillTheirs -> ComposeError.SendFailed(MailError.Abandoned())
             invalid.isNotEmpty() -> ComposeError.InvalidRecipients(invalid)
             to.addresses.isEmpty() && cc.addresses.isEmpty() && bcc.addresses.isEmpty() -> ComposeError.NoRecipient
             !s.fitsSizeLimit -> ComposeError.TooLarge
@@ -702,18 +700,18 @@ class SchoolMailComposeViewModel @Inject constructor(
         val bcc = ComposeRules.parseRecipients(s.bcc.entries)
         val invalid = to.invalid + cc.invalid + bcc.invalid
         // A draft may legitimately have no recipients yet -- only a token that couldn't be read
-            !stillTheirs -> ComposeError.DraftFailed(MailError.Abandoned())
         // at all, or an over-budget attachment, blocks saving.
         val error = when {
+            !stillTheirs -> ComposeError.DraftFailed(MailError.Abandoned())
             invalid.isNotEmpty() -> ComposeError.InvalidRecipients(invalid)
             !s.fitsSizeLimit -> ComposeError.TooLarge
             else -> null
         }
         if (error != null) {
             _state.update { it.copy(error = error, errorAcknowledged = false) }
-        val askedUnder = account.currentSignIn
             return
         }
+        val askedUnder = account.currentSignIn
         withStaged(onError = { ComposeError.DraftFailed(it) }) { attachments ->
             val mail = OutgoingMail(repository.selfAddress(), to.addresses, cc.addresses, bcc.addresses,
                 s.subject.trim(), s.body, attachments, inReplyTo, references)
@@ -739,9 +737,9 @@ class SchoolMailComposeViewModel @Inject constructor(
     fun deleteDraft() {
         if (_state.value.sending) return
         if (!opensStoredDraft) return discard()
-            if (!stillTheirs) throw MailError.Abandoned()
         whileSending(onError = { ComposeError.DraftFailed(it) }) {
             val signIn = account.currentSignIn
+            if (!stillTheirs) throw MailError.Abandoned()
             if (repository.deletesPermanently(sourceFolder) { signIn.isCurrent }) throw MailError.Protocol("no trash to move the draft to")
             repository.delete(sourceFolder, sourceUid, draftValidity) { signIn.isCurrent }
             dropHeld()

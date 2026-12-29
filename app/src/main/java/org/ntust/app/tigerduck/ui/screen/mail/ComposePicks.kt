@@ -41,8 +41,8 @@ private fun UiState.pickRefused() = copy(pickRefused = true, error = ComposeErro
  */
 internal fun UiState.pickEnded(): UiState {
     val left = pendingPicks - 1
-    val refusesSave = savesOnceAttached && left == 0 && error != null
-    return copy(pendingPicks = left, savesOnceAttached = savesOnceAttached && left > 0, errorAcknowledged = errorAcknowledged && !refusesSave)
+    val ended = copy(pendingPicks = left, savesOnceAttached = savesOnceAttached && left > 0)
+    return if (savesOnceAttached && left == 0 && pickRefused) ended.pickRefused() else ended
 }
 
 /** An edit answers the last error, except a refused file's: that stays until the next pick, as the file is still missing. */

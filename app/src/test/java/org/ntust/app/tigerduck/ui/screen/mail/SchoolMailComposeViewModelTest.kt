@@ -587,6 +587,13 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
+    fun `a wait ends without a save by the refused file, whatever became of its message`() {
+        val ended = SchoolMailComposeViewModel.UiState(pendingPicks = 1, savesOnceAttached = true, pickRefused = true, error = null).pickEnded()
+        assertEquals(ComposeError.TooLarge, ended.error)
+        assertFalse(ended.errorAcknowledged || ended.savesOnceAttached)
+    }
+
+    @Test
     fun `a draft waiting for a file that is refused is not saved without it`() {
         val io = HeldDispatcher()
         val vm = pickingVm(io, file("big", 60_000_000), file("a"))
