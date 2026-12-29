@@ -170,7 +170,7 @@ fun OpenedCourseScreen(
             current, assignments,
             onOpenSyllabus = if (hasSyllabus) ({ onOpenRoute(CourseSyllabusRoutes.syllabus(semester, current.course.courseNo)) }) else null,
             onOpenInMoodle = store?.let { { openCourseInMoodle(context, it.courseId) } },
-            onOpenAssignment = { onOpenRoute(MoodleRoutes.assignment(store?.courseId ?: 0, it.assignmentId)) },
+            onOpenAssignment = { assignment -> store?.let { onOpenRoute(MoodleRoutes.assignment(it.courseId, assignment.assignmentId)) } },
             modifier = Modifier.padding(padding),
         ) {
             store?.let { MoodleCourseSection(it, browserPreference, onOpenRoute) }

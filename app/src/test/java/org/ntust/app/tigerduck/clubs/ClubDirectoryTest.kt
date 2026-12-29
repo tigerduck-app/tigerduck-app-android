@@ -79,7 +79,7 @@ class ClubDirectoryTest {
         val keywords = mapOf(1 to listOf("Google Developer Groups on Campus"), 2 to listOf("資訊工程", "CSIE"))
         fun found(query: String) = ClubDirectory.matching(query, clubs, keywords).map { it.id }
 
-        for (query in listOf("google", "goe", "gdg", "GDGoC", "googleoc", "ｇｄｇ", "開源 gdg")) assertEquals(query, listOf(1), found(query))
+        for (query in listOf("google", "goe", "gdg", "GDGoC", "googleoc", "ｇｄｇ", "開源 gdg", "開源　ｇｄｇ")) assertEquals(query, listOf(1), found(query))
         assertEquals(listOf(2), found("資訊工程"))
         for (query in listOf("csie", "ＣＳＩＥ")) assertEquals(query, listOf(2), found(query))
         // The one that holds it first, whatever the list's order.

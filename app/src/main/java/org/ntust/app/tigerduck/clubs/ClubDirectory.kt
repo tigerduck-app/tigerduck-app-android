@@ -205,7 +205,7 @@ class ClubDirectory internal constructor(
          * case and width aside.
          */
         fun matching(query: String, clubs: List<ClubCard>, keywords: Map<Int, List<String>> = emptyMap()): List<ClubCard> {
-            val words = query.split(Regex("\\s+")).filter { it.isNotEmpty() }.map(::folded)
+            val words = folded(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
             if (words.isEmpty()) return clubs
             val exact = mutableListOf<ClubCard>()
             val abbreviated = mutableListOf<ClubCard>()

@@ -429,6 +429,7 @@ class DemoFixtureTest {
         val course = DemoFixture.parse(File("src/main/assets/demo.json").readText(), DemoFixture.LANG_EN).moodle!!.courses.first()
 
         assertEquals(listOf(950004, 950005, 950001), course.grades.filter { it.module == "assign" }.map { it.cmid })
+        assertTrue(course.assignments.map { it.cmid }.containsAll(listOf(950004, 950005, 950001)))
         assertNull("the total is no activity", course.grades.single { it.type == "course" }.cmid)
     }
 }
