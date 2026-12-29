@@ -74,6 +74,32 @@ class ClubDirectoryTest {
     }
 
     @Test
+    fun `a search also takes a club's keywords, then the keywords its words abbreviate`() {
+        val clubs = listOf(card(1, "開源技術開發研究社", null), card(2, "資工系學會", null), card(3, "吉他社", "Guitar Club"))
+        val keywords = mapOf(1 to listOf("Google Developer Groups on Campus"), 2 to listOf("資訊工程", "CSIE"))
+        fun found(query: String) = ClubDirectory.matching(query, clubs, keywords).map { it.id }
+
+        for (query in listOf("google", "goe", "gdg", "GDGoC", "googleoc", "ｇｄｇ", "開源 gdg")) assertEquals(query, listOf(1), found(query))
+        assertEquals(listOf(2), found("資訊工程"))
+        for (query in listOf("csie", "ＣＳＩＥ")) assertEquals(query, listOf(2), found(query))
+        // The one that holds it first, whatever the list's order.
+        assertEquals(listOf(2, 1), found("cs"))
+        // Only a keyword is abbreviated, and only in its order.
+        for (query in listOf("gdx", "cog", "gub")) assertEquals(query, emptyList<Int>(), found(query))
+    }
+
+    @Test
+    fun `the keyword table the app ships can be read, with each club once and no empty keyword`() {
+        val json = java.io.File("../name-abbr/club-search-keywords.json").readText()
+        val rows = org.json.JSONArray(json)
+        val table = ClubSearchKeywords.read(json)
+
+        assertEquals(rows.length(), table.size)
+        assertTrue(table.values.flatten().none { it.isBlank() })
+        assertEquals(listOf(139), ClubDirectory.matching("gdgoc", listOf(card(139, "開源技術開發研究社", null)), table).map { it.id })
+    }
+
+    @Test
     fun `the stored directory is fetched again only once it is older than its max-age`() = runBlocking {
         server.enqueue("clubs", Answer(body = envelope(club(9001, "測試棋藝社")), headers = mapOf("Cache-Control" to "max-age=600")))
         val first = directory()

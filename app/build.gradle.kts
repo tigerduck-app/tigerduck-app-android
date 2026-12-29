@@ -266,8 +266,8 @@ val verifyNameAbbrSubmodule = tasks.register("verifyNameAbbrSubmodule") {
     // Explicit contract: files the runtime loader requires by name, plus
     // the submodule's own LICENSE, which the licences page shows because
     // this data ships under MIT rather than the app's AGPL. Update this
-    // list when CourseService starts loading additional JSONs.
-    val requiredFiles = listOf("class-name-abbr.json", "classroom-name-abbr.json", "LICENSE")
+    // list when a loader starts reading additional JSONs.
+    val requiredFiles = listOf("class-name-abbr.json", "classroom-name-abbr.json", "club-search-keywords.json", "LICENSE")
     doLast {
         val hint =
             "Run `git submodule update --init` (or pass submodules: true to actions/checkout in CI)."
@@ -299,7 +299,7 @@ abstract class CopyLicenseAssets : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val nameAbbrLicense: RegularFileProperty
 
-    /** `class-name-abbr.json` and `classroom-name-abbr.json`, under their own names. */
+    /** `class-name-abbr.json`, `classroom-name-abbr.json` and `club-search-keywords.json`, under their own names. */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val nameAbbrData: ConfigurableFileCollection
@@ -321,7 +321,9 @@ val copyLicenseAssets = tasks.register<CopyLicenseAssets>("copyLicenseAssets") {
     val nameAbbr = rootProject.layout.projectDirectory.dir("name-abbr")
     appLicense.set(rootProject.layout.projectDirectory.file("LICENSE"))
     nameAbbrLicense.set(nameAbbr.file("LICENSE"))
-    nameAbbrData.from(nameAbbr.file("class-name-abbr.json"), nameAbbr.file("classroom-name-abbr.json"))
+    nameAbbrData.from(
+        nameAbbr.file("class-name-abbr.json"), nameAbbr.file("classroom-name-abbr.json"), nameAbbr.file("club-search-keywords.json"),
+    )
 }
 
 androidComponents {

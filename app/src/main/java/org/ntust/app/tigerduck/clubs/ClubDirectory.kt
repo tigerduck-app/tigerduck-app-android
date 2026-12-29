@@ -48,6 +48,8 @@ class ClubDirectory internal constructor(
     private val chinese: () -> Boolean,
     languageChanges: Flow<Unit>,
     scope: CoroutineScope,
+    /** The other names each club goes by, per club id ([ClubSearchKeywords]), read at the first search. */
+    keywords: () -> Map<Int, List<String>> = { emptyMap() },
     private val now: () -> Instant = Instant::now,
 ) {
     @Inject constructor(
@@ -62,7 +64,10 @@ class ClubDirectory internal constructor(
         { AppLanguageManager.resolvedCourseApiLanguage(appPreferences.appLanguage) != "en" },
         uiLanguage.changes,
         scope,
+        { ClubSearchKeywords.bundled(context) },
     )
+
+    private val keywords by lazy(keywords)
 
     private val _state = MutableStateFlow(ClubDirectoryState())
     val state: StateFlow<ClubDirectoryState> = _state.asStateFlow()
@@ -122,8 +127,9 @@ class ClubDirectory internal constructor(
 
     fun displayName(club: ClubCard): String = club.displayName(chinese())
 
-    /** The clubs whose Chinese or English name holds every word of [query], in list order. */
-    fun search(query: String): List<ClubCard> = matching(query, _state.value.clubs)
+    /** The clubs [query] finds by name or keyword ([matching]). */
+    fun search(query: String): List<ClubCard> =
+        if (query.isBlank()) _state.value.clubs else matching(query, _state.value.clubs, keywords)
 
     /**
      * Fetches the directory once the stored answer is older than its `max-age`; a call during a
@@ -193,14 +199,32 @@ class ClubDirectory internal constructor(
             )
         }
 
-        /** The clubs whose Chinese or English name holds every word of [query], case and width aside. */
-        fun matching(query: String, clubs: List<ClubCard>): List<ClubCard> {
+        /**
+         * The clubs whose names or [keywords] hold every word of [query], then those with a keyword a
+         * word abbreviates, as "gdgoc" does "Google Developer Groups on Campus"; each in list order,
+         * case and width aside.
+         */
+        fun matching(query: String, clubs: List<ClubCard>, keywords: Map<Int, List<String>> = emptyMap()): List<ClubCard> {
             val words = query.split(Regex("\\s+")).filter { it.isNotEmpty() }.map(::folded)
             if (words.isEmpty()) return clubs
-            return clubs.filter { club ->
-                val names = listOfNotNull(club.name, club.enName).map(::folded)
-                words.all { word -> names.any { word in it } }
+            val exact = mutableListOf<ClubCard>()
+            val abbreviated = mutableListOf<ClubCard>()
+            for (club in clubs) {
+                val others = keywords[club.id].orEmpty().map(::folded)
+                val names = listOfNotNull(club.name, club.enName).map(::folded) + others
+                val held = { word: String -> names.any { word in it } }
+                when {
+                    words.all(held) -> exact += club
+                    words.all { word -> held(word) || others.any { it.abbreviatesTo(word) } } -> abbreviated += club
+                }
             }
+            return exact + abbreviated
+        }
+
+        /** Whether this has the characters of [word] in their order, whatever stands between them. */
+        private fun String.abbreviatesTo(word: String): Boolean {
+            var from = 0
+            return word.all { character -> indexOf(character, from).also { from = it + 1 } >= 0 }
         }
 
         private fun folded(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
