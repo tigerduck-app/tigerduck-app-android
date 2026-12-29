@@ -101,7 +101,7 @@ object ComposeRules {
      * exactly when sending would name it.
      */
     fun sendableAddress(token: String): MailAddress? {
-        val parsed = AddressParser.parseOne(token) ?: return null
+        val parsed = AddressParser.parseOnly(token) ?: return null
         // `isRoutable` is what rejects a name-only mailbox the parser kept for display
         // (`Mail Deliver System <MAILER-DAEMON>`): its empty address would vacuously pass the
         // ASCII check below and go out as a recipient with no mailbox at all.
