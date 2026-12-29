@@ -1,11 +1,10 @@
-// The 成績 tab: student header, credit summary, and the semester list it
+// The 成績 tab: the credit summary, and the GPA trend and semester list it
 // assembles from the sibling files.
 
 package org.ntust.app.tigerduck.ui.screen.score
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,20 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -174,11 +168,6 @@ private fun ScoreBody(
         )
 
         else -> {
-            StudentHeaderCard(
-                student = report.student,
-                currentTerm = report.currentTerm,
-            )
-            Spacer(Modifier.height(8.dp))
             CreditSummaryCard(summary = remember(report) { report.currentCredits })
             // Not `rankings.isNotEmpty()`: a first-term student
             // has no published ranking at all, and the estimate
@@ -207,60 +196,9 @@ private fun ScoreBody(
     }
 }
 
-// --- Student header ---
-@Composable
-private fun StudentHeaderCard(student: String, currentTerm: String) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.School,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = student.ifEmpty { stringResource(R.string.feature_score) },
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                )
-                if (currentTerm.isNotEmpty()) {
-                    Text(
-                        text = formatCurrentTerm(
-                            stringResource(R.string.score_term_format),
-                            currentTerm
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-                    )
-                }
-            }
-        }
-    }
-}
 /** A four-character term code as its year digits and its last character; null for any other length. */
 internal fun termYearAndPart(code: String): Pair<String, Char>? =
     if (code.length != 4) null else code.take(3) to code.last()
-
-internal fun formatCurrentTerm(pattern: String, code: String): String {
-    val (year, part) = termYearAndPart(code) ?: return code
-    return pattern.format(year, part.toString())
-}
 
 // --- Credit summary ---
 @Composable
