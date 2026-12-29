@@ -542,7 +542,7 @@ class ImportedClassTableStoreTest {
     }
 
     @Test
-    fun `a person opens on the term on screen when they shared it, else on their latest`() {
+    fun `a person opens on the wanted term when they shared it, else on the nearest they did`() {
         val person = ImportedPerson(
             id = "x", studentId = null, nickname = "Ming", importedAt = Instant.EPOCH, sharedAt = null,
             terms = listOf(
@@ -553,8 +553,9 @@ class ImportedClassTableStoreTest {
         )
 
         assertEquals(listOf("1151", "114H", "1142"), person.semesters)
-        assertEquals("1142", person.semester(keeping = "1142"))
-        assertEquals("1151", person.semester(keeping = "1132"))
+        assertEquals("1142", person.semester(nearest = "1142"))
+        assertEquals("1142", person.semester(nearest = "1132"))
+        assertEquals("1151", person.semester(nearest = "1152"))
     }
 
     @Test

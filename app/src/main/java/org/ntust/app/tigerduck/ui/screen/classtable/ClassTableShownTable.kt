@@ -86,23 +86,23 @@ internal fun shownTableOf(
     val person = displayed.personId?.let { id -> tables.people.firstOrNull { it.id == id } }
         ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches, semester == currentTerm, withdrawn)
     // A new import of the person may have dropped the term on screen.
-    val term = displayed.semester?.takeIf { it in person.semesters } ?: person.semester(keeping = semester)
+    val term = displayed.semester?.takeIf { it in person.semesters } ?: person.semester(nearest = displayed.semester ?: semester)
     return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == currentTerm)
 }
 
 /**
- * Where the page goes when the store shows [tables]' person: someone else's class table keeps the
- * term on screen, [shownSemester], when they shared it and otherwise opens on their latest term;
- * the user's own comes back on its own term. Null when the page shows that class table already.
+ * Where the page goes when the store shows [tables]' person: someone else's class table opens on the
+ * [wanted] term, the one picked by hand last or else the current one, when they shared it and
+ * otherwise on the nearest one they did, which is no pick; the user's own on its own term. Null when the page shows that class table already.
  */
 internal fun nextDisplayedTable(
     displayed: DisplayedTable,
     tables: ImportedClassTables,
-    shownSemester: String,
+    wanted: String,
 ): DisplayedTable? {
     val person = tables.shownPerson
     if (person?.id == displayed.personId) return null
-    return DisplayedTable(person?.id, person?.semester(keeping = shownSemester), displayed.switches + 1)
+    return DisplayedTable(person?.id, person?.semester(nearest = wanted), displayed.switches + 1)
 }
 
 /**

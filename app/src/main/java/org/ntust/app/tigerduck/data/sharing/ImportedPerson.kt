@@ -60,9 +60,8 @@ data class ImportedPerson(
     /** Newest first, as the term picker lists them. */
     val semesters: List<String> get() = terms.map { it.semester }.sortedWith(AcademicTerm.newestFirst)
 
-    /** The term to open this class table on: [keeping] when the person shared it, else their latest. */
-    fun semester(keeping: String): String =
-        if (keeping in semesters) keeping else semesters.firstOrNull() ?: keeping
+    /** The term to open this class table on: the [nearest] term's when the person shared it, else the closest to it they did. */
+    fun semester(nearest: String): String = AcademicTerm.nearest(nearest, semesters) ?: nearest
 
     fun courses(semester: String): List<Course> = terms.firstOrNull { it.semester == semester }?.courses.orEmpty()
 
