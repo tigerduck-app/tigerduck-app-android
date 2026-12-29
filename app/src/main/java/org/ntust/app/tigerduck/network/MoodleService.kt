@@ -29,9 +29,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.shared.account.SignIn
-import org.ntust.app.tigerduck.util.MAX_CONCURRENT_SCHOOL_REQUESTS
 import org.ntust.app.tigerduck.util.SharedFetch
-import org.ntust.app.tigerduck.util.mapAtMost
 import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -254,8 +252,8 @@ class MoodleService @Inject constructor(
     /**
      * `mod_assign_get_assignments` for [courseIds], then one
      * `mod_assign_get_submission_status` per assignment the cache has not
-     * already confirmed and that can still change ([assignmentsToAsk]), four
-     * at a time. A status call that fails is
+     * already confirmed and that can still change ([assignmentsToAsk]), several
+     * to a request ([MoodleStatusRequests]). A status call that fails is
      * left out of the map, which the caller reads as "not submitted" — see
      * [org.ntust.app.tigerduck.data.CourseRosterMerge.preserveConfirmedSubmissions].
      *
@@ -286,15 +284,10 @@ class MoodleService @Inject constructor(
                 val toAsk = assignmentsToAsk(all, confirmed, closed, System.currentTimeMillis())
                 asked = toAsk.size
                 askedAt = System.currentTimeMillis()
-                val answers = mapAtMost(MAX_CONCURRENT_SCHOOL_REQUESTS, toAsk) { a ->
-                    val sentAt = SystemClock.elapsedRealtime()
-                    runCatching { callGetSubmissionStatus(token, a.id, userId) }
-                        .getOrNull()
-                        ?.let { Triple(a.id, it, sentAt) }
-                }.filterNotNull()
-                val statuses = answers.associate { (id, status, _) -> id to status }
+                val answers = MoodleStatusRequests(client, token, userId, SystemClock::elapsedRealtime).ask(toAsk.map { it.id })
+                val statuses = answers.mapValues { (_, answer) -> answer.status }
                 closedNow = closedUnsubmitted(all, statuses, askedAt, closedBefore)
-                AssignmentsRound(courses, statuses, confirmed, answers.associate { (id, _, sentAt) -> id to sentAt }, signIn)
+                AssignmentsRound(courses, statuses, confirmed, answers.mapValues { (_, answer) -> answer.sentAtMs }, signIn)
             }
             // Only for the account that asked, as the stamp below.
             if (tokenService.currentToken() == askedWith) {
@@ -334,9 +327,6 @@ class MoodleService @Inject constructor(
 
     private fun callGetAssignments(token: String, courseIds: List<Int>): List<MoodleAssignmentsCourse> =
         requestAssignments(client, token, courseIds)
-
-    private fun callGetSubmissionStatus(token: String, assignId: Int, userId: Int): MoodleSubmissionStatusEnvelope =
-        requestSubmissionStatus(client, token, assignId, userId)
 
     /**
      * The order of the status answers the cached assignments take, a round's and the pages';
