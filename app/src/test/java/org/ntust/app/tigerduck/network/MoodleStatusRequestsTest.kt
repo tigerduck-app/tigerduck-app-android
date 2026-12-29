@@ -4,7 +4,10 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -135,6 +138,20 @@ class MoodleStatusRequestsTest {
         assertTrue(answers.getValue(5).sentAtMs > 1_000)
         assertEquals(together.size.toLong(), clock.get() - 1_000 - singly.size)
         assertTrue(answers.getValue(5).sentAtMs == answers.getValue(9).sentAtMs)
+    }
+
+    @Test
+    fun `a round that was cancelled sends nothing more`() = runBlocking {
+        val cancelled = CompletableDeferred<Unit>()
+        answersTogether = { runBlocking { cancelled.await() }; 200 to """{"exception":"e","errorcode":"accessexception"}""" }
+        val round = launch(Dispatchers.IO) { MoodleStatusRequests(client, "t1", USER) { clock.incrementAndGet() }.ask((1..40).toList()) }
+        while (together.size < MAX_CONCURRENT_SCHOOL_REQUESTS) delay(5)
+        round.cancel()
+        cancelled.complete(Unit)
+        round.join()
+
+        assertEquals(emptyList<Int>(), singly.toList())
+        assertEquals(MAX_CONCURRENT_SCHOOL_REQUESTS, together.size)
     }
 
     @Test

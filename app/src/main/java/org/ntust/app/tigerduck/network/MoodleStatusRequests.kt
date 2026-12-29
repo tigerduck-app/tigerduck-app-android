@@ -2,6 +2,8 @@ package org.ntust.app.tigerduck.network
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.OkHttpClient
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionStatusEnvelope
 import org.ntust.app.tigerduck.network.model.MoodleTogetherEnvelope
@@ -39,11 +41,12 @@ internal class MoodleStatusRequests(
         return mapAtMost(MAX_CONCURRENT_SCHOOL_REQUESTS, groups, ::askGroup).fold(emptyMap()) { all, some -> all + some }
     }
 
-    private fun askGroup(assignIds: List<Int>): Map<Int, Answer> {
+    private suspend fun askGroup(assignIds: List<Int>): Map<Int, Answer> {
         val answers = mutableMapOf<Int, Answer>()
         // Moodle runs none after a call that fails, so those are asked again without it.
         var rest = assignIds
         while (rest.size > 1 && !singly) {
+            currentCoroutineContext().ensureActive()
             val sentAt = now()
             val answered = try {
                 askTogether(rest)
@@ -55,6 +58,7 @@ internal class MoodleStatusRequests(
             rest = rest.drop(answered.size)
         }
         for (id in rest) {
+            currentCoroutineContext().ensureActive()
             val sentAt = now()
             runCatching { MoodleService.requestSubmissionStatus(client, token, id, userId) }
                 .onSuccess { answers[id] = Answer(it, sentAt) }
