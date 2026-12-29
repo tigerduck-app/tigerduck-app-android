@@ -6,7 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -50,6 +52,9 @@ class ClassTableClubsStoresTest {
 
     private fun clubs(): ClassTableClubsViewModel = testClubsViewModel(counted, scope)
 
+    /** Waits for its flows, one of which may be on the stores' thread and come back to a main dispatcher that is gone. */
+    private suspend fun ClassTableClubsViewModel.end() = viewModelScope.coroutineContext.job.cancelAndJoin()
+
     @Test
     fun `the subscribe screen's search takes a club's keywords too`() = runBlocking {
         context.getSharedPreferences("club_directory", 0).edit()
@@ -61,7 +66,7 @@ class ClassTableClubsStoresTest {
             assertEquals(listOf(9001), clubs.search("gmaster").map { it.id })
             assertEquals(listOf(9002), clubs.search("hiking").map { it.id })
         } finally {
-            clubs.viewModelScope.cancel()
+            clubs.end()
         }
     }
 
@@ -94,7 +99,7 @@ class ClassTableClubsStoresTest {
             clubs.subscribe(9002)
             assertEquals("an edit once the stores are in is applied at once", listOf(9001, 9002), counted.subscriptions.get().subscribedIds)
         } finally {
-            clubs.viewModelScope.cancel()
+            clubs.end()
         }
     }
 
@@ -126,7 +131,7 @@ class ClassTableClubsStoresTest {
             clubs.unsubscribe(9001)
             assertEquals(emptyList<Int>(), counted.subscriptions.get().subscribedIds)
         } finally {
-            clubs.viewModelScope.cancel()
+            clubs.end()
         }
     }
 }
