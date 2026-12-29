@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import android.net.Uri
-import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -12,26 +11,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -42,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,25 +40,20 @@ import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailError
-import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
-import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.navigation.AskBeforeLeaving
 import org.ntust.app.tigerduck.ui.navigation.HeldMove
 import org.ntust.app.tigerduck.ui.navigation.LeaveGuard
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.ComposeError
-import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.RecipientSlot
 import org.ntust.app.tigerduck.util.replaceIosArg
 
 /**
@@ -113,7 +97,12 @@ fun SchoolMailComposeScreen(
         subject = { subjectLabel.replaceIosArg(1, it) },
         to = { toLabel.replaceIosArg(1, it) },
     )
-    LaunchedEffect(Unit) { viewModel.prefill(labels) }
+    var prefilled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        viewModel.prefill(labels)
+        viewModel.state.first { !it.loading }
+        prefilled = true
+    }
     LaunchedEffect(state.done) {
         if (!state.done) return@LaunchedEffect
         if (state.savedDraft) Toast.makeText(context, R.string.school_mail_saved, Toast.LENGTH_SHORT).show()
@@ -121,9 +110,11 @@ fun SchoolMailComposeScreen(
         // until it is dismissed (SentCopyNoticeBanner).
         heldMove.release(onDone)
     }
-    // A save that failed leaves the user writing, and nothing they asked for before then may move
-    // the app once they later send or discard.
-    LaunchedEffect(state.error) { if (state.error != null) heldMove.drop() }
+    // A save that failed, or waited for a file that was then refused, leaves the user writing, and
+    // nothing they asked for before then may move the app once they later send or discard.
+    LaunchedEffect(state.error, state.errorAcknowledged, state.savesOnceAttached) {
+        if (state.error != null && !state.errorAcknowledged && !state.savesOnceAttached) heldMove.drop()
+    }
 
     // A confirmed send is held a few seconds with Undo on a bar, which goes when the hold ends,
     // either way (tigerduck-app#555).
@@ -160,7 +151,7 @@ fun SchoolMailComposeScreen(
         when {
             // Ignored, so a tab or a link the save is for still goes once it is saved.
             state.sending -> Unit
-            state.dirty -> { heldMove.drop(); showLeave = true }
+            state.hasChanges -> { heldMove.drop(); viewModel.stopWaitingToSave(); showLeave = true }
             else -> { heldMove.drop(); onDone() }
         }
     }
@@ -169,34 +160,28 @@ fun SchoolMailComposeScreen(
     // while sending, Save draft with text to lose. Once saved or discarded, as it slides away, it
     // asks nothing more.
     AskBeforeLeaving(leaveGuard) { move ->
-        if (heldMove.ask(move, left = state.done, cannotLeave = state.sending, nothingToLose = !state.dirty)) showLeave = true
+        if (heldMove.ask(move, left = state.done, cannotLeave = state.sending, nothingToLose = !state.hasChanges)) {
+            viewModel.stopWaitingToSave()
+            showLeave = true
+        }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        viewModel.addPicked(uris)
-    }
-    // Photos through the system Photo Picker, the usual way to send one, as the iPhone's Photos
-    // picker sits beside its file importer. The same size checks as a picked file.
-    val pickPhotos = rememberPhotoPicker(viewModel::addPicked)
     val fieldsEnabled = !state.sending && !state.loading
 
     PageScaffold(
-        title = stringResource(
+        title = state.subject.ifBlank { stringResource(
             when (viewModel.mode) {
                 ComposeMode.REPLY -> R.string.school_mail_reply
                 ComposeMode.REPLY_ALL -> R.string.school_mail_reply_all
                 ComposeMode.FORWARD -> R.string.school_mail_forward
                 ComposeMode.NEW, ComposeMode.DRAFT -> R.string.school_mail_compose
             },
-        ),
+        ) },
+        oneLineTitle = true,
         onBack = leave,
         actions = {
-            IconButton(onClick = pickPhotos, enabled = fieldsEnabled) {
-                Icon(Icons.Filled.Image, contentDescription = stringResource(R.string.school_mail_add_photo))
-            }
-            IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = fieldsEnabled) {
-                Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.school_mail_add_attachment))
-            }
+            // Off while a save waits for files: one picked then could arrive as the page closes without it.
+            MailAttachMenu(fieldsEnabled && !state.savesOnceAttached, viewModel.photos::newPhoto, viewModel::addPicked)
             // A pick still being described/measured off the io dispatcher shows its own
             // spinner here, distinct from the send spinner -- Send/Save must not run
             // against a form whose attachment list isn't done changing yet.
@@ -208,7 +193,7 @@ fun SchoolMailComposeScreen(
             } else {
                 TextButton(
                     onClick = { if (viewModel.requestSend()) showSendConfirm = true },
-                    enabled = !state.loading && state.pendingPicks == 0,
+                    enabled = !state.loading && state.pendingPicks == 0 && state.hasRecipient,
                 ) {
                     Text(stringResource(R.string.school_mail_send))
                 }
@@ -233,59 +218,10 @@ fun SchoolMailComposeScreen(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            MailRecipientTokenField(
-                stringResource(R.string.school_mail_to), state.to, { viewModel.updateRecipients(RecipientSlot.TO, it) },
-                enabled = fieldsEnabled, suggestions = state.suggestions(RecipientSlot.TO),
-            )
-            if (state.showCcBcc) {
-                MailRecipientTokenField(
-                    stringResource(R.string.school_mail_cc), state.cc, { viewModel.updateRecipients(RecipientSlot.CC, it) },
-                    enabled = fieldsEnabled, suggestions = state.suggestions(RecipientSlot.CC),
-                )
-                MailRecipientTokenField(
-                    stringResource(R.string.school_mail_bcc), state.bcc, { viewModel.updateRecipients(RecipientSlot.BCC, it) },
-                    enabled = fieldsEnabled, suggestions = state.suggestions(RecipientSlot.BCC),
-                )
-            } else {
-                TextButton(onClick = viewModel::showCcBcc, enabled = fieldsEnabled) { Text(stringResource(R.string.school_mail_show_cc_bcc)) }
-            }
-            TigerDuckTextField(
-                value = state.subject,
-                onValueChange = viewModel::setSubject,
-                label = { Text(stringResource(R.string.school_mail_subject)) },
-                singleLine = true, shape = MultilineFieldShape,
-                enabled = fieldsEnabled,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-            )
-            TigerDuckTextField(
-                value = state.body,
-                onValueChange = viewModel::setBody,
-                label = { Text(stringResource(R.string.school_mail_body)) },
-                enabled = fieldsEnabled,
-                minLines = 10, shape = MultilineFieldShape,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
+            MailComposeFields(state, viewModel, fieldsEnabled, prefilled)
             state.attachments.forEach { attachment ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        // An original (server) attachment's sizeBytes is already the *encoded*
-                        // octet count -- shown as an approximate decoded size (base64's 3/4 ratio)
-                        // so the row reads like the actual file size, not the wire size.
-                        val displaySize = if (attachment.source is ComposeAttachment.Source.Original) attachment.sizeBytes * 3 / 4 else attachment.sizeBytes
-                        Text(
-                            Formatter.formatShortFileSize(context, displaySize),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline,
-                        )
-                    }
-                    IconButton(onClick = { viewModel.removeAttachment(attachment.id) }, enabled = !state.sending) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_remove))
-                    }
+                key(attachment.id) {
+                    ComposeAttachmentRow(attachment, removable = !state.sending) { viewModel.removeAttachment(attachment.id) }
                 }
             }
         }
@@ -299,30 +235,21 @@ fun SchoolMailComposeScreen(
     // (there is no such path today, but nothing about the state shape rules it out later) must not
     // leave the confirmation floating over an in-flight send.
     if (showSendConfirm && !state.sending) {
-        TigerDuckDialog(
-            onDismissRequest = { showSendConfirm = false },
-            title = stringResource(R.string.school_mail_send_confirm_title),
-            confirmText = stringResource(R.string.school_mail_send),
-            onConfirm = { showSendConfirm = false; heldMove.drop(); viewModel.send(sendHoldMillis(accessibility)) },
-            dismissText = stringResource(R.string.school_mail_keep_editing),
-            onDismiss = { showSendConfirm = false },
+        SendConfirmDialog(
+            hasSubject = state.subject.isNotBlank(),
+            onSend = { showSendConfirm = false; heldMove.drop(); viewModel.send(sendHoldMillis(accessibility)) },
+            onKeepEditing = { showSendConfirm = false },
         )
     }
 
     if (showLeave) {
-        TigerDuckDialog(
-            onDismissRequest = { showLeave = false; heldMove.drop() },
-            title = stringResource(R.string.school_mail_leave_title),
-            confirmText = stringResource(R.string.school_mail_save_draft),
-            onConfirm = { showLeave = false; viewModel.saveDraft() },
-            confirmEnabled = state.pendingPicks == 0,
-            dismissText = stringResource(R.string.school_mail_keep_editing),
-            onDismiss = { showLeave = false; heldMove.drop() },
-        ) {
-            TextButton(onClick = { showLeave = false; viewModel.discard() }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.school_mail_discard), color = MaterialTheme.colorScheme.error)
-            }
-        }
+        LeaveComposeDialog(
+            viewModel.mode, viewModel.opensStoredDraft,
+            onSave = { showLeave = false; viewModel.saveDraft() },
+            onDiscardChanges = { showLeave = false; viewModel.discard() },
+            onDelete = { showLeave = false; viewModel.deleteDraft() },
+            onKeepEditing = { showLeave = false; heldMove.drop() },
+        )
     }
 }
 

@@ -509,6 +509,16 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
+    fun `a file refused as the mail is thrown away raises no popup`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000))
+        vm.addPicked(onePick)
+        vm.deleteDraft()
+        io.drain()
+        assertTrue(vm.state.value.done && vm.state.value.errorAcknowledged)
+    }
+
+    @Test
     fun `a draft saved while files load waits for them, and is saved with them`() {
         val io = HeldDispatcher()
         val vm = pickingVm(io, file("a"), file("late"))

@@ -24,6 +24,25 @@ class ComposeAttachment(
         }
         data class Original(val folder: String, val uid: Long, val partId: String) : Source
     }
+
+    /** How a held send keeps this file: a copy of a picked one, the place of one still in its mail. */
+    fun toKeep(): HeldSendStore.Keep = when (source) {
+        is Source.Local -> HeldSendStore.Keep(id, fileName, contentType, sizeBytes, open = source.open, stored = source.kept)
+        is Source.Original ->
+            HeldSendStore.Keep(id, fileName, contentType, sizeBytes, original = HeldSendStore.Original(source.folder, source.uid, source.partId))
+    }
+
+    companion object {
+        /** A file of a kept mail opened again, or null when neither its copy nor its place is known. */
+        fun ofKept(kept: HeldSendStore.Attachment): ComposeAttachment? {
+            val source = when {
+                kept.copy != null -> kept.copy.let { copy -> Source.Local(copy) { copy.inputStream() } }
+                kept.original != null -> kept.original.run { Source.Original(folder, uid, partId) }
+                else -> return null
+            }
+            return ComposeAttachment(kept.id, kept.fileName, kept.contentType, kept.sizeBytes, source)
+        }
+    }
 }
 
 /** This file of mail [uid] in [folder], as one a forward or a reopened draft carries over. */

@@ -32,7 +32,8 @@ internal fun UiState.withPicked(picked: List<ComposeAttachment?>): UiState {
     return next
 }
 
-private fun UiState.pickRefused() = copy(pickRefused = true, error = ComposeError.TooLarge, errorAcknowledged = false)
+/** Without the popup over a mail being deleted or already closing. */
+private fun UiState.pickRefused() = copy(pickRefused = true, error = ComposeError.TooLarge, errorAcknowledged = sending || done)
 
 /**
  * A pick has loaded. With the last of them, a save that waited for them ends its wait: it goes on
