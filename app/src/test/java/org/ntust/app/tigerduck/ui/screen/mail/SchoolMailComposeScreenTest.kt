@@ -11,6 +11,7 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -103,7 +105,7 @@ class SchoolMailComposeScreenTest {
 
     private fun text(@StringRes id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
-    private fun show(mode: ComposeMode = ComposeMode.NEW, folder: String = "", uid: Long = -1L, fontScale: Float = 1f) {
+    private fun show(mode: ComposeMode = ComposeMode.NEW, folder: String = "", uid: Long = -1L, fontScale: Float = 1f, restoration: StateRestorationTester? = null) {
         val cache = MailCache(tmp.newFolder("cache"))
         val account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), FakeMailServer().factory(), cache,
             FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope)
@@ -114,7 +116,7 @@ class SchoolMailComposeScreenTest {
             SavedStateHandle(mapOf("mode" to mode.name, "folder" to folder, "uid" to uid)),
             repo, account, cache, reader, SentCopyNotices(account, appScope), picks, HeldSendStore(File(tmp.root, "held")),
         )
-        composeRule.setContent {
+        val content = @Composable {
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides registry,
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
@@ -124,6 +126,7 @@ class SchoolMailComposeScreenTest {
                 }
             }
         }
+        if (restoration == null) composeRule.setContent(content) else restoration.setContent(content)
         composeRule.waitForIdle()
         settle()
     }
@@ -372,9 +375,6 @@ class SchoolMailComposeScreenTest {
         assertEquals(listOf("a.txt"), vm.state.value.attachments.map { it.fileName })
     }
 
-    // --- contacts ------------------------------------------------------------------------
-
-    private fun pickContact() {
     @Test
     fun `while a save waits for a file nothing can be changed, and a recipient half typed is not lost`() {
         show()
@@ -393,19 +393,45 @@ class SchoolMailComposeScreenTest {
         field("Subject").assertIsEnabled()
     }
 
+    // --- contacts ------------------------------------------------------------------------
+
+    @Test
+    fun `a contact with an address and no name is added by the address`() {
+        show()
+        pickContact(name = null)
+        assertEquals(listOf("amy@x.tw"), vm.state.value.to.entries)
+    }
+
+    @Test
+    fun `a contact still being read as the page is made anew is added all the same`() {
+        val restoration = StateRestorationTester(composeRule)
+        show(restoration = restoration)
+        chooseContact("Amy Wang")
+        assertTrue(vm.state.value.to.entries.isEmpty())
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+
+        assertEquals(listOf("Amy Wang <amy@x.tw>"), vm.state.value.to.entries)
+    }
+
+    private fun contactRow(name: String?) = RoboCursor().apply {
+        setColumnNames(listOf(Email.ADDRESS, Email.DISPLAY_NAME_PRIMARY))
+        setResults(arrayOf(arrayOf<Any?>("amy@x.tw", name)))
+    }
+
+    /** Picks the contact in the contacts app, still to be read. */
+    private fun chooseContact(name: String?) {
         val contact = Uri.parse("content://com.android.contacts/data/7")
         answer = contact
-        shadowOf(composeRule.activity.contentResolver).setCursor(
-            contact,
-            RoboCursor().apply {
-                setColumnNames(listOf(Email.ADDRESS, Email.DISPLAY_NAME_PRIMARY))
-                setResults(arrayOf(arrayOf("amy@x.tw", "Amy Wang")))
-            },
-        )
+        shadowOf(composeRule.activity.contentResolver).setCursor(contact, contactRow(name))
         composeRule.onAllNodesWithContentDescription(text(R.string.school_mail_add_contact)).assertCountEquals(2)[0].performClick()
-        composeRule.waitUntil(5_000) { vm.state.value.to.tokens.any { "amy@x.tw" in it.text } }
         composeRule.waitForIdle()
         assertEquals(Email.CONTENT_TYPE, launched.single().type)
+    }
+
+    private fun pickContact(name: String? = "Amy Wang") {
+        chooseContact(name)
+        settle()
     }
 
     @Test

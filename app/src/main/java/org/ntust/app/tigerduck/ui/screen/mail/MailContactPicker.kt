@@ -10,10 +10,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.mime.TextCleaning
@@ -29,17 +32,19 @@ internal object PickEmailAddress : ActivityResultContract<Unit, Uri?>() {
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
 }
 
-/** Opens the contacts and hands [onPicked] the one chosen. */
+/** Opens the contacts and hands [onPicked] the one chosen, read on [io]. */
 @Composable
-internal fun rememberContactPicker(onPicked: (MailAddress) -> Unit): () -> Unit {
+internal fun rememberContactPicker(io: CoroutineDispatcher, onPicked: (MailAddress) -> Unit): () -> Unit {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // Kept as text until it is read, so a rotation meanwhile only reads it again.
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
     fun failed() = Toast.makeText(context, R.string.school_mail_error_generic, Toast.LENGTH_SHORT).show()
-    val launcher = rememberLauncherForActivityResult(PickEmailAddress) { uri ->
-        if (uri != null) scope.launch {
-            val contact = withContext(Dispatchers.IO) { runCatching { context.contentResolver.emailContact(uri) }.getOrNull() }
-            if (contact != null) onPicked(contact) else failed()
-        }
+    val launcher = rememberLauncherForActivityResult(PickEmailAddress) { uri -> picked = uri?.toString() }
+    LaunchedEffect(picked) {
+        val uri = picked?.let(Uri::parse) ?: return@LaunchedEffect
+        val contact = withContext(io) { runCatching { context.contentResolver.emailContact(uri) }.getOrNull() }
+        picked = null
+        if (contact != null) onPicked(contact) else failed()
     }
     // A phone may have no contacts app.
     return { runCatching { launcher.launch(Unit) }.onFailure { failed() } }

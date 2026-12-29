@@ -67,6 +67,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.compose.ComposeRules
 import org.ntust.app.tigerduck.mail.model.MailAddress
@@ -100,6 +102,8 @@ internal fun MailRecipientTokenField(
     suggestions: List<MailAddress> = emptyList(),
     onFocused: () -> Unit = {},
     focusRequester: FocusRequester = remember { FocusRequester() },
+    /** What a contact picked is read on. */
+    io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     // The text being typed, live: its cursor and the keyboard's composition with it. Taken from
     // the view model only when the field is created -- after a rotation, exactly what was there --
@@ -144,7 +148,7 @@ internal fun MailRecipientTokenField(
         focusRequester.requestFocus()
     }
 
-    val addContact = rememberContactPicker { contact ->
+    val addContact = rememberContactPicker(io) { contact ->
         onDraftChange()
         showDraftOf(latestOnChange { it.pickContact(contact, leftUnfinished) })
         leftUnfinished = null

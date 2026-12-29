@@ -70,7 +70,7 @@ class SchoolMailComposeViewModel @Inject constructor(
     private val cache: MailCache,
     private val pickedAttachmentReader: PickedAttachmentReader,
     private val sentCopyNotices: SentCopyNotices,
-    @IoDispatcher private val io: CoroutineDispatcher,
+    @IoDispatcher internal val io: CoroutineDispatcher,
     private val heldSends: HeldSendStore,
 ) : ViewModel() {
     val mode: ComposeMode = runCatching { ComposeMode.valueOf(savedStateHandle.get<String>("mode").orEmpty()) }

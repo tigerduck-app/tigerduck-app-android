@@ -46,6 +46,7 @@ internal fun MailComposeFields(state: UiState, viewModel: SchoolMailComposeViewM
         MailRecipientTokenField(
             title, state.recipients(slot), { viewModel.updateRecipients(slot, it) }, enabled,
             suggestions = state.suggestions(slot), onFocused = { viewModel.fieldFocused(slot) }, focusRequester = focusRequester,
+            io = viewModel.io,
         )
     val cc = stringResource(R.string.school_mail_cc)
     val bcc = stringResource(R.string.school_mail_bcc)
