@@ -144,7 +144,7 @@ internal fun CourseDetailSheetPage(
 
     val sheetScroll = remember(scrollState) { SheetContentScroll(scrollState) }
     // Centred and held to a readable width on a tablet or in landscape.
-    LocationCardHost { host ->
+    ExpandableCardHost { host ->
         Box(
             modifier = Modifier.fillMaxSize().then(host).then(sheetScroll.modifier).verticalScroll(scrollState),
             contentAlignment = Alignment.TopCenter,
@@ -286,9 +286,9 @@ internal fun CourseDetailContent(
             location = movedRoom ?: classroom,
             valueColor = if (movedRoom != null) ink else null,
         )
-        EmphasisCard(
+        TimeCard(
             label = stringResource(R.string.course_detail_time_label),
-            value = timeValue,
+            time = timeValue,
             valueColor = if (changedTime != null) ink else null,
         )
     }

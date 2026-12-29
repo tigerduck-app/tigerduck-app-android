@@ -1,5 +1,6 @@
-// The location's card on a course's and a club activity's sheet, as the iPhone's LocationCard
-// (tigerduck-app#1085, #1087): it copies the location, and opens to show all of a long one.
+// The location's and the time's cards on a course's and a club activity's sheet, as the iPhone's
+// ExpandableCard (tigerduck-app#1085, #1087, #1317): each opens to show all of a long value, one at
+// a time, and the location's copies it too.
 
 package org.ntust.app.tigerduck.ui.screen.classtable
 
@@ -44,37 +45,41 @@ import androidx.compose.ui.text.style.TextOverflow
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.rememberTouchExploration
 
-/** The [layoutId] of a card that spans [SideBySideOrStacked]'s row, as an open [LocationCard] does. */
+/** The [layoutId] of a card that spans [SideBySideOrStacked]'s row, as an open [ExpandableCard] does. */
 internal object OpenAcrossRow
 
 /**
- * Whether a sheet's location card is open, as the iPhone's `LocationCardExpansion`; a tap anywhere
- * else on the sheet closes it ([LocationCardHost]).
+ * Which of a sheet's cards is [open], one at a time, as the iPhone's `CardExpansion`; a tap
+ * anywhere else on the sheet closes it ([ExpandableCardHost]).
  */
 @Stable
-internal class LocationCardExpansion {
-    var isOpen by mutableStateOf(false)
+internal class CardExpansion {
+    var open by mutableStateOf<Card?>(null)
     internal var host: LayoutCoordinates? = null
-    internal var card: LayoutCoordinates? = null
 
-    /** Whether [position], in the host's coordinates, is off the card. */
+    /** A card of the sheet, and where it stands. */
+    internal class Card {
+        var coordinates: LayoutCoordinates? = null
+    }
+
+    /** Whether [position], in the host's coordinates, is off the open card. */
     internal fun isOffCard(position: androidx.compose.ui.geometry.Offset): Boolean {
         val host = host?.takeIf { it.isAttached } ?: return true
-        val card = card?.takeIf { it.isAttached } ?: return true
+        val card = open?.coordinates?.takeIf { it.isAttached } ?: return true
         return !host.localBoundingBoxOf(card).contains(position)
     }
 }
 
-private val LocalLocationCardExpansion = staticCompositionLocalOf<LocationCardExpansion?> { null }
+private val LocalCardExpansion = staticCompositionLocalOf<CardExpansion?> { null }
 
 /**
- * Lets the [LocationCard] in [content] open; [content] puts `host` on the sheet's outermost node,
+ * Lets a [LocationCard] and a [TimeCard] in [content] open; [content] puts `host` on the sheet's outermost node,
  * where a tap anywhere off the card closes it and still goes on to what it landed on. A press that
- * scrolls the sheet closes nothing. Without a host the card only copies.
+ * scrolls the sheet closes nothing. Without a host no card opens.
  */
 @Composable
-internal fun LocationCardHost(content: @Composable (host: Modifier) -> Unit) {
-    val expansion = remember { LocationCardExpansion() }
+internal fun ExpandableCardHost(content: @Composable (host: Modifier) -> Unit) {
+    val expansion = remember { CardExpansion() }
     val host = Modifier
         .onGloballyPositioned { expansion.host = it }
         .pointerInput(expansion) {
@@ -82,30 +87,51 @@ internal fun LocationCardHost(content: @Composable (host: Modifier) -> Unit) {
                 // Before the sheet's own nodes see it: a tap on a row closes the card and still acts.
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
-                if (expansion.isOpen && expansion.isOffCard(up.position)) expansion.isOpen = false
+                if (expansion.open != null && expansion.isOffCard(up.position)) expansion.open = null
             }
         }
-    CompositionLocalProvider(LocalLocationCardExpansion provides expansion) { content(host) }
+    CompositionLocalProvider(LocalCardExpansion provides expansion) { content(host) }
 }
 
+/** The location's card: a tap, or a long press as the iPhone's held press, copies the trimmed location and opens a long one. */
+@Composable
+internal fun LocationCard(label: String, location: String, modifier: Modifier = Modifier, valueColor: Color? = null) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val copied = stringResource(R.string.class_table_location_copied)
+    val shown = location.trim()
+    ExpandableCard(label, shown, modifier, valueColor, stringResource(R.string.class_table_copy_location)) {
+        copyLocation(context, view, shown, copied)
+    }
+}
+
+/** The time's card, which copies nothing: one that fits takes no tap, one too long, such as a course's whole week, opens. */
+@Composable
+internal fun TimeCard(label: String, time: String, modifier: Modifier = Modifier, valueColor: Color? = null) =
+    ExpandableCard(label, time.trim(), modifier, valueColor, copyLabel = null, onCopy = null)
+
 /**
- * The location's emphasis card. A tap, or a long press as the iPhone's held press, copies the
- * trimmed location. When it does not fit on one line at full size, or has a line break, the same
- * tap opens the card to show all of it: across the row over the time card where the cards stand in
- * a row ([OpenAcrossRow]), taller in place where they stack. A tap on the open card closes it
- * without copying again, as one anywhere else on the sheet does. With TalkBack on it only copies:
- * TalkBack reads the whole location anyway. Closed, the value is one line, shrinking to half its
- * size before it is cut, and keeps one full-size line's height, so the card is never shorter than
- * the time card. An empty location shows the dash and copies nothing.
+ * An emphasis card whose tap or long press does [onCopy], if any, and opens a [shown] that does not
+ * fit on one line at full size, or has a line break, to all of it: across the row over the other
+ * card where the cards stand in a row ([OpenAcrossRow]), taller in place where they stack. A tap on
+ * the open card closes it without copying again, as one anywhere else on the sheet does. With
+ * TalkBack on it never opens: TalkBack reads the whole value anyway. Closed, the value is one line,
+ * shrinking to half its size before it is cut, and keeps one full-size line's height, so the two
+ * cards stay as tall. An empty value shows the dash and does nothing.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LocationCard(label: String, location: String, modifier: Modifier = Modifier, valueColor: Color? = null) {
-    val shown = location.trim()
+private fun ExpandableCard(
+    label: String,
+    shown: String,
+    modifier: Modifier,
+    valueColor: Color?,
+    copyLabel: String?,
+    onCopy: (() -> Unit)?,
+) {
     if (shown.isEmpty()) return EmphasisCard(label, NO_VALUE, modifier, valueColor)
-    val context = LocalContext.current
-    val view = LocalView.current
-    val expansion = LocalLocationCardExpansion.current
+    val expansion = LocalCardExpansion.current
+    val self = remember { CardExpansion.Card() }
     val talkBack = rememberTouchExploration()
     val style = emphasisValueStyle()
     val color = valueColor ?: MaterialTheme.colorScheme.onSurface
@@ -116,24 +142,29 @@ internal fun LocationCard(label: String, location: String, modifier: Modifier = 
         '\n' in shown || (restingWidth > 0 && measurer.measure(shown, style, maxLines = 1, softWrap = false).size.width > restingWidth)
     }
     val canOpen = expansion != null && isCut && !talkBack
-    val isOpen = canOpen && expansion.isOpen
-    val copied = stringResource(R.string.class_table_location_copied)
+    val isOpen = canOpen && expansion.open === self
     val tapped = {
         if (isOpen) {
-            expansion.isOpen = false
+            expansion.open = null
         } else {
-            copyLocation(context, view, shown, copied)
-            expansion?.isOpen = canOpen
+            onCopy?.invoke()
+            if (canOpen) expansion.open = self
         }
     }
     val card = modifier
         .then(if (isOpen) Modifier.layoutId(OpenAcrossRow) else Modifier)
-        .onGloballyPositioned { if (expansion != null) expansion.card = it }
-        .combinedClickable(
-            onClickLabel = stringResource(R.string.class_table_copy_location),
-            hapticFeedbackEnabled = false,
-            onClick = tapped,
-            onLongClick = tapped,
+        .onGloballyPositioned { self.coordinates = it }
+        .then(
+            if (onCopy == null && !canOpen) {
+                Modifier
+            } else {
+                Modifier.combinedClickable(
+                    onClickLabel = copyLabel,
+                    hapticFeedbackEnabled = false,
+                    onClick = tapped,
+                    onLongClick = tapped,
+                )
+            },
         )
     EmphasisCardFrame(label, card) {
         if (isOpen) {

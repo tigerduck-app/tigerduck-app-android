@@ -128,7 +128,7 @@ internal fun EmphasisCardFrame(label: String, modifier: Modifier, value: @Compos
  * word fits its share. At the app's largest sizes "Classroom" no longer does, and used to break
  * as "Classroo" / "m", so the cards then go one under the other, each across the whole width.
  *
- * In a row, a card marked [OpenAcrossRow] (an open [LocationCard]) spans the whole row over the
+ * In a row, a card marked [OpenAcrossRow] (an open [ExpandableCard]) spans the whole row over the
  * others, as tall as its content asks, and the row grows to hold it; stacked, it grows in place.
  */
 @Composable
