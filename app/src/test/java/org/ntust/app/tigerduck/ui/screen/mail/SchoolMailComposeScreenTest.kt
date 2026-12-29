@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -48,6 +49,7 @@ import org.ntust.app.tigerduck.mail.FakeSchoolMailRepository
 import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
 import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
 import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.mail.RecordingNotifier
 import org.ntust.app.tigerduck.mail.RecordingScheduler
@@ -218,6 +220,34 @@ class SchoolMailComposeScreenTest {
     }
 
     @Test
+    fun `a reply whose mail loads only on Retry starts in its body then`() {
+        failsFirst()
+        tap(R.string.action_retry)
+        settle()
+        field("Message").assertIsFocused()
+    }
+
+    @Test
+    fun `but not over what was written while it had not loaded`() {
+        failsFirst()
+        field("Subject").performTextInput("mine")
+        tap(R.string.action_retry)
+        settle()
+        field("Message").assertIsNotFocused()
+        assertEquals("mine", vm.state.value.subject)
+    }
+
+    /** A reply whose mail did not load, and would now. */
+    private fun failsFirst() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodyError = MailError.Network()
+        show(ComposeMode.REPLY, "INBOX", 5)
+        field("Message").assertIsNotFocused()
+        repo.bodyError = null
+        repo.bodies[5] = MailBody(null, "line1", emptyList(), emptyMap())
+    }
+
+    @Test
     fun `Send waits for someone to send to, and asks about a missing subject`() {
         show()
         composeRule.onNodeWithText(text(R.string.school_mail_send)).assertIsNotEnabled()
@@ -283,7 +313,7 @@ class SchoolMailComposeScreenTest {
 
     @Test
     fun `a draft that never loaded is not offered to delete`() {
-        repo.bodyError = org.ntust.app.tigerduck.mail.MailError.Network()
+        repo.bodyError = MailError.Network()
         showDraft()
         field("Subject").performTextInput("new")
         back()

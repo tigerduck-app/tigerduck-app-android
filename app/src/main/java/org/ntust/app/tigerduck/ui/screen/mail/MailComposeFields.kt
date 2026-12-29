@@ -30,9 +30,9 @@ internal fun MailComposeFields(state: UiState, viewModel: SchoolMailComposeViewM
     val toFocus = remember { FocusRequester() }
     val bodyFocus = remember { FocusRequester() }
     var started by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(prefilled, enabled) {
-        // A field turned off takes no focus.
-        if (started || !prefilled || !enabled) return@LaunchedEffect
+    LaunchedEffect(prefilled, enabled, state.loadError) {
+        // A field turned off takes no focus, and a mail that did not load is not started yet: Retry may load it.
+        if (started || !prefilled || !enabled || state.loadError != null) return@LaunchedEffect
         started = true
         when (startsWritingIn(viewModel.mode, state)) {
             WritingStart.TO -> toFocus.requestFocus()
@@ -68,7 +68,7 @@ internal enum class WritingStart { TO, BODY }
 
 /** Where the keyboard opens: over the quote of a reply, or in To of a mail that names no one yet. Nowhere in a mail already written. */
 internal fun startsWritingIn(mode: ComposeMode, state: UiState): WritingStart? = when {
-    state.dirty || state.loadError != null -> null
+    state.dirty -> null
     mode == ComposeMode.REPLY || mode == ComposeMode.REPLY_ALL -> WritingStart.BODY
     mode != ComposeMode.DRAFT && state.to.entries.isEmpty() -> WritingStart.TO
     else -> null
