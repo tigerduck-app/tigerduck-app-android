@@ -58,6 +58,11 @@ class MoodleService @Inject constructor(
         appScope, SHARED_ANSWER_WINDOW_MS, SystemClock::elapsedRealtime,
     )
 
+    /** Beside the enrolled courses; see [EarlyAssignments]. */
+    private val earlyAssignments = EarlyAssignments(appScope, SHARED_ANSWER_WINDOW_MS, SystemClock::elapsedRealtime) { token, ids ->
+        withContext(Dispatchers.IO) { requestAssignments(client, token, ids) }
+    }
+
     private data class AssignmentsKey(val token: String, val courseIds: List<Int>)
 
     /**
@@ -105,6 +110,7 @@ class MoodleService @Inject constructor(
     fun expireSharedResults() {
         sharedEnrolled.expire()
         sharedAssignments.expire()
+        earlyAssignments.expire()
     }
 
     /**
@@ -133,6 +139,7 @@ class MoodleService @Inject constructor(
     fun cancelSharedFetches() {
         sharedEnrolled.cancelAll()
         sharedAssignments.cancelAll()
+        earlyAssignments.cancel()
         statusLedger.clear()
     }
 
@@ -140,10 +147,14 @@ class MoodleService @Inject constructor(
      * Fetch the user's enrolled Moodle courses across all semesters using
      * the long-lived Moodle Mobile wstoken. Matches iOS: calls the REST
      * webservice directly so we don't depend on the sesskey / `/my/` path,
-     * which NTUST's edge (Citrix NetScaler) tends to challenge.
+     * which NTUST's edge (Citrix NetScaler) tends to challenge. With [thenAssignments], for a caller
+     * that goes on to [fetchAssignments], the last round's courses' are asked for meanwhile.
      */
-    suspend fun fetchEnrolledCourses(): List<MoodleEnrolledCourse> =
-        shared(sharedEnrolled, tokenService.currentToken()) {
+    suspend fun fetchEnrolledCourses(thenAssignments: Boolean = false): List<MoodleEnrolledCourse> {
+        if (thenAssignments) earlyAssignments.start(tokenService.currentToken()) {
+            MoodleCourseIds.ofTerm(courseService.currentSemesterCode(), dataCache.loadMoodleCourseIds())
+        }
+        return shared(sharedEnrolled, tokenService.currentToken()) {
             withContext(Dispatchers.IO) {
                 // The site info is asked under the token, so a stale token there is renewed too.
                 webservice.withToken { token ->
@@ -152,6 +163,7 @@ class MoodleService @Inject constructor(
                 }
             }
         }
+    }
 
     /**
      * [fetch] through [sharedFetch] under the account's wstoken, or on its
@@ -279,7 +291,7 @@ class MoodleService @Inject constructor(
             val round = webservice.withToken { token ->
                 askedWith = token
                 val userId = webservice.siteInfo(token).userId
-                val courses = callGetAssignments(token, courseIds)
+                val courses = earlyAssignments.of(token, courseIds)
                 val all = courses.flatMap { it.assignments }
                 val toAsk = assignmentsToAsk(all, confirmed, closed, System.currentTimeMillis())
                 asked = toAsk.size
@@ -324,9 +336,6 @@ class MoodleService @Inject constructor(
             throw MoodleWebserviceError.MalformedResponse("enrolled response not decodable: ${e.message}")
         }
     }
-
-    private fun callGetAssignments(token: String, courseIds: List<Int>): List<MoodleAssignmentsCourse> =
-        requestAssignments(client, token, courseIds)
 
     /**
      * The order of the status answers the cached assignments take, a round's and the pages';

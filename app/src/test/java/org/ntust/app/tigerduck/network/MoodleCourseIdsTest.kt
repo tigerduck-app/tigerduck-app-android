@@ -157,6 +157,16 @@ class MoodleCourseIdsTest {
     }
 
     @Test
+    fun `a term's courses are its ids each once, however its prefix is spelled`() {
+        val ids = MoodleCourseIds.idMap(
+            listOf(moodle(3, "1151CS3009301"), moodle(2, "1151EE1001001", "1151 EE1001001 Circuits ME1001001"), moodle(4, "1142CS1001001"), moodle(5, "114hGD3115301")),
+        )
+        assertEquals(listOf(2, 3), MoodleCourseIds.ofTerm("1151", ids))
+        assertEquals(listOf(5), MoodleCourseIds.ofTerm("114H", ids))
+        assertEquals(emptyList<Int>(), MoodleCourseIds.ofTerm("1152", ids))
+    }
+
+    @Test
     fun `an idnumber without a term prefix yields no course numbers`() {
         val shell = moodle(9, "moodle:42", "Admin shell AS5140701")
         assertEquals("", shell.courseNo)

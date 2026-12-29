@@ -59,6 +59,7 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.EarlyAssignments
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.OfflineRetry
@@ -349,6 +350,7 @@ class HomeViewModelTest {
             val pull = HeldPull()
             home.set("networkChecker", online())
             home.set("backendSync", pull.backendSync())
+            home.set("hasLoaded", true)
 
             val before = home.viewModelScope.coroutineContext.job.children.toSet()
             home.syncOnForeground()
@@ -548,6 +550,22 @@ class HomeViewModelTest {
         }
     }
 
+    /** A page resumes as it first shows, ahead of load(), whose own fetch pulls (tigerduck-app#1319). */
+    @Test
+    fun `the resume that comes with a launch starts no sync of its own`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            home.set("networkChecker", online())
+            val before = home.viewModelScope.coroutineContext.job.children.toSet()
+
+            home.syncOnForeground()
+
+            assertEquals(before, home.viewModelScope.coroutineContext.job.children.toSet())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
     /** The return's fetch pulls from the backend itself, once its probe answers: the ON_RESUME after it starts no sync beside it. */
     @Test
     fun `a return whose network is still being asked about starts one backend sync`() = runTest {
@@ -555,6 +573,7 @@ class HomeViewModelTest {
             dispatcher.scheduler.runCurrent()
             val probe = CompletableDeferred<Boolean>()
             home.set("offlineRetry", OfflineRetry({ probe.await() }, emptyFlow(), home.viewModelScope) {})
+            home.set("hasLoaded", true)
             home.javaClass.getDeclaredMethod("fetchOnReturn").apply { isAccessible = true }.invoke(home)
             dispatcher.scheduler.runCurrent()
             val asked = home.viewModelScope.coroutineContext.job.children.toSet()
@@ -575,7 +594,11 @@ class HomeViewModelTest {
         home.set("networkWait", NetworkWait({ dispatcher.scheduler.currentTime }) { false })
         val idle = CoroutineScope(Job().apply { cancel() })
         fun shared() = SharedFetch<String, Unit>(idle, 0L) { 0L }
-        home.set("moodleService", bare<MoodleService>().also { it.set("sharedEnrolled", shared()); it.set("sharedAssignments", shared()) })
+        val moodle = bare<MoodleService>()
+        moodle.set("sharedEnrolled", shared())
+        moodle.set("sharedAssignments", shared())
+        moodle.set("earlyAssignments", EarlyAssignments(idle, 0L, { 0L }) { _, _ -> emptyList() })
+        home.set("moodleService", moodle)
         HomeViewModel::class.java.getDeclaredField("courseService").apply { isAccessible = true }.get(home)!!.set("sharedCourseNos", shared())
         home.set("reviewPrompt", bare<ReviewPrompt>().also { it.set("_pending", MutableStateFlow(false)) })
     }
