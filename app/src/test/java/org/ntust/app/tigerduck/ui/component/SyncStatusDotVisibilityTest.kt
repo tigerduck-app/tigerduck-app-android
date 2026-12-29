@@ -129,6 +129,21 @@ class SyncStatusDotVisibilityTest {
         return found
     }
 
+    /** Pixels of the slot's very center, inside the spinner's hole, drawn at full strength. */
+    private fun solid(): Int {
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val density = composeRule.activity.resources.displayMetrics.density
+        val center = 14f * density
+        val full = statusColor(ServerStatus.OK)
+        var found = 0
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+            val p = pixels[x, y]
+            val inside = kotlin.math.hypot(x + 0.5f - center, y + 0.5f - center) / density < 3f
+            if (inside && kotlin.math.abs(p.red - full.red) < 0.02f && kotlin.math.abs(p.blue - full.blue) < 0.02f) found++
+        }
+        return found
+    }
+
     private fun slot() = composeRule.onNodeWithTag(SYNC_STATUS_DOT_TAG)
 
     private val saysNothing = SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription)
@@ -166,6 +181,13 @@ class SyncStatusDotVisibilityTest {
         slot().assertContentDescriptionEquals(text(R.string.sync_status_syncing))
     }
 
+    /** Past the half second the dot of a load that ended stays, and its fade. */
+    private fun theDotOfTheLoadGoes() {
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(DONE_STAYS_MS)
+        composeRule.waitForIdle()
+    }
+
     @Test
     fun `after a load that went well the spinner fades out and no dot stays`() {
         loading.value = true
@@ -173,7 +195,7 @@ class SyncStatusDotVisibilityTest {
         assertTrue(drawn() > 0)
 
         loading.value = false
-        composeRule.waitForIdle()
+        theDotOfTheLoadGoes()
 
         assertEquals(0, drawn())
         slot().assert(saysNothing).assertHasNoClickAction()
@@ -193,16 +215,53 @@ class SyncStatusDotVisibilityTest {
     }
 
     @Test
-    fun `a load that went well fades its spinner out over a third of a second, not at once`() {
+    fun `a load that went well turns into a solid dot for half a second, which then fades and goes`() {
         loading.value = true
         show()
 
         withClockHeld { loading.value = false }
-        composeRule.mainClock.advanceTimeBy(200)
-        assertTrue("still fading out at 200ms", drawn() > 0)
+        composeRule.mainClock.advanceTimeByFrame()
+        val whole = solid()
+        assertTrue("a solid dot at once, where the ring is hollow", whole > 0)
+        composeRule.mainClock.advanceTimeBy(400)
+        assertEquals("still whole at 0.4s", whole, solid())
 
-        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.mainClock.advanceTimeBy(450)
+        assertEquals("fading", 0, solid())
+        assertTrue("and not gone yet", drawn() > 0)
+
+        composeRule.mainClock.advanceTimeBy(400)
         assertEquals(0, drawn())
+    }
+
+    @Test
+    fun `a load that failed turns into the red dot at once, which stays`() {
+        loading.value = true
+        show()
+
+        withClockHeld {
+            status.value = ServerStatus.FAILED
+            loading.value = false
+        }
+        composeRule.mainClock.advanceTimeBy(50)
+        assertTrue(red() > 0)
+        composeRule.mainClock.advanceTimeBy(3_000)
+        assertTrue(red() > 0)
+    }
+
+    @Test
+    fun `a load that starts while the last one's dot still shows spins at once`() {
+        loading.value = true
+        show()
+        withClockHeld { loading.value = false }
+        composeRule.mainClock.advanceTimeBy(200)
+        assertTrue(solid() > 0)
+
+        withClockHeld { loading.value = true }
+        composeRule.mainClock.advanceTimeBy(500)
+
+        assertEquals("the ring alone", 0, solid())
+        assertTrue(drawn() > 0)
     }
 
     @Test
@@ -318,7 +377,7 @@ class SyncStatusDotVisibilityTest {
         slot().assertContentDescriptionEquals(text(R.string.sync_status_syncing))
 
         ServerStatusTracker.retryEnded(ServerKind.MOODLE)
-        composeRule.waitForIdle()
+        theDotOfTheLoadGoes()
         assertEquals(0, drawn())
         slot().assert(saysNothing)
     }
