@@ -1260,8 +1260,8 @@ class DataCache @Inject constructor(
     internal suspend fun loadWithdrawnRows(): Map<String?, List<Course?>?>? =
         loadFromUserData(object : TypeToken<Map<String?, List<Course?>?>>() {}.type, "withdrawn_courses.json", COURSE_NO_TOKEN)
 
-    // CourseService is the only reader and writer: each term's rooms by course number and `day-period`.
-    internal suspend fun saveListedRooms(semester: String, rooms: Map<String, Map<String, String>>, signIn: SignIn): Boolean = saveToUserData(loadListedRooms() + (semester to rooms), "listed_rooms.json", signIn)
+    private val listedRoomsLock = Mutex() // Each term's rooms by course number and `day-period`, which CourseService alone reads and writes.
+    internal suspend fun saveListedRooms(semester: String, rooms: Map<String, Map<String, String>>, signIn: SignIn): Boolean = listedRoomsLock.withLock { saveToUserData(loadListedRooms() + (semester to rooms), "listed_rooms.json", signIn) }
     internal suspend fun loadListedRooms(): Map<String, Map<String, Map<String, String>>> = loadFromUserData(object : TypeToken<Map<String, Map<String, Map<String, String>>>>() {}.type, "listed_rooms.json") ?: emptyMap()
 
     // --- Unsent assignment marks (assignmentId → status) ---

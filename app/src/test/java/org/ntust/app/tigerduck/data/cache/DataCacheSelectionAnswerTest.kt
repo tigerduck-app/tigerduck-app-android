@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.data.cache
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -61,6 +65,14 @@ class DataCacheSelectionAnswerTest {
         cache.recordSelectionRoster(TERM, listOf(CS1), testSignIn())
         assertEquals(ListedRooms(rooms, isFresh = true), cache.listedRooms(TERM))
         assertEquals(ListedRooms(), cache.listedRooms(OTHER_TERM))
+    }
+
+    @Test
+    fun `terms whose rooms are saved at once keep each its own`() = runBlocking {
+        val terms = (1..40).map { "$it" }
+        terms.map { term -> async(Dispatchers.Default) { cache.saveListedRooms(term, mapOf(CS1 to mapOf("1-3" to term)), testSignIn()) } }.awaitAll()
+
+        assertEquals(terms.toSet(), cache.loadListedRooms().keys)
     }
 
     @Test
