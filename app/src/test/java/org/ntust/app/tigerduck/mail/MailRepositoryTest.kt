@@ -2386,6 +2386,18 @@ class MailRepositoryTest {
     }
 
     @Test
+    fun `a draft no longer wanted once the connection is free is neither stored nor taken away`() = runTest {
+        val repo = TestSetup(backgroundScope).signedIn()
+        val draft = OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x")
+        repo.saveDraft(draft, replacingUid = null)
+        val uid = server.folders.getValue("草稿匣").single().summary.uid
+
+        assertTrue(runCatching { repo.saveDraft(draft.copy(subject = "new"), uid, 1L) { false } }.exceptionOrNull() is MailError.Abandoned)
+        assertTrue(runCatching { repo.discardDraft(uid, 1L) { false } }.exceptionOrNull() is MailError.Abandoned)
+        assertEquals(listOf("draft"), server.subjects("草稿匣"))
+    }
+
+    @Test
     fun `discardDraft permanently removes a sent draft`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
         val draft = OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x")

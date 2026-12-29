@@ -324,12 +324,12 @@ interface SchoolMailRepository {
     /**
      * Stores [mail] as a draft in place of [replacingUid]. [uidValidity] is the one that UID was
      * read under ([DraftRecipients.uidValidity]): in a drafts folder made anew since, the UID names
-     * another draft, so nothing is removed, and the save still stands.
+     * another draft, so nothing is removed, and the save still stands. [stillWanted] as on [move], for each write of it.
      */
-    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long? = null)
+    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
 
-    /** Permanently removes a draft after it was sent from the compose screen; [uidValidity] as on [move]. */
-    suspend fun discardDraft(uid: Long, uidValidity: Long? = null)
+    /** Permanently removes a draft after it was sent from the compose screen; [uidValidity] and [stillWanted] as on [move]. */
+    suspend fun discardDraft(uid: Long, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
     fun selfAddress(): MailAddress
     fun release()
 

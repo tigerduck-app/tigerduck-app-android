@@ -98,6 +98,10 @@ class SchoolMailComposeViewModel @Inject constructor(
      */
     @Volatile private var heldId: String? = null
     private val forUpdate = KeptForUpdate(io)
+
+    /** The sign-in this mail was opened under. Its student gone, or the mailbox another's or the demo's, nothing of it is written any more. */
+    private val openedUnder: SignIn = account.currentSignIn
+    private val stillTheirs: Boolean get() = !account.hasLeft(openedUnder) && account.inMailboxOf(openedUnder)
     internal val photos = ComposePhotos(cache)
 
     private val fromList: Boolean = savedStateHandle.get<Boolean>("fromList") == true
@@ -498,6 +502,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         val to = ComposeRules.parseRecipients(s.to.entries)
         val cc = ComposeRules.parseRecipients(s.cc.entries)
         val bcc = ComposeRules.parseRecipients(s.bcc.entries)
+            !stillTheirs -> ComposeError.SendFailed(MailError.Abandoned())
         val invalid = to.invalid + cc.invalid + bcc.invalid
         return when {
             invalid.isNotEmpty() -> ComposeError.InvalidRecipients(invalid)
@@ -660,7 +665,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             // a rejection there is the §7.4 rejected password and has to reach the account -- even
             // though the send itself succeeded and nothing was thrown for [withStaged] to classify.
             if (copy is SentCopy.Failed && copy.error is MailError.AuthFailed) account.onAuthFailure(signIn)
-            if (opensStoredDraft) discardSentDraft()
+            if (opensStoredDraft) discardSentDraft(confirmedUnder)
             // The mail went out, but its copy did not reach the sent folder. A notice, never an
             // [UiState.error]: the send succeeded, so failing the screen over it would tell the
             // user the opposite of what happened. It is reported before the screen closes, to
@@ -677,9 +682,9 @@ class SchoolMailComposeViewModel @Inject constructor(
      * it only leaves the old draft copy behind, which is harmless. Cancellation is not "best
      * effort" and always propagates.
      */
-    private suspend fun discardSentDraft() {
+    private suspend fun discardSentDraft(sentUnder: SignIn) {
         try {
-            repository.discardDraft(sourceUid, draftValidity)
+            repository.discardDraft(sourceUid, draftValidity) { sentUnder.isCurrent }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -697,6 +702,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         val bcc = ComposeRules.parseRecipients(s.bcc.entries)
         val invalid = to.invalid + cc.invalid + bcc.invalid
         // A draft may legitimately have no recipients yet -- only a token that couldn't be read
+            !stillTheirs -> ComposeError.DraftFailed(MailError.Abandoned())
         // at all, or an over-budget attachment, blocks saving.
         val error = when {
             invalid.isNotEmpty() -> ComposeError.InvalidRecipients(invalid)
@@ -705,12 +711,13 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
         if (error != null) {
             _state.update { it.copy(error = error, errorAcknowledged = false) }
+        val askedUnder = account.currentSignIn
             return
         }
         withStaged(onError = { ComposeError.DraftFailed(it) }) { attachments ->
             val mail = OutgoingMail(repository.selfAddress(), to.addresses, cc.addresses, bcc.addresses,
                 s.subject.trim(), s.body, attachments, inReplyTo, references)
-            repository.saveDraft(mail, replacingUid = if (opensStoredDraft) sourceUid else null, draftValidity)
+            repository.saveDraft(mail, replacingUid = if (opensStoredDraft) sourceUid else null, draftValidity) { askedUnder.isCurrent }
             dropHeld()
             _state.update { it.copy(done = true, savedDraft = true) }
         }
@@ -732,6 +739,7 @@ class SchoolMailComposeViewModel @Inject constructor(
     fun deleteDraft() {
         if (_state.value.sending) return
         if (!opensStoredDraft) return discard()
+            if (!stillTheirs) throw MailError.Abandoned()
         whileSending(onError = { ComposeError.DraftFailed(it) }) {
             val signIn = account.currentSignIn
             if (repository.deletesPermanently(sourceFolder) { signIn.isCurrent }) throw MailError.Protocol("no trash to move the draft to")

@@ -692,7 +692,8 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         return (draftRecipients[uid] ?: sorted(folder).first { it.uid == uid }.let { DraftRecipients.of(it.to, it.cc, emptyList()) }).copy(uidValidity = pageValidity)
     }
 
-    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?) {
+    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?, stillWanted: () -> Boolean) {
+        unlessAbandoned(stillWanted)
         drafts += mail to replacingUid
         resolved.nameOf(SpecialFolder.DRAFTS)?.let { folder ->
             _changes.emit(MailChange.Changed(folder, signIn()))
@@ -700,7 +701,8 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         }
     }
 
-    override suspend fun discardDraft(uid: Long, uidValidity: Long?) {
+    override suspend fun discardDraft(uid: Long, uidValidity: Long?, stillWanted: () -> Boolean) {
+        unlessAbandoned(stillWanted)
         discardDraftError?.let { throw it }
         discardedDrafts += uid
         resolved.nameOf(SpecialFolder.DRAFTS)?.let { _changes.emit(MailChange.Removed(it, uid, signIn())) }

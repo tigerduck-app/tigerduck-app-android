@@ -767,7 +767,7 @@ class MailRepository @Inject constructor(
         return result.sentCopy
     }
 
-    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?) {
+    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
@@ -785,19 +785,19 @@ class MailRepository @Inject constructor(
         // Unlike the sent copy, a draft that is not kept is the whole operation failing, so a
         // refused CREATE surfaces as the error the compose screen already reports -- and a
         // failure that never reached the server surfaces as itself, which reads better still.
-        val drafts = ensureFolder(SpecialFolder.DRAFTS) ?: throw MailError.Protocol("no drafts folder")
+        val drafts = ensureFolder(SpecialFolder.DRAFTS, stillWanted) ?: throw MailError.Protocol("no drafts folder")
         val bytes = withContext(Dispatchers.IO) { builder.build(mail, draft = true).toBytes() }
-        withSession { it.append(drafts, bytes, setOf(AppendFlag.SEEN, AppendFlag.DRAFT)) }
+        withSession(stillWanted) { it.append(drafts, bytes, setOf(AppendFlag.SEEN, AppendFlag.DRAFT)) }
         // Told now: the new draft is on the server from here on, whatever becomes of the old one.
         changed(MailChange.Changed(drafts, signIn))
         if (replacingUid != null) try {
-            runExpunging(drafts, replacingUid) { session, owned -> session.deletePermanently(drafts, replacingUid, owned, uidValidity) }
+            runExpunging(drafts, replacingUid, stillWanted) { session, owned -> session.deletePermanently(drafts, replacingUid, owned, uidValidity) }
             changed(MailChange.Removed(drafts, replacingUid, signIn))
         } catch (_: MailError.FolderChanged) { // Saved: a second try would only store it twice.
         }
     }
 
-    override suspend fun discardDraft(uid: Long, uidValidity: Long?) {
+    override suspend fun discardDraft(uid: Long, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
@@ -809,7 +809,7 @@ class MailRepository @Inject constructor(
         // there is no draft to remove either, so a CREATE here would put a folder on the
         // student's real account for an operation that cannot do anything once it has one.
         val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
-        runExpunging(drafts, uid) { session, owned -> session.deletePermanently(drafts, uid, owned, uidValidity) }
+        runExpunging(drafts, uid, stillWanted) { session, owned -> session.deletePermanently(drafts, uid, owned, uidValidity) }
         changed(MailChange.Removed(drafts, uid, signIn))
     }
 

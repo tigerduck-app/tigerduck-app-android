@@ -521,16 +521,68 @@ class SchoolMailComposeViewModelTest {
     @Test
     fun `a draft saved while files load waits for them, and is saved with them`() {
         val io = HeldDispatcher()
-        val vm = pickingVm(io, file("a"), file("late"))
+        val vm = pickingVm(io, file("a"), file("b"), file("late"))
         vm.setTo("a@x.tw")
         vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        assertEquals("both load at once", 2, vm.state.value.pendingPicks)
         vm.saveDraft()
-        assertTrue(repo.drafts.isEmpty())
         vm.addPicked(onePick) // the attachment button is off by now
-        assertEquals(1, vm.state.value.pendingPicks)
+        assertEquals(2, vm.state.value.pendingPicks)
+        io.runNext()
+        assertEquals(listOf("a"), vm.attached())
+        assertTrue("it saved without the second", repo.drafts.isEmpty() && !vm.state.value.sending)
         io.drain()
 
-        assertEquals(listOf("a.txt"), repo.drafts.single().first.attachments.map { it.fileName })
+        assertEquals(listOf("a.txt", "b.txt"), repo.drafts.single().first.attachments.map { it.fileName })
+        assertTrue(vm.state.value.savedDraft)
+    }
+
+    /** The page of a changed draft of student b10000001's, once [act] has run on it, signing in whom it names; what it picks loads after. */
+    private fun afterAnotherStudent(act: (SchoolMailComposeViewModel, HeldDispatcher, signIn: (String) -> Unit) -> Unit): SchoolMailComposeViewModel {
+        val server = FakeMailServer().apply { passwords["B10000002"] = "pw" }
+        val account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), server.factory(), cache,
+            FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope)
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        repo.add("草稿匣", mailSummary(9, subject = "draft"))
+        repo.bodies[9] = MailBody(null, "draft body", listOf(MailAttachment("2", "a.pdf", "application/pdf", 12, null)), emptyMap())
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.DRAFT, "草稿匣", 9), repo, account, cache, { file("a") }, notices, io, heldSends)
+            .also { it.sendHoldMs = 0; it.prefill(labels) }
+        io.drain()
+        vm.setTo("a@x.tw")
+        act(vm, io) { id -> assertNull(runBlocking { account.signIn(id, "pw") }) }
+        io.drain()
+        return vm
+    }
+
+    private fun assertNothingWritten(vm: SchoolMailComposeViewModel) {
+        assertTrue(repo.drafts.isEmpty() && repo.deleted.isEmpty() && repo.sent.isEmpty() && repo.discardedDrafts.isEmpty())
+        assertFalse(vm.state.value.done || vm.state.value.sending || vm.state.value.savesOnceAttached)
+        assertTrue(vm.state.value.error != null)
+    }
+
+    @Test
+    fun `a save still waiting for a file as another student signs in is not stored in their mailbox`() =
+        assertNothingWritten(afterAnotherStudent { vm, _, next -> vm.addPicked(onePick); vm.saveDraft(); next("b10000002") })
+
+    @Test
+    fun `nor is one whose files are still fetched from the server`() =
+        assertNothingWritten(afterAnotherStudent { vm, _, next -> vm.saveDraft(); next("b10000002") })
+
+    @Test
+    fun `nor is one asked for once they have`() = assertNothingWritten(afterAnotherStudent { vm, _, next -> next("b10000002"); vm.saveDraft() })
+
+    @Test
+    fun `nor does the last student's page delete a draft of theirs`() =
+        assertNothingWritten(afterAnotherStudent { vm, _, next -> next("b10000002"); vm.deleteDraft() })
+
+    @Test
+    fun `nor send as them`() = assertNothingWritten(afterAnotherStudent { vm, _, next -> next("b10000002"); vm.send() })
+
+    @Test
+    fun `a save waiting as the same student types their password again still goes through`() {
+        val vm = afterAnotherStudent { vm, _, again -> vm.addPicked(onePick); vm.saveDraft(); again("b10000001") }
         assertTrue(vm.state.value.savedDraft)
     }
 
