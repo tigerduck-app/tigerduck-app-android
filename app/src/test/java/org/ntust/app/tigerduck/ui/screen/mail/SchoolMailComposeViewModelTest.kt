@@ -429,6 +429,121 @@ class SchoolMailComposeViewModelTest {
         assertTrue(vm.state.value.attachments.isEmpty())
     }
 
+    /** A composer whose picks load on [io], one [files] entry for each file picked, in order; null for one that cannot be read. */
+    private fun pickingVm(io: CoroutineDispatcher, vararg files: ComposeAttachment?): SchoolMailComposeViewModel {
+        val queue = ArrayDeque(files.toList())
+        return SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, { queue.removeFirst() }, notices, io, heldSends)
+            .also { it.sendHoldMs = 0; it.prefill(labels); (io as? HeldDispatcher)?.drain() }
+    }
+
+    private fun file(id: String, sizeBytes: Long = 2) =
+        ComposeAttachment(id, "$id.txt", "text/plain", sizeBytes, ComposeAttachment.Source.Local { ByteArrayInputStream("hi".toByteArray()) })
+
+    private val onePick = listOf<Uri?>(null)
+    private fun SchoolMailComposeViewModel.attached() = state.value.attachments.map { it.id }
+
+    @Test
+    fun `two picks loading at once never pass the size limit together`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("a", 30_000_000), file("b", 30_000_000), file("c"))
+        vm.addPicked(onePick)
+        vm.addPicked(listOf(null, null))
+        io.drain()
+
+        assertEquals(listOf("a", "c"), vm.attached())
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        assertFalse(vm.state.value.errorAcknowledged)
+    }
+
+    @Test
+    fun `a file refused for its size keeps its error until the next pick starts`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000), file("a"), file("b"))
+        vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        io.drain()
+        assertEquals(listOf("a"), vm.attached())
+        assertEquals("a later success covered it", ComposeError.TooLarge, vm.state.value.error)
+        vm.setTo("a@x.tw")
+        vm.removeAttachment("a")
+        assertEquals("an edit covered it", ComposeError.TooLarge, vm.state.value.error)
+
+        vm.addPicked(onePick)
+        assertEquals(null, vm.state.value.error)
+        io.drain()
+        assertEquals(listOf("b"), vm.attached())
+        assertEquals(null, vm.state.value.error)
+    }
+
+    @Test
+    fun `a pick started while a refused one's batch still loads does not clear its error`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000), file("a"), file("b"))
+        vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        io.runNext()
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        vm.addPicked(onePick)
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        io.drain()
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+    }
+
+    @Test
+    fun `a file picked twice is attached once, and is not refused`() {
+        val vm = pickingVm(main.dispatcher, file("a", 30_000_000), file("a", 30_000_000), file("a", 30_000_000))
+        vm.addPicked(listOf(null, null))
+        vm.addPicked(onePick)
+        assertEquals(listOf("a"), vm.attached())
+        assertEquals(null, vm.state.value.error)
+    }
+
+    @Test
+    fun `a file whose provider throws is told, not a crash`() {
+        val vm = SchoolMailComposeViewModel(
+            handle(ComposeMode.NEW), repo, account, cache, { throw SecurityException("no access") }, notices, main.dispatcher, heldSends,
+        )
+        vm.addPicked(onePick)
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        assertEquals(0, vm.state.value.pendingPicks)
+    }
+
+    @Test
+    fun `a draft saved while files load waits for them, and is saved with them`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("a"), file("late"))
+        vm.setTo("a@x.tw")
+        vm.addPicked(onePick)
+        vm.saveDraft()
+        assertTrue(repo.drafts.isEmpty())
+        vm.addPicked(onePick) // the attachment button is off by now
+        assertEquals(1, vm.state.value.pendingPicks)
+        io.drain()
+
+        assertEquals(listOf("a.txt"), repo.drafts.single().first.attachments.map { it.fileName })
+        assertTrue(vm.state.value.savedDraft)
+    }
+
+    @Test
+    fun `a draft waiting for a file that is refused is not saved without it`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000), file("a"))
+        vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        vm.saveDraft()
+        io.runNext()
+        vm.acknowledgeError()
+        io.drain()
+
+        assertTrue(repo.drafts.isEmpty())
+        assertFalse(vm.state.value.done)
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        assertFalse("it says so again, as the save was asked for", vm.state.value.errorAcknowledged)
+        // Told of it, the student saves the draft as it is.
+        vm.saveDraft()
+        assertEquals(1, repo.drafts.size)
+    }
+
     // --- a mailto link -----------------------------------------------------------------
 
     @Test
@@ -590,11 +705,10 @@ class SchoolMailComposeViewModelTest {
         vm.send()
         assertEquals(ComposeError.NoRecipient, vm.state.value.error)
         vm.setTo("a@x.tw")
-        vm.addAttachments(listOf(ComposeAttachment("big", "big.bin", "application/octet-stream", 60_000_000,
-            ComposeAttachment.Source.Local { ByteArrayInputStream(ByteArray(0)) })))
+        vm.setBody("a".repeat(60_000_000))
         vm.send()
         assertEquals(ComposeError.TooLarge, vm.state.value.error)
-        vm.removeAttachment("big")
+        vm.setBody("Hi")
         vm.addAttachments(listOf(ComposeAttachment("s", "s.txt", "text/plain", 2,
             ComposeAttachment.Source.Local { ByteArrayInputStream("hi".toByteArray()) })))
         vm.send()
@@ -714,8 +828,7 @@ class SchoolMailComposeViewModelTest {
     @Test
     fun `saveDraft applies the same total-size check as send`() {
         val vm = vm(ComposeMode.NEW)
-        vm.addAttachments(listOf(ComposeAttachment("big", "big.bin", "application/octet-stream", 60_000_000,
-            ComposeAttachment.Source.Local { ByteArrayInputStream(ByteArray(0)) })))
+        vm.setBody("a".repeat(60_000_000))
         vm.saveDraft()
         assertEquals(ComposeError.TooLarge, vm.state.value.error)
         assertTrue(repo.drafts.isEmpty())
@@ -796,7 +909,7 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
-    fun `send and saveDraft are refused while a picked attachment is still being measured`() {
+    fun `send is refused while a picked attachment is still being measured`() {
         val pickerDispatcher = StandardTestDispatcher()
         val slowReader = PickedAttachmentReader {
             ComposeAttachment("p", "p.txt", "text/plain", 3, ComposeAttachment.Source.Local { ByteArrayInputStream("hi!".toByteArray()) })
@@ -807,8 +920,6 @@ class SchoolMailComposeViewModelTest {
         assertTrue(vm.state.value.pendingPicks > 0)
         vm.send()
         assertTrue(repo.sent.isEmpty())
-        vm.saveDraft()
-        assertTrue(repo.drafts.isEmpty())
 
         pickerDispatcher.scheduler.advanceUntilIdle()
         assertEquals(0, vm.state.value.pendingPicks)
@@ -823,8 +934,7 @@ class SchoolMailComposeViewModelTest {
     fun `acknowledging an error leaves the inline message alone, and a repeated failure raises the popup again`() {
         val vm = vm(ComposeMode.NEW)
         vm.setTo("a@x.tw")
-        vm.addAttachments(listOf(ComposeAttachment("big", "big.bin", "application/octet-stream", 60_000_000,
-            ComposeAttachment.Source.Local { ByteArrayInputStream(ByteArray(0)) })))
+        vm.setBody("a".repeat(60_000_000))
         vm.send()
         assertEquals(ComposeError.TooLarge, vm.state.value.error)
         assertFalse(vm.state.value.errorAcknowledged)

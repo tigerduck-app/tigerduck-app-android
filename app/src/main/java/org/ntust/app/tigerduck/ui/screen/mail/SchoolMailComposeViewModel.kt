@@ -147,6 +147,10 @@ class SchoolMailComposeViewModel @Inject constructor(
         /** Picked documents still being described/measured off the [io] dispatcher -- a count,
          *  not a flag, so two overlapping picks don't clear each other's pending state. */
         val pendingPicks: Int = 0,
+        /** The last pick had a file that did not fit; see [edited]. */
+        internal val pickRefused: Boolean = false,
+        /** A draft to save once the picked files have loaded ([saveDraft]). Nothing more can be attached meanwhile. */
+        val savesOnceAttached: Boolean = false,
         val sending: Boolean = false,
         /** A failed [prefill]/[retryPrefill], kept entirely separate from [error]: an attachment
          *  change, an empty pick, or a send/save validation error or failure must never clear the
@@ -182,6 +186,9 @@ class SchoolMailComposeViewModel @Inject constructor(
         internal val fields get() = Fields(to.entries, cc.entries, bcc.entries, subject, body, attachments.map { it.id })
         /** Anything changed since the screen opened — leaving asks to save a draft (spec §6.4). */
         val dirty: Boolean get() = fields != baseline
+
+        /** Whether leaving would lose anything: a change, or a file still loading. */
+        val hasChanges: Boolean get() = dirty || pendingPicks > 0
 
         /**
          * Who [slot]'s field suggests for what is being typed in it, leaving out anyone a bubble
@@ -459,7 +466,7 @@ class SchoolMailComposeViewModel @Inject constructor(
                 RecipientSlot.CC -> s.copy(cc = updated)
                 RecipientSlot.BCC -> s.copy(bcc = updated)
             }
-            if (changed) next.copy(error = null, errorAcknowledged = false) else next
+            if (changed) next.edited() else next
         }
         if (changed) {
             when (slot) {
@@ -484,30 +491,25 @@ class SchoolMailComposeViewModel @Inject constructor(
     /** Dismisses the error popup without touching [UiState.error] -- the inline message stays. */
     fun acknowledgeError() = _state.update { it.copy(errorAcknowledged = true) }
 
-    fun addAttachments(list: List<ComposeAttachment>) =
-        _state.update { s -> s.copy(attachments = s.attachments + list.filter { a -> s.attachments.none { it.id == a.id } }, error = null, errorAcknowledged = false) }
+    fun addAttachments(list: List<ComposeAttachment?>) = _state.update { it.withPicked(list) }
 
-    fun removeAttachment(id: String) = _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.id == id }, error = null, errorAcknowledged = false) }
+    fun removeAttachment(id: String) = _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.id == id }).edited() }
 
     /**
      * Resolves each picked document's metadata off the injected [io] dispatcher (never Main) via
-     * [pickedAttachmentReader], then merges the results in like any other attachment.
-     * [UiState.pendingPicks] tracks the in-flight count so [send]/[saveDraft] can refuse to run
-     * against a form that isn't done changing yet. A `null` result (the reader couldn't determine
-     * a size at all) is never silently dropped -- it shows the same [ComposeError.TooLarge] an
-     * over-budget attachment would.
+     * [pickedAttachmentReader], then merges the results in ([withPicked]). [UiState.pendingPicks]
+     * tracks the in-flight count so [send] can refuse to run, and [saveDraft] wait, while the form
+     * isn't done changing yet. A `null` result (the reader couldn't determine a size at all, or its
+     * provider threw) shows the same [ComposeError.TooLarge] an over-budget attachment does.
      */
     fun addPicked(uris: List<Uri?>) {
-        if (uris.isEmpty()) return
-        _state.update { it.copy(pendingPicks = it.pendingPicks + 1) }
+        if (uris.isEmpty() || _state.value.sending || _state.value.savesOnceAttached) return
+        _state.update { it.pickStarted() }
         viewModelScope.launch {
-            try {
-                val described = withContext(io) { uris.map(pickedAttachmentReader::describe) }
-                addAttachments(described.filterNotNull())
-                if (described.any { it == null }) _state.update { it.copy(error = ComposeError.TooLarge, errorAcknowledged = false) }
-            } finally {
-                _state.update { it.copy(pendingPicks = it.pendingPicks - 1) }
-            }
+            addAttachments(withContext(io) { uris.map { runCatching { pickedAttachmentReader.describe(it) }.getOrNull() } })
+            val waited = _state.value.savesOnceAttached
+            _state.update { it.pickEnded() }
+            if (waited && _state.value.run { !savesOnceAttached && error == null && !done && pendingPicks == 0 }) saveDraft()
         }
     }
 
@@ -521,7 +523,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         return when {
             invalid.isNotEmpty() -> ComposeError.InvalidRecipients(invalid)
             to.addresses.isEmpty() && cc.addresses.isEmpty() && bcc.addresses.isEmpty() -> ComposeError.NoRecipient
-            !fitsSizeLimit(s) -> ComposeError.TooLarge
+            !s.fitsSizeLimit -> ComposeError.TooLarge
             else -> null
         }
     }
@@ -716,9 +718,11 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
     }
 
+    /** Saves the mail as a draft, once every file still loading is in it. */
     fun saveDraft() {
         val s = _state.value
-        if (s.sending || s.loading || s.pendingPicks > 0) return
+        if (s.sending || s.loading) return
+        if (s.pendingPicks > 0) return _state.update { it.copy(savesOnceAttached = true) }
         val to = ComposeRules.parseRecipients(s.to.entries)
         val cc = ComposeRules.parseRecipients(s.cc.entries)
         val bcc = ComposeRules.parseRecipients(s.bcc.entries)
@@ -727,7 +731,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         // at all, or an over-budget attachment, blocks saving.
         val error = when {
             invalid.isNotEmpty() -> ComposeError.InvalidRecipients(invalid)
-            !fitsSizeLimit(s) -> ComposeError.TooLarge
+            !s.fitsSizeLimit -> ComposeError.TooLarge
             else -> null
         }
         if (error != null) {
@@ -743,9 +747,12 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
     }
 
+    /** The student goes on writing: a save still waiting for files is no longer wanted. */
+    fun stopWaitingToSave() = _state.update { it.copy(savesOnceAttached = false) }
+
     fun discard() {
         viewModelScope.launch { dropHeld() }
-        _state.update { it.copy(done = true) }
+        _state.update { it.copy(done = true, savesOnceAttached = false) }
     }
 
     /**
@@ -756,14 +763,6 @@ class SchoolMailComposeViewModel @Inject constructor(
         val id = heldId ?: return
         // The view model's own scope is gone by now; a file or two to delete.
         CoroutineScope(io).launch { heldSends.release(id) }
-    }
-
-    /** [ComposeAttachment.Source.Local] sizes are raw and still need base64 growth; [Source.Original]
-     *  sizes are already the encoded octet count IMAP reported and must be added as-is. */
-    private fun fitsSizeLimit(s: UiState): Boolean {
-        val raw = s.attachments.filter { it.source is ComposeAttachment.Source.Local }.map { it.sizeBytes }
-        val encoded = s.attachments.filter { it.source is ComposeAttachment.Source.Original }.map { it.sizeBytes }
-        return ComposeRules.fitsSizeLimit(s.body, raw, encoded)
     }
 
     /** Downloads carried-over attachments to temp files for the duration of [block], then deletes them. */
