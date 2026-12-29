@@ -131,6 +131,23 @@ class ScoreCourseRowTest {
         gradeButton().assertDoesNotExist()
     }
 
+    @Test
+    fun `a final grade is the school's, as its status reads, and never a picked one`() {
+        val grades = listOf(
+            calculus,
+            calculus.copy(grade = "通過", status = GradeStatus.PASS_FAIL_GRADED),
+            calculus.copy(grade = "不通過", status = GradeStatus.PASS_FAIL_GRADED),
+            calculus.copy(status = GradeStatus.WITHDREW),
+            calculus.copy(status = GradeStatus.PENDING, manualGrade = ManualGrade.A),
+            calculus.copy(status = GradeStatus.UNKNOWN),
+        )
+        var labels = emptyList<String?>()
+        composeRule.setContent { labels = grades.map { finalGradeLabel(it) } }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("A", "Pass", "Fail", "Withdrew", null, null), labels)
+    }
+
     /** "EP" is for the eye; TalkBack gets the credit type in full. */
     @Test
     fun `the credit type is a badge beside the meta line that TalkBack reads in full`() {

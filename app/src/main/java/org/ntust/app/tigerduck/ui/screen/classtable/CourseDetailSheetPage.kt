@@ -57,7 +57,7 @@ import java.time.format.DateTimeFormatter
  * The class table's selected course, in full, as its sheet's page:
  *   1. Title, rename and "Open in Moodle", with the course colour under the title
  *   2. Two emphasis cards side by side: classroom | time
- *   3. The info rows: instructor, code (tap to copy), dimension, duration, credits, enrollment
+ *   3. The info rows: instructor, code (tap to copy), dimension, duration, credits, enrollment, grade
  *   4. Incomplete assignments, each opening its page full screen, then the course's Moodle
  *      section, whose rows open the Moodle screens full screen
  *
@@ -144,8 +144,8 @@ internal fun CourseDetailSheetPage(
             ) {
                 CourseDetailContent(
                     course = course, title = title, isWithdrawn = isWithdrawn,
-                    classroom = classroom,
-                    timeRange = timeRange,
+                    classroom = classroom, timeRange = timeRange,
+                    finalGrade = if (readOnly) null else finalGradeText(viewModel, course.courseNo, term, isWithdrawn),
                     assignments = assignments,
                     onRename = if (canRename) ({ renaming = true }) else null,
                     onOpenSyllabus = if (syllabusShown) ({ onOpenRoute(CourseSyllabusRoutes.syllabus(term, course.courseNo)) }) else null,
@@ -203,10 +203,12 @@ internal fun CourseDetailContent(
     changeRows: List<CourseChangeRow> = emptyList(),
     /** Whether the student withdrew from it in the second round, which a mark under the title says. */
     isWithdrawn: Boolean = false,
+    /** The grade the school gave the user in it, null while there is none and on someone else's class table. */
+    finalGrade: String? = null,
 ) {
     CourseDetailTitle(course, title, isWithdrawn, onRename, onOpenSyllabus, onOpenInMoodle)
     CourseDetailPlaceAndTime(classroom, timeRange, meeting)
-    CourseDetailInfoRows(course)
+    CourseDetailInfoRows(course, finalGrade)
     if (changeRows.isNotEmpty()) {
         CourseChangesSection(changeRows)
     }

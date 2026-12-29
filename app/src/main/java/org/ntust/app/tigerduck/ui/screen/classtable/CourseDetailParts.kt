@@ -126,7 +126,7 @@ internal fun CourseDetailPlaceAndTime(classroom: String, timeRange: String?, mee
 private fun hourMinute(time: java.time.LocalTime): String = "%02d:%02d".format(time.hour, time.minute)
 
 @Composable
-internal fun CourseDetailInfoRows(course: Course) {
+internal fun CourseDetailInfoRows(course: Course, finalGrade: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CopyInfoRow(
             label = stringResource(R.string.course_detail_instructor_label),
@@ -171,6 +171,9 @@ internal fun CourseDetailInfoRows(course: Course) {
             label = stringResource(R.string.course_detail_enrollment_label),
             value = "${course.enrolledCount} / ${course.maxCount}",
         )
+        if (finalGrade != null) {
+            InfoRow(label = stringResource(R.string.course_detail_grade_label), value = finalGrade)
+        }
     }
 }
 

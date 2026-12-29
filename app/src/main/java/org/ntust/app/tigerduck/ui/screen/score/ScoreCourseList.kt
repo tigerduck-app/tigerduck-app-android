@@ -257,6 +257,11 @@ internal fun gradeStatusIcon(course: CourseGrade): ImageVector? = when (course.s
     GradeStatus.GRADED, GradeStatus.UNKNOWN -> null
 }
 
+/** The grade the school gave [course], as the app shows it; null while there is none. */
+@Composable
+internal fun finalGradeLabel(course: CourseGrade): String? =
+    if (course.status == GradeStatus.PENDING || course.status == GradeStatus.UNKNOWN) null else gradeDescriptor(course).first
+
 @Composable
 internal fun gradeDescriptor(course: CourseGrade): Pair<String, Color> = when (course.status) {
     GradeStatus.PENDING -> course.manualGrade?.let { manualGradeLabel(it) to gradeColor(it.raw) }
