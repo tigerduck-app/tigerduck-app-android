@@ -517,6 +517,7 @@ Under `cacheDir/TigerDuckCache/`, `filesDir/TigerDuckData/` and, for the downloa
 | cache | `hand_added_hides.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `ignored_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `ignored_courses.json` | school | `DataCache.kt` `clearAllUserData` |
+| cache | `listed_rooms.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `manual_courses_*.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `marked_completed_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle/` | school | `DataCache.kt` `clearAllUserData` |

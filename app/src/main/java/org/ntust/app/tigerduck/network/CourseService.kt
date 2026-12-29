@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -114,8 +113,10 @@ class CourseService @Inject constructor(
     private var classroomNameAbbr: Map<String, ClassroomAbbrEntry> = emptyMap()
 
     /** The course numbers course selection lists for [semester], the term it is open for: see [CourseSelectionLists]. */
-    suspend fun fetchEnrolledCourseNos(studentId: String, password: String, semester: String): ListedCourses =
-        sharedCourseNos.get("$studentId:$semester") { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
+    @OptIn(StartsAccountWork::class)
+    suspend fun fetchEnrolledCourseNos(studentId: String, password: String, semester: String): ListedCourses {
+        val signIn = sessions.school.current
+        return sharedCourseNos.get("$studentId:$semester") { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
             withContext(Dispatchers.IO) {
                 // AuthService.ensureAuthenticated logs in to this very service, so a session it
                 // left is used as it is — see fetchWithSsoSession. D03, read after D01, finds it warm.
@@ -130,9 +131,18 @@ class CourseService @Inject constructor(
                         fetch = { fetchCourseListPage(url) },
                         bounced = { throw CourseServiceError.RedirectedToSSO() },
                     ).also { sessionWarm = true }
-                }
+                }.also { if (it.enrolled.isNotEmpty()) dataCache.saveListedRooms(semester, it.rooms, signIn) }
             }
         } }
+    }
+
+    // [rows] with the listed rooms, abbreviated as the rows' own already are.
+    private fun withListedRooms(rows: List<CourseSearchResult>, listed: ListedRooms, courseNo: String, language: String) =
+        listed.over(rows, courseNo) { room ->
+            if (language == "en" && appPreferences.useEnglishClassroomAbbreviation) {
+                abbreviateClassroomNames(room, appPreferences.classroomMandarinDisplay)
+            } else room
+        }
 
     /** A 選課清單 page, or null when the request was bounced to SSO. */
     private fun fetchCourseListPage(url: String): CourseSelectionLists.ListAnswer? {
@@ -242,7 +252,8 @@ class CourseService @Inject constructor(
          */
         onLookupFailed: (() -> Unit)? = null,
     ): LookedUpCourse = try {
-        lookedUp(courseNo, lookupCourse(semester, courseNo), moodle, kept, ::courseFrom)
+        val rows = lookupCourse(semester, courseNo)
+        lookedUp(courseNo, withListedRooms(rows, dataCache.listedRooms(semester), courseNo, preferredCourseApiLanguage()), moodle, kept, ::courseFrom)
     } catch (e: CancellationException) {
         // ClassTableViewModel cancels its load job on every semester flip, and
         // each in-flight lookup lands here. Swallowing it would log a failure
@@ -509,25 +520,17 @@ class CourseService @Inject constructor(
         if (courses.isEmpty()) return courses
         ensureLookupCacheLoaded()
         val language = preferredCourseApiLanguage()
+        val listed = dataCache.listedRooms(semester)
         return courses.map { course ->
             val cached = lookupCache["${semester}_${course.courseNo}_$language"]
                 ?.results
                 ?.takeIf { it.isNotEmpty() }
                 ?: return@map course
-            val updated = applyAbbreviations(cached, language)
-            val first = updated.first()
-            val allRooms = LinkedHashSet<String>().apply {
-                for (row in updated) {
-                    Course.splitRooms(row.classRoomNo ?: "").forEach { add(it) }
-                }
-            }
-            val flatClassroom = if (allRooms.isEmpty()) course.classroom
-            else allRooms.joinToString(", ")
-            val mapJson = Gson().toJson(buildClassroomMap(updated))
+            val updated = courseFrom(withListedRooms(applyAbbreviations(cached, language), listed, course.courseNo, language), moodle = null)
             course.copy(
-                courseName = first.courseName,
-                classroom = flatClassroom,
-                classroomMapJson = mapJson,
+                courseName = updated.courseName,
+                classroom = updated.classroom.ifEmpty { course.classroom },
+                classroomMapJson = updated.classroomMapJson,
             )
         }
     }
@@ -617,23 +620,3 @@ class CourseService @Inject constructor(
         @SerializedName("translated") val translated: String? = null,
     )
 }
-
-private const val COURSE_SYLLABUS_API_URL = "https://querycourse.ntust.edu.tw/querycourse/api/coursedetials"
-
-/**
- * QueryCourse's `coursedetials` for [courseNo] in [semester], answered in [language]. Asking for
- * JSON, as every QueryCourse request does: the session's default header prefers HTML, which the
- * service answers with a 500 in XML.
- */
-internal fun courseSyllabusRequest(semester: String, courseNo: String, language: String): Request =
-    Request.Builder()
-        .url(
-            COURSE_SYLLABUS_API_URL.toHttpUrl().newBuilder()
-                .addQueryParameter("semester", semester)
-                .addQueryParameter("course_no", courseNo)
-                .addQueryParameter("language", language)
-                .build(),
-        )
-        .header("Accept", "application/json")
-        .get()
-        .build()
