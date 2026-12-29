@@ -43,6 +43,7 @@ import java.lang.reflect.Type
  * A member's department comes from the department code in their student ID (#697), never from
  * Moodle's `department` field, which NTUST fills for the account alone and with the degree level:
  * the member's page names it in full, the list in short, and the search matches what the list shows.
+ * The account's own is the school's word, and everyone else's shows only while guesses do (tigerduck-app#1318).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -106,7 +107,10 @@ class MoodleMemberDepartmentTest {
             student(3, "M00035003 @ Uma"),
         )
         var rows: Map<Int, List<MemberRow>> = emptyMap()
-        composeRule.setContent { rows = members.associate { it.id to memberRows(it) } }
+        composeRule.setContent {
+            val shown = memberDepartments(null, showsGuesses = true)
+            rows = members.associate { it.id to memberRows(it, shown.of(it, isMe = false)?.full) }
+        }
         composeRule.waitForIdle()
 
         val studentId = composeRule.activity.getString(R.string.sign_in_student_id)
@@ -135,7 +139,7 @@ class MoodleMemberDepartmentTest {
         val store = MoodleCourseStore(5, emptyList(), emptyList(), api(members), MoodleCacheContext("B1", cache, { true }), scope)
         var query by mutableStateOf("")
         composeRule.setContent {
-            MembersList(store = store, query = query, onQueryChange = { query = it }, onOpen = {})
+            MembersList(store = store, query = query, onQueryChange = { query = it }, onOpen = {}, departments = memberDepartments(null, showsGuesses = true))
         }
         composeRule.waitUntil(5_000) { store.members.value?.members?.size == 3 }
         composeRule.waitForIdle()
@@ -158,8 +162,9 @@ class MoodleMemberDepartmentTest {
         val store = MoodleCourseStore(5, emptyList(), emptyList(), api(listOf(me)), MoodleCacheContext("B1", cache, { true }), scope)
         var pageRows: List<MemberRow> = emptyList()
         composeRule.setContent {
-            pageRows = memberRows(me)
-            MembersList(store = store, query = "", onQueryChange = {}, onOpen = {})
+            val shown = memberDepartments(null, showsGuesses = true)
+            pageRows = memberRows(me, shown.of(me, isMe = true)?.full)
+            MembersList(store = store, query = "", onQueryChange = {}, onOpen = {}, departments = shown)
         }
         composeRule.waitUntil(5_000) { store.members.value?.members?.size == 1 }
         composeRule.waitForIdle()
@@ -168,5 +173,33 @@ class MoodleMemberDepartmentTest {
         assertEquals(MemberRow(studentIdLabel, "B00015001"), pageRows.first())
         composeRule.onNode(hasContentDescription("Amy"))
             .assert(stateDescription("B00015001 · Computer Science and Information Engineering"))
+    }
+
+    @Test
+    fun `the own row shows the school's department, and only guesses fill in for it or for anyone else`() {
+        val me = student(1, "B00015001 @ Amy")
+        val classmate = student(2, "B00001002 @ Bob")
+        val shown = mutableMapOf<Pair<String?, Boolean>, List<String?>>()
+        composeRule.setContent {
+            for (school in listOf("電機工程系", "新設立的系", null)) for (guesses in listOf(false, true)) {
+                val departments = memberDepartments(school, guesses)
+                shown[school to guesses] = listOf(departments.of(me, isMe = true)?.short, departments.of(classmate, isMe = false)?.short)
+            }
+        }
+        composeRule.waitForIdle()
+        fun short(key: String) = composeRule.activity.getString(departmentNameRes(key, short = true)!!)
+
+        assertEquals(listOf(short("ee"), null), shown["電機工程系" to false])
+        assertEquals(listOf(short("ee"), short("im")), shown["電機工程系" to true])
+        assertEquals(listOf("新設立的系", null), shown["新設立的系" to false])
+        assertEquals(listOf(null, null), shown[null to false])
+        assertEquals(listOf(short("cs"), short("im")), shown[null to true])
+    }
+
+    @Test
+    fun `the school's name for a department finds it, whatever language the app is in`() {
+        assertEquals("cs", departmentKeyOf("資訊工程系", composeRule.activity))
+        assertEquals("ba", departmentKeyOf("企業管理系", composeRule.activity))
+        assertNull(departmentKeyOf("Computer Science", composeRule.activity))
     }
 }

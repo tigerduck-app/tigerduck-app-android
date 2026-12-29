@@ -363,17 +363,17 @@ object MoodleMembers {
 
     /**
      * The search runs here, never on Moodle, over what a row shows: the name, the student ID and the
-     * department as the list names it, [departmentNames] by [MoodleMember.departmentKey]. [pinned] leads its section.
+     * [department] as the list names it, null where it shows none. [pinned] leads its section.
      */
     fun sections(
         members: List<MoodleMember>,
         query: String = "",
         locale: Locale = Locale.getDefault(),
-        departmentNames: Map<String, String> = emptyMap(),
+        department: (MoodleMember) -> String? = { null },
         pinned: Int? = null,
     ): List<MoodleMemberSection> {
         val needle = query.trim()
-        val shown = if (needle.isEmpty()) members else members.filter { matches(it, needle, departmentNames) }
+        val shown = if (needle.isEmpty()) members else members.filter { matches(it, needle, department(it)) }
         val collator = Collator.getInstance(locale)
         val byName = Comparator<MoodleMember> { a, b ->
             collator.compare(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id)
@@ -399,8 +399,8 @@ object MoodleMembers {
     fun groupsText(groups: List<String>, locale: Locale): String =
         groups.joinToString(if (locale.language in setOf("zh", "ja")) "、" else ", ")
 
-    private fun matches(member: MoodleMember, needle: String, departmentNames: Map<String, String>): Boolean =
-        listOfNotNull(member.name, member.studentId, departmentNames[member.departmentKey])
+    private fun matches(member: MoodleMember, needle: String, department: String?): Boolean =
+        listOfNotNull(member.name, member.studentId, department)
             .any { it.contains(needle, ignoreCase = true) }
 }
 

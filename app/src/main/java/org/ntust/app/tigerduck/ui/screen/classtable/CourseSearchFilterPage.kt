@@ -74,13 +74,14 @@ internal fun CourseSearchFilterPages(
     model: CourseSearchModel,
     busy: Set<CourseSlot>,
     language: String,
+    own: OwnDepartment = OwnDepartment(),
 ) {
     BackHandler { onPage(page.parent) }
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         when (page) {
             AddCoursePage.Search -> Unit
             AddCoursePage.Filters -> FiltersPage(model, language, onPage)
-            AddCoursePage.Department -> DepartmentPage(model, language) { onPage(AddCoursePage.Filters) }
+            AddCoursePage.Department -> DepartmentPage(model, language, own) { onPage(AddCoursePage.Filters) }
             AddCoursePage.Dimension -> DimensionPage(model, language) { onPage(AddCoursePage.Filters) }
             AddCoursePage.Periods -> PeriodsPage(model, busy) { onPage(AddCoursePage.Filters) }
         }
@@ -127,9 +128,9 @@ private fun ColumnScope.FiltersPage(model: CourseSearchModel, language: String, 
     }
 }
 
-/** The departments by college, narrowed by their code or either name; picking one goes back. */
+/** The student's own department, then the others by college, narrowed by their code or either name; picking one goes back. */
 @Composable
-private fun ColumnScope.DepartmentPage(model: CourseSearchModel, language: String, back: () -> Unit) {
+private fun ColumnScope.DepartmentPage(model: CourseSearchModel, language: String, own: OwnDepartment, back: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val selection = model.filters.department
     fun pick(code: String?) {
@@ -146,11 +147,15 @@ private fun ColumnScope.DepartmentPage(model: CourseSearchModel, language: Strin
         shape = FieldShape,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     )
+    val (ownDepartment, others) = CourseSearch.ownFirst(model.options.colleges, own)
     LazyColumn(Modifier.weight(1f)) {
         if (query.isBlank()) {
             item { OptionRow(stringResource(R.string.course_search_any), selection == null) { pick(null) } }
+            ownDepartment?.let { department ->
+                item(key = "own") { OptionRow(department.name(language), selection == department.code) { pick(department.code) } }
+            }
         }
-        CourseSearch.colleges(model.options.colleges, query).forEach { college ->
+        (if (query.isBlank()) others else CourseSearch.colleges(model.options.colleges, query)).forEach { college ->
             item(key = "college-${college.name}") { SectionHeader(college.name(language)) }
             items(college.departments, key = { "department-${college.name}-${it.code}" }) { department ->
                 OptionRow(department.name(language), selection == department.code) { pick(department.code) }

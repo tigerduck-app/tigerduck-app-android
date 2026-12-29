@@ -18,6 +18,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.department.SchoolDepartment
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
@@ -203,6 +204,7 @@ class DemoAccount @Inject constructor(
 
     private suspend fun write(fixture: DemoFixture, signIn: SignIn) {
         fixture.courses?.let { saveCourses(it, signIn) }
+        fixture.department?.let { appPreferences.school.department.set(SchoolDepartment(it, System.currentTimeMillis(), confirmed = true), signIn) }
         val term = dataCache.currentSemesterCode()
         // The ids the course detail finds the demo courses' Moodle content under. A course has
         // no idnumber of its own, so it is looked up as `<term><courseNo>`, as one added by hand.

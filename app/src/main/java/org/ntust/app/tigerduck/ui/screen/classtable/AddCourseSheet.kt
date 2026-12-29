@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.EntryPointAccessors
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
@@ -116,7 +117,9 @@ internal fun AddCourseSheet(
 
     if (page != AddCoursePage.Search) {
         val busy = remember(table) { table.flatMapTo(HashSet()) { it.slots } }
-        CourseSearchFilterPages(page, { page = it }, model, busy, language)
+        val department by access.appPreferences().school.departmentShown.collectAsStateWithLifecycle()
+        val own = OwnDepartment(department?.name, remember { access.authService().storedStudentId })
+        CourseSearchFilterPages(page, { page = it }, model, busy, language, own)
         return
     }
     val rows = AddCourseRows(model, query, language, table, sessionAddedCourseNos)

@@ -201,7 +201,7 @@ class MoodleLogicTest {
             member(2, "B00000002 @ Bob", "student"),
         )
         val names = mapOf("cs" to "Computer Science and Information Engineering")
-        fun found(query: String) = MoodleMembers.sections(members, query, departmentNames = names).flatMap { it.members }.map { it.id }
+        fun found(query: String) = MoodleMembers.sections(members, query, department = { names[it.departmentKey] }).flatMap { it.members }.map { it.id }
 
         assertEquals(listOf(2), found("bob"))
         assertEquals(listOf(1), found("15001"))

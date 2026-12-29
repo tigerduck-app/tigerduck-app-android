@@ -167,6 +167,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     WEBSITE_DATA(R.string.settings_storage_title),
     MOODLE_OPEN_IN(R.string.settings_moodle_open_in),
     PIN_MYSELF(R.string.course_members_pin_myself),
+    GUESS_DEPARTMENTS(R.string.course_members_show_guessed_departments),
     MOODLE_NOTIFICATIONS(R.string.moodle_notification_settings_title),
     MOODLE_STORAGE(R.string.settings_storage_title);
 
@@ -194,7 +195,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, MAIL_STORAGE -> SettingsPlace.Page(PageSettings.MAIL)
             FLIP_TO_LIBRARY -> SettingsPlace.Page(PageSettings.LIBRARY)
             LINK_OPENING_METHOD, WEBSITE_DATA -> SettingsPlace.Page(PageSettings.BROWSER)
-            MOODLE_OPEN_IN, PIN_MYSELF, MOODLE_NOTIFICATIONS, MOODLE_STORAGE -> SettingsPlace.Page(PageSettings.MOODLE)
+            MOODLE_OPEN_IN, PIN_MYSELF, GUESS_DEPARTMENTS, MOODLE_NOTIFICATIONS, MOODLE_STORAGE -> SettingsPlace.Page(PageSettings.MOODLE)
         }
 
     /**

@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 import org.ntust.app.tigerduck.coursecatalog.CourseCatalog
 import org.ntust.app.tigerduck.coursecatalog.CourseCatalogStore
 import org.ntust.app.tigerduck.coursecatalog.CourseSearchOptions
+import org.ntust.app.tigerduck.data.moodle.MoodleDepartment
 import org.ntust.app.tigerduck.network.model.CourseSearchResult
 import org.ntust.app.tigerduck.shared.Periods
 import org.ntust.app.tigerduck.util.HanScript
@@ -30,6 +31,9 @@ data class CourseSearchFilters(
 
     val isDefault: Boolean get() = this == CourseSearchFilters()
 }
+
+/** What tells the student's own department: the school's name for it, once read, and their student ID. */
+data class OwnDepartment(val schoolName: String? = null, val studentId: String? = null)
 
 /** The Add course search over the term's catalogs, on the device; as the iPhone's `CourseSearch`. */
 object CourseSearch {
@@ -145,6 +149,23 @@ object CourseSearch {
     fun picksEveryFreeSlot(picked: Set<CourseSlot>, busy: Set<CourseSlot>): Boolean {
         val free = freeSlots(busy)
         return free.isNotEmpty() && picked.containsAll(free)
+    }
+
+    /**
+     * The student's own department, taken out of its college to be listed first, and the colleges
+     * without it: the one the school names, or until it names one the student ID's, which a transfer
+     * leaves behind. Null, and every college, when the term's catalog has no such department.
+     */
+    fun ownFirst(
+        colleges: List<CourseSearchOptions.College>,
+        own: OwnDepartment,
+    ): Pair<CourseSearchOptions.Option?, List<CourseSearchOptions.College>> {
+        val departments = colleges.flatMap { it.departments }
+        val guess = MoodleDepartment.key(own.studentId)?.uppercase(Locale.ROOT)
+        val found = departments.firstOrNull { if (own.schoolName != null) it.name == own.schoolName else it.code == guess }
+            ?: return null to colleges
+        val others = colleges.map { college -> college.copy(departments = college.departments.filter { it.code != found.code }) }
+        return found to others.filter { it.departments.isNotEmpty() }
     }
 
     /** The colleges with only the departments whose code or name holds [query], ignoring case. */
