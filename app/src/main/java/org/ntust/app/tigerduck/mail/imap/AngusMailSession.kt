@@ -295,8 +295,10 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
      * Past the ceiling nothing is truncated — [MailError.TooLarge] is thrown, and the caller drops
      * whatever had already reached [out] (the cache slot, or the document the save targeted).
      */
-    override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) = io {
-        val m = message(folder(folder, Folder.READ_ONLY), uid)
+    override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) = io {
+        val f = folder(folder, Folder.READ_ONLY)
+        f.requireUidValidity(uidValidity)
+        val m = message(f, uid)
         val part = MimeWalker.find(m, partId) ?: throw MailError.Protocol("part $partId not found")
         writeBounded(part, out, MailLimits.ATTACHMENT_BYTES)
     }

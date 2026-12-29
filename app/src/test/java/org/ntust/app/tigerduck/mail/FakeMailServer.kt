@@ -220,8 +220,8 @@ class FakeMailServer {
             out.write("Subject: ${find(folder, uid).summary.subject}\r\n\r\nraw".toByteArray())
         }
 
-        override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) =
-            call { out.write("attachment $partId".toByteArray()) }
+        override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) =
+            call { refuseUnder(uidValidity); out.write("attachment $partId".toByteArray()) }
 
         override fun setSeen(folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long?) = call {
             refuseUnder(uidValidity)

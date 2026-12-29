@@ -33,7 +33,8 @@ data class HeldSendDto(
 
 /**
  * A file picked on the phone, kept as [copy], the name of its copy beside the record; or one
- * carried over from a mail on the server, named by [folder], [uid] and [partId].
+ * carried over from a mail on the server, named by [folder], [uid] and [partId], and
+ * [uidValidity], which is 0 where an older build left it out.
  */
 data class HeldAttachmentDto(
     val id: String?,
@@ -44,4 +45,5 @@ data class HeldAttachmentDto(
     val folder: String?,
     val uid: Long,
     val partId: String?,
+    val uidValidity: Long,
 )

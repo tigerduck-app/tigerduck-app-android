@@ -402,7 +402,7 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         if (aheadDepth > 0) askedAhead += "body"
         onBody?.invoke()
         bodyError?.let { throw it }
-        return bodies[uid] ?: throw MailError.Protocol("gone")
+        return bodies[uid]?.copy(uidValidity = pageValidity) ?: throw MailError.Protocol("gone")
     }
 
     /**
@@ -662,7 +662,8 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         return raw
     }
 
-    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) {
+    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) {
+        refuseUnder(uidValidity)
         foldersTouched += folder
         onWriteAttachment?.invoke()
         writeAttachmentError?.let { error ->

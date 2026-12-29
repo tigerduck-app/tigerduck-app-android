@@ -66,7 +66,9 @@ interface MailSession : Closeable {
     /** Who draft [uid] is to, its Bcc included, as its headers say now. [uidValidity] as on [move]. */
     fun draftRecipients(folder: String, uid: Long, uidValidity: Long?): DraftRecipients
     fun writeRawSource(folder: String, uid: Long, out: OutputStream)
-    fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream)
+
+    /** [uidValidity] as on [move]: under another, nothing is written. */
+    fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long? = null)
     /**
      * One `UID STORE` of [uids] in [folder], `+FLAGS (\Seen)` or `-FLAGS (\Seen)`: a UID gone
      * since is skipped by the server. [uidValidity] as on [move]: under another, nothing is sent.

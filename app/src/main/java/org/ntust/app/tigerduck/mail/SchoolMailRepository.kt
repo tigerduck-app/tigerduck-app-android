@@ -313,7 +313,9 @@ interface SchoolMailRepository {
      * [signIn] as [body] is.
      */
     suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn? = null): DraftRecipients
-    suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream)
+
+    /** [uidValidity] ([MailBody.uidValidity]), when given, must still be the folder's: under another the UID names another mail, and nothing is written. */
+    suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long? = null)
     /**
      * Sends [mail]. Throws only when the mail did not go out; what became of the student's own
      * copy of it comes back as [SentCopy] instead, because by then the mail is already delivered

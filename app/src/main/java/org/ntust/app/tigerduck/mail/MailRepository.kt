@@ -369,11 +369,11 @@ class MailRepository @Inject constructor(
         // given once it lands after. Asked first: a sign-in that stands is of the mode, demo or real, now.
         val asked = signIn ?: account.currentSignIn
         readUnder(asked)
-        if (account.isDemo) return (demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")).also { readUnder(asked) }
+        if (account.isDemo) return (demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body?.copy(uidValidity = demoMail.page(folder).uidValidity) ?: throw MailError.Protocol("gone")).also { readUnder(asked) }
         // Cache-first, keyed by the cached page's own validity -- a hit never touches the server.
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
-            withContext(Dispatchers.IO) { cache.loadBody(folder, uid, cachedValidity) }?.let { readUnder(asked); return it }
+            withContext(Dispatchers.IO) { cache.loadBody(folder, uid, cachedValidity) }?.let { readUnder(asked); return it.copy(uidValidity = cachedValidity) }
         }
         // A miss (or no cached page at all) means the body is genuinely
         // uncached: fetch it, reading the server's *current* UIDVALIDITY in
@@ -383,7 +383,7 @@ class MailRepository @Inject constructor(
             session.status(folder).uidValidity to session.fetchBody(folder, uid)
         }
         withContext(Dispatchers.IO) { cache.saveBodyIf(folder, uid, validity, body) { asked.isCurrent } }
-        return body.also { readUnder(asked) }
+        return body.copy(uidValidity = validity).also { readUnder(asked) }
     }
 
     // --- actions -----------------------------------------------------------------------
@@ -707,12 +707,12 @@ class MailRepository @Inject constructor(
         return withSession({ asked.isCurrent }) { it.draftRecipients(folder, uid, listedUnder) }.also { readUnder(asked) }
     }
 
-    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) {
+    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) {
         if (account.isDemo) {
             withContext(Dispatchers.IO) { out.write(demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.attachmentBytes?.get(partId) ?: "TigerDuck demo attachment".toByteArray()) }
             return
         }
-        withSession { it.writeAttachment(folder, uid, partId, out) }
+        withSession { it.writeAttachment(folder, uid, partId, out, uidValidity) }
     }
 
     override suspend fun send(mail: OutgoingMail, answered: Pair<String, Long>?): SentCopy {

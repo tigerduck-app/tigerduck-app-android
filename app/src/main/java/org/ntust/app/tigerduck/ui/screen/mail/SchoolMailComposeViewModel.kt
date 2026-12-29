@@ -347,8 +347,10 @@ class SchoolMailComposeViewModel @Inject constructor(
                     ComposeMode.DRAFT, ComposeMode.NEW ->
                         ComposePrefill.draft(original, text, repository.draftRecipients(sourceFolder, sourceUid, signIn))
                 }
-                val carries = mode == ComposeMode.FORWARD || mode == ComposeMode.DRAFT
-                val carried = if (carries) body.attachments.map { it.carried(sourceFolder, sourceUid) } else emptyList()
+                val readUnder = body.uidValidity ?: throw MailError.Protocol("no UIDVALIDITY")
+                // Made anew between the two reads: the one's text with the other's recipients.
+                if (mode == ComposeMode.DRAFT && draft.recipients.uidValidity != readUnder) throw MailError.FolderChanged()
+                val carried = if (mode == ComposeMode.FORWARD || mode == ComposeMode.DRAFT) body.attachments.map { it.carried(sourceFolder, sourceUid, readUnder) } else emptyList()
                 val filled = draft.recipients.run { listOf(to, cc, bcc).map(RecipientField::of) }
                 inReplyTo = draft.inReplyTo
                 references = draft.references
@@ -801,7 +803,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         is ComposeAttachment.Source.Original -> withContext(io) {
             val file = File(staging, "$id-${MailFileNames.safe(fileName)}")
             staging.mkdirs()
-            file.outputStream().use { out -> repository.writeAttachment(source.folder, source.uid, source.partId, out) }
+            file.outputStream().use { out -> repository.writeAttachment(source.folder, source.uid, source.partId, out, source.uidValidity) }
             OutgoingAttachment(fileName, contentType, file.length()) { file.inputStream() }
         }
     }

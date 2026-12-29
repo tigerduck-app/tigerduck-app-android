@@ -1563,7 +1563,7 @@ class SchoolMailComposeViewModelTest {
     fun `a reopened mail names the files it could not keep, and shows the rest`() {
         signedIn()
         val picked = HeldSendStore.Keep("p1", "notes.txt", "text/plain", 9, open = { "lab notes".byteInputStream() })
-        val carried = HeldSendStore.Keep("orig-2", "slides.pdf", "application/pdf", 900, original = HeldSendStore.Original("INBOX", 42, "2"))
+        val carried = HeldSendStore.Keep("orig-2", "slides.pdf", "application/pdf", 900, original = HeldSendStore.Original("INBOX", 42, "2", 1))
         heldSends.keep("m1", owner, keptFields, listOf(picked, carried), openSignIn())
         afterRestart().orphan(owner)!!.attachments[0].copy!!.delete()
 

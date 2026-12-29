@@ -118,4 +118,6 @@ data class MailBody(
     val plain: String?,
     val attachments: List<MailAttachment>,
     val inlineImages: Map<String, InlineImage>,
+    /** The UIDVALIDITY the mail was read under, as the repository gives it: an attachment is fetched by the mail's UID, which names it under no other. */
+    val uidValidity: Long? = null,
 )

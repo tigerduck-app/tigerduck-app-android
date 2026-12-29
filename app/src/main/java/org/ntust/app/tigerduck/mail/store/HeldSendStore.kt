@@ -52,7 +52,7 @@ class HeldSendStore(
     )
 
     /** A file carried over from mail [uid] of [folder] on the server, as MIME part [partId]. */
-    data class Original(val folder: String, val uid: Long, val partId: String)
+    data class Original(val folder: String, val uid: Long, val partId: String, val uidValidity: Long)
 
     /** One attachment of a kept mail: its [copy] on the phone, or its [original] on the server. */
     data class Attachment(
@@ -138,7 +138,7 @@ class HeldSendStore(
                 }
                 HeldAttachmentDto(
                     keep.id, keep.fileName, keep.contentType, keep.sizeBytes, copy,
-                    keep.original?.folder, keep.original?.uid ?: -1, keep.original?.partId,
+                    keep.original?.folder, keep.original?.uid ?: -1, keep.original?.partId, keep.original?.uidValidity ?: 0,
                 )
             }
             val savedAt = read(dir)?.savedAtMillis?.takeIf { it > 0 } ?: clock()
@@ -295,7 +295,9 @@ class HeldSendStore(
             val fileName = a.fileName ?: return@mapNotNull null
             val contentType = a.contentType ?: return@mapNotNull null
             val copy = a.copy?.takeIf { '/' !in it && it != ".." && it != "." }?.let { File(dir, it) }?.takeIf { it.isFile }
-            val original = if (a.folder != null && a.partId != null && a.uid >= 0) Original(a.folder, a.uid, a.partId) else null
+            // An older build kept no UIDVALIDITY: whose file the UID names now is not known, so it is told as missing.
+            val named = a.folder != null && a.partId != null && a.uid >= 0 && a.uidValidity > 0
+            val original = if (named) Original(a.folder, a.uid, a.partId, a.uidValidity) else null
             if (copy == null && original == null) {
                 missing += fileName
                 return@mapNotNull null
