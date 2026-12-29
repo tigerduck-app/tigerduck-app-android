@@ -375,6 +375,24 @@ class SchoolMailComposeScreenTest {
     // --- contacts ------------------------------------------------------------------------
 
     private fun pickContact() {
+    @Test
+    fun `while a save waits for a file nothing can be changed, and a recipient half typed is not lost`() {
+        show()
+        field("To").performTextInput("Am")
+        composeRule.runOnIdle { vm.addPicked(listOf(Uri.EMPTY)) }
+        back()
+        tap(R.string.school_mail_save_draft)
+        // A field that takes no text has nothing to set it with.
+        for (title in listOf("To", "Subject", "Message")) field(title).assertDoesNotExist()
+        settle()
+
+        assertTrue(repo.drafts.isEmpty())
+        assertEquals(0, left)
+        assertEquals(listOf("Am"), vm.state.value.to.entries)
+        composeRule.onNodeWithContentDescription("Am").assertExists()
+        field("Subject").assertIsEnabled()
+    }
+
         val contact = Uri.parse("content://com.android.contacts/data/7")
         answer = contact
         shadowOf(composeRule.activity.contentResolver).setCursor(

@@ -166,7 +166,9 @@ fun SchoolMailComposeScreen(
         }
     }
 
-    val fieldsEnabled = !state.sending && !state.loading
+    // Off while a save waits for files too, as during the save itself: the page closes on its own once
+    // they are in, over anything still being written. Going back calls the wait off.
+    val fieldsEnabled = !state.sending && !state.loading && !state.savesOnceAttached
 
     PageScaffold(
         title = state.subject.ifBlank { stringResource(
@@ -180,8 +182,7 @@ fun SchoolMailComposeScreen(
         oneLineTitle = true,
         onBack = leave,
         actions = {
-            // Off while a save waits for files: one picked then could arrive as the page closes without it.
-            MailAttachMenu(fieldsEnabled && !state.savesOnceAttached, viewModel.photos::newPhoto, viewModel::addPicked)
+            MailAttachMenu(fieldsEnabled, viewModel.photos::newPhoto, viewModel::addPicked)
             // A pick still being described/measured off the io dispatcher shows its own
             // spinner here, distinct from the send spinner -- Send/Save must not run
             // against a form whose attachment list isn't done changing yet.
@@ -221,7 +222,7 @@ fun SchoolMailComposeScreen(
             MailComposeFields(state, viewModel, fieldsEnabled, prefilled)
             state.attachments.forEach { attachment ->
                 key(attachment.id) {
-                    ComposeAttachmentRow(attachment, removable = !state.sending) { viewModel.removeAttachment(attachment.id) }
+                    ComposeAttachmentRow(attachment, removable = !state.sending && !state.savesOnceAttached) { viewModel.removeAttachment(attachment.id) }
                 }
             }
         }
