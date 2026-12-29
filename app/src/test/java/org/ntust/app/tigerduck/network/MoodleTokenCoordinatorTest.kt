@@ -12,6 +12,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
 import org.ntust.app.tigerduck.auth.markRejected
+import org.ntust.app.tigerduck.network.moodle.forOneSignIn
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 
 /** How MoodleTokenService gets, renews and stores the token around its SSO sign-in. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -111,6 +114,28 @@ class MoodleTokenCoordinatorTest {
 
         assertTrue(renewal.await().isFailure)
         assertEquals("token-B11300002-2", signIn.await())
+    }
+
+    @Test
+    fun `a sign-in takes no token a renewal got for another student, or for an earlier sign-in of the same one`() = runTest(UnconfinedTestDispatcher()) {
+        val series = SignInSeries()
+        val coordinator = coordinator()
+        login = { id, _ -> tokens.studentId = id; "token-$id-${logins.size}" }
+        // The renewal gets its token under [before], while a sign-in as [student] under its own waits behind it.
+        suspend fun behind(before: SignIn, student: String, own: SignIn): String {
+            loginGate = CompletableDeferred()
+            val renewal = async { forOneSignIn({ before }) { coordinator.renew(rejected = tokens.token) } }
+            runCurrent()
+            val signIn = async { forOneSignIn({ own }) { coordinator.obtain(student, "pw") } }
+            runCurrent()
+            loginGate!!.complete(Unit)
+            renewal.await()
+            return signIn.await()
+        }
+
+        val account = series.current
+        assertEquals("another student's", "token-B11300002-2", behind(account, "B11300002", account))
+        assertEquals("an earlier sign-in's", "token-B11300002-4", behind(SignInSeries().current, "B11300002", account))
     }
 
     @Test
