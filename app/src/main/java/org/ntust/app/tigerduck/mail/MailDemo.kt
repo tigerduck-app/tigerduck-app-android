@@ -8,6 +8,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.demo.DemoDates
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
@@ -30,6 +31,8 @@ data class DemoMail(
     val folder: SpecialFolder = SpecialFolder.INBOX,
     /** The bytes of each attachment the fixture gave content to, by its part id; the rest download as a placeholder. */
     val attachmentBytes: Map<String, ByteArray> = emptyMap(),
+    /** Whom a draft saved in the demo is Bcc'd to; [MailSummary] names no Bcc. */
+    val bcc: List<MailAddress> = emptyList(),
 )
 
 /** The store-review mailbox from assets/demo.json's `mail` section. Never touches a socket. */
@@ -180,7 +183,7 @@ internal fun outgoingDemoMail(mail: OutgoingMail, draft: Boolean, uid: Long): De
         messageId = "<demo-out-$uid@${MailServerConfig.DOMAIN}>", inReplyTo = mail.inReplyTo, references = mail.references,
     )
     val body = MailBody(html = null, plain = mail.body, attachments = attachments, inlineImages = emptyMap())
-    return DemoMail(summary, body, if (draft) SpecialFolder.DRAFTS else SpecialFolder.SENT)
+    return DemoMail(summary, body, if (draft) SpecialFolder.DRAFTS else SpecialFolder.SENT, bcc = if (draft) mail.bcc else emptyList())
 }
 
 /**
@@ -223,6 +226,11 @@ internal class DemoMailFolders(private val demo: MailDemoGate) {
     fun update(folder: String, uid: Long, transform: (MailSummary) -> MailSummary) = mutate(folder) { list ->
         val i = list.indexOfFirst { it.summary.uid == uid }
         if (i >= 0) list[i] = list[i].copy(summary = transform(list[i].summary))
+    }
+
+    fun draftRecipients(folder: String, uid: Long): DraftRecipients {
+        val draft = list(folder).firstOrNull { it.summary.uid == uid } ?: throw MailError.Protocol("gone")
+        return DraftRecipients.of(draft.summary.to, draft.summary.cc, draft.bcc)
     }
 
     /** [outgoingDemoMail] under a fresh [uidSeq] UID. */

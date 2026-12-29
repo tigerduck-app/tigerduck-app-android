@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.mail.imap
 import org.ntust.app.tigerduck.mail.MailCredentials
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MarkFlag
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.index.MailSearchText
 import org.ntust.app.tigerduck.mail.model.FolderStatus
 import org.ntust.app.tigerduck.mail.model.MailBody
@@ -61,6 +62,9 @@ interface MailSession : Closeable {
     fun fetchByUids(folder: String, uids: List<Long>): List<MailSummary>
     fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags>
     fun fetchBody(folder: String, uid: Long): MailBody
+
+    /** Who draft [uid] is to, its Bcc included, as its headers say now. [uidValidity] as on [move]. */
+    fun draftRecipients(folder: String, uid: Long, uidValidity: Long?): DraftRecipients
     fun writeRawSource(folder: String, uid: Long, out: OutputStream)
     fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream)
     /**

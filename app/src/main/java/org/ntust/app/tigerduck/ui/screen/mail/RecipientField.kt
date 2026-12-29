@@ -97,7 +97,10 @@ data class RecipientField(
          * -- as bubbles. Only `,`/`;` split here, exactly as sending splits it: the value is
          * already a list, and a space inside it belongs to a name.
          */
-        fun of(value: String): RecipientField = RecipientField().typed(AddressParser.splitTopLevel(value), "")
+        fun of(value: String): RecipientField = of(AddressParser.splitTopLevel(value))
+
+        /** Recipients already apart, each its own bubble. */
+        fun of(entries: List<String>): RecipientField = RecipientField().typed(entries, "")
     }
 }
 

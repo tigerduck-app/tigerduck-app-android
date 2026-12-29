@@ -278,6 +278,7 @@ class SchoolMailComposeViewModel @Inject constructor(
     private class Edited {
         var to = false
         var cc = false
+        var bcc = false
         var subject = false
         var body = false
     }
@@ -322,8 +323,8 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
         if (mode == ComposeMode.NEW || sourceUid < 0) return
         viewModelScope.launch {
-            // Both parts read under one sign-in, the one a rejection is for too (spec §7.4): a read let go once
-            // it has ended is a load discarded, no error of the mail's, and one of a student who left is not the next one's.
+            // Every part read under one sign-in, the one a rejection is for too (spec §7.4): a read let go once it
+            // has ended is a load discarded, no error of the mail's, and one of a student who left is not the next one's.
             val signIn = account.currentSignIn
             _state.update { it.copy(loading = true, loadError = null) }
             try {
@@ -342,14 +343,12 @@ class SchoolMailComposeViewModel @Inject constructor(
                     ComposeMode.REPLY -> ComposePrefill.reply(original, text, all = false, selfAddress = self, labels = labels)
                     ComposeMode.REPLY_ALL -> ComposePrefill.reply(original, text, all = true, selfAddress = self, labels = labels)
                     ComposeMode.FORWARD -> ComposePrefill.forward(original, text, labels)
-                    ComposeMode.DRAFT, ComposeMode.NEW -> ComposePrefill.draft(original, text)
+                    ComposeMode.DRAFT, ComposeMode.NEW ->
+                        ComposePrefill.draft(original, text, repository.draftRecipients(sourceFolder, sourceUid, signIn))
                 }
-                val carried = if (mode == ComposeMode.FORWARD || mode == ComposeMode.DRAFT) {
-                    body.attachments.map {
-                        ComposeAttachment("orig-${it.partId}", it.fileName, it.contentType, it.sizeBytes,
-                            ComposeAttachment.Source.Original(sourceFolder, sourceUid, it.partId))
-                    }
-                } else emptyList()
+                val carries = mode == ComposeMode.FORWARD || mode == ComposeMode.DRAFT
+                val carried = if (carries) body.attachments.map { it.carried(sourceFolder, sourceUid) } else emptyList()
+                val filled = draft.recipients.run { listOf(to, cc, bcc).map(RecipientField::of) }
                 inReplyTo = draft.inReplyTo
                 references = draft.references
                 sourceLoaded = true
@@ -357,24 +356,23 @@ class SchoolMailComposeViewModel @Inject constructor(
                     // A recipient field nobody has typed into has no text being typed either, so
                     // replacing it whole cannot take anything out from under the field on screen
                     // (see RecipientField.draft).
-                    val to = if (edited.to) it.to else RecipientField.of(draft.to)
-                    val cc = if (edited.cc) it.cc else RecipientField.of(draft.cc)
+                    val to = if (edited.to) it.to else filled[0]
+                    val cc = if (edited.cc) it.cc else filled[1]
+                    val bcc = if (edited.bcc) it.bcc else filled[2]
                     val subject = if (edited.subject) it.subject else draft.subject
                     val body2 = if (edited.body) it.body else draft.body
                     val next = it.copy(
-                        loading = false, to = to, cc = cc, subject = subject, body = body2,
-                        showCcBcc = it.showCcBcc || cc.entries.isNotEmpty() || it.bcc.entries.isNotEmpty(),
+                        loading = false, to = to, cc = cc, bcc = bcc, subject = subject, body = body2,
+                        showCcBcc = it.showCcBcc || cc.entries.isNotEmpty() || bcc.entries.isNotEmpty(),
                         // Local picks made while the load had failed are kept; the carried
                         // originals are simply added alongside them, never replacing the list.
                         attachments = it.attachments + carried,
                     )
                     // The baseline is always this fresh prefill's own fields, never the user's
-                    // edits -- an edit made before or after a retry must still leave the form
-                    // dirty. Bcc is never part of a prefilled draft (spec §8.4), so it stays empty
-                    // in the baseline regardless of what's currently typed there.
+                    // edits -- an edit made before or after a retry must still leave the form dirty.
                     next.copy(
                         baseline = Fields(
-                            RecipientField.of(draft.to).entries, RecipientField.of(draft.cc).entries, emptyList(),
+                            filled[0].entries, filled[1].entries, filled[2].entries,
                             draft.subject, draft.body, carried.map { c -> c.id },
                         ),
                     )
@@ -467,7 +465,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             when (slot) {
                 RecipientSlot.TO -> edited.to = true
                 RecipientSlot.CC -> edited.cc = true
-                RecipientSlot.BCC -> Unit
+                RecipientSlot.BCC -> edited.bcc = true
             }
         }
         return updated

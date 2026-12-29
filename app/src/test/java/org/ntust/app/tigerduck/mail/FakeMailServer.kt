@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail
 
 import jakarta.mail.Session
 import jakarta.mail.internet.MimeMessage
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.imap.AppendFlag
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
@@ -145,6 +146,9 @@ class FakeMailServer {
         FakeSession(credentials.loginName)
     }
 
+    /** The To, Cc and Bcc headers of a draft as another mail app wrote them, by UID; others have only what their summary names. */
+    val draftHeaders = mutableMapOf<Long, Triple<String?, String?, String?>>()
+
     /** [login]: whose session this is, as its LOGIN named them. */
     inner class FakeSession(private val login: String = "") : MailSession {
         private var closed = false
@@ -203,6 +207,12 @@ class FakeMailServer {
             onFetchBody?.invoke()
             if (failBodyFetch) throw MailError.Network()
             find(folder, uid).body
+        }
+
+        override fun draftRecipients(folder: String, uid: Long, uidValidity: Long?) = call {
+            if (uidValidity != null && uidValidity != this@FakeMailServer.uidValidity) throw MailError.FolderChanged()
+            draftHeaders[uid]?.let { (to, cc, bcc) -> DraftRecipients.ofHeaders(to, cc, bcc) }
+                ?: find(folder, uid).summary.let { DraftRecipients.of(it.to, it.cc, emptyList()) }
         }
 
         override fun writeRawSource(folder: String, uid: Long, out: OutputStream) = call {

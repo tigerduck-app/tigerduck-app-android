@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import org.ntust.app.tigerduck.mail.model.MailAttachment
 import org.ntust.app.tigerduck.mail.store.HeldSendStore
 import java.io.File
 import java.io.InputStream
@@ -24,3 +25,7 @@ class ComposeAttachment(
         data class Original(val folder: String, val uid: Long, val partId: String) : Source
     }
 }
+
+/** This file of mail [uid] in [folder], as one a forward or a reopened draft carries over. */
+internal fun MailAttachment.carried(folder: String, uid: Long) =
+    ComposeAttachment("orig-$partId", fileName, contentType, sizeBytes, ComposeAttachment.Source.Original(folder, uid, partId))

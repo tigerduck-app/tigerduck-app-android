@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.AppendFlag
@@ -332,22 +333,14 @@ class MailRepository @Inject constructor(
                 }
             }
             seenSync.settledPage(folder, since, page) { settled ->
-                if (beforeSeq == null && !(background && wouldShortenCache(folder, settled))) cache.saveFolderIf(folder, settled) { signIn.isCurrent }
+                if (beforeSeq == null && !(background && settled.shortens(cachedPage(folder)))) cache.saveFolderIf(folder, settled) { signIn.isCurrent }
             }
         }
     }
 
-    /** True when [page] holds less of the same mailbox than the cache already does. */
-    private suspend fun wouldShortenCache(folder: String, page: MailPage): Boolean {
-        val cached = cachedPage(folder) ?: return false
-        return cached.uidValidity == page.uidValidity && cached.messages.size > page.messages.size
-    }
-
     override suspend fun inboxStatus(stillWanted: () -> Boolean): FolderStatus {
-        if (account.isDemo) return FolderStatus(1, 2_000, demoMail.list("INBOX").size, 0)
         // The folder list is a request of this call's too, when nothing has resolved it yet.
-        val inbox = folders(stillWanted).nameOf(SpecialFolder.INBOX) ?: "INBOX"
-        return withSession(stillWanted) { it.status(inbox) }
+        return status(folders(stillWanted).nameOf(SpecialFolder.INBOX) ?: "INBOX", stillWanted)
     }
 
     override suspend fun status(folder: String, stillWanted: () -> Boolean): FolderStatus {
@@ -707,6 +700,13 @@ class MailRepository @Inject constructor(
         return source.also { readUnder(asked) }
     }
 
+    override suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn?): DraftRecipients {
+        val asked = signIn ?: account.currentSignIn
+        if (account.isDemo) return demoMail.draftRecipients(folder, uid).also { readUnder(asked) }
+        val listedUnder = cachedPage(folder)?.uidValidity
+        return withSession({ asked.isCurrent }) { it.draftRecipients(folder, uid, listedUnder) }.also { readUnder(asked) }
+    }
+
     override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) {
         if (account.isDemo) {
             withContext(Dispatchers.IO) { out.write(demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.attachmentBytes?.get(partId) ?: "TigerDuck demo attachment".toByteArray()) }
@@ -786,7 +786,7 @@ class MailRepository @Inject constructor(
         // refused CREATE surfaces as the error the compose screen already reports -- and a
         // failure that never reached the server surfaces as itself, which reads better still.
         val drafts = ensureFolder(SpecialFolder.DRAFTS) ?: throw MailError.Protocol("no drafts folder")
-        val bytes = withContext(Dispatchers.IO) { builder.build(mail).toBytes() }
+        val bytes = withContext(Dispatchers.IO) { builder.build(mail, draft = true).toBytes() }
         withSession { it.append(drafts, bytes, setOf(AppendFlag.SEEN, AppendFlag.DRAFT)) }
         // Told now rather than once the old draft is gone: the new one is on the server from here
         // on, whatever becomes of the delete below.

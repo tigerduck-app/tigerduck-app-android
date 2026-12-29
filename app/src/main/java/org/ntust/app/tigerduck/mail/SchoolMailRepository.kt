@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail
 
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
@@ -305,6 +306,13 @@ interface SchoolMailRepository {
 
     /** Cache-first like [body], so revisiting a mail's source never re-downloads it; read under [signIn] as [body] is. */
     suspend fun rawSource(folder: String, uid: Long, signIn: SignIn? = null): String
+
+    /**
+     * Who draft [uid] is to, asked of the server each time: a [MailSummary] has no Bcc and leaves
+     * out what it cannot read, and a draft saved over this one would lose both. Read under
+     * [signIn] as [body] is.
+     */
+    suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn? = null): DraftRecipients
     suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream)
     /**
      * Sends [mail]. Throws only when the mail did not go out; what became of the student's own

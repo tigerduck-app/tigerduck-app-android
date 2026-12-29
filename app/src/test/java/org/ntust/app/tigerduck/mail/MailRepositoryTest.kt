@@ -26,6 +26,7 @@ import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.SignOutReason
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.MailSession
@@ -891,6 +892,16 @@ class MailRepositoryTest {
         assertNull(setup.account.signIn("b10000002", "pw"))
 
         assertEquals(emptyList<MailSummary>(), repo.correspondence())
+    }
+
+    @Test
+    fun `a draft saved in the demo reopens with its Bcc`() = runTest {
+        val repo = TestSetup(backgroundScope).signedIn("B10000099", "demo")
+        val before = repo.loadPage("草稿匣", null).messages.map { it.uid }
+        repo.saveDraft(OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), listOf(MailAddress(null, "c@x.tw")), "d", "x"), replacingUid = null)
+        val uid = repo.loadPage("草稿匣", null).messages.map { it.uid }.single { it !in before }
+
+        assertEquals(listOf("c@x.tw"), repo.draftRecipients("草稿匣", uid).bcc)
     }
 
     @Test
@@ -2348,6 +2359,20 @@ class MailRepositoryTest {
         val first = server.folders.getValue("草稿匣").single().summary.uid
         repo.saveDraft(draft.copy(subject = "draft 2"), replacingUid = first)
         assertEquals(listOf("draft 2"), server.subjects("草稿匣"))
+    }
+
+    @Test
+    fun `a draft's recipients are asked of the server, under the numbering its page was listed with`() = runTest {
+        val repo = TestSetup(backgroundScope).signedIn()
+        repo.saveDraft(OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x"), replacingUid = null)
+        val uid = server.folders.getValue("草稿匣").single().summary.uid
+        server.draftHeaders[uid] = Triple("Team: a@x.tw, b@x.tw;", null, "c@x.tw")
+        repo.loadPage("草稿匣", null)
+
+        assertEquals(DraftRecipients(listOf("a@x.tw", "b@x.tw"), emptyList(), listOf("c@x.tw")), repo.draftRecipients("草稿匣", uid))
+
+        server.uidValidity++
+        assertTrue(runCatching { repo.draftRecipients("草稿匣", uid) }.exceptionOrNull() is MailError.FolderChanged)
     }
 
     @Test

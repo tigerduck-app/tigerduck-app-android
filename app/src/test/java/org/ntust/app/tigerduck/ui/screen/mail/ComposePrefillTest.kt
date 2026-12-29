@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.mailSummary
 import org.ntust.app.tigerduck.mail.model.MailAddress
 
@@ -75,10 +76,11 @@ class ComposePrefillTest {
 
     @Test
     fun `a draft reopens as it was saved`() {
-        val draft = ComposePrefill.draft(original, "draft body")
+        val draft = ComposePrefill.draft(original, "draft body", DraftRecipients.of(original.to, original.cc, listOf(MailAddress(null, "e@x.tw"))))
         assertEquals("$self, c@x.tw", draft.to)
         assertEquals("D <d@x.tw>", draft.cc)
         assertEquals("期中考", draft.subject)
         assertEquals("draft body", draft.body)
+        assertEquals(listOf("e@x.tw"), draft.recipients.bcc)
     }
 }

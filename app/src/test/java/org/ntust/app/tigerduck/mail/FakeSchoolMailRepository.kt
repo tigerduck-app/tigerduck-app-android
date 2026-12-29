@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
@@ -681,6 +682,14 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         sent += mail to answered
         if (sentCopy == SentCopy.Filed) resolved.nameOf(SpecialFolder.SENT)?.let { _changes.emit(MailChange.Changed(it, signIn())) }
         return sentCopy
+    }
+
+    /** What a draft's own headers name, by UID, where a test's draft has more than its summary does. */
+    val draftRecipients = mutableMapOf<Long, DraftRecipients>()
+
+    override suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn?): DraftRecipients {
+        readSignIns += signIn
+        return draftRecipients[uid] ?: sorted(folder).first { it.uid == uid }.let { DraftRecipients.of(it.to, it.cc, emptyList()) }
     }
 
     override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?) {

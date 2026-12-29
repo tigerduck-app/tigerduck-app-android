@@ -4,6 +4,7 @@ import jakarta.mail.Flags
 import org.eclipse.angus.mail.imap.IMAPFolder
 import org.eclipse.angus.mail.imap.protocol.IMAPProtocol
 import org.ntust.app.tigerduck.mail.MailError
+import org.ntust.app.tigerduck.mail.model.MailFlags
 
 /**
  * [uids] as an IMAP sequence set, in ascending order, each run of consecutive UIDs as a range:
@@ -38,6 +39,14 @@ private fun flagStore(uids: Collection<Long>, flag: String, on: Boolean): String
  */
 internal fun keepsFlagged(permanent: Flags?): Boolean =
     permanent != null && (permanent.contains(Flags.Flag.FLAGGED) || permanent.contains(Flags.Flag.USER))
+
+internal fun Flags.toMailFlags() = MailFlags(
+    seen = contains(Flags.Flag.SEEN),
+    answered = contains(Flags.Flag.ANSWERED),
+    flagged = contains(Flags.Flag.FLAGGED),
+    deleted = contains(Flags.Flag.DELETED),
+    draft = contains(Flags.Flag.DRAFT),
+)
 
 /** The folder as selected numbers its mail under [uidValidity], or nothing is sent: under another a UID names another mail. */
 internal fun IMAPFolder.requireUidValidity(uidValidity: Long?) {

@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.mail.RecordingNotifier
 import org.ntust.app.tigerduck.mail.RecordingScheduler
 import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.mailSummary
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailAttachment
 import org.ntust.app.tigerduck.mail.model.MailBody
@@ -677,6 +678,28 @@ class SchoolMailComposeViewModelTest {
         sending.send()
         assertEquals(listOf(9L), repo.discardedDrafts)
         assertEquals(null, repo.sent.single().second)
+    }
+
+    @Test
+    fun `a draft reopens with its Bcc and with a recipient it cannot read, and saves none of them away`() {
+        repo.add("草稿匣", mailSummary(9, subject = "draft", to = listOf(MailAddress(null, "a@x.tw"))))
+        repo.bodies[9] = MailBody(null, "draft body", emptyList(), emptyMap())
+        repo.draftRecipients[9] = DraftRecipients(listOf("a@x.tw", "b@x.tw", "wrong \"quote"), emptyList(), listOf("c@x.tw", "d@x.tw"))
+        val vm = vm(ComposeMode.DRAFT, "草稿匣", 9)
+
+        val s = vm.state.value
+        assertEquals(listOf("a@x.tw", "b@x.tw", "wrong \"quote"), s.to.entries)
+        assertEquals(listOf("c@x.tw", "d@x.tw"), s.bcc.entries)
+        assertTrue(s.showCcBcc)
+        assertFalse(s.dirty)
+        vm.saveDraft()
+        assertEquals(ComposeError.InvalidRecipients(listOf("wrong \"quote")), vm.state.value.error)
+        assertTrue(repo.drafts.isEmpty())
+
+        vm.updateRecipients(RecipientSlot.TO) { it.remove(it.tokens.last().id) }
+        vm.saveDraft()
+        assertEquals(listOf("a@x.tw", "b@x.tw"), repo.drafts.single().first.to.map { it.address })
+        assertEquals(listOf("c@x.tw", "d@x.tw"), repo.drafts.single().first.bcc.map { it.address })
     }
 
     @Test

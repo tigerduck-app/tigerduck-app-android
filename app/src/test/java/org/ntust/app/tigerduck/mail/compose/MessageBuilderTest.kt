@@ -108,4 +108,11 @@ class MessageBuilderTest {
         assertEquals("QuestionBcc: attacker@evil.com", msg.subject)
         assertEquals("TesterBcc: attacker2@evil.com", (msg.from.single() as InternetAddress).personal)
     }
+
+    @Test
+    fun `a stored draft keeps its Bcc, which a mail that goes out never names`() {
+        val draft = reparse(builder.build(mail(), draft = true))
+        assertEquals(listOf("hidden@x.tw"), draft.getRecipients(Message.RecipientType.BCC).map { (it as InternetAddress).address })
+        assertNull(reparse(builder.build(mail())).getHeader("Bcc"))
+    }
 }

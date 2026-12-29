@@ -77,4 +77,15 @@ class AddressParserTest {
         assertNull(AddressParser.parseOne("<also bad>"))
         assertNull(AddressParser.parseOne("MAILER-DAEMON"))
     }
+
+    @Test
+    fun `a group's members are all listed, without its name`() {
+        assertEquals(
+            listOf("a@x.tw", "b@x.tw", "Cat <c@x.tw>", "d@x.tw"),
+            AddressParser.listTokens("Team: a@x.tw, b@x.tw; Cat <c@x.tw>, Others: d@x.tw;"),
+        )
+        assertEquals(listOf("a@x.tw", "b@x.tw"), AddressParser.parseList("Team: a@x.tw, b@x.tw;").map { it.address })
+        assertEquals(emptyList<String>(), AddressParser.listTokens("undisclosed-recipients:;"))
+        assertEquals(listOf("\"Lab; 3: TA\" <a@x.tw>", "b@x.tw"), AddressParser.listTokens("\"Lab; 3: TA\" <a@x.tw>, b@x.tw"))
+    }
 }

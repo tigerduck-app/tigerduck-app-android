@@ -9,7 +9,52 @@ object AddressParser {
 
     fun parseList(raw: String?): List<MailAddress> {
         if (raw.isNullOrBlank()) return emptyList()
-        return splitTopLevel(FOLD.replace(raw, " ")).mapNotNull(::parseOne)
+        return listTokens(raw).mapNotNull(::parseOne)
+    }
+
+    /**
+     * Each recipient a header names, as written. Those of a group (`Team: a@x.tw, b@x.tw;`, RFC
+     * 5322 section 3.4) come without the group's name, which would make its first one unreadable.
+     */
+    fun listTokens(raw: String): List<String> =
+        splitTopLevel(ungrouped(FOLD.replace(raw, " "))).map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** [s] with the names of its groups gone and their members listed beside the rest. */
+    private fun ungrouped(s: String): String {
+        if (':' !in s) return s
+        val out = StringBuilder(s.length)
+        var entryStart = 0
+        var inGroup = false
+        scanTopLevel(s) { i, c, topLevel ->
+            when {
+                topLevel && c == ':' && !inGroup && s.indexOf(';', i) > i -> { out.setLength(entryStart); inGroup = true }
+                topLevel && (c == ',' || c == ';') -> {
+                    out.append(',')
+                    entryStart = out.length
+                    if (c == ';') inGroup = false
+                }
+                else -> out.append(c)
+            }
+        }
+        return out.toString()
+    }
+
+    /** Hands [visit] each character of [s] with whether it stands outside quotes and angle brackets. */
+    private inline fun scanTopLevel(s: String, visit: (index: Int, c: Char, topLevel: Boolean) -> Unit) {
+        var inQuote = false
+        var depth = 0
+        var escaped = false
+        s.forEachIndexed { i, c ->
+            val topLevel = !escaped && !inQuote && depth == 0
+            when {
+                escaped -> escaped = false
+                c == '\\' && inQuote -> escaped = true
+                c == '"' -> inQuote = !inQuote
+                c == '<' && !inQuote -> depth++
+                c == '>' && !inQuote -> depth = maxOf(0, depth - 1)
+            }
+            visit(i, c, topLevel)
+        }
     }
 
     fun parseOne(raw: String): MailAddress? {
