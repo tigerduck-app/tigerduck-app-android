@@ -149,6 +149,8 @@ internal fun accountWorld(
     crashSecret: String? = null,
     /** The school's stand-in, Moodle's sign-in included, over the app's own cookie jar; the pages of [schoolPage], and no Moodle, without one. */
     network: ((CookieJar) -> OkHttpClient)? = null,
+    /** Where a typed sign-in runs, for a world whose [appScope] never runs a thing. */
+    signInScope: CoroutineScope = appScope,
     /** Runs as the school takes a password, before its answer comes back; last, for a trailing lambda. */
     schoolAnswering: () -> Unit = {},
 ): AccountWorld {
@@ -246,7 +248,7 @@ internal fun accountWorld(
         moodleTokenService = moodleTokens,
         storedPasswordLatch = latch,
         importedClassTables = imported,
-        appScope = appScope,
+        appScope = signInScope,
         demoAccount = demoAccount,
         sessions = sessions,
         signOutPlans = { plans },

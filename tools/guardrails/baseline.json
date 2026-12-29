@@ -16,12 +16,6 @@
     "count": 6
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/auth/AuthService.kt",
-    "kind": "long-function",
-    "name": "AuthService.login(String, String, ()->Unit)",
-    "lines": 81
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/auth/AuthTokenManager.kt",
     "kind": "long-file",
     "count": 866
@@ -177,7 +171,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleService.kt",
     "kind": "long-file",
-    "count": 668
+    "count": 667
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleTokenService.kt",
@@ -194,7 +188,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/SsoLoginService.kt",
     "kind": "long-function",
     "name": "SsoLoginService.logIn(String, String, String, Boolean, (()->Unit)?)",
-    "lines": 91
+    "lines": 85
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/moodle/MoodleAutologin.kt",
@@ -396,13 +390,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/AppNavigation.kt",
     "kind": "long-file",
-    "count": 812
+    "count": 810
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/AppNavigation.kt",
     "kind": "long-function",
     "name": "MainNavigation(NavHostController, CourseSheet, AppState, AnalyticsLogger, String?, ()->Unit)",
-    "lines": 512
+    "lines": 511
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/FlipToLibrary.kt",
@@ -558,13 +552,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt",
     "kind": "long-file",
-    "count": 839
+    "count": 838
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt",
     "kind": "long-function",
     "name": "ClassTableScreen(ClassTableViewModel, ()->Unit, ()->Unit, (()->Unit)?)",
-    "lines": 647
+    "lines": 646
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt",
@@ -625,7 +619,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/sharing/ClassTableShareSheet.kt",
     "kind": "long-function",
     "name": "ClassTableShareSheet(ClassTableShare, (semester:String)->String, ()->Unit, ()->Unit)",
-    "lines": 145
+    "lines": 143
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/sharing/QrCameraScanner.kt",
@@ -1114,7 +1108,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsViewModel.kt",
     "kind": "long-file",
-    "count": 476
+    "count": 469
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsViewModel.kt",
@@ -1156,7 +1150,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/theme/TigerDuckTheme.kt",
     "kind": "long-file",
-    "count": 473
+    "count": 467
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/widget/WidgetScheduleCells.kt",

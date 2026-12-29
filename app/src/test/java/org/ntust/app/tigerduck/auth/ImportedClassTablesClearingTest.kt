@@ -41,12 +41,12 @@ class ImportedClassTablesClearingTest {
     fun `the NTUST sign-in and the demo account's both name the student ID that signed in`() {
         // Once, in the step TypedAccountSignIn runs for both as the account shows as signed in;
         // TypedAccountSignInTest sees both run it.
-        assertEquals(1, body("suspend fun login(").uses("""accountDidSignIn\(normalizedId\)"""))
+        assertEquals(1, body("suspend fun signInAsTyped(").uses("""accountDidSignIn\(studentId\)"""))
     }
 
     @Test
     fun `nothing else in AuthService touches the imported class tables`() {
-        assertEquals(source.uses(""), body("suspend fun login(").uses(""))
+        assertEquals(source.uses(""), body("suspend fun signInAsTyped(").uses(""))
         // And the wipe is the one place that empties them, from the account's list of stores.
         assertEquals(1, SignOutSource.expanded(wipe).uses(""))
     }

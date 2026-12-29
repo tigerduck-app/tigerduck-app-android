@@ -38,11 +38,11 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * [AuthService.login] tells its caller the moment the account shows as signed in, before the
- * Moodle token and the backend login that follow, which the first-run sign-in page no longer
- * waits for; and it may run off the main thread, as that page runs it. Over the real services:
+ * [AuthService.login] ends the moment the account shows as signed in, before the Moodle token
+ * and the backend login that follow; and it may run off the main thread, as that page runs it. Over the real services:
  * the school is a fake, and the Moodle token's harvest is refused.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -87,10 +87,12 @@ class SignInToldOnShowTest {
     }
 
     @Test
-    fun `the sign-in says the account shows while the backend login is still out, and says it once`() {
+    fun `the sign-in ends once the account shows, told once, while the backend login goes on by itself`() {
+        val logins = AtomicInteger()
         val loginOut = CountDownLatch(1)
         val loginBack = CountDownLatch(1)
         val backend = OkHttpClient.Builder().addInterceptor { chain ->
+            logins.incrementAndGet()
             loginOut.countDown()
             loginBack.await(10, TimeUnit.SECONDS)
             Response.Builder()
@@ -115,13 +117,19 @@ class SignInToldOnShowTest {
         assertTrue("the backend login went out", loginOut.await(10, TimeUnit.SECONDS))
 
         assertEquals("told before the backend login is back", listOf("shown true, backend false"), told)
-        assertTrue("the sign-in itself still runs", w.auth.isLoggingIn.value)
+        assertTrue("the sign-in is over", signIn.awaitWithMainThread())
+        assertFalse(w.auth.isLoggingIn.value)
+        assertFalse(w.tokens.isLoggedIn)
+        // What needs the school's session goes on meanwhile, and what needs the backend's joins the login.
+        assertTrue(signInScope.async { w.auth.ensureAuthenticated() }.awaitWithMainThread())
+        val joined = signInScope.async { w.tokens.signInIfSignedOut() }
+        Thread.sleep(100)
+        assertFalse(joined.isCompleted)
 
         loginBack.countDown()
-        assertTrue(signIn.awaitWithMainThread())
+        assertTrue(joined.awaitWithMainThread())
         assertEquals("told once", 1, told.size)
-        assertTrue(w.tokens.isLoggedIn)
-        assertFalse(w.auth.isLoggingIn.value)
+        assertEquals("one login", 1, logins.get())
     }
 
     @Test

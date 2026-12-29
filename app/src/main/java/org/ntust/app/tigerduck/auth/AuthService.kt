@@ -217,90 +217,90 @@ class AuthService @Inject constructor(
     val storedMoodleToken: String? get() = credentials.moodleToken
 
     /**
-     * The sign-in with credentials the user typed; true once signed in. [onSignedIn] is told once,
-     * the moment the account shows as signed in, before the fresh Moodle token and the backend
-     * login, which never change that; never when this returns false. It runs on this call's
-     * thread, which need not be the main one, and must neither throw nor block.
+     * The sign-in with credentials the user typed; true once the account shows as signed in, which
+     * is when the school takes the password. The fresh Moodle token, the backend login and the
+     * registration follow in the background and never change that; whatever needs them joins them
+     * ([SignInUntilShown]). [onSignedIn] is told once, at that moment; never when this returns false.
+     * It runs on this call's thread, which need not be the main one, and must neither throw nor block.
      */
     suspend fun login(studentId: String, password: String, onSignedIn: () -> Unit = {}): Boolean = loginMutex.withLock {
         _isLoggingIn.value = true
         _loginError.value = null
 
         try {
-            val normalizedId = studentId.trim().uppercase()
-
-            // Registered before authState flips: an automatic sign-in it sets off, such as Home's
-            // pull, waits for this one instead of logging in too. The sign-in is read before the
-            // credentials are stored, so a sign-out from here on keeps the v3 login below from
-            // storing a pair. The credentials are stored, and the stored-password latch lifted,
-            // the moment the school takes them; see TypedAccountSignIn.
-            val outcome = typedSignIn.signIn(
-                normalizedId,
-                password,
-                // Before the class table can show: another account must not inherit what the
-                // last one imported, whether imported while signed out or left by a wipe that
-                // never ran.
-                prepareSignedIn = { signIn ->
-                    sessions.schoolTookSignIn()
-                    importedClassTables.accountDidSignIn(normalizedId)
-                    // After the store knows who signed in, which empties another account's leftovers.
-                    if (signIn.isDemo) demoAccount.signedIn(signIn)
-                },
-                onShown = onSignedIn,
-            ) { signIn, sameStudent ->
-                // Best-effort: v3 JWT login failures must not block the SSO session. The automatic
-                // sign-in tries again later; this one never waits for its pause.
-                // Harvest a FRESH Moodle token before the v3 login. The backend verifies it against
-                // moodle2, and the stored token is stale or empty right after SSO (especially on a
-                // fresh install), which makes the backend reject the login with 401 invalid_token.
-                // iOS does the same obtain-then-login. Best-effort: fall back to this student's
-                // stored token, and never let a harvest failure block the SSO session. obtainToken
-                // stores nothing once the account has signed out, and stillCurrent then keeps the
-                // fallback from sending anything: the sign-out ends the sign-in before it drops
-                // the credentials.
-                val stillCurrent = { signIn.isCurrent }
-                val moodleToken = interactiveMoodleToken(
-                    harvest = { moodleTokenService.obtainToken(normalizedId, password) },
-                    stored = { credentials.moodleToken },
-                    sameStudent = sameStudent,
-                    stillCurrent = stillCurrent,
-                )
-                if (moodleToken.isNullOrEmpty()) {
-                    // A backend login without one could only be refused, and would count against
-                    // the login limit. The automatic sign-in tries again.
-                    android.util.Log.w("AuthService", "v3 login skipped: no Moodle token")
-                    return@signIn SignInAttempt.FAILED
-                }
-                try {
-                    authTokenManager.login(
-                        studentId = normalizedId,
-                        moodleToken = moodleToken,
-                        moodlePrivateToken = null,
-                        signIn = signIn,
-                    )
-                    SignInAttempt.SIGNED_IN
-                } catch (e: CancellationException) {
-                    // Cut off as its reply landed, which cancelling cannot stop: the pair is stored,
-                    // nothing below runs, and an edit made with no copy to measure it against is lost.
-                    if (authTokenManager.isLoggedIn) followCutOffSignIn()
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("AuthService", "v3 login failed (best-effort): ${e.logSummary()}")
-                    SignInAttempt.FAILED
-                }
+            untilShown.run { shown ->
+                signInAsTyped(studentId.trim().uppercase(), password, onShown = {
+                    onSignedIn()
+                    shown()
+                })
             }
-
-            if (outcome == TypedAccountSignIn.Outcome.SIGNED_IN) afterTypedSignIn()
-
-            _isLoggingIn.value = false
-            outcome != TypedAccountSignIn.Outcome.NOT_SIGNED_IN
         } catch (e: CancellationException) {
-            _isLoggingIn.value = false
             throw e
         } catch (e: Exception) {
             _loginError.value = context.signInErrorMessage(e)
-            _isLoggingIn.value = false
             false
+        } finally {
+            _isLoggingIn.value = false
+        }
+    }
+
+    private val untilShown = SignInUntilShown(appScope)
+
+    /** The typed sign-in to its end, everything behind the account's showing included. */
+    private suspend fun signInAsTyped(studentId: String, password: String, onShown: () -> Unit): Boolean {
+        // Registered before authState flips: an automatic sign-in it sets off, such as Home's
+        // pull, waits for this one instead of logging in too. The sign-in is read before the
+        // credentials are stored, so a sign-out from here on keeps the v3 login below from
+        // storing a pair. The credentials are stored, and the stored-password latch lifted,
+        // the moment the school takes them; see TypedAccountSignIn.
+        val outcome = typedSignIn.signIn(
+            studentId, password,
+            // Before the class table can show: another account must not inherit what the last one
+            // imported, whether imported while signed out or left by a wipe that never ran.
+            prepareSignedIn = { signIn ->
+                sessions.schoolTookSignIn()
+                importedClassTables.accountDidSignIn(studentId)
+                // After the store knows who signed in, which empties another account's leftovers.
+                if (signIn.isDemo) demoAccount.signedIn(signIn)
+            },
+            onShown = onShown,
+        ) { signIn, sameStudent -> signInToServices(studentId, password, signIn, sameStudent) }
+        if (outcome == TypedAccountSignIn.Outcome.SIGNED_IN) afterTypedSignIn()
+        return outcome != TypedAccountSignIn.Outcome.NOT_SIGNED_IN
+    }
+
+    /**
+     * Moodle and the backend behind a typed sign-in. Best-effort: the automatic sign-in tries again
+     * later; this one never waits for its pause. The Moodle token is a FRESH one, as the backend
+     * verifies it against moodle2 and the stored one is stale or empty right after SSO; it posts no
+     * password, going on the session the school's sign-in just got. When it cannot be had, this
+     * student's stored token does. obtainToken stores nothing once the account has signed out, and
+     * the check of [signIn] then keeps the stored one from going anywhere: the sign-out ends the
+     * sign-in before it drops the credentials.
+     */
+    private suspend fun signInToServices(studentId: String, password: String, signIn: SignIn, sameStudent: Boolean): SignInAttempt {
+        val moodleToken = interactiveMoodleToken(
+            harvest = { moodleTokenService.obtainToken(studentId, password) },
+            stored = { credentials.moodleToken },
+            sameStudent = sameStudent,
+            stillCurrent = { signIn.isCurrent },
+        )
+        if (moodleToken.isNullOrEmpty()) {
+            // A login without one could only be refused, and would count against the login limit.
+            android.util.Log.w("AuthService", "v3 login skipped: no Moodle token")
+            return SignInAttempt.FAILED
+        }
+        return try {
+            authTokenManager.login(studentId = studentId, moodleToken = moodleToken, moodlePrivateToken = null, signIn = signIn)
+            SignInAttempt.SIGNED_IN
+        } catch (e: CancellationException) {
+            // Cut off as its reply landed, which cancelling cannot stop: the pair is stored,
+            // nothing below runs, and an edit made with no copy to measure it against is lost.
+            if (authTokenManager.isLoggedIn) followCutOffSignIn()
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("AuthService", "v3 login failed (best-effort): ${e.logSummary()}")
+            SignInAttempt.FAILED
         }
     }
 

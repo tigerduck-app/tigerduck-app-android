@@ -105,8 +105,7 @@ class SignOutClearingTest {
     @Test
     fun `a typed sign-in falls back to the stored Moodle token only while its sign-in stands`() {
         val auth = SignOutSource.source("auth/AuthService.kt")
-        assertTrue("val stillCurrent = { signIn.isCurrent }" in auth)
-        assertTrue("stillCurrent = stillCurrent," in auth)
+        assertTrue("stillCurrent = { signIn.isCurrent }," in auth)
     }
 
     @Test
