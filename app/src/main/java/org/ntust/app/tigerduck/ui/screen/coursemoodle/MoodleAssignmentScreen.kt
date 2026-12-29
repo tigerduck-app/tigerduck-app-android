@@ -204,6 +204,7 @@ internal object AssignmentPageStatus {
 fun MoodleAssignmentScreen(
     browserPreference: String,
     onBack: () -> Unit,
+    openCourse: AssignmentCourseOpening,
     viewModel: MoodleAssignmentViewModel = hiltViewModel(),
 ) {
     val assignments by viewModel.assignments.collectAsStateWithLifecycle()
@@ -255,6 +256,7 @@ fun MoodleAssignmentScreen(
                     browserPreference = browserPreference,
                     files = files,
                     onRetry = { viewModel.refresh(entry, force = true) },
+                    onOpenCourse = viewModel.opening(entry, openCourse),
                 )
             }
         }
@@ -272,6 +274,7 @@ internal fun AssignmentPageBody(
     // The page's one opener, over [store]; without it the files open as links on the site.
     files: MoodleFileOpener? = null,
     onRetry: () -> Unit,
+    onOpenCourse: (() -> Unit)? = null,
 ) {
     val record = entry.record
     val value = submission.value
@@ -287,13 +290,7 @@ internal fun AssignmentPageBody(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (courseName.isNotEmpty()) {
-                Text(
-                    text = courseName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-                )
-            }
+            AssignmentCourseHeading(courseName, onOpenCourse)
             Text(
                 text = record.name,
                 style = MaterialTheme.typography.headlineSmall,

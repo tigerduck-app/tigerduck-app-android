@@ -980,7 +980,7 @@ class ClassTableViewModel @Inject constructor(
         course: Course,
         weekday: Int,
         periodId: String,
-        fromLiveTerm: Boolean = false,
+        fromLiveTerm: Boolean = false, ownTerm: String? = null, // The user's own term it is of, whatever the grid shows.
         // The block a today card stands for; a grid tap opens the cell's, around [periodId].
         periods: List<String>? = null,
         // The day whose course changes the detail shows: the column's in a week from today, a
@@ -1002,8 +1002,8 @@ class ClassTableViewModel @Inject constructor(
                 showAllPeriods = appPreferences.alwaysShowAllPeriods,
             ).map { it.id },
         )
-        selectedCourseSemester = if (fromLiveTerm) liveCoursesTerm else _currentSemester.value
-        selectedIsSomeoneElses = ClassTableSelection.isSomeoneElses(isShowingSomeoneElse, fromLiveTerm)
+        selectedCourseSemester = ownTerm ?: if (fromLiveTerm) liveCoursesTerm else _currentSemester.value
+        selectedIsSomeoneElses = ClassTableSelection.isSomeoneElses(isShowingSomeoneElse, fromLiveTerm || ownTerm != null)
         _selectedCourse.value = course
     }
 
