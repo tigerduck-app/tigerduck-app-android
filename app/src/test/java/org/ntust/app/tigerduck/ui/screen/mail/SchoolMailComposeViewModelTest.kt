@@ -1029,6 +1029,24 @@ class SchoolMailComposeViewModelTest {
         repo, account, cache, noPicks, notices, main.dispatcher, afterRestart(),
     ).also { it.prefill(labels) }
 
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `a draft kept by an older build, its UID read under no one knows what, replaces and deletes nothing`() {
+        signedIn()
+        val kept = HeldSendStore.Fields("DRAFT", "草稿匣", 9, true, null, null, emptyList(), emptyList(), emptyList(), "Hi", "Hello")
+        for (validity in listOf(null, 1L)) {
+            repo.drafts.clear()
+            heldSends.keep("m1", owner, kept.copy(sourceUidValidity = validity), emptyList(), account.currentSignIn)
+            val vm = SchoolMailComposeViewModel(
+                SavedStateHandle(mapOf("mode" to "DRAFT", "folder" to "草稿匣", "uid" to 9L, "held" to "m1")),
+                repo, account, cache, noPicks, notices, main.dispatcher, afterRestart(),
+            ).also { it.prefill(labels) }
+            assertEquals(validity != null, vm.opensStoredDraft)
+            vm.saveDraft()
+            assertEquals(9L.takeIf { validity != null }, repo.drafts.single().second)
+        }
+    }
+
     private val keptFields = HeldSendStore.Fields(
         "NEW", "", -1, false, null, null, listOf("amy@mail.ntust.edu.tw"), emptyList(), emptyList(), "Hi", "Hello",
     )

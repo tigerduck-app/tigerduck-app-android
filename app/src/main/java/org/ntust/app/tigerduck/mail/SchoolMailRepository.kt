@@ -320,10 +320,16 @@ interface SchoolMailRepository {
      * and there is nothing to fail.
      */
     suspend fun send(mail: OutgoingMail, answered: Pair<String, Long>?): SentCopy
-    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?)
 
-    /** Permanently removes a draft after it was sent from the compose screen. */
-    suspend fun discardDraft(uid: Long)
+    /**
+     * Stores [mail] as a draft in place of [replacingUid]. [uidValidity] is the one that UID was
+     * read under ([DraftRecipients.uidValidity]): in a drafts folder made anew since, the UID names
+     * another draft, so nothing is removed, and the save still stands.
+     */
+    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long? = null)
+
+    /** Permanently removes a draft after it was sent from the compose screen; [uidValidity] as on [move]. */
+    suspend fun discardDraft(uid: Long, uidValidity: Long? = null)
     fun selfAddress(): MailAddress
     fun release()
 

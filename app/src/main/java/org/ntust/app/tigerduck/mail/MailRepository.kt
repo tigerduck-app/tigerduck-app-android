@@ -767,7 +767,7 @@ class MailRepository @Inject constructor(
         return result.sentCopy
     }
 
-    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?) {
+    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?) {
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
@@ -788,16 +788,16 @@ class MailRepository @Inject constructor(
         val drafts = ensureFolder(SpecialFolder.DRAFTS) ?: throw MailError.Protocol("no drafts folder")
         val bytes = withContext(Dispatchers.IO) { builder.build(mail, draft = true).toBytes() }
         withSession { it.append(drafts, bytes, setOf(AppendFlag.SEEN, AppendFlag.DRAFT)) }
-        // Told now rather than once the old draft is gone: the new one is on the server from here
-        // on, whatever becomes of the delete below.
+        // Told now: the new draft is on the server from here on, whatever becomes of the old one.
         changed(MailChange.Changed(drafts, signIn))
-        if (replacingUid != null) {
-            runExpunging(drafts, replacingUid) { session, owned -> session.deletePermanently(drafts, replacingUid, owned) }
+        if (replacingUid != null) try {
+            runExpunging(drafts, replacingUid) { session, owned -> session.deletePermanently(drafts, replacingUid, owned, uidValidity) }
             changed(MailChange.Removed(drafts, replacingUid, signIn))
+        } catch (_: MailError.FolderChanged) { // Saved: a second try would only store it twice.
         }
     }
 
-    override suspend fun discardDraft(uid: Long) {
+    override suspend fun discardDraft(uid: Long, uidValidity: Long?) {
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
@@ -809,7 +809,7 @@ class MailRepository @Inject constructor(
         // there is no draft to remove either, so a CREATE here would put a folder on the
         // student's real account for an operation that cannot do anything once it has one.
         val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
-        runExpunging(drafts, uid) { session, owned -> session.deletePermanently(drafts, uid, owned) }
+        runExpunging(drafts, uid) { session, owned -> session.deletePermanently(drafts, uid, owned, uidValidity) }
         changed(MailChange.Removed(drafts, uid, signIn))
     }
 

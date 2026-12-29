@@ -230,7 +230,7 @@ internal class DemoMailFolders(private val demo: MailDemoGate) {
 
     fun draftRecipients(folder: String, uid: Long): DraftRecipients {
         val draft = list(folder).firstOrNull { it.summary.uid == uid } ?: throw MailError.Protocol("gone")
-        return DraftRecipients.of(draft.summary.to, draft.summary.cc, draft.bcc)
+        return DraftRecipients.of(draft.summary.to, draft.summary.cc, draft.bcc, page(folder).uidValidity)
     }
 
     /** [outgoingDemoMail] under a fresh [uidSeq] UID. */

@@ -45,6 +45,8 @@ class HeldSendStore(
         val bcc: List<String>,
         val subject: String,
         val body: String,
+        /** What [sourceUid] of a reopened draft was read under; null where not known, as in a record of an older build. */
+        val sourceUidValidity: Long? = null,
     )
 
     /** A file carried over from mail [uid] of [folder] on the server, as MIME part [partId]. */
@@ -141,7 +143,7 @@ class HeldSendStore(
             write(dir, HeldSendDto(
                 VERSION, owner.lowercase(), savedAt, 0, fields.mode, fields.sourceFolder, fields.sourceUid,
                 fields.sourceLoaded, fields.inReplyTo, fields.references, fields.to, fields.cc, fields.bcc,
-                fields.subject, fields.body, kept,
+                fields.subject, fields.body, kept, fields.sourceUidValidity ?: 0,
             ))
             val named = kept.mapNotNullTo(mutableSetOf(RECORD)) { it.copy }
             dir.listFiles()?.filter { it.name !in named }?.forEach { it.delete() }
@@ -315,6 +317,7 @@ class HeldSendStore(
                 bcc = dto.bcc.orEmpty().filterNotNull(),
                 subject = dto.subject.orEmpty(),
                 body = dto.body.orEmpty(),
+                sourceUidValidity = dto.sourceUidValidity.takeIf { it > 0 },
             ),
             attachments = attachments,
             missing = missing,

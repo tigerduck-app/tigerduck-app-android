@@ -14,13 +14,16 @@ data class DraftRecipients(
     val to: List<String> = emptyList(),
     val cc: List<String> = emptyList(),
     val bcc: List<String> = emptyList(),
+    /** The UIDVALIDITY the draft was read under: its UID names it under no other, and nothing of it is replaced or deleted without one. */
+    val uidValidity: Long? = null,
 ) {
     companion object {
         /** From the draft's own headers, as they stand in it, or null for one it lacks. */
-        fun ofHeaders(to: String?, cc: String?, bcc: String?) = DraftRecipients(entries(to), entries(cc), entries(bcc))
+        fun ofHeaders(to: String?, cc: String?, bcc: String?, uidValidity: Long? = null) =
+            DraftRecipients(entries(to), entries(cc), entries(bcc), uidValidity)
 
-        fun of(to: List<MailAddress>, cc: List<MailAddress>, bcc: List<MailAddress>) =
-            DraftRecipients(to.map(::entry), cc.map(::entry), bcc.map(::entry))
+        fun of(to: List<MailAddress>, cc: List<MailAddress>, bcc: List<MailAddress>, uidValidity: Long? = null) =
+            DraftRecipients(to.map(::entry), cc.map(::entry), bcc.map(::entry), uidValidity)
 
         private fun entries(header: String?): List<String> {
             val (readable, unreadable) = AddressParser.listTokens(header.orEmpty())

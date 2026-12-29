@@ -276,7 +276,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
         val m = message(f, uid)
         f.fetch(arrayOf(m), FetchProfile().apply { DRAFT_RECIPIENT_HEADERS.forEach { add(it) } })
         val (to, cc, bcc) = DRAFT_RECIPIENT_HEADERS.map { m.getHeader(it)?.joinToString(", ") }
-        DraftRecipients.ofHeaders(to, cc, bcc)
+        DraftRecipients.ofHeaders(to, cc, bcc, f.uidValidity)
     }
 
     override fun writeRawSource(folder: String, uid: Long, out: OutputStream) = io {

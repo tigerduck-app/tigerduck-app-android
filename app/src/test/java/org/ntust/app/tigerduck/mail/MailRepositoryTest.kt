@@ -2369,7 +2369,7 @@ class MailRepositoryTest {
         server.draftHeaders[uid] = Triple("Team: a@x.tw, b@x.tw;", null, "c@x.tw")
         repo.loadPage("草稿匣", null)
 
-        assertEquals(DraftRecipients(listOf("a@x.tw", "b@x.tw"), emptyList(), listOf("c@x.tw")), repo.draftRecipients("草稿匣", uid))
+        assertEquals(DraftRecipients(listOf("a@x.tw", "b@x.tw"), emptyList(), listOf("c@x.tw"), server.uidValidity), repo.draftRecipients("草稿匣", uid))
 
         server.uidValidity++
         assertTrue(runCatching { repo.draftRecipients("草稿匣", uid) }.exceptionOrNull() is MailError.FolderChanged)

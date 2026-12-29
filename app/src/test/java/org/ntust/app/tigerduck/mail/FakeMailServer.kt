@@ -211,8 +211,8 @@ class FakeMailServer {
 
         override fun draftRecipients(folder: String, uid: Long, uidValidity: Long?) = call {
             if (uidValidity != null && uidValidity != this@FakeMailServer.uidValidity) throw MailError.FolderChanged()
-            draftHeaders[uid]?.let { (to, cc, bcc) -> DraftRecipients.ofHeaders(to, cc, bcc) }
-                ?: find(folder, uid).summary.let { DraftRecipients.of(it.to, it.cc, emptyList()) }
+            draftHeaders[uid]?.let { (to, cc, bcc) -> DraftRecipients.ofHeaders(to, cc, bcc, this@FakeMailServer.uidValidity) }
+                ?: find(folder, uid).summary.let { DraftRecipients.of(it.to, it.cc, emptyList(), this@FakeMailServer.uidValidity) }
         }
 
         override fun writeRawSource(folder: String, uid: Long, out: OutputStream) = call {

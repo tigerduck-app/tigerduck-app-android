@@ -48,6 +48,19 @@ class HeldSendStoreTest {
     }
 
     @Test
+    fun `a kept draft keeps what its UID was read under, not known in a record of an older build`() {
+        val draft = fields.copy(mode = "DRAFT", sourceUidValidity = 7)
+        assertTrue(store().keep("m1", me, draft, emptyList(), openSignIn()))
+        assertEquals(draft, store().orphan(me)!!.fields)
+
+        val record = root.walk().single { it.isFile }
+        val older = record.readText().replace(",\"sourceUidValidity\":7", "")
+        assertTrue(older != record.readText())
+        record.writeText(older)
+        assertEquals(draft.copy(sourceUidValidity = null), store().orphan(me)!!.fields)
+    }
+
+    @Test
     fun `a picked file whose copy is gone comes back named as missing, the rest as they were`() {
         assertTrue(store().keep("m1", me, fields, listOf(picked, carried), openSignIn()))
         val copy = store().orphan(me)!!.attachments[0].copy!!

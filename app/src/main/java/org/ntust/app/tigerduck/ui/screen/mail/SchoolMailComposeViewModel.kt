@@ -260,8 +260,11 @@ class SchoolMailComposeViewModel @Inject constructor(
      *  answering an original it never confirmed. */
     private var sourceLoaded = false
 
+    /** What a reopened draft's UID was read under; under another, or an unknown one, it may name another draft. */
+    private var draftValidity: Long? = null
+
     /** Whether the form is a stored draft's, read in full: what saving replaces and [deleteDraft] deletes. */
-    val opensStoredDraft: Boolean get() = sourceLoaded && mode == ComposeMode.DRAFT
+    val opensStoredDraft: Boolean get() = sourceLoaded && mode == ComposeMode.DRAFT && draftValidity != null
 
     /** Which text fields the user has typed into this session (in-memory only). A successful load
      *  keeps an edited field's current value instead of overwriting it with the freshly computed
@@ -343,6 +346,7 @@ class SchoolMailComposeViewModel @Inject constructor(
                 val filled = draft.recipients.run { listOf(to, cc, bcc).map(RecipientField::of) }
                 inReplyTo = draft.inReplyTo
                 references = draft.references
+                draftValidity = draft.recipients.uidValidity
                 sourceLoaded = true
                 _state.update {
                     // A recipient field nobody has typed into has no text being typed either, so
@@ -408,6 +412,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             inReplyTo = fields.inReplyTo
             references = fields.references
             sourceLoaded = fields.sourceLoaded
+            draftValidity = fields.sourceUidValidity
             val cc = RecipientField().typed(fields.cc, "")
             val bcc = RecipientField().typed(fields.bcc, "")
             _state.update {
@@ -579,7 +584,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         val owner = account.heldMailOwner ?: return false
         val fields = HeldSendStore.Fields(
             mode.name, sourceFolder, sourceUid, sourceLoaded, inReplyTo, references,
-            s.to.entries, s.cc.entries, s.bcc.entries, s.subject, s.body,
+            s.to.entries, s.cc.entries, s.bcc.entries, s.subject, s.body, draftValidity,
         )
         return heldSends.keep(id, owner, fields, s.attachments.map { it.toKeep() }, signIn)
     }
@@ -672,7 +677,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      */
     private suspend fun discardSentDraft() {
         try {
-            repository.discardDraft(sourceUid)
+            repository.discardDraft(sourceUid, draftValidity)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -703,7 +708,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         withStaged(onError = { ComposeError.DraftFailed(it) }) { attachments ->
             val mail = OutgoingMail(repository.selfAddress(), to.addresses, cc.addresses, bcc.addresses,
                 s.subject.trim(), s.body, attachments, inReplyTo, references)
-            repository.saveDraft(mail, replacingUid = if (opensStoredDraft) sourceUid else null)
+            repository.saveDraft(mail, replacingUid = if (opensStoredDraft) sourceUid else null, draftValidity)
             dropHeld()
             _state.update { it.copy(done = true, savedDraft = true) }
         }
@@ -728,7 +733,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         whileSending(onError = { ComposeError.DraftFailed(it) }) {
             val signIn = account.currentSignIn
             if (repository.deletesPermanently(sourceFolder) { signIn.isCurrent }) throw MailError.Protocol("no trash to move the draft to")
-            repository.delete(sourceFolder, sourceUid) { signIn.isCurrent }
+            repository.delete(sourceFolder, sourceUid, draftValidity) { signIn.isCurrent }
             dropHeld()
             _state.update { it.copy(done = true) }
         }

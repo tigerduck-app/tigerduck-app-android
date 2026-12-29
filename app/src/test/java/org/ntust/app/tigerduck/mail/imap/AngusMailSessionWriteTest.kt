@@ -539,7 +539,7 @@ class AngusMailSessionWriteTest {
             val validity = s.uidValidity("草稿匣")
 
             assertEquals(
-                DraftRecipients(listOf("a@x.tw", "b@x.tw"), listOf("wrong"), listOf("c@x.tw")),
+                DraftRecipients(listOf("a@x.tw", "b@x.tw"), listOf("wrong"), listOf("c@x.tw"), validity),
                 s.draftRecipients("草稿匣", uid, validity),
             )
             assertTrue(runCatching { s.draftRecipients("草稿匣", uid, validity + 1) }.exceptionOrNull() is MailError.FolderChanged)
