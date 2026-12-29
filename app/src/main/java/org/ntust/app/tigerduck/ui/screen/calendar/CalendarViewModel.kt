@@ -395,7 +395,7 @@ class CalendarViewModel @Inject constructor(
         _isLoading.value = true
         try {
             val (schoolEvents, assignments) = coroutineScope {
-                val schoolEventsJob = async { calendarService.fetchAndParseICS() }
+                val schoolEventsJob = async { calendarService.schoolEvents(signIn) }
                 val assignmentsJob = async { refreshAssignments() }
                 schoolEventsJob.await() to assignmentsJob.await()
             }
