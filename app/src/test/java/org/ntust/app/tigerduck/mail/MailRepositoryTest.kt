@@ -2362,6 +2362,16 @@ class MailRepositoryTest {
     }
 
     @Test
+    fun `a draft stored on the server names its Bcc there`() = runTest {
+        val repo = TestSetup(backgroundScope).signedIn()
+        repo.saveDraft(OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), listOf(MailAddress(null, "c@x.tw")), "draft", "x"), replacingUid = null)
+
+        val kept = repo.draftRecipients("草稿匣", server.folders.getValue("草稿匣").single().summary.uid)
+        assertEquals(listOf("a@x.tw"), kept.to)
+        assertEquals(listOf("c@x.tw"), kept.bcc)
+    }
+
+    @Test
     fun `a draft's recipients are asked of the server, under the numbering its page was listed with`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
         repo.saveDraft(OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x"), replacingUid = null)

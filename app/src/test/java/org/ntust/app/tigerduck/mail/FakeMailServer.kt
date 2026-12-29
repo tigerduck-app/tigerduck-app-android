@@ -287,7 +287,8 @@ class FakeMailServer {
             val from = AddressParser.parseList(msg.getHeader("From")?.firstOrNull()).firstOrNull()
             deliver(msg.subject.orEmpty(), folder, from ?: MailAddress(null, "unknown@x"),
                 seen = AppendFlag.SEEN in flags, messageId = msg.messageID)
-            Unit
+            fun header(name: String) = msg.getHeader(name)?.joinToString(", ")
+            draftHeaders[list(folder).last().summary.uid] = Triple(header("To"), header("Cc"), header("Bcc"))
         }
 
         override fun hasRecentMessageId(folder: String, messageId: String, window: Int) =
