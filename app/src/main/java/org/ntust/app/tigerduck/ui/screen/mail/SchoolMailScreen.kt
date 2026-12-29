@@ -104,6 +104,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.MailDevServerSettings
+import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.imap.FolderSelection
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
@@ -141,7 +142,7 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 fun SchoolMailScreen(
     browserPreference: String,
     onOpenMessage: (folder: String, uid: Long) -> Unit,
-    onEditDraft: (folder: String, uid: Long) -> Unit,
+    onComposeFrom: (mode: ComposeMode, folder: String, uid: Long) -> Unit,
     onCompose: () -> Unit,
     viewModel: SchoolMailListViewModel = hiltViewModel(),
     accountViewModel: MailAccountViewModel = hiltViewModel(),
@@ -339,18 +340,17 @@ fun SchoolMailScreen(
                             }
                             else -> {
                                 items(displayed, key = { it.key }) { row ->
+                                    val isDraft = state.kindOf(row.folder) == SpecialFolder.DRAFTS
                                     SwipeableMailCard(
                                         row = row,
                                         mailDomain = viewModel.mailDomain,
                                         writing = row.key in state.writing,
                                         // The row's own folder decides everything, never the selected chip: opened from All mail, a
                                         // Sent mail has to behave exactly as it would had the user opened Sent itself.
-                                        onClick = {
-                                            if (state.kindOf(row.folder) == SpecialFolder.DRAFTS) onEditDraft(row.folder, row.uid)
-                                            else onOpenMessage(row.folder, row.uid)
-                                        },
+                                        onClick = { if (isDraft) onComposeFrom(ComposeMode.DRAFT, row.folder, row.uid) else onOpenMessage(row.folder, row.uid) },
                                         onToggleRead = { viewModel.toggleRead(row) },
                                         onToggleFlag = { viewModel.toggle(row, MarkFlag.FLAGGED) }.takeIf { row.folder in state.flagFolders },
+                                        onAnswer = { mode: ComposeMode -> onComposeFrom(mode, row.folder, row.uid) }.takeUnless { isDraft },
                                         onMove = { viewModel.requestMove(row) },
                                         onDelete = { viewModel.delete(row) },
                                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
@@ -398,7 +398,7 @@ fun SchoolMailScreen(
                                     .onFocusChanged { searchFocused = it.isFocused },
                                 leadingIcon = { SearchFieldIcon(searching = state.searchBusy) },
                                 trailingIcon = searchClearIcon(state.searchText) { viewModel.setSearchText("") },
-                                placeholder = { Text(stringResource(R.string.school_mail_search_prompt)) },
+                                placeholder = { Text(stringResource(R.string.action_search)) },
                                 singleLine = true,
                                 shape = org.ntust.app.tigerduck.ui.component.FieldShape,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -670,6 +670,8 @@ internal fun SwipeableMailCard(
     modifier: Modifier = Modifier,
     /** Flag or Unflag, whichever the mail is not; null where its folder keeps no `\Flagged` (#860), offering neither. */
     onToggleFlag: (() -> Unit)? = null,
+    /** Opens the composer to answer or forward the mail; null for a draft. */
+    onAnswer: ((ComposeMode) -> Unit)? = null,
 ) {
     val message = row.summary
     val latestToggle by rememberUpdatedState(onToggleRead)
@@ -714,12 +716,9 @@ internal fun SwipeableMailCard(
             modifier = Modifier.semantics { customActions = accessibilityActions },
         )
         MailRowMenu(
-            expanded = menuOpen && !writing,
-            onDismiss = { menuOpen = false },
-            readLabel = readDescription,
-            onToggleRead = { latestToggle() },
-            flagLabel = flagDescription,
-            onToggleFlag = { latestFlag?.invoke() },
+            expanded = menuOpen && !writing, onDismiss = { menuOpen = false }, onAnswer = onAnswer,
+            isRead = isRead, readLabel = readDescription, onToggleRead = { latestToggle() },
+            flagLabel = flagDescription, onToggleFlag = { latestFlag?.invoke() },
             onMove = { latestMove() },
             onDelete = { latestDelete() },
         )

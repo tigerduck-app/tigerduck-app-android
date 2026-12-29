@@ -548,7 +548,7 @@ internal fun MainNavigation(
                 org.ntust.app.tigerduck.ui.screen.mail.SchoolMailScreen(
                     browserPreference = appState.browserPreference,
                     onOpenMessage = { folder, uid -> navController.navigate(Screen.SchoolMailMessage.route(folder, uid)) },
-                    onEditDraft = { folder, uid -> navController.navigate(Screen.SchoolMailCompose.route(ComposeMode.DRAFT, folder, uid)) },
+                    onComposeFrom = { mode, folder, uid -> navController.navigate(Screen.SchoolMailCompose.route(mode, folder, uid)) },
                     onCompose = { navController.navigate(Screen.SchoolMailCompose.route(ComposeMode.NEW)) },
                 )
             }

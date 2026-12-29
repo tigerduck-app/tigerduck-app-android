@@ -16,6 +16,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.requestFocus
 import androidx.core.graphics.Insets
@@ -32,6 +36,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.session.mailSignOutPlans
+import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.FakeDemoGate
 import org.ntust.app.tigerduck.mail.FakeMailServer
 import org.ntust.app.tigerduck.mail.FakeSchoolMailRepository
@@ -106,7 +111,7 @@ class SchoolMailComposeButtonTest {
                 SchoolMailScreen(
                     browserPreference = "in_app",
                     onOpenMessage = { _, _ -> },
-                    onEditDraft = { _, _ -> },
+                    onComposeFrom = { mode, folder, uid -> composedFrom += Triple(mode, folder, uid) },
                     onCompose = { composes++ },
                     viewModel = list,
                     accountViewModel = accountViewModel,
@@ -116,6 +121,8 @@ class SchoolMailComposeButtonTest {
         }
         composeRule.waitForIdle()
     }
+
+    private val composedFrom = mutableListOf<Triple<ComposeMode, String, Long>>()
 
     private val composeLabel get() = RuntimeEnvironment.getApplication().getString(org.ntust.app.tigerduck.R.string.school_mail_compose)
 
@@ -182,6 +189,24 @@ class SchoolMailComposeButtonTest {
         keyboard(shown = false)
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
         composeButton().assertExists()
+    }
+
+    @Test
+    fun `a held mail is answered from its own menu, and a draft only opens`() {
+        repo.add("INBOX", mailSummary(1))
+        repo.add("草稿匣", mailSummary(2))
+        show()
+
+        composeRule.onNodeWithText("subject 1").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Reply all").performClick()
+        composeRule.onNodeWithText("Drafts").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("subject 2").performClick()
+        composeRule.onNodeWithText("subject 2").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Move to…").assertExists()
+        composeRule.onNodeWithText("Reply all").assertDoesNotExist()
+
+        assertEquals(listOf(Triple(ComposeMode.REPLY_ALL, "INBOX", 1L), Triple(ComposeMode.DRAFT, "草稿匣", 2L)), composedFrom)
     }
 
     @Test

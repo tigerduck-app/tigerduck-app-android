@@ -26,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.mailSummary
 import org.ntust.app.tigerduck.mail.model.MailRow
 import org.robolectric.RobolectricTestRunner
@@ -74,6 +75,7 @@ class SwipeableMailCardTest {
             onMove = { calls += "move" },
             onDelete = { calls += "delete" },
             onToggleFlag = { calls += "flag" }.takeIf { canFlag },
+            onAnswer = { mode: ComposeMode -> calls += mode.name }.takeIf { canFlag },
         )
     }
 
@@ -223,6 +225,25 @@ class SwipeableMailCardTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(text(R.string.school_mail_move_to)).assertExists()
         composeRule.onNodeWithText(text(R.string.school_mail_flag)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a held card answers or forwards its mail`() {
+        showWithFlag()
+
+        assertEquals(listOf("REPLY"), pickFromMenu(R.string.school_mail_reply))
+        assertEquals(listOf("REPLY_ALL"), pickFromMenu(R.string.school_mail_reply_all))
+        assertEquals(listOf("FORWARD"), pickFromMenu(R.string.school_mail_forward))
+    }
+
+    @Test
+    fun `where the mail cannot be answered, the held card does not offer it`() {
+        showWithFlag(canFlag = false)
+
+        card().performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(text(R.string.school_mail_move_to)).assertExists()
+        composeRule.onNodeWithText(text(R.string.school_mail_reply)).assertDoesNotExist()
     }
 
     @Test
