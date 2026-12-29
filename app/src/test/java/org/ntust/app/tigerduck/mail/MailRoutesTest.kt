@@ -47,6 +47,11 @@ class MailRoutesTest {
 
         assertEquals("schoolMail/compose?mode=REPLY&folder=INBOX&uid=42&held=m1", MailRoutes.reopen(held))
         assertEquals(
+            "one opened from the list still goes back to it",
+            "schoolMail/compose?mode=REPLY&folder=INBOX&uid=42&held=m1&fromList=true",
+            MailRoutes.reopen(held.copy(fields = held.fields.copy(fromList = true))),
+        )
+        assertEquals(
             "a mode the app no longer knows opens a new mail",
             "schoolMail/compose?mode=NEW&folder=&uid=-1&held=m1",
             MailRoutes.reopen(held.copy(fields = held.fields.copy(mode = "OUTBOX", sourceFolder = "", sourceUid = -1))),

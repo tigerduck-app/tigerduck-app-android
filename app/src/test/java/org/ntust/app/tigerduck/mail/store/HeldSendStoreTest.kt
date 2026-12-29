@@ -49,15 +49,15 @@ class HeldSendStoreTest {
 
     @Test
     fun `a kept draft keeps what its UID was read under, not known in a record of an older build`() {
-        val draft = fields.copy(mode = "DRAFT", sourceUidValidity = 7)
+        val draft = fields.copy(mode = "DRAFT", sourceUidValidity = 7, fromList = true)
         assertTrue(store().keep("m1", me, draft, emptyList(), openSignIn()))
         assertEquals(draft, store().orphan(me)!!.fields)
 
         val record = root.walk().single { it.isFile }
-        val older = record.readText().replace(",\"sourceUidValidity\":7", "")
+        val older = record.readText().replace(",\"sourceUidValidity\":7,\"fromList\":true", "")
         assertTrue(older != record.readText())
         record.writeText(older)
-        assertEquals(draft.copy(sourceUidValidity = null), store().orphan(me)!!.fields)
+        assertEquals(draft.copy(sourceUidValidity = null, fromList = false), store().orphan(me)!!.fields)
     }
 
     @Test

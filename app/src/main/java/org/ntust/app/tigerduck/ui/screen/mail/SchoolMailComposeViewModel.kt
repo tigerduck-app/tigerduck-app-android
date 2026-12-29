@@ -100,13 +100,15 @@ class SchoolMailComposeViewModel @Inject constructor(
     private val forUpdate = KeptForUpdate(io)
     internal val photos = ComposePhotos(cache)
 
+    private val fromList: Boolean = savedStateHandle.get<Boolean>("fromList") == true
+
     /**
      * The screen this compose closes back to, which is where a missing sent copy is told: the mail
      * being answered or forwarded, the mail a `mailto:` link was tapped in (it rides along as the
-     * source), or the list for a new mail and a draft.
+     * source), or the list for a new mail, a draft and a mail answered from the list's own menu.
      */
     private val sentCopyOrigin: SentCopyOrigin =
-        if (sourceUid >= 0 && mode != ComposeMode.DRAFT) SentCopyOrigin.Message(sourceFolder, sourceUid) else SentCopyOrigin.List
+        if (sourceUid >= 0 && mode != ComposeMode.DRAFT && !fromList) SentCopyOrigin.Message(sourceFolder, sourceUid) else SentCopyOrigin.List
 
     /** A new mail started from a `mailto:` link tapped in a mail. */
     private val mailto: MailtoLink.Draft? =
@@ -584,7 +586,7 @@ class SchoolMailComposeViewModel @Inject constructor(
         val owner = account.heldMailOwner ?: return false
         val fields = HeldSendStore.Fields(
             mode.name, sourceFolder, sourceUid, sourceLoaded, inReplyTo, references,
-            s.to.entries, s.cc.entries, s.bcc.entries, s.subject, s.body, draftValidity,
+            s.to.entries, s.cc.entries, s.bcc.entries, s.subject, s.body, draftValidity, fromList,
         )
         return heldSends.keep(id, owner, fields, s.attachments.map { it.toKeep() }, signIn)
     }

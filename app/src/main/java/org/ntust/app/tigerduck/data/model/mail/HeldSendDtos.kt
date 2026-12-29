@@ -8,6 +8,7 @@ package org.ntust.app.tigerduck.data.model.mail
 /**
  * [sendingSinceMillis] 0 means the mail is held, its send not started; [sourceUid] -1 means it
  * answers or reopens no mail. [sourceUidValidity] 0, or missing as an older build left it, is not known.
+ * [fromList] is whether its composer was opened from the mail list; false as an older build left it.
  */
 data class HeldSendDto(
     val version: Int,
@@ -27,6 +28,7 @@ data class HeldSendDto(
     val body: String?,
     val attachments: List<HeldAttachmentDto?>?,
     val sourceUidValidity: Long,
+    val fromList: Boolean,
 )
 
 /**
