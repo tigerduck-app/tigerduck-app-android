@@ -179,7 +179,7 @@ private fun ScoreBody(
                 currentTerm = report.currentTerm,
             )
             Spacer(Modifier.height(8.dp))
-            CreditSummaryCard(summary = report.creditSummary)
+            CreditSummaryCard(summary = remember(report) { report.currentCredits })
             // Not `rankings.isNotEmpty()`: a first-term student
             // has no published ranking at all, and the estimate
             // is exactly what they came here to see.

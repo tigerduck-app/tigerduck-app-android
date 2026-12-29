@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.data.model
 
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
+
 data class ScoreReport(
     val student: String,
     val currentTerm: String,
@@ -27,6 +29,39 @@ data class ScoreReport(
             course.copy(manualGrade = ManualGrade.ofRaw(manualGrades[course.manualGradeKey]))
         },
     )
+
+    /**
+     * [creditSummary] with the credits of grades already in taken out of its in-progress total, into
+     * the earned one unless the course earns none: the school's table keeps a course in progress after
+     * its grade came, until the term is ranked. A summer term may get no ranking, so an in-progress
+     * total below the grades' credits is taken as the newest terms', and within a term as the courses
+     * that earn none first. A grade the student picked moves nothing.
+     */
+    val currentCredits: CreditSummary
+        get() {
+            val lastRanked = rankings.filter { it.semester.gpa != null }.map { it.term }.maxWithOrNull(AcademicTerm::compareStable)
+            val graded = courses.filter {
+                (it.status == GradeStatus.GRADED || it.status == GradeStatus.PASS_FAIL_GRADED) &&
+                    (lastRanked == null || AcademicTerm.compareStable(it.term, lastRanked) > 0)
+            }
+            val pending = courses.filter { it.status == GradeStatus.PENDING }.totalCredits()
+            val moved = minOf(creditSummary.enrolled.total - pending, graded.totalCredits())
+            if (moved <= 0f) return creditSummary
+            var left = moved
+            var earned = 0f
+            val newestFirst = graded.groupBy { it.term }.toSortedMap(AcademicTerm.newestFirstStable).values
+            for (course in newestFirst.flatMap { term -> term.sortedBy { it.earnsCredit } }) {
+                val moving = minOf(left, course.credits ?: 0f)
+                left -= moving
+                if (course.earnsCredit) earned += moving
+            }
+            return creditSummary.copy(
+                earned = creditSummary.earned.copy(total = creditSummary.earned.total + earned),
+                enrolled = creditSummary.enrolled.copy(total = creditSummary.enrolled.total - moved),
+            )
+        }
+
+    private fun List<CourseGrade>.totalCredits(): Float = fold(0f) { sum, course -> sum + (course.credits ?: 0f) }
 }
 
 data class SemesterRanking(
@@ -67,6 +102,22 @@ data class CourseGrade(
 
     /** The outcome of a pass-fail course, which [GradeStatus.PASS_FAIL_GRADED] leaves in the raw grade. */
     val passedPassFail: Boolean get() = grade == "通過"
+
+    /**
+     * Whether a graded course counts toward the earned credits. The pass mark is C-, but a graduate
+     * student's is higher: the school's table writes their failed course as [CreditType.NOT_EARNED].
+     */
+    val earnsCredit: Boolean
+        get() = when {
+            creditType == CreditType.NOT_EARNED || creditType == CreditType.NOT_COUNTED -> false
+            status == GradeStatus.PASS_FAIL_GRADED -> passedPassFail
+            else -> (NtustGradePoints.pointsForGrade(grade) ?: PASS_MARK) >= PASS_MARK
+        }
+
+    private companion object {
+        /** C-'s grade points. */
+        const val PASS_MARK = 1.7
+    }
 }
 
 /** A grade the student may pick for a course the school has not graded, in the menu's order. */
