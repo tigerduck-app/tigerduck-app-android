@@ -64,10 +64,10 @@ class SchoolDepartmentRefreshTest {
     @Test
     fun `a department still fresh is sent without a read, and nothing runs while a sign-in is held back`() = runTest {
         val fresh = SchoolDepartment(CS, NOW - DAY, confirmed = true)
-        assertEquals(fresh, refresh(fresh) { error("asked") })
+        assertEquals(fresh, refresh(fresh) { throw AssertionError("asked") })
         assertEquals(listOf(CS), sent)
         mayRead = false
-        assertNull(refresh(null) { error("asked") })
+        assertNull(refresh(null) { throw AssertionError("asked") })
     }
 
     @Test
