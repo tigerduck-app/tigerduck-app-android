@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,15 +13,18 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -28,6 +33,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 import org.ntust.app.tigerduck.ui.component.rememberHeldText
 
 /** The height a finger is entitled to, which every row of the compose page has at least. */
@@ -60,6 +66,25 @@ internal fun MailComposeRow(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** The box each field of the compose page is typed in, the app's own field shape, around [content]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MailFieldBox(
+    enabled: Boolean,
+    interactionSource: InteractionSource,
+    colors: TextFieldColors,
+    shape: Shape,
+    content: @Composable () -> Unit,
+) {
+    Box {
+        Box(Modifier.matchParentSize(), propagateMinConstraints = true) {
+            OutlinedTextFieldDefaults.Container(enabled = enabled, isError = false, interactionSource = interactionSource, colors = colors, shape = shape)
+        }
+        // With the rows' own height, Material's 56dp.
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { content() }
+    }
+}
+
 /** The page's subject: a [MailComposeRow] like the recipients' above it. */
 @Composable
 internal fun MailSubjectField(
@@ -78,7 +103,6 @@ internal fun MailSubjectField(
             Box(Modifier.fillMaxWidth().heightIn(min = ComposeRowHeight), contentAlignment = Alignment.CenterStart) { innerTextField() }
         }
     }
-    HorizontalDivider()
 }
 
 /** The mail's text, filling the page under the rows, with [title] in its place while it is empty. */
@@ -120,6 +144,7 @@ private fun PlainField(
 ) {
     val held = rememberHeldText(value, onValueChange = onValueChange)
     val colors = OutlinedTextFieldDefaults.colors()
+    val interactionSource = remember { MutableInteractionSource() }
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicTextField(
             state = held.state,
@@ -132,8 +157,9 @@ private fun PlainField(
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (enabled) colors.focusedTextColor else colors.disabledTextColor),
             keyboardOptions = keyboardOptions,
             lineLimits = lineLimits,
+            interactionSource = interactionSource,
             cursorBrush = SolidColor(colors.cursorColor),
-            decorator = { decoration(it) },
+            decorator = { MailFieldBox(enabled, interactionSource, colors, shape = MultilineFieldShape) { decoration(it) } },
         )
     }
 }

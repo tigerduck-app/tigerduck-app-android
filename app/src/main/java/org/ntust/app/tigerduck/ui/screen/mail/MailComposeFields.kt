@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.RecipientSlot
@@ -47,7 +49,7 @@ internal fun MailComposeFields(state: UiState, viewModel: SchoolMailComposeViewM
         )
     val cc = stringResource(R.string.school_mail_cc)
     val bcc = stringResource(R.string.school_mail_bcc)
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Recipients(RecipientSlot.TO, stringResource(R.string.school_mail_to), toFocus)
         // The folded row is the Cc field itself, so the tap that opens it writes in Cc.
         Recipients(RecipientSlot.CC, if (state.showCcBcc) cc else "$cc/$bcc")

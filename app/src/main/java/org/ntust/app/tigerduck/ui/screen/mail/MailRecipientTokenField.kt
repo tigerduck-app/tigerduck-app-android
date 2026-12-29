@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.compose.ComposeRules
 import org.ntust.app.tigerduck.mail.model.MailAddress
+import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 
 /** A capsule on one line -- half a one-line bubble's height -- that stays a rounded box, rather than a stretched pill, when a long address wraps. */
 private val BubbleShape = RoundedCornerShape(16.dp)
@@ -202,45 +202,46 @@ internal fun MailRecipientTokenField(
                 lineLimits = TextFieldLineLimits.SingleLine,
                 interactionSource = interactionSource,
                 decorator = { innerTextField ->
-                    MailComposeRow(label) {
-                        Row {
-                            FlowRow(
-                                Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                itemVerticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                @Composable
-                                fun Bubble(token: RecipientField.Token) = RecipientBubble(
-                                    token.text,
-                                    enabled,
-                                    removeLabel,
-                                    onEdit = { edit(token.id) },
-                                    onRemove = { val _ = onChange { it.remove(token.id) } },
-                                )
-                                val at = field.draftAt.coerceIn(0, field.tokens.size)
-                                field.tokens.subList(0, at).forEach { key(it.id) { Bubble(it) } }
-                                // Where the typing stands: after the last bubble, or in the place of
-                                // one taken back to be edited. One call, wherever that is, so the text
-                                // and the keyboard on it stay put as bubbles pass from one side to the
-                                // other. Wide enough to type into; it moves to a line of its own once
-                                // the bubbles leave it less than that.
-                                Box(
-                                    Modifier.widthIn(min = 120.dp).heightIn(min = ComposeRowHeight),
-                                    contentAlignment = Alignment.CenterStart,
+                    MailFieldBox(enabled, interactionSource, colors, shape = MultilineFieldShape) {
+                        MailComposeRow(label) {
+                            Row {
+                                FlowRow(
+                                    Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    innerTextField()
+                                    @Composable
+                                    fun Bubble(token: RecipientField.Token) = RecipientBubble(
+                                        token.text,
+                                        enabled,
+                                        removeLabel,
+                                        onEdit = { edit(token.id) },
+                                        onRemove = { val _ = onChange { it.remove(token.id) } },
+                                    )
+                                    val at = field.draftAt.coerceIn(0, field.tokens.size)
+                                    field.tokens.subList(0, at).forEach { key(it.id) { Bubble(it) } }
+                                    // Where the typing stands: after the last bubble, or in the place of
+                                    // one taken back to be edited. One call, wherever that is, so the text
+                                    // and the keyboard on it stay put as bubbles pass from one side to the
+                                    // other. Wide enough to type into; it moves to a line of its own once
+                                    // the bubbles leave it less than that.
+                                    Box(
+                                        Modifier.widthIn(min = 120.dp).heightIn(min = ComposeRowHeight),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        innerTextField()
+                                    }
+                                    field.tokens.subList(at, field.tokens.size).forEach { key(it.id) { Bubble(it) } }
                                 }
-                                field.tokens.subList(at, field.tokens.size).forEach { key(it.id) { Bubble(it) } }
-                            }
-                            IconButton(onClick = addContact, enabled = enabled) {
-                                Icon(Icons.Filled.PersonAdd, contentDescription = stringResource(R.string.school_mail_add_contact))
+                                IconButton(onClick = addContact, enabled = enabled) {
+                                    Icon(Icons.Filled.PersonAdd, contentDescription = stringResource(R.string.school_mail_add_contact))
+                                }
                             }
                         }
                     }
                 },
             )
         }
-        HorizontalDivider()
         if (focused && enabled && draft.state.composition == null && suggestions.isNotEmpty()) {
             RecipientSuggestionList(suggestions, onPick = ::pick)
         }

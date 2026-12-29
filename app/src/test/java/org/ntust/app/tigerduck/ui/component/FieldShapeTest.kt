@@ -73,7 +73,7 @@ class FieldShapeTest {
         // an imported class table, the mail's body and recipients, a sign-in's account and password.
         val where = fields.map { it.where.substringBefore(':') }.toSet()
         for (known in listOf(
-            "ClassTableImportHost.kt", "SchoolMailComposeScreen.kt", "MailRecipientTokenField.kt", "OutlinedAccountIdField.kt",
+            "ClassTableImportHost.kt", "MailComposeRow.kt", "MailRecipientTokenField.kt", "OutlinedAccountIdField.kt",
             "LoginSheet.kt", "SettingsSearchBar.kt", "LanguagePickerScreen.kt", "ServerFailureDebugScreen.kt",
         )) assertTrue("$known has no field this test sees", known in where)
         assertTrue("only ${fields.size} fields", fields.size >= 38)
@@ -197,7 +197,6 @@ class FieldShapeTest {
     private companion object {
         val EXCEPTIONS = listOf(
             Excepted("MailRecipientTokenField.kt", "RecipientBubble", "its bubbles wrap onto more lines as recipients are added"),
-            Excepted("SchoolMailComposeScreen.kt", "R.string.school_mail_subject", "consistency within the page: one box shape for the compose page"),
         )
         val FIELD = Regex(
             """\b(OutlinedTextField|TextField|BasicTextField|OutlinedSecureTextField|SecureTextField|DecorationBox|decorator|TigerDuckTextField|TigerDuckSecureTextField)\s*\(""",
