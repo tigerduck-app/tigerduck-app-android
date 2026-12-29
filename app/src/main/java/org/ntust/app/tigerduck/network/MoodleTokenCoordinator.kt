@@ -8,6 +8,7 @@ import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.auth.guardAutomaticHarvest
 import org.ntust.app.tigerduck.network.moodle.moodleSignIn
 import org.ntust.app.tigerduck.network.moodle.orStop
+import org.ntust.app.tigerduck.shared.account.SignIn
 
 /**
  * When [MoodleTokenService] signs in to SSO for a token, and where it keeps it. Apart from the
@@ -100,17 +101,33 @@ internal class MoodleTokenCoordinator(
     /**
      * A token with credentials the user just entered, which clears what held renewals back. It is
      * stored only while [studentId] is still the stored account, as one step with a sign-out's
-     * clear: a sign-out during the sign-in leaves none of the departing student's behind.
+     * clear: a sign-out during the sign-in leaves none of the departing student's behind. One that
+     * waited behind a renewal for the same account sign-in takes the token that got, as fresh as
+     * its own would be (tigerduck-app#1320).
      */
-    suspend fun obtain(studentId: String, password: String): String = mutex.withLock {
-        val normalized = studentId.trim().uppercase()
+    suspend fun obtain(studentId: String, password: String): String {
+        val before = renewed
+        return mutex.withLock {
+            moodleSignIn()?.orStop()
+            val normalized = studentId.trim().uppercase()
+            renewed?.takeIf { it !== before && it.account === moodleSignIn() && it.studentId == normalized && it.token == tokens.token }?.token
+                ?: obtainUnlocked(normalized, password)
+        }
+    }
+
+    /** A token a renewal got, and for whom. */
+    private class Renewed(val token: String, val studentId: String, val account: SignIn?)
+
+    /** The last renewal's token; written under [mutex]. */
+    @Volatile private var renewed: Renewed? = null
+
+    private suspend fun obtainUnlocked(normalized: String, password: String): String =
         login(normalized, password, PasswordPosting.Typed).also {
             // A sign-in by hand starts over: no token it is handed came from an automatic post.
             synchronized(postedTokens) { postedTokens.clear() }
             renewal.reset()
             if (!tokens.storeIfSignedIn(normalized, it)) throw MoodleWebserviceError.MissingStoredCredentials()
         }
-    }
 
     private suspend fun harvestUnlocked(): String {
         val sid = tokens.studentId ?: throw MoodleWebserviceError.MissingStoredCredentials()
@@ -127,6 +144,7 @@ internal class MoodleTokenCoordinator(
         // answer for whoever signs in next.
         if (!tokens.storeIfSignedIn(sid, token)) throw MoodleWebserviceError.MissingStoredCredentials()
         if (posted) notePosted(token)
+        renewed = Renewed(token, sid.trim().uppercase(), moodleSignIn())
         return token
     }
 }

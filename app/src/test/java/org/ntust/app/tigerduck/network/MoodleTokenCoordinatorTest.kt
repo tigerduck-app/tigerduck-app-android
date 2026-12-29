@@ -68,6 +68,52 @@ class MoodleTokenCoordinatorTest {
     }
 
     @Test
+    fun `a sign-in waiting behind a renewal takes the token it got, with no second sign-in`() = runTest(UnconfinedTestDispatcher()) {
+        loginGate = CompletableDeferred()
+        val coordinator = coordinator()
+        val renewal = async { coordinator.renew(rejected = null) }
+        runCurrent()
+        val signIn = async { coordinator.obtain("b11300001", "pw") }
+        runCurrent()
+        loginGate!!.complete(Unit)
+
+        assertEquals(renewal.await(), signIn.await())
+        assertEquals(listOf("B11300001"), logins)
+        assertEquals("a later one gets a fresh token of its own", "token-B11300001-2", coordinator.obtain("B11300001", "pw"))
+    }
+
+    @Test
+    fun `a sign-in waiting behind a renewal that fails signs in by itself`() = runTest(UnconfinedTestDispatcher()) {
+        loginGate = CompletableDeferred()
+        failBeforePost = MoodleWebserviceError.HttpStatus(502)
+        val coordinator = coordinator()
+        val renewal = async { runCatching { coordinator.renew(rejected = null) } }
+        runCurrent()
+        val signIn = async { runCatching { coordinator.obtain("B11300001", "pw") } }
+        runCurrent()
+        loginGate!!.complete(Unit)
+
+        assertTrue(renewal.await().isFailure)
+        signIn.await()
+        assertEquals(2, logins.size)
+    }
+
+    @Test
+    fun `a sign-in waiting behind a renewal takes no other student's token`() = runTest(UnconfinedTestDispatcher()) {
+        loginGate = CompletableDeferred()
+        val coordinator = coordinator()
+        val renewal = async { runCatching { coordinator.renew(rejected = null) } }
+        runCurrent()
+        tokens.studentId = "B11300002"
+        val signIn = async { coordinator.obtain("B11300002", "pw") }
+        runCurrent()
+        loginGate!!.complete(Unit)
+
+        assertTrue(renewal.await().isFailure)
+        assertEquals("token-B11300002-2", signIn.await())
+    }
+
+    @Test
     fun `a token a renewal got by posting the stored password is known as such, a stored one is not`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val coordinator = coordinator()
