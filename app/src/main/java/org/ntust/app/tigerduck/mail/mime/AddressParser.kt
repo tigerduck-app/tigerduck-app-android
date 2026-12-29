@@ -15,49 +15,90 @@ object AddressParser {
     /**
      * Each recipient a header names, as written. Those of a group (`Team: a@x.tw, b@x.tw;`, RFC
      * 5322 section 3.4) come without the group's name, which would make its first one unreadable.
+     * Nothing else is left out: a colon with an address before it, or with no `;` after, names no
+     * group, and its entry stays whole, readable or not.
      */
-    fun listTokens(raw: String): List<String> =
-        splitTopLevel(ungrouped(FOLD.replace(raw, " "))).map { it.trim() }.filter { it.isNotEmpty() }
-
-    /** [s] with the names of its groups gone and their members listed beside the rest. */
-    private fun ungrouped(s: String): String {
-        if (':' !in s) return s
-        val out = StringBuilder(s.length)
-        var entryStart = 0
+    fun listTokens(raw: String): List<String> {
+        val s = FOLD.replace(raw, " ")
+        val marks = mutableListOf<Int>()
+        eachPlace(s) { i, place -> if (place == Place.TOP && s[i] in SEPARATORS) marks += i }
+        val lastGroupEnd = marks.lastOrNull { s[it] == ';' } ?: -1
+        val tokens = mutableListOf<String>()
+        var start = 0
         var inGroup = false
-        scanTopLevel(s) { i, c, topLevel ->
-            when {
-                topLevel && c == ':' && !inGroup && s.indexOf(';', i) > i -> { out.setLength(entryStart); inGroup = true }
-                topLevel && (c == ',' || c == ';') -> {
-                    out.append(',')
-                    entryStart = out.length
-                    if (c == ';') inGroup = false
-                }
-                else -> out.append(c)
+        for (i in marks) {
+            if (s[i] != ':') {
+                tokens += s.substring(start, i)
+                start = i + 1
+                if (s[i] == ';') inGroup = false
+            } else if (!inGroup && i < lastGroupEnd && s.substring(start, i).none { it == '@' || it == '<' }) {
+                start = i + 1
+                inGroup = true
             }
         }
-        return out.toString()
+        tokens += s.substring(start)
+        return tokens.map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    /** Hands [visit] each character of [s] with whether it stands outside quotes and angle brackets. */
-    private inline fun scanTopLevel(s: String, visit: (index: Int, c: Char, topLevel: Boolean) -> Unit) {
+    private const val SEPARATORS = ",;:"
+
+    /** Where a character of an address list stands; [TOP] is outside quotes, angle brackets and comments. */
+    private enum class Place { TOP, ENCLOSED, COMMENT }
+
+    /** Hands [visit] each character of [s] with its place. A `(` that nothing closes is plain text, as is every one after it. */
+    private inline fun eachPlace(s: String, visit: (index: Int, place: Place) -> Unit) {
         var inQuote = false
         var depth = 0
         var escaped = false
+        var commentEnd = -1
+        var unclosed = false
         s.forEachIndexed { i, c ->
-            val topLevel = !escaped && !inQuote && depth == 0
-            when {
-                escaped -> escaped = false
-                c == '\\' && inQuote -> escaped = true
-                c == '"' -> inQuote = !inQuote
-                c == '<' && !inQuote -> depth++
-                c == '>' && !inQuote -> depth = maxOf(0, depth - 1)
+            if (c == '(' && i > commentEnd && !inQuote && !unclosed) {
+                commentEnd = maxOf(commentEnd, closeOfComment(s, i))
+                unclosed = commentEnd < i
             }
-            visit(i, c, topLevel)
+            if (i <= commentEnd) {
+                visit(i, Place.COMMENT)
+            } else {
+                visit(i, if (!escaped && !inQuote && depth == 0) Place.TOP else Place.ENCLOSED)
+                when {
+                    escaped -> escaped = false
+                    c == '\\' && inQuote -> escaped = true
+                    c == '"' -> inQuote = !inQuote
+                    c == '<' && !inQuote -> depth++
+                    c == '>' && !inQuote -> depth = maxOf(0, depth - 1)
+                }
+            }
         }
     }
 
+    /** The `)` of the comment opened at [open], past those nested in it and any escaped one; -1 when nothing closes it. */
+    private fun closeOfComment(s: String, open: Int): Int {
+        var depth = 0
+        var i = open
+        while (i < s.length) {
+            when (s[i]) {
+                '\\' -> i++
+                '(' -> depth++
+                ')' -> if (--depth == 0) return i
+            }
+            i++
+        }
+        return -1
+    }
+
+    /**
+     * One recipient, read past its comments: `a@x.tw (Amy)`, or an old address noted after the
+     * one in use. A comment stays in a name that has one, `Amy (TA) <a@x.tw>`.
+     */
     fun parseOne(raw: String): MailAddress? {
+        val whole = parseUncommented(raw)
+        if ('(' !in raw) return whole
+        val bare = parseUncommented(buildString { eachPlace(raw) { i, place -> if (place != Place.COMMENT) append(raw[i]) } })
+        return if (bare == null || bare.address == whole?.address) whole else bare
+    }
+
+    private fun parseUncommented(raw: String): MailAddress? {
         val s = raw.trim()
         if (s.isEmpty()) return null
         val lt = s.lastIndexOf('<')

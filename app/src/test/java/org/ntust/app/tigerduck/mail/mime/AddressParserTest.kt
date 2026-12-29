@@ -88,4 +88,30 @@ class AddressParserTest {
         assertEquals(emptyList<String>(), AddressParser.listTokens("undisclosed-recipients:;"))
         assertEquals(listOf("\"Lab; 3: TA\" <a@x.tw>", "b@x.tw"), AddressParser.listTokens("\"Lab; 3: TA\" <a@x.tw>, b@x.tw"))
     }
+
+    @Test
+    fun `no recipient of a header is lost to a comment, a group or a mark in a name`() {
+        fun tokens(header: String) = AddressParser.listTokens(header)
+        // What a comment holds separates nothing and names no group.
+        assertEquals(listOf("Alice <alice@x.tw> (office: east)", "b@x.tw"), tokens("Alice <alice@x.tw> (office: east), Team: b@x.tw;"))
+        assertEquals(listOf("a@x.tw (lab (3: east; west), TA)", "b@x.tw"), tokens("a@x.tw (lab (3: east; west), TA), T: b@x.tw;"))
+        assertEquals(listOf("a@x.tw (a \\) b: c, d)", "b@x.tw"), tokens("a@x.tw (a \\) b: c, d), T: b@x.tw;"))
+        assertEquals(listOf("\"Lab: 3\" <a@x.tw>", "b@x.tw"), tokens("\"Lab: 3\" <a@x.tw>, T: b@x.tw;"))
+        assertEquals(listOf("a@x.tw", "b@x.tw", "c@x.tw"), tokens("Team (all: us): a@x.tw; b@x.tw, c@x.tw"))
+        assertEquals(listOf("a@x.tw"), tokens("Nobody:;, a@x.tw"))
+        // No `;` ends it: its first member cannot be read, and is still there to correct.
+        assertEquals(listOf("Team: a@x.tw", "b@x.tw"), tokens("Team: a@x.tw, b@x.tw"))
+        // What stands before a colon and holds an address is no group's name.
+        assertEquals(listOf("Alice <alice@x.tw> office: east", "b@x.tw"), tokens("Alice <alice@x.tw> office: east, T: b@x.tw;"))
+        assertEquals(listOf("a@x.tw: b@x.tw", "c@x.tw"), tokens("a@x.tw: b@x.tw; c@x.tw"))
+        // One never closed is no comment, and takes no one after it along.
+        assertEquals(listOf("Al (b <a@x.tw>", "b@x.tw", "c@x.tw"), tokens("Al (b <a@x.tw>, T: b@x.tw, c@x.tw;"))
+    }
+
+    @Test
+    fun `an address is read past its comments, never out of one`() {
+        assertEquals(MailAddress("Alice", "a@x.tw"), AddressParser.parseOne("Alice <a@x.tw> (was <old@x.tw>)"))
+        assertEquals(MailAddress(null, "a@x.tw"), AddressParser.parseOne("a@x.tw (Alice)"))
+        assertEquals("a name's own keeps showing", MailAddress("Alice (TA)", "a@x.tw"), AddressParser.parseOne("Alice (TA) <a@x.tw>"))
+    }
 }
