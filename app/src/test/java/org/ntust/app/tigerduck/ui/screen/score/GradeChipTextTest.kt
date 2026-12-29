@@ -38,6 +38,7 @@ class GradeChipTextTest {
                     isCollapsed = false,
                     onToggle = {},
                     onCourseTap = {},
+                    onPickGrade = { _, _ -> },
                 )
             }
         }

@@ -3,16 +3,21 @@ package org.ntust.app.tigerduck.ui.screen.score
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.GradeStatus
+import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.shared.Course
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -40,9 +45,11 @@ class ScoreCourseDetailDialogTest {
     private val noRoster = "No enrollment data available for this course"
     private val rosterLabels = listOf("Instructor", "Enrollment", "Classroom", "Class schedule")
 
+    private val picks = mutableListOf<ManualGrade?>()
+
     private fun show(course: CourseGrade = calculus, lookupRoster: suspend (CourseGrade) -> Course?) {
         composeRule.setContent {
-            CourseDetailDialog(course = course, lookupRoster = lookupRoster, onDismiss = {})
+            CourseDetailDialog(course = course, lookupRoster = lookupRoster, onPickGrade = { picks += it }, onDismiss = {})
         }
     }
 
@@ -114,6 +121,16 @@ class ScoreCourseDetailDialogTest {
         composeRule.onNodeWithText("CS1001301").assertExists()
         composeRule.onNodeWithText("Academic Year 114 Fall · 3 credits").assertExists()
         composeRule.onNodeWithText("A").assertExists()
+    }
+
+    @Test
+    fun `a pending course's grade is picked in its details too, and a graded one's is not`() {
+        show(calculus.copy(grade = "", status = GradeStatus.PENDING)) { null }
+
+        composeRule.onNodeWithContentDescription("Calculus, Grade").performClick()
+        composeRule.onNodeWithText("Withdrew").performScrollTo().performClick()
+
+        assertEquals(listOf<ManualGrade?>(ManualGrade.WITHDREW), picks)
     }
 
     @Test

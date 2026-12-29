@@ -121,10 +121,14 @@ fun ScoreScreen(
         }
     }
 
-    selectedCourse?.let { course ->
+    val report by viewModel.report.collectAsStateWithLifecycle()
+    selectedCourse?.let { selected ->
+        // As the report has it now: with a grade picked here, or one a refresh brought meanwhile.
+        val course = report.courses.firstOrNull { it.id == selected.id } ?: selected
         CourseDetailDialog(
             course = course,
             lookupRoster = viewModel::rosterCourse,
+            onPickGrade = { viewModel.pickGrade(course, it) },
             onDismiss = { selectedCourse = null },
         )
     }
@@ -188,7 +192,8 @@ private fun ScoreBody(
                     gpaPoint = gpaByTerm[term],
                     isCollapsed = term in collapsedTerms,
                     onToggle = { viewModel.toggleCollapse(term) },
-                    onCourseTap = onCourseTap
+                    onCourseTap = onCourseTap,
+                    onPickGrade = viewModel::pickGrade,
                 )
             }
             Spacer(Modifier.height(32.dp))

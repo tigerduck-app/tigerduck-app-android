@@ -56,6 +56,7 @@ import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.CreditType
 import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.GpaTrendPoint
+import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.formatCredits
 
@@ -67,6 +68,7 @@ internal fun SemesterSection(
     isCollapsed: Boolean,
     onToggle: () -> Unit,
     onCourseTap: (CourseGrade) -> Unit,
+    onPickGrade: (CourseGrade, ManualGrade?) -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -99,7 +101,7 @@ internal fun SemesterSection(
                                 modifier = Modifier.padding(start = 16.dp)
                             )
                         }
-                        CourseRow(course = course, onClick = { onCourseTap(course) })
+                        CourseRow(course, onClick = { onCourseTap(course) }, onPickGrade = { onPickGrade(course, it) })
                     }
                 }
             }
@@ -140,14 +142,25 @@ private fun SemesterHeading(term: String, courses: List<CourseGrade>, gpaPoint: 
     }
 }
 
+@Composable
+private fun CourseRow(course: CourseGrade, onClick: () -> Unit, onPickGrade: (ManualGrade?) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CourseFacts(course, Modifier.weight(1f).clickable(onClick = onClick))
+        if (course.status == GradeStatus.PENDING) {
+            ManualGradeMenu(course, onPick = onPickGrade) {
+                Box(Modifier.padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) { GradeChip(course) }
+            }
+        }
+    }
+}
+
+/** The row but for a pending grade, which is a button of its own beside this one. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CourseRow(course: CourseGrade, onClick: () -> Unit) {
+private fun CourseFacts(course: CourseGrade, modifier: Modifier) {
+    val endsInGrade = course.status != GradeStatus.PENDING
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.padding(start = 16.dp, end = if (endsInGrade) 16.dp else 0.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -188,8 +201,10 @@ private fun CourseRow(course: CourseGrade, onClick: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        GradeChip(course)
+        if (endsInGrade) {
+            Spacer(Modifier.width(12.dp))
+            GradeChip(course)
+        }
     }
 }
 
@@ -244,7 +259,8 @@ internal fun gradeStatusIcon(course: CourseGrade): ImageVector? = when (course.s
 
 @Composable
 internal fun gradeDescriptor(course: CourseGrade): Pair<String, Color> = when (course.status) {
-    GradeStatus.PENDING -> stringResource(R.string.score_grade_pending) to Color(0xFF95A5A6)
+    GradeStatus.PENDING -> course.manualGrade?.let { manualGradeLabel(it) to gradeColor(it.raw) }
+        ?: (stringResource(R.string.score_grade_pending) to Color(0xFF95A5A6))
     GradeStatus.WITHDREW -> stringResource(R.string.score_grade_withdrew) to Color(0xFF95A5A6)
     GradeStatus.EXEMPTED -> stringResource(R.string.score_grade_exempted) to Color(0xFF85C1E9)
     GradeStatus.PASS_FAIL_GRADED -> if (course.passedPassFail)
