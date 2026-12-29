@@ -595,17 +595,6 @@
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
-    "kind": "long-file",
-    "count": 419
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
-    "kind": "long-function",
-    "name": "CourseDetailContent(Course, String, String, String?, List<Assignment>, (()->Unit)?, (()->Unit)?, (()->Unit)?, (Assignment)->Unit, ClassSlot?, List<CourseChangeRow>, Boolean)",
-    "lines": 170
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
     "kind": "long-function",
     "name": "CourseDetailSheetPage(ClassTableViewModel, String, (String)->Unit, ScrollState, MoodleCourseViewModel)",
     "lines": 98
