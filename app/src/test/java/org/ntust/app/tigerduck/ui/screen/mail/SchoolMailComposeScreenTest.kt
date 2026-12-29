@@ -414,19 +414,31 @@ class SchoolMailComposeScreenTest {
         assertEquals(listOf("Amy Wang <amy@x.tw>"), vm.state.value.to.entries)
     }
 
-    private fun contactRow(name: String?) = RoboCursor().apply {
+    @Test
+    fun `a contact picked while the last one is still read, and a visit called off, lose neither`() {
+        show()
+        chooseContact("Amy Wang")
+        chooseContact("Bob Lin", "bob@x.tw", row = 8)
+        answer = null
+        composeRule.onAllNodesWithContentDescription(text(R.string.school_mail_add_contact))[0].performClick()
+        settle()
+
+        assertEquals(listOf("Amy Wang <amy@x.tw>", "Bob Lin <bob@x.tw>"), vm.state.value.to.entries)
+    }
+
+    private fun contactRow(name: String?, address: String) = RoboCursor().apply {
         setColumnNames(listOf(Email.ADDRESS, Email.DISPLAY_NAME_PRIMARY))
-        setResults(arrayOf(arrayOf<Any?>("amy@x.tw", name)))
+        setResults(arrayOf(arrayOf<Any?>(address, name)))
     }
 
     /** Picks the contact in the contacts app, still to be read. */
-    private fun chooseContact(name: String?) {
-        val contact = Uri.parse("content://com.android.contacts/data/7")
+    private fun chooseContact(name: String?, address: String = "amy@x.tw", row: Int = 7) {
+        val contact = Uri.parse("content://com.android.contacts/data/$row")
         answer = contact
-        shadowOf(composeRule.activity.contentResolver).setCursor(contact, contactRow(name))
+        shadowOf(composeRule.activity.contentResolver).setCursor(contact, contactRow(name, address))
         composeRule.onAllNodesWithContentDescription(text(R.string.school_mail_add_contact)).assertCountEquals(2)[0].performClick()
         composeRule.waitForIdle()
-        assertEquals(Email.CONTENT_TYPE, launched.single().type)
+        assertEquals(Email.CONTENT_TYPE, launched.last().type)
     }
 
     private fun pickContact(name: String? = "Amy Wang") {

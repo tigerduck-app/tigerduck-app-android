@@ -13,10 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.mime.TextCleaning
@@ -36,15 +40,18 @@ internal object PickEmailAddress : ActivityResultContract<Unit, Uri?>() {
 @Composable
 internal fun rememberContactPicker(io: CoroutineDispatcher, onPicked: (MailAddress) -> Unit): () -> Unit {
     val context = LocalContext.current
-    // Kept as text until it is read, so a rotation meanwhile only reads it again.
-    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    // Every one picked, as text until it is read in its turn: a rotation meanwhile only reads it again.
+    var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val latestOnPicked by rememberUpdatedState(onPicked)
     fun failed() = Toast.makeText(context, R.string.school_mail_error_generic, Toast.LENGTH_SHORT).show()
-    val launcher = rememberLauncherForActivityResult(PickEmailAddress) { uri -> picked = uri?.toString() }
-    LaunchedEffect(picked) {
-        val uri = picked?.let(Uri::parse) ?: return@LaunchedEffect
-        val contact = withContext(io) { runCatching { context.contentResolver.emailContact(uri) }.getOrNull() }
-        picked = null
-        if (contact != null) onPicked(contact) else failed()
+    val launcher = rememberLauncherForActivityResult(PickEmailAddress) { uri -> if (uri != null) picked = picked + uri.toString() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val next = snapshotFlow { picked.firstOrNull() }.filterNotNull().first()
+            val contact = withContext(io) { runCatching { context.contentResolver.emailContact(Uri.parse(next)) }.getOrNull() }
+            picked = picked.drop(1)
+            if (contact != null) latestOnPicked(contact) else failed()
+        }
     }
     // A phone may have no contacts app.
     return { runCatching { launcher.launch(Unit) }.onFailure { failed() } }
