@@ -96,9 +96,12 @@ object AddressParser {
      */
     fun parseOnly(raw: String): MailAddress? {
         val places = placesOf(raw)
-        val brackets = raw.indices.filter { places[it] == Place.ANGLE && raw[it] == '<' }
-        val listed = raw.indices.any { places[it] == Place.TOP && (raw[it] in ",;" || raw[it] == '@' && brackets.isNotEmpty() && it > brackets.first()) }
-        return if (listed || brackets.size > 1) null else parseOne(raw)
+        if (raw.indices.count { places[it] == Place.ANGLE && raw[it] == '<' } > 1) return null
+        val outside = String(CharArray(raw.length) { if (places[it] == Place.TOP) raw[it] else ' ' })
+        if (outside.any { it in ",;" }) return null
+        val only = parseOne(raw) ?: return null
+        // Its own address may stand as its name: `a@x.tw <a@x.tw>`.
+        return only.takeIf { outside.split(' ').none { word -> looksLikeAddress(word) && !word.equals(only.address, ignoreCase = true) } }
     }
 
     /**
