@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsActions
@@ -515,6 +516,17 @@ class SchoolMailComposeScreenTest {
         show()
         field("To").performTextInput("wrong, Am")
         focus("Subject")
+        assertEquals(listOf("wrong", "Am"), vm.state.value.to.tokens.map { it.text })
+        pickContact()
+        assertEquals(listOf("wrong", "Amy Wang <amy@x.tw>"), vm.state.value.to.entries)
+    }
+
+    @Test
+    fun `and when the keyboard's Next had finished it`() {
+        show()
+        field("To").performTextInput("wrong, Am")
+        field("To").performImeAction()
+        composeRule.waitForIdle()
         assertEquals(listOf("wrong", "Am"), vm.state.value.to.tokens.map { it.text })
         pickContact()
         assertEquals(listOf("wrong", "Amy Wang <amy@x.tw>"), vm.state.value.to.entries)

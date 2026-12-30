@@ -115,7 +115,7 @@ internal fun MailRecipientTokenField(
     val draft = remember { RecipientDraft(field.draft) }
     val latestOnChange by rememberUpdatedState(onChange)
     var hadFocus by remember { mutableStateOf(false) }
-    // The bubble a half-typed name became as the focus went on to the contacts button.
+    // The bubble a half-typed name became as the focus went on to the contacts button. Next finishes twice, last with nothing typed.
     var leftUnfinished by rememberSaveable { mutableStateOf<Long?>(null) }
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
@@ -132,7 +132,7 @@ internal fun MailRecipientTokenField(
     fun finishDraft() {
         if (draft.state.composition != null) return
         onDraftChange()
-        showDraftOf(onChange { leftUnfinished = it.unfinishedId; it.finishDraft() })
+        showDraftOf(onChange { if (it.draft.isNotBlank()) leftUnfinished = it.unfinishedId; it.finishDraft() })
     }
 
     fun edit(id: Long) {
