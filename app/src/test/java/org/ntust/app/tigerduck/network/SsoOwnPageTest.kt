@@ -109,12 +109,14 @@ class SsoOwnPageTest {
 
     @Test
     fun `SSO taking the password is not undone by a home page that answers an error`() = runBlocking {
-        school.homeCode = 404
+        for ((earlier, code) in listOf(404, 503, 429).withIndex()) {
+            school.homeCode = code
 
-        assertTrue(service.signIn(OWN_PAGE, STUDENT, PASSWORD))
-        assertTrue(renew())
+            assertTrue("$code", service.signIn(OWN_PAGE, STUDENT, PASSWORD))
+            assertTrue("$code", renew())
 
-        assertEquals(1, school.passwordPosts.size)
+            assertEquals(earlier + 1, school.passwordPosts.size)
+        }
     }
 
     @Test

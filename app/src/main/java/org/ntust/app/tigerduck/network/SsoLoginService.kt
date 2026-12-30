@@ -352,7 +352,7 @@ class SsoLoginService internal constructor(
     /**
      * The sign-in form's POST, which carries the password: no redirect sends the form on to
      * another address, and one that would ends the sign-in ([executeSignInFormPost]). The answer's
-     * page, address and status; a 5xx, a 408 or a 429 throws first.
+     * page, address and status; a 5xx, a 408 or a 429 throws first ([checkSsoStatus]).
      */
     private fun postLoginForm(url: HttpUrl, fields: List<Pair<String, String>>): Triple<String, HttpUrl, Int> {
         try {
@@ -362,7 +362,7 @@ class SsoLoginService internal constructor(
             val request = Request.Builder().url(url).post(body).build()
             val response = client.executeSignInFormPost(request) ?: throw SsoLoginError.InvalidResponse()
             response.use {
-                SsoLoginError.checkStatus(it)
+                checkSsoStatus(it)
                 return Triple(it.body.string(), it.request.url, it.code)
             }
         } catch (e: SsoLoginError) {
