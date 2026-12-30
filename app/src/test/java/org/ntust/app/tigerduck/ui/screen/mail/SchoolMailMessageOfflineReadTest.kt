@@ -190,7 +190,8 @@ class SchoolMailMessageOfflineReadTest {
         server.refuseSeenAfter = 0
 
         vm.toggle(MarkFlag.SEEN)
-        waitFor { repo.seenSync.sending?.isCompleted == true }
+        // The error reaches the page after the send itself is done.
+        waitFor { repo.seenSync.sending?.isCompleted == true && vm.state.value.actionError != null }
         main.dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue("read, as the server still has it", (vm.state.value.content as Content.Ready).summary.flags.seen)
