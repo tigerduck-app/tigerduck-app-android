@@ -8,10 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import android.graphics.RadialGradient
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.os.PowerManager
 import android.view.View
 import androidx.compose.foundation.Canvas
@@ -36,9 +37,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.withTranslation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.PI
 import kotlin.random.Random
 import android.graphics.Canvas as BitmapCanvas
 
@@ -63,9 +66,10 @@ internal fun Snowfall(emitting: Boolean, dark: Boolean, onEmpty: () -> Unit, mod
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val random = LocalSnowRandom.current
     val field = remember { SnowField(random) }
-    val flake = remember(dark) { flake(dark) }
+    val flakes = remember(dark) { flakes(dark) }
     val looks = remember(dark) { Snow.looks(dark) }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+    val part = remember { Rect() }
     val rect = remember { RectF() }
     val frame = remember { mutableLongStateOf(0L) }
     val latestOnEmpty by rememberUpdatedState(onEmpty)
@@ -85,7 +89,7 @@ internal fun Snowfall(emitting: Boolean, dark: Boolean, onEmpty: () -> Unit, mod
     ) {
         // The one state read per frame, here in the draw phase alone.
         val _ = frame.longValue
-        drawFlakes(field, looks, flake, paint, rect)
+        drawFlakes(field, looks, flakes, paint, part, rect)
     }
 }
 
@@ -119,7 +123,7 @@ private suspend fun fall(context: Context, view: View, field: SnowField, frame: 
     }
 }
 
-private fun DrawScope.drawFlakes(field: SnowField, looks: Array<SnowLook>, flake: Bitmap, paint: Paint, rect: RectF) {
+private fun DrawScope.drawFlakes(field: SnowField, looks: Array<SnowLook>, flakes: Bitmap, paint: Paint, part: Rect, rect: RectF) {
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
         for (i in 0 until field.count) {
@@ -127,10 +131,16 @@ private fun DrawScope.drawFlakes(field: SnowField, looks: Array<SnowLook>, flake
             val x = field.x[i] * density
             val y = field.y[i] * density
             val radius = Snow.FLAKE_DP / 2 * look.scale * field.sizeFactor[i] * density
-            if (x < -radius || x > size.width + radius || y < -radius || y > size.height + radius) continue
-            rect.set(x - radius, y - radius, x + radius, y + radius)
+            // Turned, its corners reach out by half as much again.
+            val reach = radius * 1.5f
+            if (x < -reach || x > size.width + reach || y < -reach || y > size.height + reach) continue
+            part.set(field.shape[i] * FLAKE_PX, 0, (field.shape[i] + 1) * FLAKE_PX, FLAKE_PX)
+            rect.set(-radius, -radius, radius, radius)
             paint.alpha = (Snow.alpha(look, field.alphaOffset[i]) * 255).toInt()
-            native.drawBitmap(flake, null, rect, paint)
+            native.withTranslation(x, y) {
+                rotate(field.rotation(i) * DEGREES)
+                drawBitmap(flakes, part, rect, paint)
+            }
         }
     }
 }
@@ -157,23 +167,28 @@ internal fun watchPowerSave(context: Context, onChange: (Boolean) -> Unit): Broa
 private fun powerSave(context: Context): Boolean =
     context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
 
-/** A flake's soft dot ([Snow.flakeStops]), 48 px across, drawn once per mode and scaled to each flake. */
-private fun flake(dark: Boolean): Bitmap {
-    val side = FLAKE_PX
-    val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-    val stops = Snow.flakeStops(dark)
-    val center = side / 2f
+/** Every one of [Snow.SHAPES] side by side, [FLAKE_PX] px each, drawn once per mode: one image for all flakes. */
+private fun flakes(dark: Boolean): Bitmap {
+    val sheet = Bitmap.createBitmap(FLAKE_PX * Snow.SHAPES.size, FLAKE_PX, Bitmap.Config.ARGB_8888)
+    val canvas = BitmapCanvas(sheet)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(
-            center, center, center,
-            stops.map { it.second.toArgb() }.toIntArray(),
-            stops.map { it.first }.toFloatArray(),
-            Shader.TileMode.CLAMP,
-        )
+        color = Snow.flakeColor(dark).toArgb()
+        // Skia blurs a mask by 0.57735 times its radius and a half.
+        maskFilter = BlurMaskFilter((Snow.EDGE_DP - 0.5f) / 0.57735f, BlurMaskFilter.Blur.NORMAL)
     }
-    BitmapCanvas(bitmap).drawRect(0f, 0f, side.toFloat(), side.toFloat(), paint)
-    return bitmap
+    Snow.SHAPES.forEachIndexed { index, grains ->
+        // One path, so where two grains meet is no denser than the rest.
+        val lump = Path()
+        for (grain in grains) {
+            val left = (index + grain.x - grain.a) * FLAKE_PX
+            val top = (grain.y - grain.b) * FLAKE_PX
+            lump.addOval(left, top, left + 2 * grain.a * FLAKE_PX, top + 2 * grain.b * FLAKE_PX, Path.Direction.CW)
+        }
+        canvas.drawPath(lump, paint)
+    }
+    return sheet
 }
 
 private const val FLAKE_PX = 48
+private const val DEGREES = (180 / PI).toFloat()
 private const val NANOS_A_SECOND = 1_000_000_000.0

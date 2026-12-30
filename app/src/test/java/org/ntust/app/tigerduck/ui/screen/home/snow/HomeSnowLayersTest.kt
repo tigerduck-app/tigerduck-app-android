@@ -412,6 +412,6 @@ class HomeSnowLayersTest {
          * Changed pixels that show the fall moving. The seed changes well more in half a second, and a
          * still fall none.
          */
-        const val MOVING = 2_000
+        const val MOVING = 1_000
     }
 }

@@ -1,5 +1,5 @@
 // The falling snow's look and the gravity it falls along, as the iPhone's SnowfallView
-// (tigerduck-app#1244) gives them. Plain math, so it is tested without a screen.
+// (tigerduck-app#1244, #1322) gives them. Plain math, so it is tested without a screen.
 
 package org.ntust.app.tigerduck.ui.screen.home.snow
 
@@ -10,8 +10,11 @@ import kotlin.math.atan2
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** How the flakes of one of [SnowField.depths] look: each about [scale] of a 48 dp soft dot, at about [alpha]. */
+/** How the flakes of one of [SnowField.depths] look: each about [scale] of a 48 dp lump, at about [alpha]. */
 internal class SnowLook(val scale: Float, val alpha: Float)
+
+/** An ellipse of a lump around [x], [y] with radii [a] across and [b] down, in shares of the flake's side. */
+internal class SnowGrain(val x: Float, val y: Float, val a: Float, val b: Float)
 
 internal object Snow {
     /** The fall's lean from straight down with the phone upright, in radians toward the right. */
@@ -24,7 +27,7 @@ internal object Snow {
     /** Added to gravity's downward part, so a phone lying flat turns gravity next to nothing. */
     const val FLAT = 0.35f
 
-    /** The soft dot a flake is a [SnowLook.scale] of, in dp. */
+    /** The lump a flake is a [SnowLook.scale] of, in dp. */
     const val FLAKE_DP = 48f
 
     /** Battery saver keeps this share of the flakes. */
@@ -34,34 +37,37 @@ internal object Snow {
     const val FRAMES_PER_SECOND = 60
     const val POWER_SAVE_FRAMES_PER_SECOND = 30
 
-    /**
-     * How each depth looks. Over a light page the flakes are fainter and the nearest smaller, since
-     * they cross dark text.
-     */
+    /** How each depth looks: over a light page the farther ones a little stronger, to show at all. */
     fun looks(dark: Boolean): Array<SnowLook> = arrayOf(
-        SnowLook(scale = 0.08f, alpha = if (dark) 0.175f else 0.25f),
-        SnowLook(scale = 0.15f, alpha = if (dark) 0.3f else 0.35f),
-        SnowLook(scale = if (dark) 0.28f else 0.22f, alpha = if (dark) 0.45f else 0.4f),
+        SnowLook(scale = 0.1f, alpha = if (dark) 0.3f else 0.35f),
+        SnowLook(scale = 0.15f, alpha = if (dark) 0.45f else 0.5f),
+        SnowLook(scale = 0.21f, alpha = 0.6f),
     )
 
     /** A flake's opacity: its depth's and its own [offset], never quite gone. */
     fun alpha(look: SnowLook, offset: Float): Float = (look.alpha + offset).coerceIn(0.05f, 1f)
 
-    /**
-     * A flake's soft dot, center to edge: on a dark page a near white; white would vanish on a light
-     * page, so there a cool gray blue.
-     */
-    fun flakeStops(dark: Boolean): List<Pair<Float, Color>> = if (dark) {
-        val snow = Color(236, 242, 255)
-        listOf(0f to snow, 0.35f to snow.copy(alpha = 0.85f), 0.6f to snow.copy(alpha = 0.4f), 1f to snow.copy(alpha = 0f))
-    } else {
+    /** The flakes' color: a near white, but on a light page, where white would vanish, a cool gray blue. */
+    fun flakeColor(dark: Boolean): Color = if (dark) Color(236, 242, 255) else Color(172, 186, 208)
+
+    /** How soft a lump's edge is: its blur's standard deviation, in dp of a [FLAKE_DP] flake. */
+    const val EDGE_DP = 2.5f
+
+    /** The lumps the flakes are drawn as, each of grains that run together. */
+    val SHAPES: List<List<SnowGrain>> = listOf(
+        listOf(SnowGrain(0.42f, 0.52f, 0.27f, 0.18f), SnowGrain(0.62f, 0.44f, 0.2f, 0.16f)),
         listOf(
-            0f to Color(172, 186, 208).copy(alpha = 0.9f),
-            0.5f to Color(182, 194, 214).copy(alpha = 0.65f),
-            0.8f to Color(194, 205, 222).copy(alpha = 0.25f),
-            1f to Color(194, 205, 222).copy(alpha = 0f),
-        )
-    }
+            SnowGrain(0.44f, 0.4f, 0.22f, 0.19f), SnowGrain(0.6f, 0.36f, 0.15f, 0.13f),
+            SnowGrain(0.42f, 0.6f, 0.15f, 0.17f), SnowGrain(0.56f, 0.52f, 0.16f, 0.14f),
+        ),
+        listOf(SnowGrain(0.36f, 0.52f, 0.17f, 0.16f), SnowGrain(0.53f, 0.45f, 0.2f, 0.18f), SnowGrain(0.69f, 0.56f, 0.15f, 0.13f)),
+        listOf(SnowGrain(0.44f, 0.38f, 0.17f, 0.2f), SnowGrain(0.48f, 0.56f, 0.2f, 0.17f), SnowGrain(0.62f, 0.62f, 0.15f, 0.12f)),
+        listOf(
+            SnowGrain(0.5f, 0.42f, 0.21f, 0.15f), SnowGrain(0.36f, 0.56f, 0.16f, 0.11f),
+            SnowGrain(0.64f, 0.57f, 0.17f, 0.12f), SnowGrain(0.5f, 0.54f, 0.16f, 0.11f),
+        ),
+        listOf(SnowGrain(0.46f, 0.5f, 0.2f, 0.25f), SnowGrain(0.58f, 0.38f, 0.16f, 0.15f)),
+    )
 
     /**
      * The ground's direction from the screen's down, in radians toward the right, from gravity's
