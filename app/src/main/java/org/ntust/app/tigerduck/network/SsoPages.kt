@@ -23,7 +23,7 @@ internal class SsoPages(private val client: OkHttpClient) {
         try {
             val request = Request.Builder().url(url).get().build()
             client.newCall(request).execute().use { response ->
-                checkSsoStatus(response)
+                SsoLoginError.checkStatus(response)
                 return read(response)
             }
         } catch (e: SsoLoginError) {
@@ -127,11 +127,3 @@ internal class SsoPages(private val client: OkHttpClient) {
 /** Where SSO's front page sends a browser it holds a session for, and no other. */
 internal fun isSsoHome(url: HttpUrl): Boolean =
     url.host == SSO_SITE.host && url.encodedPath.startsWith("/Home/Index", ignoreCase = true)
-
-/**
- * [SsoLoginError.checkStatus], but for SSO's home page: being sent there says the session is
- * signed in, whatever the page itself answers, a 503 included.
- */
-internal fun checkSsoStatus(response: Response) {
-    if (!isSsoHome(response.request.url)) SsoLoginError.checkStatus(response)
-}
