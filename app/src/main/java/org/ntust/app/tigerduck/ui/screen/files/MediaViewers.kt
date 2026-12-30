@@ -202,7 +202,8 @@ private fun PhoneMedia(
             player.release()
         }
     }
-    MediaPage(player, audio, resume)
+    PausedInBackground({ player }, resume)
+    MediaPage(player, audio)
 }
 
 /** The file on libVLC's software decoders. */
@@ -231,26 +232,37 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
         value = made
         awaitDispose { made.release() }
     }
-    player?.let { MediaPage(it, audio, resume, prepares = true) } ?: Reading()
+    PausedInBackground({ player }, resume)
+    player?.let { MediaPage(it, audio, prepares = true) } ?: Reading()
 }
 
-/** [player]'s picture and controls. With [prepares] it opens its file only once the picture has a view to go to. */
-@OptIn(UnstableApi::class)
+/** Pauses the [player] there is as the app leaves the screen, its place kept in [resume]; one still being made is made paused. */
 @Composable
-private fun MediaPage(player: Player, audio: Boolean, resume: Resume, prepares: Boolean = false) {
+private fun PausedInBackground(player: () -> Player?, resume: Resume) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, player) {
+    val latest by rememberUpdatedState(player)
+    DisposableEffect(lifecycle) {
         // Stopped before the screen's state is saved, so the place is in it.
         val pause = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                resume.at = player.currentPosition
-                resume.playing = player.playWhenReady
-                player.pause()
+            if (event != Lifecycle.Event.ON_STOP) return@LifecycleEventObserver
+            val made = latest()
+            if (made == null) {
+                resume.playing = false
+            } else {
+                resume.at = made.currentPosition
+                resume.playing = made.playWhenReady
+                made.pause()
             }
         }
         lifecycle.addObserver(pause)
         onDispose { lifecycle.removeObserver(pause) }
     }
+}
+
+/** [player]'s picture and controls. With [prepares] it opens its file only once the picture has a view to go to. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun MediaPage(player: Player, audio: Boolean, prepares: Boolean = false) {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (audio) {
             Icon(

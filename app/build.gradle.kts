@@ -364,7 +364,8 @@ if (providers.gradleProperty("exportLicenses").isPresent) {
             // doesn't exist). Also 0BSD's terms without the SPDX text's
             // sample copyright line, which names its author, not XZ for
             // Java's; extra_licenses.json carries XZ's own. And RE2/J's Go
-            // licence (BSD-3-Clause), which its POM names only by a link.
+            // licence (BSD-3-Clause), which its POM names only by a link, and
+            // libVLC's LGPL-2.1.
             configPath.set(file("aboutlibraries"))
             // BOMs only pin versions; nothing from them ships.
             includePlatform.set(false)

@@ -43,6 +43,12 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
     private var heldAt: Long? = null
     private var drawing = false
 
+    /** Whether a drawn picture left libVLC itself further on than [heldAt]. */
+    private var ranOn = false
+
+    /** Whether it is to play, which libVLC's own word lags behind. */
+    private var plays = false
+
     override val positionMs: Long get() = waiting?.atMs ?: heldAt ?: player.time.coerceAtLeast(0)
 
     /**
@@ -55,7 +61,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = player.vlcVout.setWindowSize(width, height)
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            if (opened) open(positionMs, player.isPlaying && !drawing, later = true)
+            if (opened) open(positionMs, plays, later = true)
             player.stop()
             player.vlcVout.detachViews()
         }
@@ -78,6 +84,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
                     !drawing -> if (player.isPlaying) heldAt = null
                     hasDrawn() -> {
                         drawing = false
+                        ranOn = true
                         player.pause()
                     }
                 }
@@ -122,6 +129,8 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
 
     private fun open(atMs: Long, playing: Boolean, later: Boolean) {
         opened = false
+        ranOn = false
+        plays = playing
         if (later) {
             waiting = Opening(atMs, playing)
             return
@@ -152,13 +161,17 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
     }
 
     override fun play() {
+        plays = true
         waiting?.let { waiting = it.copy(playing = true) } ?: run {
             letBeHeard()
+            heldAt?.takeIf { ranOn }?.let { player.time = it }
+            ranOn = false
             player.play()
         }
     }
 
     override fun pause() {
+        plays = false
         waiting?.let { waiting = it.copy(playing = false) } ?: when {
             drawing || !opened -> Unit
             player.isPlaying -> player.pause()
@@ -176,6 +189,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
     override fun seekTo(ms: Long) {
         waiting?.let { waiting = it.copy(atMs = ms) } ?: run {
             heldAt = ms
+            ranOn = false
             player.time = ms
         }
     }
