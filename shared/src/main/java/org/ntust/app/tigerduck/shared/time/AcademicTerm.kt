@@ -65,6 +65,25 @@ value class AcademicTerm private constructor(val code: String) : Comparable<Acad
         fun parseExact(raw: String?): AcademicTerm? = parse(raw)?.takeIf { it.code == raw }
 
         /**
+         * The one of [codes] whose term is the fewest terms away from [wanted]'s, summer terms
+         * counted, and the later of two as near; [wanted] itself when it is one of them. The first
+         * when no term can be read, null when there is none. As iOS `AcademicTerm.nearest(to:in:)`.
+         */
+        fun nearest(wanted: String, codes: List<String>): String? {
+            if (wanted in codes) return wanted
+            val term = parse(wanted) ?: return codes.firstOrNull()
+            return codes.mapNotNull { code -> parse(code)?.let { code to it } }
+                .minWithOrNull(
+                    compareBy<Pair<String, AcademicTerm>> { (_, other) -> kotlin.math.abs(position(other) - position(term)) }
+                        .thenByDescending { it.second },
+                )?.first ?: codes.firstOrNull()
+        }
+
+        private fun position(term: AcademicTerm): Int = term.year * TERMS_A_YEAR + rank(term.part)
+
+        private const val TERMS_A_YEAR = 3
+
+        /**
          * The label of a stored code of any kind: all but the last character, a dash, the last, so
          * `1141` reads `114-1` and `113A` reads `113-A`. It does not read the code as a term, so
          * a padded or odd code keeps its own characters.

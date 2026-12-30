@@ -680,7 +680,7 @@ class AppState @Inject constructor(
             _loadingState.value = LoadingState.LOADING
             val coursesJob = async { runCatching { fetchCourses() } }
             val assignmentsJob = async { runCatching { fetchAssignments() } }
-            val calendarJob = async { runCatching { calendarService.fetchAndParseICS() } }
+            val calendarJob = async { runCatching { calendarService.schoolEvents(signIn) } }
             val coursesResult = coursesJob.await()
             val assignmentsResult = assignmentsJob.await()
             val schoolEventsResult = calendarJob.await()

@@ -1260,6 +1260,10 @@ class DataCache @Inject constructor(
     internal suspend fun loadWithdrawnRows(): Map<String?, List<Course?>?>? =
         loadFromUserData(object : TypeToken<Map<String?, List<Course?>?>>() {}.type, "withdrawn_courses.json", COURSE_NO_TOKEN)
 
+    private val listedRoomsLock = Mutex() // Each term's rooms by course number and `day-period`, which CourseService alone reads and writes.
+    internal suspend fun saveListedRooms(semester: String, rooms: Map<String, Map<String, String>>, signIn: SignIn): Boolean = listedRoomsLock.withLock { saveToUserData(loadListedRooms() + (semester to rooms), "listed_rooms.json", signIn) }
+    internal suspend fun loadListedRooms(): Map<String, Map<String, Map<String, String>>> = loadFromUserData(object : TypeToken<Map<String, Map<String, Map<String, String>>>>() {}.type, "listed_rooms.json") ?: emptyMap()
+
     // --- Unsent assignment marks (assignmentId → status) ---
     // Marks tapped here whose PATCH the backend has not confirmed; see
     // UnsentMarks, the only writer. In filesDir with the marks themselves.
@@ -1588,19 +1592,15 @@ class DataCache @Inject constructor(
             userDataMutex.withLock {
                 withContext(Dispatchers.IO) {
                     listOf(
-                        "skipped_dates.json", "ignored_assignments.json",
-                        "ignored_courses.json",
+                        "skipped_dates.json", "ignored_assignments.json", "ignored_courses.json",
                         QueueFile.COURSE_IGNORES.fileName,
                         QueueFile.UNSENT_MARKS.fileName,
                         QueueFile.COURSE_ADDS.fileName, QueueFile.COURSE_ADD_TIMES.fileName,
                         QueueFile.COURSE_DELETES.fileName, QueueFile.COURSE_OVERRIDES.fileName,
-                        "deleted_courses.json",
-                        HAND_ADDED_HIDES_FILE,
-                        RESTORED_COURSES_FILE,
-                        "course_custom_names.json",
+                        "deleted_courses.json", HAND_ADDED_HIDES_FILE, RESTORED_COURSES_FILE, "course_custom_names.json",
                         "selection_dropped.json", SELECTION_ROSTERS_FILE, SELECTION_ANSWERED_AT_FILE,
                         SERVER_DROPPED_FILE, "server_known_courses.json", "semester_reset_at.json",
-                        "course_rows_seen.json", "withdrawn_courses.json",
+                        "course_rows_seen.json", "withdrawn_courses.json", "listed_rooms.json",
                     ).forEach { name ->
                         val _ = runCatching { File(userDataDir, name).delete() }
                     }

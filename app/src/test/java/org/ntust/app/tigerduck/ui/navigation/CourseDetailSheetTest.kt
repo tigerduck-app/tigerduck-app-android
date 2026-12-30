@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
@@ -134,6 +135,42 @@ class CoursePagesTest {
         composeRule.runOnIdle { navController.popBackStack() }
         composeRule.waitForIdle()
         assertTrue(classTableOnTop)
+    }
+
+    @Test
+    fun `a tap on the course name of an assignment's page goes back to the page the sheet is on`() {
+        composeRule.setContent {
+            navController = rememberNavController()
+            NavHost(navController = navController, startDestination = Screen.Home.route) {
+                composable(Screen.Home.route) {}
+                composable(Screen.ClassTable.route) { entry -> classTableOnTop = navController.isOnTop(entry) }
+                composable(MoodleRoutes.ASSIGNMENTS) {}
+                composable(MoodleRoutes.ASSIGNMENT) {}
+            }
+        }
+        composeRule.runOnIdle {
+            navController.navigate(Screen.ClassTable.route)
+            navController.navigate(MoodleRoutes.assignments(42))
+            navController.navigate(MoodleRoutes.assignment(42, "7"))
+        }
+        composeRule.waitForIdle()
+        val assignment = navController.currentBackStackEntry!!
+
+        composeRule.runOnIdle { navController.popToCourse(assignment) }
+        composeRule.waitForIdle()
+        assertTrue("past the course's assignments list too", classTableOnTop)
+
+        // A second tap as the page leaves pops nothing more.
+        composeRule.runOnIdle { navController.popToCourse(assignment) }
+        composeRule.waitForIdle()
+        assertTrue(classTableOnTop)
+    }
+
+    @Test
+    fun `a course opened by its name alone shows its first class of the week`() {
+        val course = Course.fromSchedule("CS1001301", "X", schedule = mapOf(4 to listOf("6"), 2 to listOf("3", "4")))
+        assertEquals(2 to "3", firstMeeting(course))
+        assertEquals(1 to "", firstMeeting(Course.fromSchedule("CS1001301", "X")))
     }
 
     private companion object {

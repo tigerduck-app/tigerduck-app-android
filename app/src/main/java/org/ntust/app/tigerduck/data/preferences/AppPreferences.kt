@@ -451,6 +451,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         set(value) = prefs.edit().putString(MOODLE_OPEN_IN_KEY, value).apply()
 
     val pinMyselfInCourseMembers = PinMyselfPreference(prefs)
+    val guessDepartmentsInCourseMembers = GuessDepartmentsPreference(prefs)
     val showWithdrawnCourses = ShowWithdrawnPreference(prefs)
     val appIcon = AppIconPreference(prefs)
     val mailTextSize = MailTextSizePreference(prefs)
@@ -883,12 +884,13 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
 
     /**
      * The term picked in the class table, on which the next student's picker would open, the grades
-     * picked by hand, and a re-enable check left pending, which would hold the next student's marks
-     * and then offer Use Local, sending the data the sign-out wipes over the server's.
+     * picked by hand, the department, and a re-enable check left pending, which would hold the next
+     * student's marks and then offer Use Local, sending the data the sign-out wipes over the server's.
      */
     fun forgetSchoolChoices() {
         school.classTableSelectedSemester.clear()
         school.pendingConflictCategories.clear(); school.manualGrades.clear()
+        school.department.clear()
     }
 
     /**
@@ -908,8 +910,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             .remove("syncedCategories").remove("coursesTakenHlc")
             .remove("assignmentMarksSyncedOnce")
             .remove("lastSeenCoursesResetAt")
-            .remove("assignmentsUploadFingerprint")
-            .remove("assignmentsUploadedAtMs")
+            .remove("assignmentsUploadFingerprint").remove("assignmentsUploadedAtMs").remove("departmentUploadFingerprint")
             .removeCourseUploads(null)
             .apply()
         forgetLegacyLastCourseSyncAt()
@@ -978,8 +979,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
      */
     fun forgetUploads() {
         prefs.edit()
-            .remove("assignmentsUploadFingerprint")
-            .remove("assignmentsUploadedAtMs")
+            .remove("assignmentsUploadFingerprint").remove("assignmentsUploadedAtMs").remove("departmentUploadFingerprint")
             .removeCourseUploads(null)
             .apply()
     }
@@ -1063,7 +1063,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         _showClassroomInClassTable.value = true
         _pinTodayCoursesOnClassTable.value = false
         _outlineRequiredCourses.value = false
-        pinMyselfInCourseMembers.reload(); showWithdrawnCourses.reload()
+        pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear(); showWithdrawnCourses.reload()
         appIcon.reload(); mailTextSize.reload()
         textFile.reload()
         _schoolDataSyncedAtMs.value = 0L

@@ -80,7 +80,6 @@ import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 import org.ntust.app.tigerduck.data.moodle.MoodleLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleMemberPlacement
 import org.ntust.app.tigerduck.data.moodle.MoodleMembers
-import org.ntust.app.tigerduck.data.moodle.departmentKey
 import org.ntust.app.tigerduck.data.moodle.name
 import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
@@ -174,7 +173,7 @@ fun MoodleMemberScreen(
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
                 MemberPage(
-                    member = member,
+                    member = member, department = rememberMemberDepartments(viewModel).of(member, ownPage)?.full,
                     picture = member.pictureUrl?.let { pictures[it] },
                     // Moodle's default picture, or none, opens nothing.
                     onOpenPicture = member.pictureUrl?.let {
@@ -312,14 +311,12 @@ private fun writeWithMailApp(context: Context, address: String) {
 internal data class MemberRow(val label: String, val value: String, val isEmail: Boolean = false)
 
 @Composable
-internal fun memberRows(member: MoodleMember): List<MemberRow> {
+internal fun memberRows(member: MoodleMember, department: String? = null): List<MemberRow> {
     val studentIdLabel = stringResource(R.string.sign_in_student_id)
     val departmentLabel = stringResource(R.string.course_member_department)
     val emailLabel = stringResource(R.string.course_member_email)
     val groupsLabel = stringResource(R.string.course_member_groups)
     val locale = LocalConfiguration.current.locales[0]
-    // The department by its official name, from the student ID; Moodle's own field is not shown (#697).
-    val department = member.departmentKey?.let { departmentNameRes(it, short = false) }?.let { stringResource(it) }
     return buildList {
         member.studentId?.let { add(MemberRow(studentIdLabel, it)) }
         department?.let { add(MemberRow(departmentLabel, it)) }
@@ -346,12 +343,14 @@ internal fun MemberPage(
     changingPicture: Boolean = false,
     /** The member's courses in common with the account, by term; none on the account's own page. */
     commonCourses: @Composable () -> Unit = {},
+    /** The department shown for the member, by its official name; Moodle's own field is not shown (#697). */
+    department: String? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
         // Room below the profile for the pencil, so it covers none of it at the end of the scroll.
         MemberProfile(
             member, picture, onOpenPicture, openingPicture, onWrite, onChangePicture, changingPicture, commonCourses,
-            bottom = if (onEditOnMoodle != null) 96.dp else 32.dp,
+            department, bottom = if (onEditOnMoodle != null) 96.dp else 32.dp,
         )
         if (onEditOnMoodle != null) {
             FloatingActionButton(
@@ -378,9 +377,9 @@ private fun MemberProfile(
     onChangePicture: (() -> Unit)?,
     changingPicture: Boolean,
     commonCourses: @Composable () -> Unit,
-    bottom: Dp,
+    department: String?, bottom: Dp,
 ) {
-    val rows = memberRows(member)
+    val rows = memberRows(member, department)
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = bottom),
         horizontalAlignment = Alignment.CenterHorizontally,

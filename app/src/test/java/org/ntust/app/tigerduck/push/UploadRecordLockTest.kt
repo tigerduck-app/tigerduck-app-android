@@ -53,7 +53,7 @@ class UploadRecordLockTest {
             override val fingerprint: String? get() = prefs.coursesUploadFingerprint("1151")
             override val acceptedAtMs: Long get() = prefs.coursesUploadedAtMs("1151")
         }
-        val ledger = UploadLedger(store, System::currentTimeMillis)
+        val ledger = UploadLedger(store, clock = System::currentTimeMillis)
         val signIn = tokenManager.session.signIns.current
         val upload = thread(name = "upload") {
             runBlocking {

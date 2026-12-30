@@ -219,11 +219,13 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `coursesUploadRoster:*` | school | `AppPreferences.kt` `removeCourseUploads` |
 | tigerduck_prefs | `coursesUploadedAtMs:*` | school | `AppPreferences.kt` `removeCourseUploads` |
 | tigerduck_prefs | `dataSchemaVersion` | device | |
+| tigerduck_prefs | `departmentUploadFingerprint` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `disableScreenCaptureProtection` | device | |
 | tigerduck_prefs | `emptyClassroomBuilding` | school | `EmptyClassroomSignOut.kt` `forgetEmptyClassroom` |
 | tigerduck_prefs | `firstTriggerPromptSeen.*` | device | |
 | tigerduck_prefs | `flipToLibraryDefaultOffChecked` | device | |
 | tigerduck_prefs | `flipToLibraryEnabled` | device | |
+| tigerduck_prefs | `guessDepartmentsInCourseMembers` | device |  |
 | tigerduck_prefs | `haptic_duration_*` | device | |
 | tigerduck_prefs | `haptic_strength_*` | device | |
 | tigerduck_prefs | `hasCompletedOnboarding` | device | |
@@ -276,6 +278,9 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `rotationMode` | device | |
 | tigerduck_prefs | `savedAnnouncementOrgs` | device | |
 | tigerduck_prefs | `schoolDataSyncedAtMs` | school | `AppPreferences.kt` `clearSyncStamps` |
+| tigerduck_prefs | `schoolDepartment` | school | `AppPreferences.kt` `forgetSchoolChoices` |
+| tigerduck_prefs | `schoolDepartmentCheckedAtMs` | school | `AppPreferences.kt` `forgetSchoolChoices` |
+| tigerduck_prefs | `schoolDepartmentConfirmed` | school | `AppPreferences.kt` `forgetSchoolChoices` |
 | tigerduck_prefs | `semesterCatalogRefreshedAt` | device | |
 | tigerduck_prefs | `semesterCatalogSelection` | device | |
 | tigerduck_prefs | `semesterCatalogTerms` | device | |
@@ -518,6 +523,7 @@ Under `cacheDir/TigerDuckCache/`, `filesDir/TigerDuckData/` and, for the downloa
 | cache | `hand_added_hides.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `ignored_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `ignored_courses.json` | school | `DataCache.kt` `clearAllUserData` |
+| cache | `listed_rooms.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `manual_courses_*.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `marked_completed_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle/` | school | `DataCache.kt` `clearAllUserData` |

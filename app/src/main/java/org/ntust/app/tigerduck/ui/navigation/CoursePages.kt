@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.navigation
 
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
@@ -14,6 +15,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentScree
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailRoutes
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.AssignmentCourseOpening
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAnnouncementScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAnnouncementsScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
@@ -69,6 +71,12 @@ internal fun NavGraphBuilder.coursePages(
     }
     moodleReadingPages(navController, browserPreference)
     moodleRecordPages(navController, browserPreference)
+}
+
+/** From [entry], a page the course sheet led to, back to the page the sheet is on, which shows it again. */
+internal fun NavController.popToCourse(entry: NavBackStackEntry) {
+    if (currentBackStackEntry?.id != entry.id) return
+    while (currentDestination?.route.orEmpty().startsWith(MoodleRoutes.PAGES)) if (!popBackStack()) return
 }
 
 private fun moodleCourseArg() = navArgument(MoodleCourseViewModel.ARG_COURSE_ID) { type = NavType.IntType }
@@ -170,6 +178,7 @@ private fun NavGraphBuilder.moodleRecordPages(navController: NavController, brow
         MoodleAssignmentScreen(
             browserPreference = browserPreference(),
             onBack = { navController.popIfTop(entry) },
+            openCourse = AssignmentCourseOpening.BackToCourse { navController.popToCourse(entry) },
         )
     }
     page(MoodleRoutes.GRADES, arguments = listOf(moodleCourseArg)) { entry ->

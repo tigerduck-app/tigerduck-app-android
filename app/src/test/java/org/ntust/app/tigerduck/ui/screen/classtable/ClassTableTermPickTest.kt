@@ -13,15 +13,24 @@ class ClassTableTermPickTest {
 
     @Test
     fun `an unpicked class table opens on the calendar's current term, not course selection's newest`() {
-        assertEquals("1151", ClassTableTermPick.opening(pick = null, current = "1151"))
-        assertEquals("a pick still holds the table", "1142", ClassTableTermPick.opening(pick = "1142", current = "1151"))
+        assertEquals("1151", ClassTableTermPick.opening(pick = null, current = "1151", CATALOGUE))
+        assertEquals("a pick still holds the table", "1142", ClassTableTermPick.opening(pick = "1142", current = "1151", CATALOGUE))
     }
 
     @Test
     fun `an unpicked class table moves on with the current term, and a pick holds it`() {
-        assertNull("it shows the current term already", ClassTableTermPick.follow(pick = null, current = "1151", shown = "1151"))
-        assertEquals("1152", ClassTableTermPick.follow(pick = null, current = "1152", shown = "1151"))
-        assertNull(ClassTableTermPick.follow(pick = "1142", current = "1152", shown = "1142"))
+        assertNull("it shows the current term already", ClassTableTermPick.follow(pick = null, current = "1151", CATALOGUE, shown = "1151"))
+        assertEquals("1152", ClassTableTermPick.follow(pick = null, current = "1152", CATALOGUE, shown = "1151"))
+        assertNull(ClassTableTermPick.follow(pick = "1142", current = "1152", CATALOGUE, shown = "1142"))
+    }
+
+    @Test
+    fun `a term picked on someone else's class table opens the user's own on the nearest it offers`() {
+        val catalogue = listOf("1151", "1142")
+        assertEquals("1142", ClassTableTermPick.opening(pick = "1141", current = "1151", catalogue))
+        assertEquals("1142", ClassTableTermPick.follow(pick = "1141", current = "1151", catalogue, shown = "1151"))
+        assertEquals("the catalogue then lists it", "1141", ClassTableTermPick.follow("1141", current = "1151", catalogue + "1141", shown = "1142"))
+        assertEquals("the current term counts, listed or not", "1151", ClassTableTermPick.opening(pick = "1152", current = "1151", listOf("1142")))
     }
 
     @Test
@@ -29,10 +38,10 @@ class ClassTableTermPickTest {
         // 115-2 picked ahead of time; once the calendar says it has begun, the pick goes.
         val kept = ClassTableTermPick.stored("1152", confirmed = "1152")
         assertNull(kept)
-        assertNull("the table already shows it", ClassTableTermPick.follow(kept, current = "1152", shown = "1152"))
+        assertNull("the table already shows it", ClassTableTermPick.follow(kept, current = "1152", CATALOGUE, shown = "1152"))
 
         // So when 116-1 begins, the table moves on with the calendar.
-        assertEquals("1161", ClassTableTermPick.follow(ClassTableTermPick.stored(kept, confirmed = "1161"), current = "1161", shown = "1152"))
+        assertEquals("1161", ClassTableTermPick.follow(ClassTableTermPick.stored(kept, confirmed = "1161"), current = "1161", CATALOGUE, shown = "1152"))
     }
 
     @Test
@@ -47,7 +56,7 @@ class ClassTableTermPickTest {
         // No begun term in the calendar ([CourseService.confirmedSemesterCode] null): the pick of
         // the term the estimate, or the earliest upcoming term, names stays.
         assertEquals("1151", ClassTableTermPick.stored("1151", confirmed = null))
-        assertNull(ClassTableTermPick.follow(ClassTableTermPick.stored("1151", confirmed = null), current = "1152", shown = "1151"))
+        assertNull(ClassTableTermPick.follow(ClassTableTermPick.stored("1151", confirmed = null), current = "1152", CATALOGUE, shown = "1151"))
     }
 
     @Test
@@ -68,5 +77,9 @@ class ClassTableTermPickTest {
         // Course selection does not list 115-1; 114-2 is picked and fetched.
         assertEquals(listOf("1151", "1142", "1141"), ClassTableTermPick.options(listOf("1142", "1141"), current = "1151", shown = "1142"))
         assertEquals(listOf("1151", "1142", "1131"), ClassTableTermPick.options(listOf("1142"), current = "1151", shown = "1131"))
+    }
+
+    private companion object {
+        val CATALOGUE = listOf("1161", "1152", "1151", "1142", "1141")
     }
 }

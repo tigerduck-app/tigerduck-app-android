@@ -2,7 +2,6 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,11 +138,13 @@ class CourseSearchTest {
     }
 
     @Test
-    fun `hide conflicts and periods stay on the device, and reset means every default`() {
-        val filters = CourseSearchFilters(hideConflicts = true, periods = setOf(CourseSlot(1, "3")))
-        assertFalse(filters.isDefault)
-        assertEquals(CourseSearchFilters(), filters.searched)
-        assertNotEquals(CourseSearchFilters(), filters.copy(generalOnly = true).searched)
+    fun `the free periods are all picked once none is left, others picked too or not`() {
+        val busy = setOf(CourseSlot(2, "3"))
+        val free = CourseSearch.freeSlots(busy)
+        assertTrue(CourseSearch.picksEveryFreeSlot(free, busy))
+        assertTrue(CourseSearch.picksEveryFreeSlot(free + busy, busy))
+        assertFalse(CourseSearch.picksEveryFreeSlot(free - CourseSlot(1, "1"), busy))
+        assertFalse(CourseSearch.picksEveryFreeSlot(emptySet(), CourseSearch.freeSlots(emptySet())))
     }
 
     @Test
@@ -209,6 +210,32 @@ class CourseSearchTest {
         assertEquals(listOf("CS1001301", "CS1002301"), shown.rows.map { it.courseNo })
         assertEquals(listOf("計算機概論", "Data Structures"), shown.rows.map { it.courseName })
         assertEquals("Introduction to Computers", shown.otherNames["CS1001301"])
+    }
+
+    @Test
+    fun `the student's own department leaves its college for the top, the school's word for it before the student ID's`() {
+        val colleges = listOf(
+            CourseSearchOptions.College(
+                "電資學院", "EECS",
+                listOf(
+                    CourseSearchOptions.Option("CS", "資訊工程系", "Computer Science"),
+                    CourseSearchOptions.Option("EE", "電機工程系", "Electrical Engineering"),
+                ),
+            ),
+            CourseSearchOptions.College("管理學院", "Management", listOf(CourseSearchOptions.Option("IM", "資訊管理系", "Information Management"))),
+        )
+        fun listed(schoolName: String?, studentId: String?) =
+            CourseSearch.ownFirst(colleges, OwnDepartment(schoolName, studentId)).let { (own, others) ->
+                own?.code to others.map { college -> college.departments.map { it.code } }
+            }
+        val all = listOf(listOf("CS", "EE"), listOf("IM"))
+
+        assertEquals("EE" to listOf(listOf("CS"), listOf("IM")), listed("電機工程系", "B11315001"))
+        assertEquals("CS" to listOf(listOf("EE"), listOf("IM")), listed(null, "B11315001"))
+        assertEquals("a college left with none goes", "IM" to listOf(listOf("CS", "EE")), listed(null, "B11301001"))
+        assertEquals(null to all, listed("沒有開課的系", "B11301001"))
+        assertEquals(null to all, listed(null, "B11303001"))
+        assertEquals(null to all, listed(null, null))
     }
 
     @Test

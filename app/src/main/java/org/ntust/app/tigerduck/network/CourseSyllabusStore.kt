@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 
 /**
  * Courses' syllabi, kept for the app's run, since a syllabus rarely changes within a term, and
@@ -58,3 +60,23 @@ class CourseSyllabusStore(
         return answer.getOrThrow()
     }
 }
+
+private const val COURSE_SYLLABUS_API_URL = "https://querycourse.ntust.edu.tw/querycourse/api/coursedetials"
+
+/**
+ * QueryCourse's `coursedetials` for [courseNo] in [semester], answered in [language]. Asking for
+ * JSON, as every QueryCourse request does: the session's default header prefers HTML, which the
+ * service answers with a 500 in XML.
+ */
+internal fun courseSyllabusRequest(semester: String, courseNo: String, language: String): Request =
+    Request.Builder()
+        .url(
+            COURSE_SYLLABUS_API_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("semester", semester)
+                .addQueryParameter("course_no", courseNo)
+                .addQueryParameter("language", language)
+                .build(),
+        )
+        .header("Accept", "application/json")
+        .get()
+        .build()
