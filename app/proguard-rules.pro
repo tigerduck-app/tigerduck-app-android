@@ -100,3 +100,7 @@
 # on the GitHub Release, which no logcat reader has at hand. -keepnames
 # still lets R8 drop unused exceptions and rename their members.
 -keepnames class * extends java.lang.Throwable
+
+# libVLC's native code finds its classes, fields and methods by name, and the
+# library ships no rules of its own.
+-keep class org.videolan.libvlc.** { *; }

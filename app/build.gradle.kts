@@ -253,6 +253,11 @@ android {
             // redistributed with the code.
             merges += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
         }
+        jniLibs {
+            // libVLC, some 20 MB compressed for each kind of processor, is for phones and tablets,
+            // whose are ARM. On x86 the viewer goes without it (SoftwarePlayback.available).
+            excludes += setOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so", "lib/x86/libc++_shared.so", "lib/x86_64/libc++_shared.so")
+        }
     }
 }
 
@@ -330,6 +335,11 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(copyLicenseAssets, CopyLicenseAssets::outputDir)
     }
+    // F-Droid serves one APK for every phone, so libVLC's libraries are compressed in it. Play cuts
+    // the bundle up by processor and compresses the download itself.
+    onVariants(selector().withFlavor("distribution" to "fdroid")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
 }
 
 // Settings → Others → Open-source licences reads res/raw/aboutlibraries.json,
@@ -354,7 +364,8 @@ if (providers.gradleProperty("exportLicenses").isPresent) {
             // doesn't exist). Also 0BSD's terms without the SPDX text's
             // sample copyright line, which names its author, not XZ for
             // Java's; extra_licenses.json carries XZ's own. And RE2/J's Go
-            // licence (BSD-3-Clause), which its POM names only by a link.
+            // licence (BSD-3-Clause), which its POM names only by a link, and
+            // libVLC's LGPL-2.1.
             configPath.set(file("aboutlibraries"))
             // BOMs only pin versions; nothing from them ships.
             includePlatform.set(false)
@@ -664,6 +675,8 @@ dependencies {
     // The file viewer's video and sound.
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    // Its decoders of its own, for a video or a sound the phone has none for (SoftwarePlayback).
+    implementation(libs.libvlc)
     // The file viewer's archives: ZIP, tar and 7z, and XZ for 7z's LZMA and .xz.
     implementation(libs.commons.compress)
     implementation(libs.xz)

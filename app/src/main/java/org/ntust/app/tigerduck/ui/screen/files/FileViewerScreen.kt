@@ -151,7 +151,7 @@ internal fun CannotShow(reason: Int?, shown: ShownFailure?, onOpenElsewhere: () 
         }
         if (shown?.unsupportedEncoding == true) {
             Spacer(Modifier.height(8.dp))
-            // TODO(#544): translate this, or decode the file ourselves
+            // In English: libVLC plays nearly all of these, so few ever see it.
             Text(
                 "This device can't play this video's format.",
                 style = MaterialTheme.typography.bodyMedium,

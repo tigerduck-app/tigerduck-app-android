@@ -84,7 +84,10 @@
     ],
     "org.tukaani:xz": [
       "Copyright (C) The XZ for Java authors and contributors"
+    ],
+    "org.videolan.android:libvlc-all": [
+      "Copyright (C) the VLC authors and VideoLAN, and the authors of the libraries built into it, FFmpeg and libplacebo among them"
     ]
   },
-  "_holders_comment": "Copyright lines the artifact's own metadata omits. AndroidX repackages protobuf without its notice, and the POM names the Android Open Source Project rather than the code's author. XZ for Java's jar carries no licence file, and its COPYING's copyright line is in no metadata."
+  "_holders_comment": "Copyright lines the artifact's own metadata omits. AndroidX repackages protobuf without its notice, and the POM names the Android Open Source Project rather than the code's author. XZ for Java's jar carries no licence file, and its COPYING's copyright line is in no metadata. libVLC's artifact carries no license file either."
 }
