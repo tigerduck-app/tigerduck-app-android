@@ -68,9 +68,8 @@ annotation class MailAccountSession
 @InstallIn(SingletonComponent::class)
 object MailModule {
     /**
-     * `BuildConfig.DEBUG` is a compile-time constant, so a release build never constructs
-     * the preferences-backed store: R8 drops it, and with it the name of the file it would
-     * have read. The override is absent from a release APK, not hidden inside one.
+     * `BuildConfig.DEBUG` is a compile-time constant, so a release build's connections never
+     * get the preferences-backed store. `DeveloperValues` alone makes one there, to clear it.
      */
     @Provides
     @Singleton

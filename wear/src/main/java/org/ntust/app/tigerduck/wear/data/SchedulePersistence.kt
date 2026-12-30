@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.wear.BuildConfig
 import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.shared.AccentGradientDirection
 import org.ntust.app.tigerduck.shared.Course
@@ -54,10 +55,11 @@ class SchedulePersistence(private val context: Context) {
      * Dedicated flow for the screen-capture override so `LibraryQRScreen.
      * SecureScreen` doesn't have to depend on the full snapshot (and
      * recompose on every accent / course list change just to read a bool).
+     * Debug builds only: what a debug phone sent last outlives an update of the watch to a release.
      */
     val disableScreenCaptureProtectionFlow: Flow<Boolean> =
         context.scheduleDataStore.data.map { prefs ->
-            prefs[KEY_DISABLE_SCREEN_CAPTURE_PROTECTION] ?: false
+            BuildConfig.DEBUG && prefs[KEY_DISABLE_SCREEN_CAPTURE_PROTECTION] == true
         }
 
     suspend fun write(
@@ -242,7 +244,7 @@ class SchedulePersistence(private val context: Context) {
             prefs[KEY_SYNCED_AT] = syncedAtMs
             prefs[KEY_LOGGED_IN] = loggedIn
             if (languageTag != null) prefs[KEY_LANGUAGE] = languageTag
-            prefs[KEY_DISABLE_SCREEN_CAPTURE_PROTECTION] = disableScreenCaptureProtection
+            prefs[KEY_DISABLE_SCREEN_CAPTURE_PROTECTION] = BuildConfig.DEBUG && disableScreenCaptureProtection
             // Replaced on every write, not kept like the language tag: a phone
             // that predates quiet days sends none, and the watch must then show
             // every class rather than the days an earlier phone sent.

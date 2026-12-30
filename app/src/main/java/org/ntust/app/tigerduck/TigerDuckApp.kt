@@ -53,6 +53,7 @@ import org.ntust.app.tigerduck.wear.WearScheduleBridge
 import org.ntust.app.tigerduck.widget.WidgetUpdater
 import org.ntust.app.tigerduck.ui.theme.preloadKeptCjkCorrections
 import javax.inject.Inject
+import org.ntust.app.tigerduck.debug.DeveloperValues
 import org.ntust.app.tigerduck.debug.PretendMissingApps
 
 @HiltAndroidApp
@@ -256,8 +257,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
-        // Debug builds: the developer settings' "pretend an app is missing" switches.
-        PretendMissingApps.init(this)
+        DeveloperValues.clearOnRelease(this, appPreferences)
+        PretendMissingApps.init(this) // debug builds' switches
         // Before anything uses DataCache: the owed sign-out above clears none of its files, and its
         // wipe below does. BootReceiver and BackgroundSyncWorker both run without an
         // Activity, so leaving this to AppState let WorkManager's persisted periodic sync fire on the
@@ -269,8 +270,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         // What class reminders left, once (#854): their alarms, banners and channel.
         appScope.launch(Dispatchers.IO) { ClassRemindersRemoval.runOnce(this@TigerDuckApp, appPreferences) }
         analyticsLogger.setEnabled(appPreferences.analyticsEnabled)
-        // Seeded so a cold launch with cloud sync off does not show the
-        // status dot's backend row as "unknown" until a sync guard runs, if one ever does.
+        // Seeded, or with cloud sync off the status dot's backend row stays "unknown" at a cold launch.
         ServerStatusTracker.setCloudSyncEnabled(org.ntust.app.tigerduck.sync.SyncPolicies(appPreferences).current.tigerSyncOn)
         analyticsLogger.setUserProperty("app_version", BuildConfig.VERSION_NAME)
         debugClockController.bootstrap()

@@ -14,6 +14,8 @@ class WearApplication : Application() {
         // since the watch has no UI to clear it.
         if (BuildConfig.DEBUG) {
             WearDebugClockPrefsStore(this).load()?.let { AppClock.setOverride(it) }
+        } else {
+            WearDebugClockPrefsStore(this).save(null)
         }
         // What the phone sent and this watch missed, a sign-out included, whether a tile, a
         // complication or the app started the process.

@@ -7,7 +7,8 @@ import android.content.Context
  * apart from every account's, so NTUST's stored tokens are never written. Settings › Developer ›
  * Moodle backend and `DebugMoodleReceiver` write it (through `MoodleSiteChange`), and the page reads
  * it back to show; only the debug build's `DebugMoodleSiteProvider` applies it, at start, handing it
- * to [MoodleSite]. A release build reaches neither writer nor the page, and has no provider. The tokens are a
+ * to [MoodleSite]. A release build reaches neither writer nor the page, has no provider, and clears what is left here
+ * (`DeveloperValues`). The tokens are a
  * developer's own Moodle's, kept as plainly as the rest of the debug tools' state.
  */
 object LocalMoodleStore {
