@@ -4,6 +4,7 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Looper
 import android.widget.ImageView
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -24,8 +25,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,11 +50,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.mikepenz.markdown.compose.LazyMarkdownSuccess
 import com.mikepenz.markdown.m3.Markdown
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.files.TextPreview
@@ -95,36 +101,69 @@ internal fun ImageViewer(uri: Uri, onFailed: (ViewerFailure) -> Unit) {
 
 private const val MAX_IMAGE_SIDE = 4096
 
+/** Where a file stood and whether it played, kept when the screen is made again (a new display size) and from one player to the next. */
+private class Resume(at: Long, playing: Boolean) {
+    var at by mutableLongStateOf(at)
+    var playing by mutableStateOf(playing)
+
+    companion object {
+        val Saver = listSaver<Resume, Any>({ listOf(it.at, it.playing) }, { Resume(it[0] as Long, it[1] as Boolean) })
+    }
+}
+
 /**
  * A video or a sound, in Media3's player with its own controls; a sound, which has no picture,
  * keeps them up under a note. Paused when the screen goes to the background, and released when it
- * closes.
+ * closes. A file the phone's decoders do not play goes on with software ones ([SoftwarePlayback]).
  */
-@OptIn(UnstableApi::class)
 @Composable
 internal fun MediaViewer(uri: Uri, audio: Boolean, onFailed: (ViewerFailure) -> Unit) {
+    val resume = rememberSaveable(uri, saver = Resume.Saver) { Resume(0L, true) }
+    var software by rememberSaveable(uri) { mutableStateOf(false) }
+    // What the phone's decoders failed on, which says more of the file than libVLC does.
+    var refusal by remember(uri) { mutableStateOf<ViewerFailure?>(null) }
+    if (software) {
+        SoftwareMedia(uri, audio, resume) { onFailed(refusal ?: it) }
+    } else {
+        PhoneMedia(uri, audio, resume, onFailed) { failure ->
+            refusal = failure
+            software = true
+        }
+    }
+}
+
+/** The file on the phone's decoders. [onSoftware] hears of one they do not play and software might. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun PhoneMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (ViewerFailure) -> Unit, onSoftware: (ViewerFailure?) -> Unit) {
     val context = LocalContext.current
-    // Where it was and whether it played, kept when the screen is made again (a new display size).
-    var resumeAt by rememberSaveable(uri) { mutableLongStateOf(0L) }
-    var resumePlaying by rememberSaveable(uri) { mutableStateOf(true) }
     val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(uri), resumeAt)
+        // Another of the phone's decoders before software of our own, where it has one.
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build().apply {
+            setMediaItem(MediaItem.fromUri(uri), resume.at)
             prepare()
-            playWhenReady = resumePlaying
+            playWhenReady = resume.playing
         }
     }
     DisposableEffect(player) {
         // The track last chosen, for an error from the source: the player lets go of its own
         // formats before it says so.
         var lastTrack: Format? = null
+        fun toSoftware(failure: ViewerFailure?) {
+            resume.at = player.currentPosition
+            resume.playing = player.playWhenReady
+            onSoftware(failure)
+        }
         val failure = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 lastTrack = chosenTrack(tracks) ?: lastTrack
+                if (SoftwarePlayback.takesOver(tracks) && SoftwarePlayback.available) toSoftware(null)
             }
 
-            override fun onPlayerError(error: PlaybackException) =
-                onFailed(ViewerFailure(error, track = player.videoFormat ?: player.audioFormat ?: lastTrack))
+            override fun onPlayerError(error: PlaybackException) {
+                val said = ViewerFailure(error, track = player.videoFormat ?: player.audioFormat ?: lastTrack)
+                if (SoftwarePlayback.takesOver(error) && SoftwarePlayback.available) toSoftware(said) else onFailed(said)
+            }
         }
         player.addListener(failure)
         onDispose {
@@ -132,13 +171,38 @@ internal fun MediaViewer(uri: Uri, audio: Boolean, onFailed: (ViewerFailure) -> 
             player.release()
         }
     }
+    MediaPage(player, audio, resume)
+}
+
+/** The file on libVLC's software decoders. */
+@Composable
+private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (ViewerFailure) -> Unit) {
+    val context = LocalContext.current
+    val latestOnFailed by rememberUpdatedState(onFailed)
+    val player by produceState<SoftwarePlayer?>(null, uri) {
+        // Made to the end even if the page closes meanwhile, so what was made is let go of.
+        val decoder = withContext(NonCancellable) { withContext(Dispatchers.IO) { VlcDecoder(context, uri) } }
+        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.playing)
+        made.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
+        })
+        value = made
+        awaitDispose { made.release() }
+    }
+    player?.let { MediaPage(it, audio, resume, prepares = true) } ?: Reading()
+}
+
+/** [player]'s picture and controls. With [prepares] it opens its file only once the picture has a view to go to. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun MediaPage(player: Player, audio: Boolean, resume: Resume, prepares: Boolean = false) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, player) {
         // Stopped before the screen's state is saved, so the place is in it.
         val pause = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                resumeAt = player.currentPosition
-                resumePlaying = player.playWhenReady
+                resume.at = player.currentPosition
+                resume.playing = player.playWhenReady
                 player.pause()
             }
         }
@@ -165,6 +229,7 @@ internal fun MediaViewer(uri: Uri, audio: Boolean, onFailed: (ViewerFailure) -> 
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         showController()
                     }
+                    if (prepares) player.prepare()
                 }
             },
             modifier = Modifier.fillMaxSize(),

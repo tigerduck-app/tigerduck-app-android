@@ -1,0 +1,92 @@
+package org.ntust.app.tigerduck.ui.screen.files
+
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** When the file viewer turns from the phone's decoders to its own. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class SoftwarePlaybackTest {
+
+    private fun error(code: Int) = PlaybackException("", null, code)
+
+    private fun track(mime: String, support: Int) =
+        Tracks.Group(TrackGroup(Format.Builder().setSampleMimeType(mime).build()), false, intArrayOf(support), booleanArrayOf(false))
+
+    @Test
+    fun `a decoder that refuses the file or fails in it, and a container the player cannot open, turn to software`() {
+        for (code in listOf(
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        )) {
+            assertTrue(PlaybackException.getErrorCodeName(code), SoftwarePlayback.takesOver(error(code)))
+        }
+    }
+
+    @Test
+    fun `a file that cannot be read does not`() {
+        for (code in listOf(
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_UNSPECIFIED,
+        )) {
+            assertFalse(PlaybackException.getErrorCodeName(code), SoftwarePlayback.takesOver(error(code)))
+        }
+    }
+
+    @Test
+    fun `a picture or a sound with no decoder at all, which the player leaves out without an error, turns to software`() {
+        val sound = track(MimeTypes.AUDIO_AAC, C.FORMAT_HANDLED)
+        val noDecoder = track(MimeTypes.VIDEO_H265, C.FORMAT_UNSUPPORTED_SUBTYPE)
+
+        assertTrue(SoftwarePlayback.takesOver(Tracks(listOf(noDecoder, sound))))
+        assertTrue(SoftwarePlayback.takesOver(Tracks(listOf(track(MimeTypes.VIDEO_H264, C.FORMAT_HANDLED), track(MimeTypes.AUDIO_AC3, C.FORMAT_UNSUPPORTED_SUBTYPE)))))
+    }
+
+    @Test
+    fun `a file whose picture and sound have a decoder does not, whatever else is in it`() {
+        val picture = track(MimeTypes.VIDEO_H265, C.FORMAT_HANDLED)
+        // As an iPhone records spatial audio: a second sound beside the AAC one.
+        val sounds = listOf(track(MimeTypes.AUDIO_AAC, C.FORMAT_HANDLED), track("audio/apac", C.FORMAT_UNSUPPORTED_SUBTYPE))
+
+        assertFalse(SoftwarePlayback.takesOver(Tracks(listOf(picture) + sounds)))
+        // Beyond what the decoder declares: the player tries it, and says so if it fails.
+        assertFalse(SoftwarePlayback.takesOver(Tracks(listOf(track(MimeTypes.VIDEO_H265, C.FORMAT_EXCEEDS_CAPABILITIES)))))
+        assertFalse(SoftwarePlayback.takesOver(Tracks.EMPTY))
+    }
+
+    @Test
+    fun `a library that does not load is no software decoder, and nothing worse`() {
+        val asked = mutableListOf<String>()
+
+        assertFalse(SoftwarePlayback.loads { asked += it; if (it == "vlc") throw UnsatisfiedLinkError(it) })
+        assertEquals("vlc", asked.last())
+        assertTrue(SoftwarePlayback.loads { })
+    }
+
+    @Test
+    fun `an upright video is as tall as it is recorded wide`() {
+        assertEquals(1920 to 1080, SoftwarePlayback.shownSize(1920, 1080, 1, 1, orientation = 0))
+        assertEquals(1080 to 1920, SoftwarePlayback.shownSize(1920, 1080, 1, 1, orientation = 6))
+        assertEquals("not square pixels", 1024 to 576, SoftwarePlayback.shownSize(720, 576, 64, 45, orientation = 0))
+        assertEquals("none told", 720 to 576, SoftwarePlayback.shownSize(720, 576, 0, 0, orientation = 0))
+    }
+}

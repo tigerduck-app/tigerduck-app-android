@@ -664,6 +664,8 @@ dependencies {
     // The file viewer's video and sound.
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    // Its decoders of its own, for a video or a sound the phone has none for (SoftwarePlayback).
+    implementation(libs.libvlc)
     // The file viewer's archives: ZIP, tar and 7z, and XZ for 7z's LZMA and .xz.
     implementation(libs.commons.compress)
     implementation(libs.xz)
