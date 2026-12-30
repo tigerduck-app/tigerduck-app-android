@@ -574,7 +574,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableViewModel.kt",
     "kind": "long-file",
-    "count": 2025
+    "count": 2022
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableViewModel.kt",
@@ -592,17 +592,6 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableViewModel.kt",
     "kind": "sync-write",
     "count": 4
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
-    "kind": "long-file",
-    "count": 419
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
-    "kind": "long-function",
-    "name": "CourseDetailContent(Course, String, String, String?, List<Assignment>, (()->Unit)?, (()->Unit)?, (()->Unit)?, (Assignment)->Unit, ClassSlot?, List<CourseChangeRow>, Boolean)",
-    "lines": 170
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
@@ -972,15 +961,9 @@
     "count": 1
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/score/ScoreCourseList.kt",
-    "kind": "long-function",
-    "name": "SemesterSection(String, List<CourseGrade>, GpaTrendPoint?, Boolean, ()->Unit, (CourseGrade)->Unit)",
-    "lines": 87
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/score/ScoreTrendChart.kt",
     "kind": "long-file",
-    "count": 643
+    "count": 640
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/score/ScoreTrendChart.kt",
@@ -992,7 +975,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/score/ScoreTrendChart.kt",
     "kind": "long-function",
     "name": "TrendChart(List<GpaTrendPoint>, ScoreViewModel.RankingScope, String?, (String)->Unit)",
-    "lines": 246
+    "lines": 245
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/score/ScoreViewModel.kt",

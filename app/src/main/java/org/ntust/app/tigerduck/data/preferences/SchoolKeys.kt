@@ -200,4 +200,23 @@ class SchoolKeys internal constructor(
         },
         empty = null,
     )
+
+    /**
+     * The grades the student picked for courses the school has not graded: `ManualGrade.raw` by
+     * `CourseGrade.manualGradeKey`, each an entry `key=grade` of the set. On this phone alone: no sync
+     * or upload reads it. Cleared at sign-out by [AppPreferences.forgetSchoolChoices].
+     */
+    val manualGrades = AccountKey<Map<String, String>>(
+        read = {
+            prefs.getStringSet("manualGrades", emptySet()).orEmpty()
+                .associate { it.substringBeforeLast('=') to it.substringAfterLast('=') }
+        },
+        write = { picks ->
+            val editor = prefs.edit()
+            if (picks.isEmpty()) editor.remove("manualGrades")
+            else editor.putStringSet("manualGrades", picks.mapTo(mutableSetOf()) { (key, grade) -> "$key=$grade" })
+            editor.apply()
+        },
+        empty = emptyMap(),
+    )
 }

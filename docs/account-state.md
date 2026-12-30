@@ -240,6 +240,7 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `invertSliderDirection` | device | |
 | tigerduck_prefs | `lastSeenCoursesResetAt` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `lastSeenWhatsNewVersionCode` | device | |
+| tigerduck_prefs | `manualGrades` | school | `AppPreferences.kt` `forgetSchoolChoices` |
 | tigerduck_prefs | `lastSyncedAssignmentReminderSettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.assignments = null` |
 | tigerduck_prefs | `lastSyncedClassReminderSettings` | school | `AppPreferences.kt` `forgetClassReminders` |
 | tigerduck_prefs | `lastSyncedLiveActivitySettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.liveActivity = null` |
