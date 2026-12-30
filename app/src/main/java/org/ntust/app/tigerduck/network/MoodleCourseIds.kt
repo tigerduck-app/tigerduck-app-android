@@ -98,6 +98,10 @@ object MoodleCourseIds {
         return map
     }
 
+    /** The ids of [term]'s courses in [idMap]'s [ids], each once. */
+    fun ofTerm(term: String, ids: Map<String, Int>): List<Int> =
+        ids.filterKeys { semesterPrefix(it) == term }.values.distinct().sorted()
+
     /**
      * The Moodle courses behind [rosterNos]. Matches on every code a course
      * answers to: the roster holds the student's own department's code, which

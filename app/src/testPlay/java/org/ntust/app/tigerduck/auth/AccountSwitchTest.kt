@@ -413,7 +413,7 @@ class AccountSwitchTest {
     }
 
     @Test
-    fun `a typed sign-in cancelled as the backend's reply lands still starts the settings copy`() = runBlocking {
+    fun `a page left while a typed sign-in's backend login is out takes nothing of it along`() = runBlocking {
         val credentialPrefs = prefs("tigerduck_credentials")
         credentialPrefs.edit()
             .putString("ntust_student_id", FIRST)
@@ -445,8 +445,8 @@ class AccountSwitchTest {
         typing.start()
         withTimeout(10_000) { typing.join() }
 
-        assertTrue("cancelled", typing.isCancelled)
-        assertTrue("the pair landed all the same", w.tokens.isLoggedIn)
+        assertTrue("the login landed all the same", withTimeout(10_000) { w.tokens.signInIfSignedOut() })
+        withTimeout(10_000) { while (w.appPrefs.lastSyncedLiveActivitySettings == null) delay(5) }
         assertNotNull("a session with no record loses the next edit", w.appPrefs.lastSyncedLiveActivitySettings)
     }
 

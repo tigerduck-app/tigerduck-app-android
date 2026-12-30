@@ -433,7 +433,7 @@ class CalendarViewModel @Inject constructor(
             if (!authService.ensureAuthenticated()) {
                 return dataCache.loadAssignments()
             }
-            val enrolled = moodleService.fetchEnrolledCourses()
+            val enrolled = moodleService.fetchEnrolledCourses(thenAssignments = true)
             val cached = dataCache.loadAssignments()
             // The same rules Home and the class table store by: a fetch with
             // no course to ask about keeps the cache, and a confirmed

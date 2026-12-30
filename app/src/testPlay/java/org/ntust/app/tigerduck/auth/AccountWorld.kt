@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.auth
 
 import android.content.Context
 import android.content.SharedPreferences
+import dagger.Lazy
 import kotlinx.coroutines.CoroutineScope
 import org.ntust.app.tigerduck.crash.CrashReports
 import org.ntust.app.tigerduck.crash.CrashSender
@@ -10,6 +11,7 @@ import org.ntust.app.tigerduck.crash.testCrashReports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -114,6 +116,8 @@ internal class AccountWorld(
     val crashReports: CrashReports,
     /** The read loop, where the demo's pen pal's assignments are held, and which the sign-out forgets. */
     val penPalRefresh: PenPalRefresh,
+    val sso: SsoLoginService,
+    val moodle: MoodleTokenService,
 )
 
 internal class DemoShows(
@@ -143,6 +147,10 @@ internal fun accountWorld(
     /** Where the crash reports go, and the made-up device secret a signed-out upload proves the device with. */
     crashSender: CrashSender = RecordingCrashSender(),
     crashSecret: String? = null,
+    /** The school's stand-in, Moodle's sign-in included, over the app's own cookie jar; the pages of [schoolPage], and no Moodle, without one. */
+    network: ((CookieJar) -> OkHttpClient)? = null,
+    /** Where a typed sign-in runs, for a world whose [appScope] never runs a thing. */
+    signInScope: CoroutineScope = appScope,
     /** Runs as the school takes a password, before its answer comes back; last, for a trailing lambda. */
     schoolAnswering: () -> Unit = {},
 ): AccountWorld {
@@ -181,13 +189,14 @@ internal fun accountWorld(
             { penPalRefresh }, playPenPalGate(),
         )
     }
-    val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school)
+    val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school, credentials = network?.let { Lazy { credentials } })
+    val schoolNetwork = network?.invoke(sessionManager.client.cookieJar)
     val latch = PersistedStoredPasswordLatch(context, credentials)
-    val sso = SsoLoginService(sessionManager, latch) { school }
+    val sso = SsoLoginService(sessionManager, latch) { schoolNetwork ?: school }
     val tokens = AuthTokenManager(credentials.v3Tokens, backendLogin ?: refusing, appPrefs, "device-1", session = sessions.school)
     // As its Hilt constructor builds it, over the refusing client.
     val moodleTokens = MoodleTokenService(
-        clientFor = { refusing },
+        clientFor = { schoolNetwork ?: refusing },
         tokenStore = object : MoodleTokenPairStore {
             override var token: String?
                 get() = credentials.moodleToken
@@ -205,7 +214,7 @@ internal fun accountWorld(
                 credentials.storeMoodleTokenIfSignedIn(studentId, token, privateToken)
         },
         passwordLatch = latch,
-        scope = idleScope,
+        scope = if (network != null) appScope else idleScope,
         now = System::currentTimeMillis,
     )
     val courseService = CourseService(context, sessionManager, sso, dataCache, appPrefs, academicCalendar, sessions, idleScope)
@@ -239,7 +248,7 @@ internal fun accountWorld(
         moodleTokenService = moodleTokens,
         storedPasswordLatch = latch,
         importedClassTables = imported,
-        appScope = appScope,
+        appScope = signInScope,
         demoAccount = demoAccount,
         sessions = sessions,
         signOutPlans = { plans },
@@ -315,11 +324,11 @@ internal fun accountWorld(
     return AccountWorld(
         appPrefs, credentials, dataCache, bulletinCache, portalLinksCache, imported, tokens, auth, browserClearings, sessions, effects,
         pushApi, notificationSettingsSync, courseService, SemesterCatalog(sessionManager, appPrefs, credentials), widgetUpdater,
-        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh,
+        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh, sso, moodleTokens,
     )
 }
 
-/** The school's pages: its sign-in form for every visit, and the service once a password is posted. */
+/** The school's pages: its sign-in form for every visit, and SSO's home page once a password is posted. */
 private fun schoolPage(request: Request): Response {
     val (url, html) = if (request.method == "POST") SERVICE to SERVICE_PAGE else LOGIN_URL to LOGIN_PAGE
     return Response.Builder()
@@ -332,9 +341,9 @@ private fun schoolPage(request: Request): Response {
         .build()
 }
 
-private const val SERVICE = "https://courseselection.ntust.edu.tw/"
+private const val SERVICE = "https://ssoam2.ntust.edu.tw/Home/Index"
 private const val LOGIN_URL = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect"
-private const val SERVICE_PAGE = "<html><body>Course selection</body></html>"
+private const val SERVICE_PAGE = "<html><body>Your applications</body></html>"
 
 private val LOGIN_PAGE = """
     <html><body>

@@ -288,7 +288,6 @@ class HomeViewModel @Inject constructor(
     private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     val noNetworkEvent: SharedFlow<Unit> = _noNetworkEvent.asSharedFlow()
 
-
     private val _syncCompleteEvent = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
@@ -586,7 +585,8 @@ class HomeViewModel @Inject constructor(
     }
 
     fun syncOnForeground() {
-        if (System.currentTimeMillis() - lastBackendPullMs >= 30_000) catchUp()
+        // Before load() this is the launch, whose own fetch pulls.
+        if (hasLoaded && System.currentTimeMillis() - lastBackendPullMs >= 30_000) catchUp()
     }
 
     // Quiet. [sendsAfter]: the assignments, then what waits, whose courses the sync's upload has made rows for.

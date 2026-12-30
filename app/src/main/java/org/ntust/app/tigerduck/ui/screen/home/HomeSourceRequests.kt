@@ -50,7 +50,7 @@ internal suspend fun enrolledMoodleCourses(moodleService: MoodleService): List<M
         },
     ) {
         if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.MOODLE)
-        moodleService.fetchEnrolledCourses()
+        moodleService.fetchEnrolledCourses(thenAssignments = true)
     }
 
 /** Course selection's enrolled course numbers of [semester], which its status then says, or null once asking failed. */

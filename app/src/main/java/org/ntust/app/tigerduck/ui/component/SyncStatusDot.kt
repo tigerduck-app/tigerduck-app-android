@@ -62,7 +62,7 @@ import androidx.compose.foundation.clickable
 import kotlinx.coroutines.delay
 import org.ntust.app.tigerduck.R
 
-/** A quiet second with the popover closed fades the dot. */
+/** A quiet second with the popover closed dims the red dot. */
 private const val IDLE_DELAY_MS = 1_000L
 
 /**
@@ -246,7 +246,7 @@ private fun SyncStatusDotBody(
                 .clip(CircleShape)
                 // The details open from the red dot alone; the empty slot takes no taps.
                 .then(if (showsRed) Modifier.clickable { showDetails = true } else Modifier)
-                .alpha(if (dimmed) IDLE_ALPHA else 1f)
+                .alpha(if (dimmed && showsRed) IDLE_ALPHA else 1f)
                 // Always attach the semantics node so TalkBack sees an
                 // existing live-region whose contentDescription changes —
                 // node creation alone does not reliably announce. A hidden
