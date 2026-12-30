@@ -77,16 +77,20 @@ class SnowFieldTest {
         val full = field.count
         // The most it spins and rocks in a frame, the rocking at its quickest sway.
         val most = (SnowField.FASTEST_SPIN + SnowField.ROCKING * 2 * PI.toFloat() * 0.45f) * frame + 1e-3f
+        var turned = 0f
         repeat(600) {
             field.step(frame, 0f)
             for (i in 0 until field.count) {
                 val (shape, rotation) = before.getValue(field.swayPhase[i])
                 assertEquals(shape, field.shape[i])
-                assertTrue(abs(field.rotation(i) - rotation) <= most)
+                val turn = abs(field.rotation(i) - rotation)
+                assertTrue("turned $turn", turn <= most)
+                turned = maxOf(turned, turn)
             }
             before = (0 until field.count).associate { field.swayPhase[it] to (field.shape[it] to field.rotation(it)) }
         }
         assertTrue(field.count < full)
+        assertTrue("the quickest turned $turned in a frame", turned > most / 2)
     }
 
     @Test
@@ -224,19 +228,19 @@ class SnowFieldTest {
     }
 
     @Test
-    fun `a phone's fall allocates nothing at its steepest, and a tablet's grows its arrays a few times in all`() {
+    fun `a phone's fall allocates nothing at its steepest, and a denser one on a tablet grows its arrays a few times in all`() {
         val phone = field(seed = 10)
         val array = phone.x
         phone.run(seconds = 120, toward = SnowField.STEEPEST)
         assertSame("${phone.count} flakes", array, phone.x)
 
-        val tablet = field(seed = 11, width = 1_280f, height = 800f)
+        val tablet = field(seed = 11, width = 1_280f, height = 800f, thickness = 3f)
         val arrays = mutableListOf(tablet.x)
         repeat(120 * 60) {
             tablet.step(frame, SnowField.STEEPEST)
             if (tablet.x !== arrays.last()) arrays += tablet.x
         }
-        assertTrue("grew ${arrays.size - 1} times", arrays.size - 1 <= 2)
+        assertTrue("grew ${arrays.size - 1} times", arrays.size - 1 in 1..2)
     }
 
     private companion object {

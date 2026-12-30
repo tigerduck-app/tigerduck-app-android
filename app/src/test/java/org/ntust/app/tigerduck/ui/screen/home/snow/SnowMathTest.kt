@@ -106,7 +106,8 @@ class SnowMathTest {
     @Test
     fun `every lump, its soft edge included, stays within its cell`() {
         assertEquals(6, Snow.SHAPES.size)
-        val edge = Snow.EDGE_DP / Snow.FLAKE_DP
+        // Two standard deviations out, next to nothing is left to see.
+        val edge = 2 * Snow.EDGE_DP / Snow.FLAKE_DP
         for (grain in Snow.SHAPES.flatten()) {
             assertTrue(grain.x - grain.a - edge > 0f && grain.x + grain.a + edge < 1f)
             assertTrue(grain.y - grain.b - edge > 0f && grain.y + grain.b + edge < 1f)
