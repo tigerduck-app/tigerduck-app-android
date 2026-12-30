@@ -106,16 +106,22 @@ internal fun ImageViewer(uri: Uri, onFailed: (ViewerFailure) -> Unit) {
 
 private const val MAX_IMAGE_SIDE = 4096
 
-/** Where a file stood and whether it played, kept when the screen is made again (a new display size) and from one player to the next. */
-private class Resume(at: Long, playing: Boolean) {
+/** Where a file stood, whether it played and how fast, kept when the screen is made again (a new display size) and from one player to the next. */
+private class Resume(at: Long, playing: Boolean, var speed: Float = 1f) {
     var at by mutableLongStateOf(at)
     var playing by mutableStateOf(playing)
 
     /** Whether the app left the screen since: what is made for this screen after that waits to be played. */
     var left = false
 
+    fun keep(player: Player) {
+        at = player.currentPosition
+        playing = player.playWhenReady
+        speed = player.playbackParameters.speed
+    }
+
     companion object {
-        val Saver = listSaver<Resume, Any>({ listOf(it.at, it.playing) }, { Resume(it[0] as Long, it[1] as Boolean) })
+        val Saver = listSaver<Resume, Any>({ listOf(it.at, it.playing, it.speed) }, { Resume(it[0] as Long, it[1] as Boolean, it[2] as Float) })
     }
 }
 
@@ -168,6 +174,7 @@ private fun PhoneMedia(
         // Another of the phone's decoders before software of our own, where it has one.
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build().apply {
             setMediaItem(MediaItem.fromUri(uri), resume.at)
+            setPlaybackSpeed(resume.speed)
             prepare()
             playWhenReady = resume.playing
         }
@@ -177,8 +184,7 @@ private fun PhoneMedia(
         // formats before it says so.
         var lastTrack: Format? = null
         fun toSoftware(failure: ViewerFailure?) {
-            resume.at = player.currentPosition
-            resume.playing = player.playWhenReady
+            resume.keep(player)
             resume.left = false
             onSoftware(failure)
         }
@@ -233,6 +239,7 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
         })
+        made.setPlaybackSpeed(resume.speed)
         value = made
         awaitDispose { made.release() }
     }
@@ -250,8 +257,7 @@ private fun PausedInBackground(player: () -> Player?, resume: Resume) {
         val pause = LifecycleEventObserver { _, event ->
             if (event != Lifecycle.Event.ON_STOP) return@LifecycleEventObserver
             latest()?.let {
-                resume.at = it.currentPosition
-                resume.playing = it.playWhenReady
+                resume.keep(it)
                 it.pause()
             }
             resume.left = true

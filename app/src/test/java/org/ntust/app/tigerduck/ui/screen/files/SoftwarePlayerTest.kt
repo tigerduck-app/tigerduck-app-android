@@ -62,6 +62,16 @@ class SoftwarePlayerTest {
     }
 
     @Test
+    fun `a speed set before it opens is the one it opens at`() {
+        val player = SoftwarePlayer(Looper.getMainLooper(), decoder, 0, true)
+        player.setPlaybackSpeed(1.5f)
+        player.prepare()
+
+        assertEquals(listOf("rate 1.5", "open 0 playing"), decoder.told)
+        assertEquals(1.5f, player.playbackParameters.speed)
+    }
+
+    @Test
     fun `one that was paused stays so, and the controls play, pause and seek it`() {
         val player = player(playing = false)
         say(*started)
