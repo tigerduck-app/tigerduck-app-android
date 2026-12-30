@@ -428,7 +428,7 @@ class SchoolMailComposeScreenTest {
     }
 
     @Test
-    fun `while a contact is read the mail cannot be sent, and leaving asks`() {
+    fun `while a contact is read the mail cannot be sent`() {
         show()
         field("To").performTextInput("b@x.tw,")
         composeRule.onNodeWithText(text(R.string.school_mail_send)).assertIsEnabled()
