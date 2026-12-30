@@ -66,9 +66,9 @@ interface MailDevServerStore {
     var settings: MailDevServerSettings
 
     /**
-     * What a release build is given instead of the preferences-backed store, so that the
-     * store, the preferences file it would read and the name of that file are all absent
-     * from the built APK rather than merely unreachable. See `MailModule.devServerStore`.
+     * What a release build is given instead of the preferences-backed store, so that no
+     * connection can ask it. See `MailModule.devServerStore`. Only
+     * [org.ntust.app.tigerduck.debug.DeveloperValues] reads the store there, to clear it.
      */
     object None : MailDevServerStore {
         override var settings: MailDevServerSettings
@@ -78,7 +78,7 @@ interface MailDevServerStore {
 }
 
 class SharedPrefsMailDevServerStore(context: Context) : MailDevServerStore {
-    private val prefs by lazy { context.getSharedPreferences("school_mail_dev_server", Context.MODE_PRIVATE) }
+    private val prefs by lazy { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) }
 
     /** Read on every connection and on every External badge, so the parse is done once. */
     @Volatile private var cached: MailDevServerSettings? = null
@@ -117,15 +117,16 @@ class SharedPrefsMailDevServerStore(context: Context) : MailDevServerStore {
             ?: fallback.security,
     )
 
-    private companion object {
-        const val K_ENABLED = "enabled"
-        const val K_DOMAIN = "domain"
-        const val K_IMAP_HOST = "imap_host"
-        const val K_IMAP_PORT = "imap_port"
-        const val K_IMAP_SECURITY = "imap_security"
-        const val K_SMTP_HOST = "smtp_host"
-        const val K_SMTP_PORT = "smtp_port"
-        const val K_SMTP_SECURITY = "smtp_security"
+    companion object {
+        const val FILE = "school_mail_dev_server"
+        private const val K_ENABLED = "enabled"
+        private const val K_DOMAIN = "domain"
+        private const val K_IMAP_HOST = "imap_host"
+        private const val K_IMAP_PORT = "imap_port"
+        private const val K_IMAP_SECURITY = "imap_security"
+        private const val K_SMTP_HOST = "smtp_host"
+        private const val K_SMTP_PORT = "smtp_port"
+        private const val K_SMTP_SECURITY = "smtp_security"
     }
 }
 
@@ -133,8 +134,8 @@ class SharedPrefsMailDevServerStore(context: Context) : MailDevServerStore {
  * Which mail server the app is pointed at, and which domain its own address lives on.
  *
  * A release build always answers [MailServerConfig.NTUST]: [BuildConfig.DEBUG] is a
- * compile-time constant, so there the override is not hidden but *absent* -- the branch
- * that would read it is removed and no release code path can reach the store. `debug` is
+ * compile-time constant, so there the branch that would read the override is
+ * removed, and no connection of a release build can go by the store. `debug` is
  * a parameter, defaulted to that constant, only so a JVM test can ask for the release
  * answer (`BuildConfig.DEBUG` is always true under unit tests).
  */

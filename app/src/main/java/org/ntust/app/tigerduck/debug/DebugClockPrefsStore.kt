@@ -41,10 +41,10 @@ class DebugClockPrefsStore @Inject constructor(
         }.apply()
     }
 
-    private companion object {
+    companion object {
         const val PREFS_FILE = "debug_clock"
-        const val KEY_INSTANT = "instant_millis"
-        const val KEY_FROZEN = "frozen"
-        const val KEY_SAVED_AT = "saved_at_real_millis"
+        private const val KEY_INSTANT = "instant_millis"
+        private const val KEY_FROZEN = "frozen"
+        private const val KEY_SAVED_AT = "saved_at_real_millis"
     }
 }

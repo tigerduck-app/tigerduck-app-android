@@ -37,7 +37,7 @@ internal enum class OutsideApp(val missing: String, val detail: String) {
  * is: it must never end up inside an AppPreferences migration.
  */
 internal object PretendMissingApps {
-    private const val FILE = "debug_outside_apps"
+    const val FILE = "debug_outside_apps"
     private const val KEY = "missing"
 
     /** A link no app opens: what a chooser for a missing app is left to show. */

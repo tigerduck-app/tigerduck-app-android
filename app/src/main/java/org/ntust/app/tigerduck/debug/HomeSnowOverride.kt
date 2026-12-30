@@ -11,10 +11,10 @@ import org.ntust.app.tigerduck.BuildConfig
  * on a phone without turning the switch on for every user. Set over `adb shell am broadcast`
  * (`DebugSnowReceiver`, declared in the debug manifest alone). Kept in its own preferences file, as
  * [PretendMissingApps] is, so it never ends up inside an AppPreferences migration; a release build
- * neither reads nor writes it.
+ * neither reads nor writes it, but clears it ([DeveloperValues]).
  */
 internal object HomeSnowOverride {
-    private const val FILE = "debug_home_snow"
+    const val FILE = "debug_home_snow"
     private const val KEY = "on"
 
     private val _on = MutableStateFlow(false)
