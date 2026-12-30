@@ -2,14 +2,18 @@
 // the red dot once every attempt failed, and otherwise nothing but what a pull shows, the dot
 // and the ring closing around it. The spinner is smaller than that ring, as the iPhone's is.
 //
-// Whatever leaves the slot fades out, over the iPhone's 0.35s ease-out (tigerduck-app#1181), and
-// whatever comes in shows at once: a finished fetch's spinner, a red dot whose failure cleared,
-// and a pull's ring as the fetch it started takes its place all fade.
+// A fetch that ends turns the spinner into a solid dot, which stays for half a second and then fades
+// over 0.6s, as the iPhone's does (tigerduck-app#1321); one that failed shows the red dot, which
+// stays. Whatever else leaves the slot fades out over the iPhone's 0.35s ease-out
+// (tigerduck-app#1181), and whatever comes in shows at once. With the system's animations off
+// nothing fades: the dot shows for its half second and goes.
 
 package org.ntust.app.tigerduck.ui.component
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -21,8 +25,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -30,11 +38,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 private const val RING_SPIN_MS = 600
 
 /** The iPhone's `.easeOut(duration: 0.35)` on the dot's removal. */
 internal const val MARK_HIDE_MS = 350
+
+/** How long the dot of a fetch that ended stays whole, and then how long it takes to fade. */
+internal const val DONE_STAYS_MS = 500L
+internal const val DONE_FADE_MS = 600
 
 /**
  * Every mark below is drawn into a canvas that fills the whole 28dp target
@@ -67,11 +80,11 @@ private val PULL_RING_STROKE = 2.dp
 /** Below this the arc is a speck, and a round cap would draw it as a smudge. */
 internal const val PULL_RING_MIN = 0.02f
 
-private enum class Mark { SPINNER, FAILED, NONE }
+private enum class Mark { SPINNER, FAILED, DONE, NONE }
 
 /**
- * The spinner while [isLoading], else the red dot if [failed], else only what a pull at
- * [pullProgress] shows. [color] is the status's, for the spinner and the pull's dot and ring.
+ * The spinner while [isLoading], else the red dot if [failed], else the dot of a fetch that just
+ * ended, else only what a pull at [pullProgress] shows. [color] is the status's, for the spinner and the pull's dot and ring.
  *
  * The pull's ring goes around the dot rather than in its place, so the status colour stays
  * readable while the gesture is in flight. None is drawn during a fetch: a second pull cannot
@@ -80,20 +93,41 @@ private enum class Mark { SPINNER, FAILED, NONE }
  */
 @Composable
 internal fun SyncStatusMark(isLoading: Boolean, failed: Boolean, color: Color, pullProgress: State<Float>) {
+    // Set in the frame the fetch ends, so the slot is never empty between the spinner and the dot.
+    var loading by remember { mutableStateOf(isLoading) }
+    var done by remember { mutableStateOf(false) }
+    if (loading != isLoading) {
+        loading = isLoading
+        done = !isLoading && !failed
+    }
+    LaunchedEffect(done) {
+        if (!done) return@LaunchedEffect
+        delay(DONE_STAYS_MS)
+        done = false
+    }
     val mark = when {
         isLoading -> Mark.SPINNER
         failed -> Mark.FAILED
+        done -> Mark.DONE
         else -> Mark.NONE
     }
     AnimatedContent(
         targetState = mark,
-        transitionSpec = { EnterTransition.None togetherWith fadeOut(tween(MARK_HIDE_MS, easing = EaseOut)) },
+        transitionSpec = {
+            EnterTransition.None togetherWith when {
+                // The dot takes the spinner's place.
+                targetState == Mark.DONE -> ExitTransition.None
+                initialState == Mark.DONE && targetState == Mark.NONE -> fadeOut(tween(DONE_FADE_MS, easing = EaseInOut))
+                else -> fadeOut(tween(MARK_HIDE_MS, easing = EaseOut))
+            }
+        },
         label = "sync_status_mark",
     ) { shown ->
         when (shown) {
             Mark.SPINNER -> SpinningRing(color)
             // Red whatever the status has turned to, while it fades out.
             Mark.FAILED -> PulledDot(statusColor(ServerStatus.FAILED), reveal = null, pullProgress)
+            Mark.DONE -> PulledDot(color, reveal = null, pullProgress)
             // Shown only as far as a pull has come.
             Mark.NONE -> PulledDot(color, reveal = pullProgress, pullProgress)
         }

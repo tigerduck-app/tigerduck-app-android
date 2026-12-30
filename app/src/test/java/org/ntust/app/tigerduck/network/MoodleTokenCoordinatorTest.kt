@@ -12,6 +12,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
 import org.ntust.app.tigerduck.auth.markRejected
+import org.ntust.app.tigerduck.network.moodle.forOneSignIn
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 
 /** How MoodleTokenService gets, renews and stores the token around its SSO sign-in. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -65,6 +68,74 @@ class MoodleTokenCoordinatorTest {
 
         assertEquals(signIn.await(), renewal.await())
         assertEquals(listOf("B11300001"), logins)
+    }
+
+    @Test
+    fun `a sign-in waiting behind a renewal takes the token it got, with no second sign-in`() = runTest(UnconfinedTestDispatcher()) {
+        loginGate = CompletableDeferred()
+        val coordinator = coordinator()
+        val renewal = async { coordinator.renew(rejected = null) }
+        runCurrent()
+        val signIn = async { coordinator.obtain("b11300001", "pw") }
+        runCurrent()
+        loginGate!!.complete(Unit)
+
+        assertEquals(renewal.await(), signIn.await())
+        assertEquals(listOf("B11300001"), logins)
+        assertEquals("a later one gets a fresh token of its own", "token-B11300001-2", coordinator.obtain("B11300001", "pw"))
+    }
+
+    @Test
+    fun `a sign-in waiting behind a renewal that fails signs in by itself`() = runTest(UnconfinedTestDispatcher()) {
+        loginGate = CompletableDeferred()
+        failBeforePost = MoodleWebserviceError.HttpStatus(502)
+        val coordinator = coordinator()
+        val renewal = async { runCatching { coordinator.renew(rejected = null) } }
+        runCurrent()
+        val signIn = async { runCatching { coordinator.obtain("B11300001", "pw") } }
+        runCurrent()
+        loginGate!!.complete(Unit)
+
+        assertTrue(renewal.await().isFailure)
+        signIn.await()
+        assertEquals(2, logins.size)
+    }
+
+    @Test
+    fun `a sign-in waiting behind a renewal takes no other student's token`() = runTest(UnconfinedTestDispatcher()) {
+        loginGate = CompletableDeferred()
+        val coordinator = coordinator()
+        val renewal = async { runCatching { coordinator.renew(rejected = null) } }
+        runCurrent()
+        tokens.studentId = "B11300002"
+        val signIn = async { coordinator.obtain("B11300002", "pw") }
+        runCurrent()
+        loginGate!!.complete(Unit)
+
+        assertTrue(renewal.await().isFailure)
+        assertEquals("token-B11300002-2", signIn.await())
+    }
+
+    @Test
+    fun `a sign-in takes no token a renewal got for another student, or for an earlier sign-in of the same one`() = runTest(UnconfinedTestDispatcher()) {
+        val series = SignInSeries()
+        val coordinator = coordinator()
+        login = { id, _ -> tokens.studentId = id; "token-$id-${logins.size}" }
+        // The renewal gets its token under [before], while a sign-in as [student] under its own waits behind it.
+        suspend fun behind(before: SignIn, student: String, own: SignIn): String {
+            loginGate = CompletableDeferred()
+            val renewal = async { forOneSignIn({ before }) { coordinator.renew(rejected = tokens.token) } }
+            runCurrent()
+            val signIn = async { forOneSignIn({ own }) { coordinator.obtain(student, "pw") } }
+            runCurrent()
+            loginGate!!.complete(Unit)
+            renewal.await()
+            return signIn.await()
+        }
+
+        val account = series.current
+        assertEquals("another student's", "token-B11300002-2", behind(account, "B11300002", account))
+        assertEquals("an earlier sign-in's", "token-B11300002-4", behind(SignInSeries().current, "B11300002", account))
     }
 
     @Test

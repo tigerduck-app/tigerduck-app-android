@@ -217,7 +217,7 @@ class BackgroundSyncWorker @AssistedInject constructor(
 
     private suspend fun syncAssignments(): Boolean {
         return try {
-            val enrolled = moodleService.fetchEnrolledCourses()
+            val enrolled = moodleService.fetchEnrolledCourses(thenAssignments = true)
             // Null, which keeps the cache, when no course was left to ask
             // about; an empty answer empties it, and the
             // reminders below go with it — see assignmentsToStore.

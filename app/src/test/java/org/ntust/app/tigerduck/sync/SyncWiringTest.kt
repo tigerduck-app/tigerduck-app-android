@@ -212,7 +212,7 @@ class SyncWiringTest {
      */
     @Test
     fun `a login cut off starts the copy only with a session`() {
-        assertCalls("auth/AuthService.kt", "login", "if (authTokenManager.isLoggedIn) followCutOffSignIn()")
+        assertCalls("auth/AuthService.kt", "signInToServices", "if (authTokenManager.isLoggedIn) followCutOffSignIn()")
         assertCalls("auth/AuthService.kt", "followCutOffSignIn", "notificationSettingsSync.pushIfUnconfirmed()", "_backendSignIns.tryEmit(Unit)")
     }
 

@@ -1,9 +1,9 @@
 package org.ntust.app.tigerduck.browser
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.browser.sites.BrowserSchoolSites
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
+import org.ntust.app.tigerduck.network.CourseSelectionLists
 import org.ntust.app.tigerduck.network.NtustPortalService
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.LibraryApi
@@ -29,7 +29,7 @@ object BrowserSignInHosts {
         WEBMAIL_URL,
         LibraryApi.BASE_URL,
         "https://${ClassroomUsageService.HOST}/",
-        AuthService.SSO_SERVICE_URL,
+        CourseSelectionLists.CURRENT_LIST_URL,
     ).mapNotNull { it.toHttpUrlOrNull()?.host }
 
     /** The sites the browser gives the stored password to, in a form it fills. */

@@ -341,5 +341,7 @@ class CourseSelectionListsTest {
         assertEquals("<html><body>Service Unavailable</body></html>", CourseSelectionLists.answerOf(response(200))?.html)
         assertEquals("<html><body>Service Unavailable</body></html>", CourseSelectionLists.answerOf(response(404))?.html)
         assertEquals(null, CourseSelectionLists.answerOf(response(200, "https://ssoam2.ntust.edu.tw/account/login")))
+        // A lapsed session of the site's own lands on the campus portal, which read as a list had no courses.
+        assertEquals(null, CourseSelectionLists.answerOf(response(200, "https://i.ntust.edu.tw/student")))
     }
 }

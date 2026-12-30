@@ -94,6 +94,14 @@ data class MoodleAssignmentFileNode(
     val timemodified: Long? = null,
 )
 
+// tool_mobile_call_external_functions
+
+/** Several calls' answers in one, up to and with the first that failed: Moodle runs none after it. */
+data class MoodleTogetherEnvelope(val responses: List<MoodleTogetherResponse?>? = null)
+
+/** One call's own answer, as JSON in a string ([data]), or that it failed ([error]). */
+data class MoodleTogetherResponse(val error: Boolean? = null, val data: String? = null)
+
 // mod_assign_get_submission_status
 
 data class MoodleSubmissionStatusEnvelope(

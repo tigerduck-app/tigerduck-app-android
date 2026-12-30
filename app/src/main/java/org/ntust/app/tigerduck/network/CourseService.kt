@@ -118,15 +118,15 @@ class CourseService @Inject constructor(
         val signIn = sessions.school.current
         return sharedCourseNos.get("$studentId:$semester") { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
             withContext(Dispatchers.IO) {
-                // AuthService.ensureAuthenticated logs in to this very service, so a session it
-                // left is used as it is — see fetchWithSsoSession. D03, read after D01, finds it warm.
+                // A session AuthService.ensureAuthenticated left is SSO's: the first page asked for is
+                // bounced, and signs in here through it, past what this site kept of a lapsed one.
                 var sessionWarm = sessionManager.cookiesValid
                 CourseSelectionLists.courseNosFor(semester) { url ->
                     fetchWithSsoSession(
                         sessionWarm = sessionWarm,
                         logIn = {
-                            val loggedIn = ssoLoginService.ensureServiceLogin(courseSelectionRoot, studentId, password)
-                            if (!loggedIn) throw CourseServiceError.NotAuthenticated()
+                            sessionManager.dropCookies("courseselection.ntust.edu.tw")
+                            if (!ssoLoginService.ensureServiceLogin(courseSelectionRoot, studentId, password)) throw CourseServiceError.NotAuthenticated()
                         },
                         fetch = { fetchCourseListPage(url) },
                         bounced = { throw CourseServiceError.RedirectedToSSO() },

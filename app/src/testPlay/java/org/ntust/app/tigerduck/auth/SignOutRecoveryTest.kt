@@ -374,7 +374,7 @@ class SignOutRecoveryTest {
         val firstLeft = account.held()
         val posted = CountDownLatch(1)
         val answer = CountDownLatch(1)
-        val w = accountWorld(context, credentialPrefs, idleScope, idleScope) {
+        val w = accountWorld(context, credentialPrefs, idleScope, idleScope, signInScope = appScope) {
             posted.countDown()
             answer.await(10, TimeUnit.SECONDS)
         }
@@ -409,7 +409,7 @@ class SignOutRecoveryTest {
             }
         }
         val onDisk = OnDisk(disk)
-        val w = accountWorld(onDisk, onDisk.getSharedPreferences("tigerduck_credentials", Context.MODE_PRIVATE), idleScope, idleScope)
+        val w = accountWorld(onDisk, onDisk.getSharedPreferences("tigerduck_credentials", Context.MODE_PRIVATE), idleScope, idleScope, signInScope = appScope)
         val signIn = appScope.async { w.auth.login(SECOND, "second-password") }
         assertTrue(storing.await(10, TimeUnit.SECONDS))
 

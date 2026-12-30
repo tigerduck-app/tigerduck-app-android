@@ -1645,7 +1645,7 @@ class ClassTableViewModel @Inject constructor(
                 }
                 val moodleDef = async {
                     try {
-                        moodleService.fetchEnrolledCourses()
+                        moodleService.fetchEnrolledCourses(thenAssignments = isCurrentSemester)
                     } catch (e: Exception) {
                         Log.e("ClassTableVM", "Failed to fetch Moodle enrolled courses: ${e.logSummary()}")
                         emptyList<MoodleEnrolledCourse>()

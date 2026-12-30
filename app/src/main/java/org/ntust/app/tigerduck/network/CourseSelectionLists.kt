@@ -31,13 +31,14 @@ internal object CourseSelectionLists {
     class ListAnswer(val landedAt: HttpUrl, val html: String)
 
     /**
-     * What a request for a list page was answered with; null when it was bounced to SSO. A status
+     * What a request for a list page was answered with; null when it was bounced off the site, to
+     * SSO or to the campus portal, where a session of the site's that lapsed is sent. A status
      * that says "not now" is the failure of whoever gave it, read before the body: an error page
      * read as a list is one with no course on it (#884).
      */
     fun answerOf(response: Response): ListAnswer? {
         if (isTransientStatus(response.code)) throw CourseServiceError.HttpStatus(response.code, response.retryAfterMs())
-        if (response.request.url.host.contains("ssoam2.ntust.edu.tw")) return null
+        if (response.request.url.host != current.host) return null
         return ListAnswer(response.request.url, response.body.string())
     }
 
