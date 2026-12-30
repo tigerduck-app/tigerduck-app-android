@@ -220,6 +220,28 @@
             ]
         },
         {
+            "uniqueId": "androidx.asynclayoutinflater:asynclayoutinflater",
+            "artifactVersion": "1.0.0",
+            "name": "Support Async Layout Inflater",
+            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "http://source.android.com"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "androidx.autofill:autofill",
             "artifactVersion": "1.0.0",
             "name": "AndroidX Autofill",
@@ -1062,6 +1084,28 @@
             ]
         },
         {
+            "uniqueId": "androidx.coordinatorlayout:coordinatorlayout",
+            "artifactVersion": "1.0.0",
+            "name": "Support Coordinator Layout",
+            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "http://source.android.com"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "androidx.core:core",
             "artifactVersion": "1.19.1",
             "name": "Core",
@@ -1866,9 +1910,53 @@
             ]
         },
         {
+            "uniqueId": "androidx.legacy:legacy-support-core-ui",
+            "artifactVersion": "1.0.0",
+            "name": "Support core UI",
+            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "http://source.android.com"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "androidx.legacy:legacy-support-core-utils",
             "artifactVersion": "1.0.0",
             "name": "Support core utils",
+            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "http://source.android.com"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "androidx.legacy:legacy-support-v4",
+            "artifactVersion": "1.0.0",
+            "name": "Support v4",
             "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
             "website": "http://developer.android.com/tools/extras/support-library.html",
             "developers": [
@@ -2450,6 +2538,28 @@
             ]
         },
         {
+            "uniqueId": "androidx.media:media",
+            "artifactVersion": "1.0.0",
+            "name": "Support media compat",
+            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "http://source.android.com"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "androidx.navigation:navigation-common",
             "artifactVersion": "2.10.2",
             "name": "Navigation Common",
@@ -2866,6 +2976,28 @@
             ]
         },
         {
+            "uniqueId": "androidx.slidingpanelayout:slidingpanelayout",
+            "artifactVersion": "1.0.0",
+            "name": "Support Sliding Pane Layout",
+            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "http://source.android.com"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "androidx.sqlite:sqlite",
             "artifactVersion": "2.5.0",
             "name": "SQLite",
@@ -2932,6 +3064,28 @@
             "scm": {
                 "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
                 "url": "https://cs.android.com/androidx/platform/frameworks/support"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "androidx.swiperefreshlayout:swiperefreshlayout",
+            "artifactVersion": "1.0.0",
+            "name": "Support Custom View",
+            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "http://source.android.com"
             },
             "licenses": [
                 "Apache-2.0"
@@ -5582,6 +5736,29 @@
             "funding": [
                 
             ]
+        },
+        {
+            "uniqueId": "org.videolan.android:libvlc-all",
+            "artifactVersion": "3.7.8",
+            "name": "LibVLC-Android",
+            "description": "Android bindings and API for VLC",
+            "website": "https://code.videolan.org/videolan/libvlcjni",
+            "developers": [
+                {
+                    "name": "VideoLAN"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://code.videolan.org/videolan/libvlcjni.git",
+                "developerConnection": "scm:git:https://code.videolan.org/videolan/libvlcjni.git",
+                "url": "https://code.videolan.org/videolan/libvlcjni"
+            },
+            "licenses": [
+                "53fd4258bfc673f0a8df38dbd5ae8eb3"
+            ],
+            "funding": [
+                
+            ]
         }
     ],
     "licenses": {
@@ -5598,6 +5775,11 @@
             "url": "https://golang.org/LICENSE",
             "content": "This is a work derived from Russ Cox's RE2 in Go, whose license\nhttp://golang.org/LICENSE is as follows:\n\nCopyright (c) 2009 The Go Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\n     notice, this list of conditions and the following disclaimer.\n\n   * Redistributions in binary form must reproduce the above copyright\n     notice, this list of conditions and the following disclaimer in\n     the documentation and/or other materials provided with the\n     distribution.\n\n   * Neither the name of Google Inc. nor the names of its contributors\n     may be used to endorse or promote products derived from this\n     software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n",
             "hash": "d748c1dabecb3f1c7f28c2778f676d3d"
+        },
+        "53fd4258bfc673f0a8df38dbd5ae8eb3": {
+            "name": "GNU Lesser General Public License, version 2.1",
+            "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.en.html",
+            "hash": "53fd4258bfc673f0a8df38dbd5ae8eb3"
         },
         "73252b46f36df25ef51a7994de439aea": {
             "name": "Bouncy Castle Licence",

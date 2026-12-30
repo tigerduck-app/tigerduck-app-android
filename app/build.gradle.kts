@@ -256,7 +256,7 @@ android {
         jniLibs {
             // libVLC, some 20 MB compressed for each kind of processor, is for phones and tablets,
             // whose are ARM. On x86 the viewer goes without it (SoftwarePlayback.available).
-            excludes += setOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so")
+            excludes += setOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so", "lib/x86/libc++_shared.so", "lib/x86_64/libc++_shared.so")
         }
     }
 }
@@ -334,6 +334,11 @@ val copyLicenseAssets = tasks.register<CopyLicenseAssets>("copyLicenseAssets") {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(copyLicenseAssets, CopyLicenseAssets::outputDir)
+    }
+    // F-Droid serves one APK for every phone, so libVLC's libraries are compressed in it. Play cuts
+    // the bundle up by processor and compresses the download itself.
+    onVariants(selector().withFlavor("distribution" to "fdroid")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
 }
 
