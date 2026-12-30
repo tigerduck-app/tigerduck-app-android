@@ -21,7 +21,9 @@ class SoftwarePlayerTest {
 
     private class FakeDecoder : SoftwareDecoder {
         val told = mutableListOf<String>()
+        var asked = 0
         override var positionMs = 0L
+            get() = field.also { asked++ }
         lateinit var tell: (SoftwareDecoder.Event) -> Unit
         override fun listen(onEvent: (SoftwareDecoder.Event) -> Unit) { tell = onEvent }
         override fun open(atMs: Long, playing: Boolean) { positionMs = atMs; told += "open $atMs ${if (playing) "playing" else "paused"}" }
@@ -77,6 +79,18 @@ class SoftwarePlayerTest {
     }
 
     @Test
+    fun `while it waits for more of the file, it stands where it had come to`() {
+        val player = player(atMs = 4_000)
+        say(*started)
+        decoder.positionMs = 7_000
+
+        say(SoftwareDecoder.Event.Waiting)
+
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+        assertEquals(7_000, player.currentPosition)
+    }
+
+    @Test
     fun `at its end it can be played again`() {
         val player = player()
         say(*started, SoftwareDecoder.Event.Ended)
@@ -120,9 +134,15 @@ class SoftwarePlayerTest {
     @Test
     fun `letting it go lets the decoder go, and what it still says is not heard`() {
         val player = player()
-        player.release()
         say(*started)
-
+        player.release()
         assertEquals("release", decoder.told.last())
+
+        // Asked where it stands, which a decoder let go of can no longer say.
+        decoder.asked = 0
+        say(SoftwareDecoder.Event.Waiting, SoftwareDecoder.Event.Failed)
+
+        assertEquals(0, decoder.asked)
+        assertEquals(null, player.playerError)
     }
 }

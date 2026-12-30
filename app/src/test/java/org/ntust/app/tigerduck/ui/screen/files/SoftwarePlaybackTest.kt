@@ -79,8 +79,11 @@ class SoftwarePlaybackTest {
     fun `a library that does not load is no software decoder, and nothing worse`() {
         val asked = mutableListOf<String>()
 
-        assertFalse(SoftwarePlayback.loads { asked += it; if (it == "vlc") throw UnsatisfiedLinkError(it) })
-        assertEquals("vlc", asked.last())
+        // libVLC ends the app over any of these it cannot load.
+        for (missing in listOf("vlc", "vlcjni")) {
+            assertFalse(SoftwarePlayback.loads { asked += it; if (it == missing) throw UnsatisfiedLinkError(it) })
+            assertEquals(missing, asked.last())
+        }
         assertTrue(SoftwarePlayback.loads { })
     }
 

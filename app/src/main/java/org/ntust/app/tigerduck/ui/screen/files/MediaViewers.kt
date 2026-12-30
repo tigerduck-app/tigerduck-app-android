@@ -57,8 +57,11 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.PlayerView
 import com.mikepenz.markdown.compose.LazyMarkdownSuccess
 import com.mikepenz.markdown.m3.Markdown
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.files.TextPreview
@@ -208,8 +211,16 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
     val context = LocalContext.current
     val latestOnFailed by rememberUpdatedState(onFailed)
     val player by produceState<SoftwarePlayer?>(null, uri) {
-        // Made to the end even if the page closes meanwhile, so what was made is let go of.
-        val decoder = withContext(NonCancellable + Dispatchers.IO) { runCatching { VlcDecoder(context, uri) } }.getOrElse {
+        var opened: Result<VlcDecoder>? = null
+        try {
+            // Made to the end even if the page closes meanwhile; the way back here then throws, so it is let go of below.
+            withContext(NonCancellable + Dispatchers.IO) { opened = runCatching { VlcDecoder(context, uri) } }
+            currentCoroutineContext().ensureActive()
+        } catch (e: CancellationException) {
+            opened?.getOrNull()?.release()
+            throw e
+        }
+        val decoder = opened!!.getOrElse {
             latestOnFailed(ViewerFailure(it))
             return@produceState
         }

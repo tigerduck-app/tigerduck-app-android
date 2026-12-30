@@ -38,7 +38,7 @@ internal object SoftwarePlayback {
     val available: Boolean by lazy { loads(System::loadLibrary) }
 
     fun loads(load: (String) -> Unit): Boolean = try {
-        listOf("c++_shared", "vlc").forEach(load)
+        listOf("c++_shared", "vlc", "vlcjni").forEach(load)
         true
     } catch (e: UnsatisfiedLinkError) {
         Log.w("SoftwarePlayback", "no software decoder: ${e.javaClass.simpleName}")

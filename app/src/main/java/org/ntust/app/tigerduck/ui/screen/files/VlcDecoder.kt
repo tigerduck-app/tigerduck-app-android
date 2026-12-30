@@ -36,8 +36,9 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
     private data class Opening(val atMs: Long, val playing: Boolean)
 
     /**
-     * Where a file opened paused stands, until it is played or sought. libVLC draws nothing for one
-     * that starts paused, so it runs unheard until its first picture is there: [drawing].
+     * Where it stands, while libVLC's own word is not to be had: after a seek, and in a file opened
+     * paused. libVLC draws nothing for one that starts paused, and takes no pause while it opens, so
+     * such a file runs unheard until its first picture is drawn: [drawing].
      */
     private var heldAt: Long? = null
     private var drawing = false
@@ -65,14 +66,21 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         player.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Buffering -> onEvent(if (event.buffering < FULL) SoftwareDecoder.Event.Waiting else SoftwareDecoder.Event.Ready)
-                MediaPlayer.Event.Playing, MediaPlayer.Event.Paused -> onEvent(SoftwareDecoder.Event.Ready)
-                MediaPlayer.Event.LengthChanged -> onEvent(SoftwareDecoder.Event.Length(event.lengthChanged))
-                MediaPlayer.Event.Vout -> if (event.voutCount > 0) {
-                    tellPicture()
-                    drawn()
+                MediaPlayer.Event.Playing -> onEvent(SoftwareDecoder.Event.Ready)
+                MediaPlayer.Event.Paused -> {
+                    // Only now is there no sound left to come of a file that ran unheard.
+                    if (!drawing) player.volume = FULL.toInt()
+                    onEvent(SoftwareDecoder.Event.Ready)
                 }
-                // A sound has no picture to wait for.
-                MediaPlayer.Event.TimeChanged -> if (player.videoTracksCount <= 0) drawn()
+                MediaPlayer.Event.LengthChanged -> onEvent(SoftwareDecoder.Event.Length(event.lengthChanged))
+                MediaPlayer.Event.Vout -> if (event.voutCount > 0) tellPicture()
+                MediaPlayer.Event.TimeChanged -> when {
+                    !drawing -> if (player.isPlaying) heldAt = null
+                    hasDrawn() -> {
+                        drawing = false
+                        player.pause()
+                    }
+                }
                 MediaPlayer.Event.EndReached -> {
                     opened = false
                     onEvent(SoftwareDecoder.Event.Ended)
@@ -82,10 +90,21 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         }
     }
 
-    private fun drawn() {
-        if (!drawing) return
-        player.pauseIfPlaying()
-        letBeHeard()
+    /** Whether a picture is on the page, as its output being there (Vout) does not yet say; a sound has none to wait for. */
+    private fun hasDrawn(): Boolean {
+        if (player.videoTracksCount <= 0) return true
+        val media = player.media ?: return false
+        return try {
+            (media.stats?.displayedPictures ?: 0) > 0
+        } finally {
+            media.release()
+        }
+    }
+
+    private fun runUnheard(from: Long) {
+        heldAt = from
+        drawing = true
+        player.volume = 0
     }
 
     private fun letBeHeard() {
@@ -125,9 +144,8 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         if (atMs > 0) media.addOption(":start-time=${atMs / MS_PER_SECOND}")
         player.media = media
         media.release()
-        heldAt = atMs.takeIf { !playing }
-        drawing = !playing
-        player.volume = if (playing) FULL.toInt() else 0
+        heldAt = atMs
+        if (playing) letBeHeard() else runUnheard(from = atMs)
         player.play()
         player.setRate(rate)
         opened = true
@@ -135,18 +153,18 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
 
     override fun play() {
         waiting?.let { waiting = it.copy(playing = true) } ?: run {
-            heldAt = null
-            if (drawing) letBeHeard()
+            letBeHeard()
             player.play()
         }
     }
 
     override fun pause() {
-        waiting?.let { waiting = it.copy(playing = false) } ?: player.pauseIfPlaying()
-    }
-
-    private fun MediaPlayer.pauseIfPlaying() {
-        if (isPlaying) pause()
+        waiting?.let { waiting = it.copy(playing = false) } ?: when {
+            drawing || !opened -> Unit
+            player.isPlaying -> player.pause()
+            // Still opening.
+            else -> runUnheard(from = positionMs)
+        }
     }
 
     override fun stop() {
@@ -157,7 +175,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
 
     override fun seekTo(ms: Long) {
         waiting?.let { waiting = it.copy(atMs = ms) } ?: run {
-            heldAt = ms.takeIf { drawing }
+            heldAt = ms
             player.time = ms
         }
     }

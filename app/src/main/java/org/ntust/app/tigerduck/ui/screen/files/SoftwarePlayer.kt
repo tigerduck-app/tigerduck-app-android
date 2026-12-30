@@ -68,7 +68,10 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
 
     private fun hear(event: SoftwareDecoder.Event) {
         when (event) {
-            SoftwareDecoder.Event.Waiting -> if (stage == Player.STATE_READY) stage = Player.STATE_BUFFERING
+            SoftwareDecoder.Event.Waiting -> if (stage == Player.STATE_READY) {
+                stoodAt = decoder.positionMs
+                stage = Player.STATE_BUFFERING
+            }
             SoftwareDecoder.Event.Ready -> if (stage == Player.STATE_BUFFERING) stage = Player.STATE_READY
             SoftwareDecoder.Event.Ended -> {
                 stage = Player.STATE_ENDED
