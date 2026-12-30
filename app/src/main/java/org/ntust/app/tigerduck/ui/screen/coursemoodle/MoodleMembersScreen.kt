@@ -58,7 +58,6 @@ import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleMemberPlacement
 import org.ntust.app.tigerduck.data.moodle.MoodleMemberSection
 import org.ntust.app.tigerduck.data.moodle.MoodleMembers
-import org.ntust.app.tigerduck.data.moodle.departmentKey
 import org.ntust.app.tigerduck.data.moodle.name
 import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
@@ -86,11 +85,12 @@ fun MoodleMembersScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val current = store
     val pinsMyself by viewModel.pinMyself.flow.collectAsStateWithLifecycle()
+    val departments = rememberMemberDepartments(viewModel)
     MoodleListScaffold(
         title = stringResource(R.string.course_detail_members_label),
         onBack = onBack,
         moodlePath = current?.let { MoodlePage.participants(it.courseId) },
-        menuItems = { close -> PinMyselfMenuSwitch(viewModel.pinMyself, close) },
+        menuItems = { close -> PinMyselfMenuSwitch(viewModel.pinMyself, close); GuessDepartmentsMenuSwitch(viewModel.guessDepartments, close) },
         load = moodleLoad(current?.members),
         refresh = { store?.refreshMembers() },
     ) { padding ->
@@ -103,7 +103,7 @@ fun MoodleMembersScreen(
                     query = query,
                     onQueryChange = { query = it },
                     onOpen = { onOpenRoute(MoodleRoutes.member(current.courseId, it.id)) },
-                    pinsMyself = pinsMyself,
+                    pinsMyself = pinsMyself, departments = departments,
                 )
             }
         }
@@ -116,17 +116,16 @@ internal fun MembersList(
     query: String,
     onQueryChange: (String) -> Unit,
     onOpen: (MoodleMember) -> Unit,
-    pinsMyself: Boolean = false,
+    pinsMyself: Boolean = false, departments: MoodleMemberDepartments = MoodleMemberDepartments(),
 ) {
     val state by store.members.state.collectAsStateWithLifecycle()
     val pictures by store.pictures.collectAsStateWithLifecycle()
-    val departmentNames = departmentShortNames()
     MoodleAutoRefresh(store, store.members.ttlMs, store::awaitCache, { store.members.state.value.fetchedAtMs }) { store.refreshMembers() }
     val scope = rememberCoroutineScope()
     val list = state.value
-    val sections = remember(list, query, departmentNames, pinsMyself) {
+    val sections = remember(list, query, departments, pinsMyself) {
         val pinned = list?.ownId?.takeIf { pinsMyself }
-        list?.let { MoodleMembers.sections(it.members, query, departmentNames = departmentNames, pinned = pinned) }.orEmpty()
+        list?.let { MoodleMembers.sections(it.members, query, department = { who -> departments.of(who, who.id == it.ownId)?.short }, pinned = pinned) }.orEmpty()
     }
 
     // The search row is the list's first item and the list opens on its second, so the row waits
@@ -204,7 +203,7 @@ internal fun MembersList(
                             store = store,
                             member = row.member,
                             picture = row.member.pictureUrl?.let { pictures[it] },
-                            isMe = row.member.id == list.ownId,
+                            isMe = row.member.id == list.ownId, department = departments.of(row.member, row.member.id == list.ownId)?.short,
                             first = row.index == 0,
                             last = row.index == row.section.members.lastIndex,
                             onOpen = onOpen,
@@ -343,7 +342,7 @@ private fun MemberCardRow(
     store: MoodleCourseStore,
     member: MoodleMember,
     picture: androidx.compose.ui.graphics.ImageBitmap?,
-    isMe: Boolean,
+    isMe: Boolean, department: String?,
     first: Boolean,
     last: Boolean,
     onOpen: (MoodleMember) -> Unit,
@@ -361,19 +360,18 @@ private fun MemberCardRow(
             if (!first) {
                 HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = cardDividerColor())
             }
-            MemberRow(member, picture, isMe) { onOpen(member) }
+            MemberRow(member, picture, isMe, department) { onOpen(member) }
         }
     }
 }
 
 /**
- * A person in the list: picture, name, and student ID and department, the department by its short
- * name. The signed-in student's own row ([isMe]) has a "Me" tag after the name, which TalkBack
+ * A person in the list: picture, name, and student ID and [department], where one shows, by its
+ * short name. The signed-in student's own row ([isMe]) has a "Me" tag after the name, which TalkBack
  * reads with it, as on the iPhone.
  */
 @Composable
-private fun MemberRow(member: MoodleMember, picture: androidx.compose.ui.graphics.ImageBitmap?, isMe: Boolean, onClick: () -> Unit) {
-    val department = member.departmentKey?.let { departmentNameRes(it, short = true) }?.let { stringResource(it) }
+private fun MemberRow(member: MoodleMember, picture: androidx.compose.ui.graphics.ImageBitmap?, isMe: Boolean, department: String?, onClick: () -> Unit) {
     val subline = listOfNotNull(member.studentId, department).joinToString(" · ")
     val me = stringResource(R.string.course_member_me)
     TigerDuckListItem(
@@ -395,7 +393,7 @@ private fun MemberRow(member: MoodleMember, picture: androidx.compose.ui.graphic
                 }
             }
         },
-        // The department comes from the ID, so there is none without one.
+        // The department goes beside the ID, so none shows without one.
         supportingContent = member.studentId?.let { studentId -> { MemberSubline(studentId, department) } },
         trailingContent = {
             Icon(

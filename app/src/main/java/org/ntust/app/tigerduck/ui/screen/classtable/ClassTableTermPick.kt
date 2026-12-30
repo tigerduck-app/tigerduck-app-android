@@ -10,8 +10,12 @@ import org.ntust.app.tigerduck.shared.time.AcademicTerm
 
 internal object ClassTableTermPick {
 
-    /** The term the table opens on: the stored [pick], else the [current] term. */
-    fun opening(pick: String?, current: String): String = pick ?: current
+    /**
+     * The term the table opens on: the stored [pick], else the [current] term. One picked on someone
+     * else's class table may be none of course selection's [catalogue]; the nearest one opens then.
+     */
+    fun opening(pick: String?, current: String, catalogue: List<String>): String =
+        pick?.let { AcademicTerm.nearest(it, catalogue + current) } ?: current
 
     /**
      * What a pick of [semester] stores, at a pick and again at each reload: none for the
@@ -23,13 +27,14 @@ internal object ClassTableTermPick {
      */
     fun stored(semester: String?, confirmed: String?): String? = semester?.takeUnless { it == confirmed }
 
-    /** The term an unpicked table moves to, [current]; null while the table is on it ([shown]), or a [pick] holds it. */
-    fun follow(pick: String?, current: String, shown: String): String? = current.takeIf { pick == null && it != shown }
+    /** The term the table moves to, [opening]'s; null while the table is on it ([shown]). */
+    fun follow(pick: String?, current: String, catalogue: List<String>, shown: String): String? =
+        opening(pick, current, catalogue).takeIf { it != shown }
 
     /**
      * The picker's terms: course selection's [catalogue], newest first, with the [current] term and
-     * the one [shown] sorted in when the catalogue lacks them, a term it does not list yet or a pick
-     * it has aged out of. The current term stays while another is picked, so the table can go back
+     * the one [shown] sorted in when the catalogue lacks them, a term it does not list yet or lists no
+     * more. The current term stays while another is picked, so the table can go back
      * to it; a picker whose value is none of its options shows blank.
      */
     fun options(catalogue: List<String>, current: String, shown: String): List<String> {

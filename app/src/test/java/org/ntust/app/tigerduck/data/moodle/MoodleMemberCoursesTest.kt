@@ -147,10 +147,10 @@ class MoodleMemberCoursesTest {
         assertEquals(listOf("1141", null), terms.map { it.term })
         assertEquals(
             listOf(
-                MoodleCommonCourse(903, "Club & Society News", emptyList(), "903"),
-                MoodleCommonCourse(902, "CS Department News", emptyList(), "902"),
-                MoodleCommonCourse(900, "Department Notices", emptyList(), "900"),
-                MoodleCommonCourse(901, "Orientation 2025", emptyList(), "901"),
+                MoodleCommonCourse(903, "Club & Society News", emptyList(), null),
+                MoodleCommonCourse(902, "CS Department News", emptyList(), null),
+                MoodleCommonCourse(900, "Department Notices", emptyList(), null),
+                MoodleCommonCourse(901, "Orientation 2025", emptyList(), null),
             ),
             terms.last().courses,
         )
@@ -221,7 +221,7 @@ class MoodleMemberCoursesTest {
         assertEquals(
             listOf(
                 MoodleCommonTerm("1141", listOf(MoodleCommonCourse(30001, "Algorithms", listOf("CS2001301", "Wang"), "CS2001301"))),
-                MoodleCommonTerm(null, listOf(MoodleCommonCourse(900, "Department Notices", emptyList(), "900"))),
+                MoodleCommonTerm(null, listOf(MoodleCommonCourse(900, "Department Notices", emptyList(), null))),
             ),
             store.shown(),
         )

@@ -38,11 +38,12 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PersonRemovalPrompts
 
 /**
  * The Class tables list, opened from the class table's settings: imported class tables and pen
  * pals alike under the double tap's rotation, the long-press menu and Other, each pen pal with
- * their mark. A tap renames, a swipe to the start deletes an imported class table, a pen pal's
+ * their mark. A tap renames, a swipe to the start removes anyone, asked first, a pen pal's
  * row opens their page ([onOpenPenPal] with their pairing id), and a handle drags anyone within
  * and between sections. The user's own class table, [ownName], stays first, and renames the own
  * nickname, once read, while it has a name, that is while signed in, with the [studentId] as its
@@ -63,14 +64,14 @@ fun ClassTableListScreen(
     val pausesPenPals by viewModel.pausesPenPals.collectAsStateWithLifecycle()
     val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<ImportedPerson?>(null) }
-    var deleting by remember { mutableStateOf<ImportedPerson?>(null) }
+    var removing by remember { mutableStateOf<ImportedPerson?>(null) }
     var renamingOwn by remember { mutableStateOf(false) }
     PageScaffold(title = stringResource(R.string.class_table_list_title), onBack = onBack) { padding ->
         ClassTableList(
             people = tables.people,
             userName = own ?: stringResource(R.string.common_not_signed_in),
             actions = ClassTableListActions(
-                onRename = { renaming = it }, onDelete = { deleting = it }, onMove = viewModel::move,
+                onRename = { renaming = it }, onRemove = { removing = it }, onMove = viewModel::move,
                 onOpenPenPal = { onOpenPenPal(it.id) },
                 onRenameOwn = if (own != null && ownNickname != null) ({ renamingOwn = true }) else null,
             ),
@@ -82,9 +83,7 @@ fun ClassTableListScreen(
     renaming?.let { person ->
         ImportedPersonRenameDialog(person, { viewModel.rename(person.id, it); renaming = null }) { renaming = null }
     }
-    deleting?.let { person ->
-        ImportedPersonDeleteDialog(person, { viewModel.delete(person.id); deleting = null }) { deleting = null }
-    }
+    PersonRemovalPrompts(removing, onDelete = { viewModel.delete(it.id) }, onDone = { removing = null })
     val ownStudentId = studentId()?.takeIf { it.isNotBlank() }
     val nickname = ownNickname
     if (renamingOwn && ownStudentId != null && nickname != null) {
@@ -100,13 +99,13 @@ fun ClassTableListScreen(
 }
 
 /**
- * What the list's rows do: rename, delete, and move someone into a placement before someone there
+ * What the list's rows do: rename, ask to remove, and move someone into a placement before someone there
  * or last; open a pen pal's page; and rename the own nickname, which the user's row does not do
  * with none.
  */
 internal class ClassTableListActions(
     val onRename: (ImportedPerson) -> Unit,
-    val onDelete: (ImportedPerson) -> Unit,
+    val onRemove: (ImportedPerson) -> Unit,
     val onMove: (id: String, placement: Placement, before: String?) -> Unit,
     val onOpenPenPal: (ImportedPerson) -> Unit = {},
     val onRenameOwn: (() -> Unit)? = null,

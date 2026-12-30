@@ -8,24 +8,19 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -46,7 +41,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
@@ -102,32 +96,16 @@ private fun renameAndMoves(person: ImportedPerson, actions: ClassTableListAction
 /** An imported class table: a tap renames, a swipe to the start deletes, and TalkBack offers both and the moves. */
 @Composable
 private fun PersonRow(person: ImportedPerson, actions: ClassTableListActions, drag: RowDrag) {
-    val dismiss = rememberSwipeToDismissBoxState()
-    val scope = rememberCoroutineScope()
     val offered = renameAndMoves(person, actions)
     val deleteLabel = stringResource(R.string.class_table_remove)
-    SwipeToDismissBox(
-        state = dismiss,
-        enableDismissFromStartToEnd = false,
-        backgroundContent = {
-            Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error).padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onError) }
-        },
-        // The swipe asks first, as the class table's delete does, so the row comes back.
-        onDismiss = {
-            actions.onDelete(person)
-            scope.launch { dismiss.reset() }
-        },
-    ) {
+    SwipeToRemove(onRemove = { actions.onRemove(person) }) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
                 .clickable { actions.onRename(person) }
                 // On the row TalkBack focuses, which the swipe's box around it is not.
-                .semantics { customActions = offered + CustomAccessibilityAction(deleteLabel) { actions.onDelete(person); true } },
+                .semantics { customActions = offered + CustomAccessibilityAction(deleteLabel) { actions.onRemove(person); true } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ListRowText(person.nickname, Modifier.weight(1f))
@@ -138,8 +116,9 @@ private fun PersonRow(person: ImportedPerson, actions: ClassTableListActions, dr
 
 /**
  * A pen pal (iOS ClassTableListView): a tap on the name renames them, one beside it or on the
- * settings button opens their page, and TalkBack's click opens it too. No swipe deletes them; only
- * ending the pairing on their page does. The mark follows the name, read with it.
+ * settings button opens their page, and TalkBack's click opens it too. A swipe to the start ends
+ * the pairing, asked first, which TalkBack offers beside the rename and the moves. The mark
+ * follows the name, read with it.
  */
 @Composable
 private fun PenPalRow(row: ClassTableListRows.Person, actions: ClassTableListActions, drag: RowDrag) {
@@ -148,43 +127,46 @@ private fun PenPalRow(row: ClassTableListRows.Person, actions: ClassTableListAct
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val slop = with(LocalDensity.current) { NAME_SLOP.toPx() }
     val settings = stringResource(R.string.a11y_pen_pal_settings)
-    val offered = renameAndMoves(person, actions)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .onPlaced { touch.row = it }
-            // Where the touch went down, before the click hears it; and once its last event is past,
-            // after any click it made took that, nothing, so a touch a scroll took leaves no trace.
-            .pointerInput(ltr, slop) {
-                awaitEachGesture {
-                    touch.down(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position, slop, ltr)
-                    try {
-                        while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) { }
-                    } finally {
-                        touch.forget()
+    val end = stringResource(R.string.pen_pal_end)
+    val offered = renameAndMoves(person, actions) + CustomAccessibilityAction(end) { actions.onRemove(person); true }
+    SwipeToRemove(onRemove = { actions.onRemove(person) }) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .onPlaced { touch.row = it }
+                // Where the touch went down, before the click hears it; and once its last event is past,
+                // after any click it made took that, nothing, so a touch a scroll took leaves no trace.
+                .pointerInput(ltr, slop) {
+                    awaitEachGesture {
+                        touch.down(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position, slop, ltr)
+                        try {
+                            while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) { }
+                        } finally {
+                            touch.forget()
+                        }
                     }
                 }
-            }
-            .clickable(onClickLabel = settings) { if (touch.takeOnName()) actions.onRename(person) else actions.onOpenPenPal(person) }
-            .semantics { customActions = offered },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f).heightIn(min = 56.dp).padding(start = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .clickable(onClickLabel = settings) { if (touch.takeOnName()) actions.onRename(person) else actions.onOpenPenPal(person) }
+                .semantics { customActions = offered },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                person.nickname, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).onPlaced { touch.name = it },
-            )
-            row.mark?.let { PenPalListMark(it) }
+            Row(
+                Modifier.weight(1f).heightIn(min = 56.dp).padding(start = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    person.nickname, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).onPlaced { touch.name = it },
+                )
+                row.mark?.let { PenPalListMark(it) }
+            }
+            IconButton(onClick = { actions.onOpenPenPal(person) }) {
+                Icon(Icons.Outlined.Info, contentDescription = settings, tint = MaterialTheme.colorScheme.primary)
+            }
+            DragHandle(person.id, drag)
         }
-        IconButton(onClick = { actions.onOpenPenPal(person) }) {
-            Icon(Icons.Outlined.Info, contentDescription = settings, tint = MaterialTheme.colorScheme.primary)
-        }
-        DragHandle(person.id, drag)
     }
 }
 
@@ -221,7 +203,7 @@ private class NameTouch {
 
 /** A pen pal's mark after their name: its symbol, and a frozen class table's day, read as one. */
 @Composable
-private fun PenPalListMark(mark: PenPalMark) {
+internal fun PenPalListMark(mark: PenPalMark) {
     val locale = LocalConfiguration.current.locales[0]
     val day = remember(mark, locale) { mark.day(locale) }
     val spoken = mark.spoken(day)

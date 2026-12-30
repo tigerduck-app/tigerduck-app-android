@@ -144,7 +144,7 @@ class DemoPenPalTest {
         assertFalse(record.paused)
         assertEquals(PenPalVersions("demo", "demo", "demo"), record.listed)
         assertEquals("no read pending", PenPalRecord.Applied("demo", "demo"), record.applied)
-        assertEquals(listOf(PenPalClub(990002, "#4DD0E1")), record.clubs)
+        assertEquals(listOf(PenPalClub(93, "#4DD0E1")), record.clubs)
         assertEquals("named as a pen pal the list brings", person.defaultNickname, person.nickname)
         assertEquals("the classmate stays an imported class table", 1, people.count { it.penPal == null })
         assertEquals(emptyList<String>(), backend.requests)

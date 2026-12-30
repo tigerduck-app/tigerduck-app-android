@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 import org.ntust.app.tigerduck.coursecatalog.CourseCatalog
 import org.ntust.app.tigerduck.coursecatalog.CourseCatalogStore
 import org.ntust.app.tigerduck.coursecatalog.CourseSearchOptions
+import org.ntust.app.tigerduck.data.moodle.MoodleDepartment
 import org.ntust.app.tigerduck.network.model.CourseSearchResult
 import org.ntust.app.tigerduck.shared.Periods
 import org.ntust.app.tigerduck.util.HanScript
@@ -29,14 +30,10 @@ data class CourseSearchFilters(
     enum class Level { All, Undergraduate, Graduate }
 
     val isDefault: Boolean get() = this == CourseSearchFilters()
-
-    /**
-     * The filters the catalog search applies. The others only narrow its results on the sheet,
-     * so a change to them runs no search.
-     */
-    val searched: CourseSearchFilters
-        get() = copy(hideConflicts = CourseSearchFilters().hideConflicts, periods = emptySet())
 }
+
+/** What tells the student's own department: the school's name for it, once read, and their student ID. */
+data class OwnDepartment(val schoolName: String? = null, val studentId: String? = null)
 
 /** The Add course search over the term's catalogs, on the device; as the iPhone's `CourseSearch`. */
 object CourseSearch {
@@ -51,13 +48,15 @@ object CourseSearch {
     /**
      * Each language's rows that pass the filters and match, in catalog order; a language that
      * found nothing has no entry. A query of letters and digits is first a course-number prefix,
-     * and the name and teacher are matched only when no course number starts with it.
+     * and the name and teacher are matched only when no course number starts with it. An empty
+     * query matches every course.
      */
     fun search(
         query: String,
         catalogs: Map<String, List<CourseCatalog.Course>>,
         filters: CourseSearchFilters,
     ): Map<String, List<CourseSearchResult>> {
+        if (query.isEmpty()) return rows(catalogs, filters) { _, _ -> true }
         if (isCourseNumber(query)) {
             val prefix = query.uppercase(Locale.ROOT)
             val found = rows(catalogs, filters) { _, course -> course.numberKey.startsWith(prefix) }
@@ -145,6 +144,29 @@ object CourseSearch {
 
     fun freeSlots(busy: Set<CourseSlot>): Set<CourseSlot> =
         gridDays.flatMap { day -> Periods.chronologicalOrder.map { CourseSlot(day, it) } }.toSet() - busy
+
+    /** Whether [picked] holds every period the class table leaves free, of which there are some. */
+    fun picksEveryFreeSlot(picked: Set<CourseSlot>, busy: Set<CourseSlot>): Boolean {
+        val free = freeSlots(busy)
+        return free.isNotEmpty() && picked.containsAll(free)
+    }
+
+    /**
+     * The student's own department, taken out of its college to be listed first, and the colleges
+     * without it: the one the school names, or until it names one the student ID's, which a transfer
+     * leaves behind. Null, and every college, when the term's catalog has no such department.
+     */
+    fun ownFirst(
+        colleges: List<CourseSearchOptions.College>,
+        own: OwnDepartment,
+    ): Pair<CourseSearchOptions.Option?, List<CourseSearchOptions.College>> {
+        val departments = colleges.flatMap { it.departments }
+        val guess = MoodleDepartment.key(own.studentId)?.uppercase(Locale.ROOT)
+        val found = departments.firstOrNull { if (own.schoolName != null) it.name == own.schoolName else it.code == guess }
+            ?: return null to colleges
+        val others = colleges.map { college -> college.copy(departments = college.departments.filter { it.code != found.code }) }
+        return found to others.filter { it.departments.isNotEmpty() }
+    }
 
     /** The colleges with only the departments whose code or name holds [query], ignoring case. */
     fun colleges(colleges: List<CourseSearchOptions.College>, query: String): List<CourseSearchOptions.College> {

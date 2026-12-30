@@ -51,6 +51,7 @@ internal val SettingsLink.route: String
         SettingsLink.MAIL_NOTIFICATIONS -> Screen.SchoolMailNotificationSettings.route
         SettingsLink.MOODLE_NOTIFICATIONS -> MOODLE_NOTIFICATIONS_ROUTE
         SettingsLink.CLASS_TABLE_LIST -> Screen.ClassTableList.route
+        SettingsLink.PEN_PAL_LIST -> Screen.PenPalList.route
         SettingsLink.DEBUG_TIME -> Screen.Debug.route
         SettingsLink.DEBUG_NOTIFICATION -> Screen.NotificationDebug.route
         SettingsLink.DEBUG_TRIGGERS -> Screen.TriggersDebug.route

@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.GuessDepartmentsPreference
 import org.ntust.app.tigerduck.data.preferences.PinMyselfPreference
 
 // The rows of Settings' Moodle page, where a Moodle page's ⋮ Settings leads.
@@ -40,4 +41,11 @@ internal fun MoodleOpenInSetting(installed: Boolean, selected: String, onSelect:
 internal fun PinMyselfSetting(pin: PinMyselfPreference) {
     val on by pin.flow.collectAsStateWithLifecycle()
     SettingsToggleRow(stringResource(R.string.course_members_pin_myself), on) { pin.value = it }
+}
+
+/** "Show guessed departments" for the members pages (tigerduck-app#1318). The list's ⋮ has the same switch (`GuessDepartmentsMenuSwitch`). */
+@Composable
+internal fun GuessDepartmentsSetting(guess: GuessDepartmentsPreference) {
+    val on by guess.flow.collectAsStateWithLifecycle()
+    SettingsToggleRow(stringResource(R.string.course_members_show_guessed_departments), on) { guess.value = it }
 }

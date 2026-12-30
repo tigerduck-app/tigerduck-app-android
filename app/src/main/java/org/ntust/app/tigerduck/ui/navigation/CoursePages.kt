@@ -1,17 +1,21 @@
 package org.ntust.app.tigerduck.ui.navigation
 
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusScreen
+import org.ntust.app.tigerduck.ui.screen.classtable.OpenedCourseRoutes
+import org.ntust.app.tigerduck.ui.screen.classtable.OpenedCourseScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailRoutes
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.AssignmentCourseOpening
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAnnouncementScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAnnouncementsScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
@@ -67,6 +71,12 @@ internal fun NavGraphBuilder.coursePages(
     }
     moodleReadingPages(navController, browserPreference)
     moodleRecordPages(navController, browserPreference)
+}
+
+/** From [entry], a page the course sheet led to, back to the page the sheet is on, which shows it again. */
+internal fun NavController.popToCourse(entry: NavBackStackEntry) {
+    if (currentBackStackEntry?.id != entry.id) return
+    while (currentDestination?.route.orEmpty().startsWith(MoodleRoutes.PAGES)) if (!popBackStack()) return
 }
 
 private fun moodleCourseArg() = navArgument(MoodleCourseViewModel.ARG_COURSE_ID) { type = NavType.IntType }
@@ -168,12 +178,29 @@ private fun NavGraphBuilder.moodleRecordPages(navController: NavController, brow
         MoodleAssignmentScreen(
             browserPreference = browserPreference(),
             onBack = { navController.popIfTop(entry) },
+            openCourse = AssignmentCourseOpening.BackToCourse { navController.popToCourse(entry) },
         )
     }
     page(MoodleRoutes.GRADES, arguments = listOf(moodleCourseArg)) { entry ->
         MoodleGradesScreen(
             browserPreference = browserPreference(),
             onBack = { navController.popIfTop(entry) },
+        )
+    }
+    page(
+        OpenedCourseRoutes.COURSE,
+        arguments = listOf(
+            moodleCourseArg,
+            navArgument(OpenedCourseRoutes.ARG_SEMESTER) { type = NavType.StringType },
+            navArgument(OpenedCourseRoutes.ARG_COURSE_NO) { type = NavType.StringType },
+            navArgument(OpenedCourseRoutes.ARG_NAME) { type = NavType.StringType; defaultValue = "" },
+        ),
+    ) { entry ->
+        OpenedCourseScreen(
+            semester = entry.arguments?.getString(OpenedCourseRoutes.ARG_SEMESTER).orEmpty(),
+            browserPreference = browserPreference(),
+            onBack = { navController.popIfTop(entry) },
+            onOpenRoute = openRoute,
         )
     }
     page(MoodleRoutes.MEMBERS, arguments = listOf(moodleCourseArg)) { entry ->
@@ -195,6 +222,7 @@ private fun NavGraphBuilder.moodleRecordPages(navController: NavController, brow
             onComposeSchoolMail = { address ->
                 navController.navigate(MailRoutes.compose(ComposeMode.NEW, to = address))
             },
+            onOpenRoute = openRoute,
         )
     }
 }

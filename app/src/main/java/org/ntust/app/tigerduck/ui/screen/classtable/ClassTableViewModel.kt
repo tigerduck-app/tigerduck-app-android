@@ -98,10 +98,10 @@ internal val MissingRoomLookupInterval = 30.minutes
 @HiltViewModel
 class ClassTableViewModel @Inject constructor(
     private val networkChecker: NetworkChecker,
-    private val authService: AuthService,
+    internal val authService: AuthService,
     internal val courseService: CourseService,
     private val moodleService: MoodleService,
-    private val scoreService: NtustScoreService,
+    internal val scoreService: NtustScoreService,
     private val dataCache: DataCache,
     private val courseColorStore: CourseColorStore,
     private val appPreferences: AppPreferences,
@@ -340,9 +340,9 @@ class ClassTableViewModel @Inject constructor(
     /** Whether the selected course is of someone else's class table, which its detail shows read-only. */
     val selectedCourseIsSomeoneElses: Boolean get() = selectedIsSomeoneElses
 
-    // The stored pick, else the calendar's current term, not course selection's newest; see followCurrentSemesterIfUnpicked.
+    // The stored pick, else the calendar's current term, not course selection's newest; see followSelectedSemester.
     private val _currentSemester = MutableStateFlow(
-        ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode())
+        ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode(), semesterCatalog.availableSemesters())
     )
     val currentSemester: StateFlow<String> = _currentSemester
 
@@ -532,7 +532,7 @@ class ClassTableViewModel @Inject constructor(
             // A new current term (the calendar landing, a term beginning at midnight), after the page's load, which reads the term once.
             currentTerm.drop(1).collect {
                 loadJob?.join()
-                if (hasLoaded && authService.authState.value && followCurrentSemesterIfUnpicked()) fetchFlight.rerun(::fetchData)
+                if (hasLoaded && authService.authState.value && followSelectedSemester()) fetchFlight.rerun(::fetchData)
             }
         }
         viewModelScope.launch {
@@ -656,10 +656,11 @@ class ClassTableViewModel @Inject constructor(
 
     /** Moves the page to whoever the store shows now; see [nextDisplayedTable]. */
     private fun followShownTable(tables: ImportedClassTables) {
-        val next = nextDisplayedTable(_displayed.value, tables, shownTable.value.semester) ?: return
-        _displayed.value = next
-        // A course of the class table just left.
-        clearSelection()
+        val wanted = appPreferences.school.classTableSelectedSemester.get() ?: courseService.currentSemesterCode()
+        _displayed.value = nextDisplayedTable(_displayed.value, tables, wanted) ?: return
+        clearSelection() // A course of the class table just left.
+        // A term picked on theirs is the user's own table's too.
+        if (!isShowingSomeoneElse && hasLoaded) viewModelScope.launch { if (followSelectedSemester()) fetchFlight.rerun(::fetchData) }
     }
 
     /** Shows [personId]'s class table, or the user's own for null. */
@@ -728,13 +729,13 @@ class ClassTableViewModel @Inject constructor(
     private fun semesterOptions(selected: String) = ClassTableTermPick.options(semesterCatalog.availableSemesters(), courseService.currentSemesterCode(), selected)
 
     /**
-     * Each reload: a pick of the begun term goes, an unpicked table moves, unstored, to the current term, which the picker keeps either way (iOS 4.2.6).
+     * Each reload: a pick of the begun term goes, and the table moves, unstored, to the picked term or the current one, which the picker keeps either way (iOS 4.2.6).
      */
-    private suspend fun followCurrentSemesterIfUnpicked(): Boolean {
+    private suspend fun followSelectedSemester(): Boolean {
         val pick = appPreferences.school.classTableSelectedSemester
         val kept = ClassTableTermPick.stored(pick.get(), courseService.confirmedSemesterCode())
         if (kept != pick.get()) pick.set(kept, signInNow())
-        val next = ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value)
+        val next = ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), semesterCatalog.availableSemesters(), _currentSemester.value)
         _availableSemesters.value = semesterOptions(next ?: _currentSemester.value)
         val current = next ?: return false
         _currentSemester.value = current
@@ -752,13 +753,12 @@ class ClassTableViewModel @Inject constructor(
     fun displayLabel(code: String): String = semesterDisplayLabel(code)
 
     fun setSemester(code: String) {
-        val displayed = _displayed.value
-        if (displayed.personId != null) {
-            // A term picked on someone else's class table is not the user's pick.
-            _displayed.value = displayed.copy(semester = code)
+        // A pick holds for every class table, whoever's it was made on.
+        appPreferences.school.classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())
+        if (isShowingSomeoneElse) {
+            _displayed.value = _displayed.value.copy(semester = code)
             return
         }
-        appPreferences.school.classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())
         if (code == _currentSemester.value) return
         _currentSemester.value = code
         // A warm of this term in flight is overtaken by the fetch below.
@@ -965,22 +965,19 @@ class ClassTableViewModel @Inject constructor(
     // when the assignments fetch landed. The screen now collects
     // [courseNosWithAssignments] and [outstandingAssignments] instead.
 
-    /**
-     * [fromLiveTerm] is for the today carousel, whose courses come from the
-     * live term rather than the one the picker is showing.
-     */
-    /**
-     * Whether the selected course is of a term other than the grid's: the live term, picked from
-     * the today strip while the grid shows another, whose copy is in [liveSemesterCourses].
-     */
+    /** Whether the selected course is of a term other than the grid's. */
     val selectedFromAnotherTerm: Boolean
         get() = selectedCourseSemester.let { it != null && it != _currentSemester.value }
 
+    /** [live], [liveSemesterCourses], for a course picked from its term; no copies for one of an older term, which neither list holds. */
+    fun selectedLiveCopies(live: List<Course>): List<Course> = if (selectedCourseSemester == liveCoursesTerm) live else emptyList()
+
+    /** [fromLiveTerm] is for the today carousel, whose courses are the live term's whatever the picker shows. */
     fun selectCourse(
         course: Course,
         weekday: Int,
         periodId: String,
-        fromLiveTerm: Boolean = false,
+        fromLiveTerm: Boolean = false, ownTerm: String? = null, // The user's own term it is of, whatever the grid shows.
         // The block a today card stands for; a grid tap opens the cell's, around [periodId].
         periods: List<String>? = null,
         // The day whose course changes the detail shows: the column's in a week from today, a
@@ -1002,8 +999,8 @@ class ClassTableViewModel @Inject constructor(
                 showAllPeriods = appPreferences.alwaysShowAllPeriods,
             ).map { it.id },
         )
-        selectedCourseSemester = if (fromLiveTerm) liveCoursesTerm else _currentSemester.value
-        selectedIsSomeoneElses = ClassTableSelection.isSomeoneElses(isShowingSomeoneElse, fromLiveTerm)
+        selectedCourseSemester = ownTerm ?: if (fromLiveTerm) liveCoursesTerm else _currentSemester.value
+        selectedIsSomeoneElses = ClassTableSelection.isSomeoneElses(isShowingSomeoneElse, fromLiveTerm || ownTerm != null)
         _selectedCourse.value = course
     }
 
@@ -1394,7 +1391,7 @@ class ClassTableViewModel @Inject constructor(
         hasLoaded = true
         loadJob = viewModelScope.launch {
             loadAssignmentMarks()
-            followCurrentSemesterIfUnpicked()
+            followSelectedSemester()
             val semester = _currentSemester.value
             val cached = courseColorStore.loadCourses(semester)
             val cachedA = dataCache.loadAssignments()
@@ -1596,7 +1593,7 @@ class ClassTableViewModel @Inject constructor(
             // enrolments are attributed to the term the portal is actually serving. TTL-throttled,
             // so this costs one request an hour no matter how often the class table refreshes.
             semesterCatalog.refreshIfStale()
-            followCurrentSemesterIfUnpicked()
+            followSelectedSemester()
             val semester = _currentSemester.value
             // This fetch's rows are newer than a warm of the term still in flight.
             termWarm.supersede(semester)

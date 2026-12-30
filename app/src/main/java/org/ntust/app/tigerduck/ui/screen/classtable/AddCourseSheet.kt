@@ -18,13 +18,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,11 +49,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.EntryPointAccessors
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
@@ -110,31 +113,30 @@ internal fun AddCourseSheet(
     }
 
     // Every keystroke searches the stored catalog at once: no wait, and no request to the school.
-    LaunchedEffect(model, semester, query, model.filters.searched, model.searchAgainCount) {
-        model.search(query, semester, fetch)
+    LaunchedEffect(model, semester, query, model.filters, table, model.searchAgainCount) {
+        model.search(query, semester, fetch, language, table)
     }
 
     if (page != AddCoursePage.Search) {
         val busy = remember(table) { table.flatMapTo(HashSet()) { it.slots } }
-        CourseSearchFilterPages(page, { page = it }, model, busy, language)
+        val department by access.appPreferences().school.departmentShown.collectAsStateWithLifecycle()
+        val own = OwnDepartment(department?.name, remember { access.authService().storedStudentId })
+        CourseSearchFilterPages(page, { page = it }, model, busy, language, own)
         return
-    }
-    val shown = remember(model.results, table, model.filters) {
-        AddCourseResults.shown(model.results, language, table, model.filters, CourseService::parseNodeToSchedule)
     }
     val rows = AddCourseRows(model, query, language, table, sessionAddedCourseNos)
     AddCourseSearchPage(
         searchText = searchText,
         onSearchText = { searchText = it },
         model = model,
-        hasResults = shown.isNotEmpty(),
+        hasResults = model.shown.isNotEmpty(),
         sheetState = sheetState,
         focus = !focused,
         onFocused = { focused = true },
         onFilters = { page = AddCoursePage.Filters },
         onDismiss = onDismiss,
     ) {
-        items(shown, key = { it.course.courseNo }) { item ->
+        items(model.shown, key = { it.course.courseNo }) { item ->
             val course = item.course
             val names = rows.names(course)
             val state = rows.state(course)
@@ -258,7 +260,7 @@ private fun AddCourseSearchPage(
                 Spacer(modifier = Modifier.weight(1f))
             }
         }
-        if (!hasResults) EmptyState(searchText.isBlank(), model, visibleSheetHeight(sheetState))
+        if (!hasResults) EmptyState(model, visibleSheetHeight(sheetState))
     }
 }
 
@@ -276,7 +278,7 @@ private fun hidesKeyboard(): NestedScrollConnection {
     }
 }
 
-/** The title, the filter button, filled while any filter is off its default as on the iPhone, and Close. */
+/** The title, the filter button, filled with the accent while any filter is off its default as on the iPhone, and Close. */
 @Composable
 private fun SearchHeader(filtersSet: Boolean, onFilters: () -> Unit, onDismiss: () -> Unit) {
     Row(
@@ -288,11 +290,12 @@ private fun SearchHeader(filtersSet: Boolean, onFilters: () -> Unit, onDismiss: 
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onFilters) {
-            Icon(
-                if (filtersSet) Icons.Filled.FilterAlt else Icons.Outlined.FilterAlt,
-                contentDescription = stringResource(R.string.course_search_filters),
-            )
+        IconButton(
+            onClick = onFilters,
+            colors = if (filtersSet) IconButtonDefaults.filledIconButtonColors() else IconButtonDefaults.iconButtonColors(),
+            modifier = Modifier.semantics { selected = filtersSet },
+        ) {
+            Icon(Icons.Filled.FilterList, contentDescription = stringResource(R.string.course_search_filters))
         }
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
     }
@@ -315,14 +318,14 @@ private fun visibleSheetHeight(sheetState: DetentSheetState): Dp {
     return height
 }
 
-/** "Searching…" while nothing is stored yet, the field's prompt before a query, and "not found" after one. */
+/** "Searching…" while nothing is stored yet, the field's prompt before a query or a filter, and "not found" after one. */
 @Composable
-private fun EmptyState(blank: Boolean, model: CourseSearchModel, visibleHeight: Dp) {
+private fun EmptyState(model: CourseSearchModel, visibleHeight: Dp) {
     val message = when {
         model.isSearching -> null
-        blank -> R.string.add_course_placeholder
-        model.hasSearched && model.failure == null -> R.string.add_course_not_found
-        else -> return
+        model.failure != null -> return
+        model.hasSearched -> R.string.add_course_not_found
+        else -> R.string.add_course_placeholder
     }
     Box(modifier = Modifier.fillMaxWidth().height(visibleHeight), contentAlignment = Alignment.Center) {
         if (message == null) {

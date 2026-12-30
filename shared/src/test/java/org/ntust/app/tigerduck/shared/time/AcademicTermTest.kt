@@ -66,6 +66,17 @@ class AcademicTermTest {
     }
 
     @Test
+    fun `the nearest term is the fewest terms away, and the later of two as near`() {
+        assertEquals("1142", AcademicTerm.nearest("1142", listOf("1151", "1142", "1141")))
+        assertEquals("1142", AcademicTerm.nearest("1151", listOf("1142", "1141")))
+        assertEquals("1131", AcademicTerm.nearest("1121", listOf("1151", "1142", "1131")))
+        assertEquals("1141", AcademicTerm.nearest("1142", listOf("1151", "1141")))
+        assertEquals("114H", AcademicTerm.nearest("1142", listOf("114H", "1141")))
+        assertEquals("1151", AcademicTerm.nearest("X", listOf("1151", "1142")))
+        assertEquals(null, AcademicTerm.nearest("1151", emptyList()))
+    }
+
+    @Test
     fun `previous steps back one regular term and stays on a summer term`() {
         assertEquals("1141", AcademicTerm.parse("1142")!!.previous().code)
         // The same as the arithmetic this replaces: the term before 1141 is 1132, with no summer in between.

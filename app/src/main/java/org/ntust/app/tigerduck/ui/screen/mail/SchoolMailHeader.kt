@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,6 +88,7 @@ internal fun schoolMailMenu(settings: SchoolMailSettingsViewModel): PageMenu =
             label = stringResource(R.string.school_mail_settings_notifications),
             checked = ui.notificationsEnabled,
             enabled = enabled,
+            icon = Icons.Filled.Notifications,
             onCheckedChange = {
                 close()
                 settings.setNotifications(it)

@@ -67,7 +67,7 @@ internal object AddCourseResults {
      * A row's names: [appRow], the course's row in the app's language, names it, else the row it
      * was found with. A query in the other language shows that language's name beside it, so a
      * user searching in a language they do not read the app in still knows the result; a course
-     * number is both languages' and adds none.
+     * number is both languages' and adds none, as do filters with no query.
      */
     fun names(
         course: AddCourseGroup,
@@ -80,7 +80,7 @@ internal object AddCourseResults {
         val name = appRow?.courseName?.takeIf { it.isNotBlank() } ?: course.courseName
         val instructor = appRow?.courseTeacher?.takeIf { it.isNotBlank() } ?: course.instructor
         val queryLanguage = when {
-            foundByNumber -> language
+            foundByNumber || query.isBlank() -> language
             HanScript.containsHan(query) -> "zh"
             else -> "en"
         }

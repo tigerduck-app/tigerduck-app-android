@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CourseGrade
+import org.ntust.app.tigerduck.data.model.GradeStatus
+import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.util.formatCredits
@@ -49,13 +53,14 @@ internal fun CourseDetailDialog(
     course: CourseGrade,
     /** The class-table course this row is, or null; see [ScoreViewModel.rosterCourse]. */
     lookupRoster: suspend (CourseGrade) -> Course?,
+    /** The grade picked for a pending course, null for none. */
+    onPickGrade: (ManualGrade?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Looked up once per course shown. Until the cache answers, the roster
-    // part is left out rather than shown as "no roster": the answer is a
-    // file read away, and a course the cache does know must not flash the
-    // card first.
-    val roster by produceState<RosterLookup>(RosterLookup.Pending, course) {
+    // Looked up once per course shown. Until the cache, or the school's course
+    // query for a course it lacks, answers, a spinner stands in for the roster
+    // part: a course one of them does know must not flash "no roster" first.
+    val roster by produceState<RosterLookup>(RosterLookup.Pending, course.id) {
         value = lookupRoster(course)?.let { RosterLookup.Found(it) } ?: RosterLookup.None
     }
     TigerDuckDialog(
@@ -63,17 +68,17 @@ internal fun CourseDetailDialog(
         title = course.name,
         confirmText = stringResource(R.string.action_close),
         onConfirm = onDismiss,
-        content = { CourseDetailDialogContent(course = course, roster = roster) },
+        content = { CourseDetailDialogContent(course = course, roster = roster, onPickGrade = onPickGrade) },
     )
 }
 
 @Composable
-internal fun CourseDetailDialogContent(course: CourseGrade, roster: RosterLookup) {
+internal fun CourseDetailDialogContent(course: CourseGrade, roster: RosterLookup, onPickGrade: (ManualGrade?) -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        HeaderRow(course)
+        HeaderRow(course, onPickGrade)
 
         // The score page's rows beyond the header among the class table's, in
         // the iPhone's order, with no teaching-method row (#702): the score
@@ -89,7 +94,11 @@ internal fun CourseDetailDialogContent(course: CourseGrade, roster: RosterLookup
                 rows.forEach { (label, value) -> InfoRow(label, value) }
             }
         }
-        if (roster == RosterLookup.None) NoRosterCard()
+        when (roster) {
+            RosterLookup.Pending -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(24.dp))
+            RosterLookup.None -> NoRosterCard()
+            is RosterLookup.Found -> Unit
+        }
 
         if (course.remark.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -110,8 +119,7 @@ internal fun CourseDetailDialogContent(course: CourseGrade, roster: RosterLookup
 
 /** Code and "term · credits" on the left, the grade large on the right, as the iPhone's header card. */
 @Composable
-private fun HeaderRow(course: CourseGrade) {
-    val (gradeLabel, gradeColor) = gradeDescriptor(course)
+private fun HeaderRow(course: CourseGrade, onPickGrade: (ManualGrade?) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -136,16 +144,36 @@ private fun HeaderRow(course: CourseGrade) {
             )
         }
         Spacer(Modifier.width(12.dp))
-        Text(
-            text = gradeLabel,
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = gradeColor,
-            maxLines = 1,
-        )
+        if (course.status == GradeStatus.PENDING) {
+            ManualGradeMenu(course, onPick = onPickGrade) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HeaderGrade(course)
+                    Icon(
+                        imageVector = Icons.Filled.UnfoldMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(20.dp),
+                    )
+                }
+            }
+        } else {
+            HeaderGrade(course)
+        }
     }
 }
 
-/** The card for a course the class-table cache has never held, as the iPhone shows it. */
+@Composable
+private fun HeaderGrade(course: CourseGrade) {
+    val (label, color) = gradeDescriptor(course)
+    Text(
+        text = label,
+        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+        color = color,
+        maxLines = 1,
+    )
+}
+
+/** The card for a course neither this phone nor the school's course query has, as the iPhone shows it. */
 @Composable
 private fun NoRosterCard() {
     Row(

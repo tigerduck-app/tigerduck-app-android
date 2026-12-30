@@ -51,4 +51,17 @@ class PinMyselfPreferenceTest {
 
         assertTrue(prefs.pinMyselfInCourseMembers.flow.value)
     }
+
+    @Test
+    fun `guessed departments are off until turned on, and a full reset turns them off again`() {
+        val prefs = AppPreferences(context)
+        assertFalse(prefs.guessDepartmentsInCourseMembers.value)
+
+        prefs.guessDepartmentsInCourseMembers.value = true
+        assertTrue(prefs.guessDepartmentsInCourseMembers.flow.value)
+        assertTrue(AppPreferences(context).guessDepartmentsInCourseMembers.value)
+
+        prefs.clearAllPrefs()
+        assertFalse(prefs.guessDepartmentsInCourseMembers.flow.value)
+    }
 }

@@ -2,9 +2,13 @@ package org.ntust.app.tigerduck.ui.component
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -19,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +32,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The unread filter Bulletins and School Mail share: a tap filters, a long press marks all read. */
 @RunWith(RobolectricTestRunner::class)
@@ -60,6 +67,25 @@ class UnreadFilterButtonTest {
         assertTrue(unreadOnly)
         filter().performClick()
         filter().assertIsOff()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the filter in use fills its button with the accent, and is a bare icon otherwise`() {
+        var accent = Color.Unspecified
+        composeRule.setContent {
+            TigerDuckAppTheme(darkTheme = false) {
+                accent = MaterialTheme.colorScheme.primary
+                UnreadFilterButton(unreadOnly, "Unread only", "Mark all as read", { unreadOnly = it }, onMarkAllRead = null)
+            }
+        }
+        // Inside the circle, above the three lines.
+        fun fill() = filter().captureToImage().toPixelMap().let { it[it.width / 2, it.height / 6] }
+        assertNotEquals(accent, fill())
+
+        unreadOnly = true
+
+        assertEquals(accent.toArgb(), fill().toArgb())
     }
 
     @Test

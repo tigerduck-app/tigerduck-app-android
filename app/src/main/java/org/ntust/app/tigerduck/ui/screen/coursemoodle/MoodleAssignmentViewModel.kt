@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,8 +24,18 @@ import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseRepository
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
+import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.shared.Course
 import javax.inject.Inject
+
+/** What a tap on the course name heading an assignment's page does (tigerduck-app#1315). */
+sealed interface AssignmentCourseOpening {
+    /** The page came from the course's details: goes [back] to them. */
+    class BackToCourse(val back: () -> Unit) : AssignmentCourseOpening
+
+    /** The page came from elsewhere, as Home or the calendar: opens the course of the term over it. */
+    class OverPage(val open: (course: Course, term: String) -> Unit) : AssignmentCourseOpening
+}
 
 /**
  * Hands an assignment's page the account's assignments, with what the cache has of the one in
@@ -39,6 +50,7 @@ class MoodleAssignmentViewModel @Inject constructor(
     private val repository: MoodleCourseRepository,
     authService: AuthService,
     private val dataCache: DataCache,
+    private val courseService: CourseService,
 ) : ViewModel() {
     val assignmentId: String = savedStateHandle.get<String>(MoodleRoutes.ARG_ASSIGNMENT_ID).orEmpty()
 
@@ -73,6 +85,32 @@ class MoodleAssignmentViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { _assignments.value = repository.assignments() }
+    }
+
+    private var opening: Job? = null
+
+    /**
+     * What a tap on [entry]'s course name does, as [openCourse] says; null for an assignment whose
+     * course no row names, whose page has no name to tap either.
+     */
+    fun opening(entry: MoodleAssignmentEntry, openCourse: AssignmentCourseOpening): (() -> Unit)? {
+        val open = when (openCourse) {
+            is AssignmentCourseOpening.BackToCourse -> return openCourse.back
+            is AssignmentCourseOpening.OverPage -> openCourse.open
+        }
+        val assignments = _assignments.value
+        val row = AssignmentCourseName.row(entry, assignments?.records?.value.orEmpty(), assignments?.listed?.value.orEmpty())
+            ?.takeIf { it.courseNo.isNotEmpty() } ?: return null
+        return {
+            opening?.cancel()
+            opening = viewModelScope.launch {
+                val term = row.semester ?: courseService.currentSemesterCode()
+                val course = AssignmentCourseName.course(row, term, courses.value) { courseNo ->
+                    courseService.lookupOrFallback(term, courseNo, moodle = null).course
+                }
+                if (signedIn.value) open(course, term)
+            }
+        }
     }
 
     /** Whether the page handed off to Moodle to submit since it last came back; see [noteMoodleHandOff]. */

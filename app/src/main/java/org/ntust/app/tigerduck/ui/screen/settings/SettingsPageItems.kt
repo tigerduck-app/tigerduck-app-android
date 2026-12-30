@@ -60,6 +60,7 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.VIBRATION -> SettingsDestination.Link(SettingsLink.VIBRATION)
         SettingsRow.ABOUT_OTHERS -> SettingsDestination.Link(SettingsLink.ABOUT_OTHERS)
         SettingsRow.CLASS_TABLE_LIST -> SettingsDestination.Link(SettingsLink.CLASS_TABLE_LIST)
+        SettingsRow.PEN_PAL_LIST -> SettingsDestination.Link(SettingsLink.PEN_PAL_LIST)
         SettingsRow.COURSE_NAME_SIZE -> SettingsDestination.Link(SettingsLink.COURSE_NAME_SIZE)
         SettingsRow.CLASS_TABLE_STORAGE, SettingsRow.MAIL_STORAGE, SettingsRow.WEBSITE_DATA, SettingsRow.MOODLE_STORAGE ->
             SettingsDestination.Page((place as SettingsPlace.Page).page)
@@ -74,7 +75,7 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.OUTLINE_REQUIRED_COURSES, SettingsRow.SHOW_ALL_PERIODS, SettingsRow.SHOW_WITHDRAWN_COURSES, SettingsRow.ENGLISH_COURSE_NAMES,
         SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES, SettingsRow.REASSIGN_COURSE_COLORS,
         SettingsRow.BULLETIN_PUSH, SettingsRow.MAIL_DISPLAY_NAME, SettingsRow.FLIP_TO_LIBRARY, SettingsRow.LINK_OPENING_METHOD,
-        SettingsRow.MOODLE_OPEN_IN, SettingsRow.PIN_MYSELF -> null
+        SettingsRow.MOODLE_OPEN_IN, SettingsRow.PIN_MYSELF, SettingsRow.GUESS_DEPARTMENTS -> null
         // The share sheet, no page.
         SettingsRow.CLASS_TABLE_EXPORT -> null
         // Moodle's notifications: every name on the page is the server's, which search cannot know.
@@ -149,6 +150,8 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
         R.string.settings_font_size_preview_section, R.string.settings_font_size_picker_section,
         R.string.settings_font_size_reset_button,
     )
+    // The student's own pen pals alone.
+    SettingsLink.PEN_PAL_LIST,
     SettingsLink.GRADIENT_USAGE, SettingsLink.NOTIFICATION_SWITCHES, SettingsLink.OTHER_SETTINGS, SettingsLink.LICENSES,
     SettingsLink.MOODLE_NOTIFICATIONS,
     SettingsLink.SOURCE_CODE, SettingsLink.DEBUG_TIME, SettingsLink.DEBUG_NOTIFICATION, SettingsLink.DEBUG_TRIGGERS,

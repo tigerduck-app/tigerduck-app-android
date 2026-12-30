@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.library
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,7 +76,7 @@ private fun ColumnScope.LibraryMenuItems(
     close: () -> Unit,
 ) {
     if (flipSupported) {
-        PageMenuSwitch(stringResource(R.string.settings_library_flip_to_show_qr), flipOn, onCheckedChange = {
+        PageMenuSwitch(stringResource(R.string.settings_library_flip_to_show_qr), flipOn, icon = Icons.Filled.QrCode, onCheckedChange = {
             close()
             onFlip(it)
         })

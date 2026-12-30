@@ -457,5 +457,16 @@ class ClassTableSelectionTest {
         )
         assertEquals("10:20 - 16:20", ClassTableSelection.detailTimeRange(morningAndAfternoon, 1, block = null))
     }
-}
 
+    @Test
+    fun `a course is renamed only from a term that lists it`() {
+        val picked = course("CS1", emptyMap())
+        fun renames(courses: List<Course>, live: List<Course>, another: Boolean) =
+            ClassTableSelection.renames(picked, courses, live, fromAnotherTerm = another)
+
+        assertTrue(renames(listOf(picked), emptyList(), another = false))
+        assertTrue(renames(emptyList(), listOf(picked), another = true))
+        assertFalse("an older term's, though the grid has its number", renames(listOf(picked), emptyList(), another = true))
+        assertFalse("one looked up", renames(emptyList(), emptyList(), another = false))
+    }
+}

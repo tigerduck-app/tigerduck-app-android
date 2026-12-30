@@ -68,7 +68,6 @@ import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.choose
-import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.home.HomeScreen
 import org.ntust.app.tigerduck.ui.screen.home.HomeViewModel
@@ -120,6 +119,7 @@ sealed class Screen(val route: String) {
     object Settings : Screen("settings")
     object TabEditor : Screen("tabEditor")
     object ClassTableList : Screen("classTableList")
+    object PenPalList : Screen("penPalList")
     object LanguagePicker : Screen("languagePicker")
     object AccentColor : Screen("accentColor")
     object LiveActivitySettings : Screen("liveActivitySettings")
@@ -220,8 +220,7 @@ internal fun NavHostController.navigateToStartRoute(route: String): Boolean =
         } else {
             navigate(route) { launchSingleTop = true }
         }
-    }
-        .onFailure { Log.w("StartRoute", "not opened: ${it.javaClass.simpleName}") }
+    }.onFailure { Log.w("StartRoute", "not opened: ${it.javaClass.simpleName}") }
         .isSuccess
 
 @Composable
@@ -500,15 +499,7 @@ internal fun MainNavigation(
                 // The class table's course detail sheet, as iOS opens the same sheet from Home.
                 CourseDetailSheetOn(courseSheet, classTableViewModel, entry)
             }
-            page(
-                Screen.Assignment.route,
-                arguments = listOf(navArgument(MoodleRoutes.ARG_ASSIGNMENT_ID) { type = NavType.StringType }),
-            ) {
-                MoodleAssignmentScreen(
-                    browserPreference = appState.browserPreference,
-                    onBack = { navController.popBackStack() },
-                )
-            }
+            assignmentPage(navController, courseSheet, classTableViewModel, browserPreference = { appState.browserPreference })
             page(Screen.ClassTable.route) { entry ->
                 ClassTableScreen(
                     viewModel = classTableViewModel,

@@ -85,7 +85,8 @@ class SettingsCatalogTest {
             assertEquals(
                 case,
                 mapOf(
-                    SettingsRow.MOODLE_OPEN_IN to null, SettingsRow.PIN_MYSELF to null, SettingsRow.MOODLE_NOTIFICATIONS to schoolGate,
+                    SettingsRow.MOODLE_OPEN_IN to null, SettingsRow.PIN_MYSELF to null, SettingsRow.GUESS_DEPARTMENTS to null,
+                    SettingsRow.MOODLE_NOTIFICATIONS to schoolGate,
                     SettingsRow.MOODLE_STORAGE to null,
                 ),
                 page(PageSettings.MOODLE, state),
@@ -142,7 +143,7 @@ class SettingsCatalogTest {
             SettingsRow.FLIP_TO_LIBRARY, SettingsRow.WHATS_NEW, SettingsRow.MOODLE_OPEN_IN,
             SettingsRow.CHECK_FOR_UPDATES, SettingsRow.ACCENT_GRADIENT_ON_WATCH, SettingsRow.ACCENT_GRADIENT_ON_LIVE_ACTIVITIES,
             SettingsRow.ENGLISH_COURSE_NAMES, SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES,
-            SettingsRow.CLASS_TABLE_LIST, SettingsRow.MOODLE_NOTIFICATIONS, SettingsRow.NOTIFICATION_MOODLE,
+            SettingsRow.CLASS_TABLE_LIST, SettingsRow.PEN_PAL_LIST, SettingsRow.MOODLE_NOTIFICATIONS, SettingsRow.NOTIFICATION_MOODLE,
         ).forEach { assertFalse("$it", it.isShown(bare)) }
         // The class tables' list, first on the class table's page, while anyone is imported.
         assertEquals(SettingsRow.CLASS_TABLE_LIST, PageSettings.CLASS_TABLE.rows.first { it.isShown(SettingsState(hasImportedClassTables = true)) })
@@ -158,7 +159,7 @@ class SettingsCatalogTest {
     }
 
     @Test
-    fun `Export class table is on the class table's page while signed in, right after the list`() {
+    fun `Export class table is on the class table's page while signed in, right after the lists`() {
         val row = SettingsRow.CLASS_TABLE_EXPORT
         assertEquals(R.string.class_table_export, row.title)
         assertEquals(SettingsPlace.Page(PageSettings.CLASS_TABLE), row.place)
@@ -167,8 +168,8 @@ class SettingsCatalogTest {
         assertTrue(row.isShown(SettingsState(schoolSignedIn = true)))
         assertNull(row.closedReason(SettingsState(schoolSignedIn = true)))
         assertEquals(
-            listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT),
-            PageSettings.CLASS_TABLE.rows.filter { it.isShown(SettingsState(schoolSignedIn = true, hasImportedClassTables = true)) }.take(2),
+            listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.PEN_PAL_LIST, SettingsRow.CLASS_TABLE_EXPORT),
+            PageSettings.CLASS_TABLE.rows.filter { it.isShown(SettingsState(schoolSignedIn = true, hasImportedClassTables = true, pairsPenPals = true)) }.take(3),
         )
     }
 

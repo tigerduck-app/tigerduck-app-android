@@ -26,7 +26,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonDelete
 import javax.inject.Inject
 
 /**
- * The end of a pairing from the class table's ⋮ (iOS ShownPersonModel.endPenPalInAlert), once for
+ * The end of a pairing from the class table's ⋮ and the lists (iOS ShownPersonModel.endPenPalInAlert), once for
  * each pen pal, on [scope], so leaving the page drops none; [PenPalChanges] sends them in turn. The list lets the pen pal go once the backend
  * did, and the page shows the student's own class table again.
  */

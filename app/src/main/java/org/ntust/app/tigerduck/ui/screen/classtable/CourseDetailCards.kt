@@ -49,9 +49,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.WholeWordsText
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
+import org.ntust.app.tigerduck.util.formatCredits
 
 /**
  * Big-text card used for the two fields that earn visual emphasis
@@ -128,7 +130,7 @@ internal fun EmphasisCardFrame(label: String, modifier: Modifier, value: @Compos
  * word fits its share. At the app's largest sizes "Classroom" no longer does, and used to break
  * as "Classroo" / "m", so the cards then go one under the other, each across the whole width.
  *
- * In a row, a card marked [OpenAcrossRow] (an open [LocationCard]) spans the whole row over the
+ * In a row, a card marked [OpenAcrossRow] (an open [ExpandableCard]) spans the whole row over the
  * others, as tall as its content asks, and the row grows to hold it; stacked, it grows in place.
  */
 @Composable
@@ -273,4 +275,12 @@ internal const val NO_VALUE = "—"
 internal fun copyToClipboard(context: Context, clipLabel: String, text: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(clipLabel, text))
     Haptics.perform(context, HapticScenario.CourseCodeCopy)
+}
+
+/** The credits and the enrollment; neither is known of a course only named, whose rows are left out. */
+@Composable
+internal fun CourseCounts(course: Course) {
+    if (course.credits <= 0 && course.maxCount <= 0) return
+    InfoRow(label = stringResource(R.string.course_detail_credits_label), value = course.credits.formatCredits())
+    InfoRow(label = stringResource(R.string.course_detail_enrollment_label), value = "${course.enrolledCount} / ${course.maxCount}")
 }

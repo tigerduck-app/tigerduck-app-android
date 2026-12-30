@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.data.cache
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -12,6 +16,8 @@ import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.SelectionAnswer
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.network.ListedRooms
+import org.ntust.app.tigerduck.network.listedRooms
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
@@ -46,6 +52,27 @@ class DataCacheSelectionAnswerTest {
         assertEquals(setOf(CS1, CS2), answer.courseNos)
         assertTrue("${answer.atMs} in $before..$after", answer.atMs!! in before..after)
         assertNull(cache.selectionAnswerIn(OTHER_TERM))
+    }
+
+    @Test
+    fun `the listed rooms are fresh for a day after the term's answer`() = runTest {
+        val rooms = mapOf(CS1 to mapOf("1-3" to "IB-609"))
+        cache.saveListedRooms(TERM, rooms, testSignIn())
+        assertEquals(ListedRooms(rooms, isFresh = false), cache.listedRooms(TERM))
+
+        cache.recordSelectionRoster(TERM, listOf(CS1), testSignIn(), answeredAt = System.currentTimeMillis() - 25 * 3_600_000L)
+        assertEquals(ListedRooms(rooms, isFresh = false), cache.listedRooms(TERM))
+        cache.recordSelectionRoster(TERM, listOf(CS1), testSignIn())
+        assertEquals(ListedRooms(rooms, isFresh = true), cache.listedRooms(TERM))
+        assertEquals(ListedRooms(), cache.listedRooms(OTHER_TERM))
+    }
+
+    @Test
+    fun `terms whose rooms are saved at once keep each its own`() = runBlocking {
+        val terms = (1..40).map { "$it" }
+        terms.map { term -> async(Dispatchers.Default) { cache.saveListedRooms(term, mapOf(CS1 to mapOf("1-3" to term)), testSignIn()) } }.awaitAll()
+
+        assertEquals(terms.toSet(), cache.loadListedRooms().keys)
     }
 
     @Test

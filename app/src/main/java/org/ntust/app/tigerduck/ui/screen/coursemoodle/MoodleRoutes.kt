@@ -8,6 +8,9 @@ object MoodleRoutes {
     /** The course detail of the class table's selected course, the sheet's page. */
     const val COURSE_DETAIL = "classTable/course"
 
+    /** What the route of every page below starts with, which none other's does. */
+    const val PAGES = "courseMoodle/"
+
     const val ANNOUNCEMENTS = "courseMoodle/{courseId}/announcements"
     const val ANNOUNCEMENT = "courseMoodle/{courseId}/announcements/{discussionId}"
     const val ASSIGNMENTS = "courseMoodle/{courseId}/assignments"

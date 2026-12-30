@@ -1,5 +1,14 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -11,6 +20,7 @@ import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.assignmentCourseName
+import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
  * The course an assignment's page is headed by, named as Home's row names it: the class table's
@@ -50,6 +60,15 @@ internal object AssignmentCourseName {
         of(entry, assignments?.records?.value.orEmpty(), assignments?.listed?.value.orEmpty(), courses)
 
     /**
+     * The course the heading opens, for the assignment's [row]: [held]'s, the class table of its
+     * [term], as it stands; else what [lookUp] has of it; else its number and name alone.
+     */
+    suspend fun course(row: Assignment, term: String, held: List<Course>, lookUp: suspend (courseNo: String) -> Course?): Course =
+        held.firstOrNull { it.courseNo == row.courseNo }
+            ?: lookUp(row.courseNo)
+            ?: Course.fromSchedule(row.courseNo, assignmentCourseName(row, null), moodleIdNumber = term + row.courseNo)
+
+    /**
      * The class table of each of [terms], the assignment's term, null for the term in session, read
      * through [load] when the term changes and again each time [coursesVersion] says a term's
      * courses were saved: a rename, or a course a sync brings in, renames an open page's heading.
@@ -57,4 +76,18 @@ internal object AssignmentCourseName {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun classTables(terms: Flow<String?>, coursesVersion: Flow<Int>, load: suspend (term: String?) -> List<Course>): Flow<List<Course>> =
         combine(terms.distinctUntilChanged(), coursesVersion) { term, _ -> term }.mapLatest { load(it) }
+}
+
+/** The course's name over the assignment's: a tap opens the course's details, as on the iPhone (tigerduck-app#1315). */
+@Composable
+internal fun AssignmentCourseHeading(name: String, onOpen: (() -> Unit)?) {
+    if (name.isEmpty()) return
+    Text(
+        text = name,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+        modifier = if (onOpen == null) Modifier else {
+            Modifier.clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).wrapContentHeight()
+        },
+    )
 }

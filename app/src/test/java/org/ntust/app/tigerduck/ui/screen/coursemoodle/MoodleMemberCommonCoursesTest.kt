@@ -7,6 +7,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -44,13 +46,15 @@ class MoodleMemberCommonCoursesTest {
             ),
         ),
         MoodleCommonTerm("113H", listOf(MoodleCommonCourse(3, "Swimming", listOf("PE1001301"), "PE1001301"))),
-        MoodleCommonTerm(null, listOf(MoodleCommonCourse(900, "Department Notices", emptyList(), "900"))),
+        MoodleCommonTerm(null, listOf(MoodleCommonCourse(900, "Department Notices", emptyList(), null))),
     )
+
+    private val opened = mutableListOf<String>()
 
     private fun page(commonCourses: List<MoodleCommonTerm>) = composeRule.setContent {
         MemberPage(
             member = member, picture = null, onOpenPicture = null, openingPicture = false, onWrite = {},
-            onEditOnMoodle = null, commonCourses = commonCourses,
+            onEditOnMoodle = null, commonCourses = { MemberCommonCourses(commonCourses) { term, course -> opened += "$term ${course.name}" } },
         )
     }
 
@@ -58,7 +62,7 @@ class MoodleMemberCommonCoursesTest {
     private fun top(text: String) = composeRule.onNode(hasText(text)).fetchSemanticsNode().positionInRoot.y
 
     @Test
-    fun `the courses in common list by term under headings, each row read whole and not a button`() {
+    fun `the courses in common list by term under headings, each row read whole, and one of a term opens its course`() {
         page(terms)
         val title = composeRule.activity.getString(R.string.course_member_common_courses)
         val other = composeRule.activity.getString(R.string.course_member_common_courses_other)
@@ -69,16 +73,18 @@ class MoodleMemberCommonCoursesTest {
         for ((name, details) in listOf(
             "Algorithms" to "CS2001301 · Wang", "Ethics" to "GE3105701", "Swimming" to "PE1001301",
         )) {
-            composeRule.onNode(hasText(name) and hasText(details)).assert(!hasClickAction())
+            composeRule.onNode(hasText(name) and hasText(details)).assert(hasClickAction()).performScrollTo().performClick()
         }
+        assertEquals(listOf("1141 Algorithms", "1141 Ethics", "113H Swimming"), opened)
+        // A Moodle page of no term is no course to open.
         composeRule.onNode(hasText("Department Notices")).assert(!hasClickAction())
         val rows = listOf("Algorithms", "Ethics", "Swimming", "Department Notices")
         assertEquals(rows, rows.reversed().sortedBy(::top))
     }
 
     @Test
-    fun `a page with no courses in common has no such heading`() {
-        page(emptyList())
+    fun `before the course's store is there the page has no such heading`() {
+        composeRule.setContent { MemberCommonCourses(store = null, memberId = 43, ownId = null, onOpenRoute = {}) }
 
         composeRule.onNode(hasText(composeRule.activity.getString(R.string.course_member_common_courses))).assertDoesNotExist()
     }

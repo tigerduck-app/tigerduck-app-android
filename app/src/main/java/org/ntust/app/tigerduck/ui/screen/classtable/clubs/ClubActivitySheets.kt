@@ -45,11 +45,11 @@ import org.ntust.app.tigerduck.ui.component.ColorPickerLabels
 import org.ntust.app.tigerduck.ui.component.ColorPickerSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.colorPickerOffersDarkPalette
-import org.ntust.app.tigerduck.ui.screen.classtable.EmphasisCard
 import org.ntust.app.tigerduck.ui.screen.classtable.LocationCard
-import org.ntust.app.tigerduck.ui.screen.classtable.LocationCardHost
+import org.ntust.app.tigerduck.ui.screen.classtable.ExpandableCardHost
 import org.ntust.app.tigerduck.ui.screen.classtable.InfoRow
 import org.ntust.app.tigerduck.ui.screen.classtable.SideBySideOrStacked
+import org.ntust.app.tigerduck.ui.screen.classtable.TimeCard
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
@@ -130,11 +130,11 @@ internal fun ClubPickerSheet(clubs: List<ClubOccurrence>, onPick: (ClubOccurrenc
 @Composable
 internal fun ClubActivityDetailSheet(club: ClubOccurrence, onDismiss: () -> Unit) {
     DetentSheet(onDismissed = onDismiss, halfHeight = true, containerColor = MaterialTheme.colorScheme.background) {
-        LocationCardHost { host -> ClubActivityDetailContent(club, host) }
+        ExpandableCardHost { host -> ClubActivityDetailContent(club, host) }
     }
 }
 
-/** The detail sheet's content, scrolling, with [modifier] (a [LocationCardHost]'s) on its column. */
+/** The detail sheet's content, scrolling, with [modifier] (a [ExpandableCardHost]'s) on its column. */
 @Composable
 internal fun ClubActivityDetailContent(club: ClubOccurrence, modifier: Modifier = Modifier) {
     Column(
@@ -159,7 +159,7 @@ internal fun ClubActivityDetailContent(club: ClubOccurrence, modifier: Modifier 
         }
         SideBySideOrStacked(gap = 12.dp) {
             LocationCard(stringResource(R.string.class_table_club_location_label), club.location)
-            EmphasisCard(stringResource(R.string.class_table_club_time_label), clubTimeRange(club.start, club.end))
+            TimeCard(stringResource(R.string.class_table_club_time_label), clubTimeRange(club.start, club.end))
         }
         InfoRow(stringResource(R.string.class_table_club_activity_type_label), kindText(club.kind))
         if (club.content.isNotEmpty()) {

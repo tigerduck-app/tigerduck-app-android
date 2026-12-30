@@ -17,7 +17,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalSwitchesViewMod
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** A pen pal's page opens from the class table list alone, one page per tap the list takes. */
+/** A pen pal's page opens from the class table list or the pen pals', one page per tap the list takes. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class ClassTablePagesTest {
@@ -25,10 +25,10 @@ class ClassTablePagesTest {
 
     private lateinit var nav: NavHostController
 
-    private fun showList() = composeRule.setContent {
+    private fun showList(list: Screen = Screen.ClassTableList) = composeRule.setContent {
         nav = rememberNavController()
-        NavHost(nav, startDestination = Screen.ClassTableList.route) {
-            composable(Screen.ClassTableList.route) { Text("list") }
+        NavHost(nav, startDestination = list.route) {
+            composable(list.route) { Text("list") }
             composable(PenPalPageRoutes.PAGE) { entry -> Text("pen pal ${entry.arguments?.getString(PenPalSwitchesViewModel.ARG_ID)}") }
         }
     }
@@ -56,5 +56,18 @@ class ClassTablePagesTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf("hua"), pages())
+    }
+
+    @Test
+    fun `the pen pal list opens a pen pal's page, one at a time too`() {
+        showList(Screen.PenPalList)
+
+        composeRule.runOnUiThread {
+            nav.openPenPal("ming")
+            nav.openPenPal("hua")
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("ming"), pages())
     }
 }
