@@ -46,7 +46,9 @@ internal fun MailComposeFields(state: UiState, viewModel: SchoolMailComposeViewM
         MailRecipientTokenField(
             title, state.recipients(slot), { viewModel.updateRecipients(slot, it) }, enabled,
             suggestions = state.suggestions(slot), onFocused = { viewModel.fieldFocused(slot) }, focusRequester = focusRequester,
-            io = viewModel.io,
+            io = viewModel.io, onReadingContact = { viewModel.readingContact(slot, it) },
+            // A draft is not kept without someone picked for it, as it is not without a refused file.
+            onContactUnread = viewModel::stopWaitingToSave,
         )
     val cc = stringResource(R.string.school_mail_cc)
     val bcc = stringResource(R.string.school_mail_bcc)
@@ -54,7 +56,7 @@ internal fun MailComposeFields(state: UiState, viewModel: SchoolMailComposeViewM
         Recipients(RecipientSlot.TO, stringResource(R.string.school_mail_to), toFocus)
         // The folded row is the Cc field itself, so the tap that opens it writes in Cc.
         Recipients(RecipientSlot.CC, if (state.showCcBcc) cc else "$cc/$bcc")
-        AnimatedVisibility(state.showCcBcc) { Recipients(RecipientSlot.BCC, bcc) }
+        AnimatedVisibility(state.showCcBcc || RecipientSlot.BCC in state.contactsReading) { Recipients(RecipientSlot.BCC, bcc) }
         MailSubjectField(
             stringResource(R.string.school_mail_subject), state.subject, viewModel::setSubject, enabled, onFocused = { viewModel.fieldFocused(null) },
         )

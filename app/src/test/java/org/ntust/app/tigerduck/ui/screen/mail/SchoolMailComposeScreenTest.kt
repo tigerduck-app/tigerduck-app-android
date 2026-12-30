@@ -38,6 +38,7 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -426,17 +427,71 @@ class SchoolMailComposeScreenTest {
         assertEquals(listOf("Amy Wang <amy@x.tw>", "Bob Lin <bob@x.tw>"), vm.state.value.to.entries)
     }
 
+    @Test
+    fun `while a contact is read the mail cannot be sent, and leaving asks`() {
+        show()
+        field("To").performTextInput("b@x.tw,")
+        composeRule.onNodeWithText(text(R.string.school_mail_send)).assertIsEnabled()
+        chooseContact("Amy Wang")
+
+        composeRule.onNodeWithText(text(R.string.school_mail_send)).assertIsNotEnabled()
+        composeRule.runOnIdle { assertFalse(vm.requestSend()) }
+        settle()
+
+        composeRule.onNodeWithText(text(R.string.school_mail_send)).assertIsEnabled()
+        assertEquals(listOf("b@x.tw", "Amy Wang <amy@x.tw>"), vm.state.value.to.entries)
+    }
+
+    @Test
+    fun `a save asked for while a contact is read waits for it`() {
+        show()
+        chooseContact("Amy Wang")
+        back()
+        tap(R.string.school_mail_save_draft)
+        assertTrue(repo.drafts.isEmpty())
+        settle()
+
+        assertEquals(listOf("amy@x.tw"), repo.drafts.single().first.to.map { it.address })
+        assertEquals(1, left)
+    }
+
+    @Test
+    fun `a save waiting for a contact that cannot be read is called off`() {
+        show()
+        field("To").performTextInput("b@x.tw,")
+        chooseContact("Amy Wang", address = "")
+        back()
+        tap(R.string.school_mail_save_draft)
+        settle()
+
+        assertTrue(repo.drafts.isEmpty())
+        assertEquals(0, left)
+        field("Subject").assertIsEnabled()
+    }
+
+    @Test
+    fun `a contact picked for Bcc arrives though the focus went on from the empty row`() {
+        show()
+        focus("Cc/Bcc")
+        chooseContact("Amy Wang", button = 2)
+        focus("Subject")
+        settle()
+
+        assertEquals(listOf("Amy Wang <amy@x.tw>"), vm.state.value.bcc.entries)
+        field("Bcc").assertExists()
+    }
+
     private fun contactRow(name: String?, address: String) = RoboCursor().apply {
         setColumnNames(listOf(Email.ADDRESS, Email.DISPLAY_NAME_PRIMARY))
         setResults(arrayOf(arrayOf<Any?>(address, name)))
     }
 
     /** Picks the contact in the contacts app, still to be read. */
-    private fun chooseContact(name: String?, address: String = "amy@x.tw", row: Int = 7) {
+    private fun chooseContact(name: String?, address: String = "amy@x.tw", row: Int = 7, button: Int = 0) {
         val contact = Uri.parse("content://com.android.contacts/data/$row")
         answer = contact
         shadowOf(composeRule.activity.contentResolver).setCursor(contact, contactRow(name, address))
-        composeRule.onAllNodesWithContentDescription(text(R.string.school_mail_add_contact)).assertCountEquals(2)[0].performClick()
+        composeRule.onAllNodesWithContentDescription(text(R.string.school_mail_add_contact)).assertCountEquals(if (button > 1) 3 else 2)[button].performClick()
         composeRule.waitForIdle()
         assertEquals(Email.CONTENT_TYPE, launched.last().type)
     }

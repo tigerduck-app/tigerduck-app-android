@@ -186,7 +186,7 @@ fun SchoolMailComposeScreen(
             // A pick still being described/measured off the io dispatcher shows its own
             // spinner here, distinct from the send spinner -- Send/Save must not run
             // against a form whose attachment list isn't done changing yet.
-            if (state.pendingPicks > 0) {
+            if (state.picking) {
                 Box(Modifier.padding(horizontal = 8.dp)) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
             }
             if (state.sending) {
@@ -194,7 +194,7 @@ fun SchoolMailComposeScreen(
             } else {
                 TextButton(
                     onClick = { if (viewModel.requestSend()) showSendConfirm = true },
-                    enabled = !state.loading && state.pendingPicks == 0 && state.hasRecipient,
+                    enabled = !state.loading && !state.picking && state.hasRecipient,
                 ) {
                     Text(stringResource(R.string.school_mail_send))
                 }

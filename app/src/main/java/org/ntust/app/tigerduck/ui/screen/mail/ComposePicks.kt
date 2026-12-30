@@ -13,6 +13,15 @@ internal val UiState.fitsSizeLimit: Boolean
         return ComposeRules.fitsSizeLimit(body, raw.map { it.sizeBytes }, encoded.map { it.sizeBytes })
     }
 
+/** Whether anything picked, a file or a contact, is still to join the mail: it is not sent or saved without it. */
+internal val UiState.picking: Boolean get() = pendingPicks > 0 || contactsReading.isNotEmpty()
+
+/** The contacts picked for [slot] start or end being read. Its row is open meanwhile, and stays so with one in it. */
+internal fun UiState.contactReading(slot: SchoolMailComposeViewModel.RecipientSlot, reading: Boolean): UiState {
+    val next = copy(contactsReading = if (reading) contactsReading + slot else contactsReading - slot)
+    return next.copy(showCcBcc = next.showCcBcc || next.usesCcBcc).endedWait()
+}
+
 /** A pick begins to load. Only the first of several loading at once clears what an earlier pick was refused for. */
 internal fun UiState.pickStarted(): UiState =
     if (pendingPicks > 0) copy(pendingPicks = pendingPicks + 1) else copy(pendingPicks = 1, pickRefused = false, error = null, errorAcknowledged = false)
@@ -39,10 +48,12 @@ private fun UiState.pickRefused() = copy(pickRefused = true, error = ComposeErro
  * A pick has loaded. With the last of them, a save that waited for them ends its wait: it goes on
  * unless a file was refused, which is then told again, or the draft would be kept without it.
  */
-internal fun UiState.pickEnded(): UiState {
-    val left = pendingPicks - 1
-    val ended = copy(pendingPicks = left, savesOnceAttached = savesOnceAttached && left > 0)
-    return if (savesOnceAttached && left == 0 && pickRefused) ended.pickRefused() else ended
+internal fun UiState.pickEnded(): UiState = copy(pendingPicks = pendingPicks - 1).endedWait()
+
+private fun UiState.endedWait(): UiState {
+    if (!savesOnceAttached || picking) return this
+    val ended = copy(savesOnceAttached = false)
+    return if (pickRefused) ended.pickRefused() else ended
 }
 
 /** An edit answers the last error, except a refused file's: that stays until the next pick, as the file is still missing. */

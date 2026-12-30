@@ -153,9 +153,11 @@ class SchoolMailComposeViewModel @Inject constructor(
         /** Picked documents still being described/measured off the [io] dispatcher -- a count,
          *  not a flag, so two overlapping picks don't clear each other's pending state. */
         val pendingPicks: Int = 0,
+        /** The recipient fields a contact picked is still being read for ([readingContact]). */
+        val contactsReading: Set<RecipientSlot> = emptySet(),
         /** The last pick had a file that did not fit; see [edited]. */
         internal val pickRefused: Boolean = false,
-        /** A draft to save once the picked files have loaded ([saveDraft]). Nothing more can be attached meanwhile. */
+        /** A draft to save once the picks have loaded ([saveDraft]). Nothing more can be attached meanwhile. */
         val savesOnceAttached: Boolean = false,
         val sending: Boolean = false,
         /** A failed [prefill]/[retryPrefill], kept entirely separate from [error]: an attachment
@@ -193,8 +195,8 @@ class SchoolMailComposeViewModel @Inject constructor(
         /** Anything changed since the screen opened — leaving asks to save a draft (spec §6.4). */
         val dirty: Boolean get() = fields != baseline
 
-        /** Whether leaving would lose anything: a change, or a file still loading. */
-        val hasChanges: Boolean get() = dirty || pendingPicks > 0
+        /** Whether leaving would lose anything: a change, or a pick still loading. */
+        val hasChanges: Boolean get() = dirty || picking
     }
 
     /** Who a new message is to when the screen was opened for someone, such as a course member. */
@@ -490,18 +492,24 @@ class SchoolMailComposeViewModel @Inject constructor(
         _state.update { it.pickStarted() }
         viewModelScope.launch {
             addAttachments(withContext(io) { uris.map { runCatching { pickedAttachmentReader.describe(it) }.getOrNull() } })
-            val waited = _state.value.savesOnceAttached
-            _state.update { it.pickEnded() }
-            if (waited && _state.value.run { !savesOnceAttached && !pickRefused && !done && pendingPicks == 0 }) saveDraft()
+            endPick { it.pickEnded() }
         }
+    }
+
+    /** The field of [slot] begins or ends reading the contacts picked for it. */
+    fun readingContact(slot: RecipientSlot, reading: Boolean) = endPick { it.contactReading(slot, reading) }
+
+    /** Applies [change], and goes on with a save that waited for the last pick. */
+    private fun endPick(change: (UiState) -> UiState) {
+        val waited = _state.value.savesOnceAttached
+        _state.update(change)
+        if (waited && _state.value.run { !savesOnceAttached && !pickRefused && !done && !picking }) saveDraft()
     }
 
     /** The validation [send] always runs before it actually ships the mail, shared with
      *  [requestSend] so the confirmation prompt sees exactly the same verdict a bare [send] would. */
     private fun sendValidationError(s: UiState): ComposeError? {
-        val to = ComposeRules.parseRecipients(s.to.entries)
-        val cc = ComposeRules.parseRecipients(s.cc.entries)
-        val bcc = ComposeRules.parseRecipients(s.bcc.entries)
+        val (to, cc, bcc) = s.parsedRecipients()
         val invalid = to.invalid + cc.invalid + bcc.invalid
         return when {
             !stillTheirs -> ComposeError.SendFailed(MailError.Abandoned())
@@ -518,7 +526,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      *  true, letting the screen raise the confirmation. */
     fun requestSend(): Boolean {
         val s = _state.value
-        if (s.sending || s.loading || s.pendingPicks > 0) return false
+        if (s.sending || s.loading || s.picking) return false
         val error = sendValidationError(s)
         if (error != null) {
             _state.update { it.copy(error = error, errorAcknowledged = false) }
@@ -543,12 +551,9 @@ class SchoolMailComposeViewModel @Inject constructor(
      */
     fun send(holdMs: Long = sendHoldMs) {
         val s = _state.value
-        if (s.sending || s.loading || s.pendingPicks > 0) return
+        if (s.sending || s.loading || s.picking) return
         val error = sendValidationError(s)
-        if (error != null) {
-            _state.update { it.copy(error = error, errorAcknowledged = false) }
-            return
-        }
+        if (error != null) return _state.update { it.copy(error = error, errorAcknowledged = false) }
         // The sign-in the student confirmed the send under: a mail held while another student
         // signed in over them must not go out as the next one's.
         val confirmedUnder = account.currentSignIn
@@ -601,7 +606,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      * form left as it opened. One that may have gone out says so again, and stays kept.
      */
     private suspend fun writtenForUpdate(): KeptForUpdate.Mail? {
-        val s = _state.first { !it.sending && !it.loading && it.pendingPicks == 0 }
+        val s = _state.first { !it.sending && !it.loading && !it.picking }
         if (!s.dirty || s.done || !RequestStop.isStopped) return null
         val id = heldId ?: UUID.randomUUID().toString().also { heldId = it }
         val signIn = account.currentSignIn
@@ -642,9 +647,7 @@ class SchoolMailComposeViewModel @Inject constructor(
 
     /** Sends the form [s] as it was confirmed under [confirmedUnder], kept as [mark] marked it. */
     private fun ship(s: UiState, confirmedUnder: SignIn, mark: HeldSendStore.SendingMark?) {
-        val to = ComposeRules.parseRecipients(s.to.entries)
-        val cc = ComposeRules.parseRecipients(s.cc.entries)
-        val bcc = ComposeRules.parseRecipients(s.bcc.entries)
+        val (to, cc, bcc) = s.parsedRecipients()
         val signIn = account.currentSignIn // before the mail goes out: a notice stays the sign-in's it went under
         withStaged(onError = { error ->
             // Failed for sure, the mail is back in the editor alone, as after an Undo. One that may
@@ -692,14 +695,12 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
     }
 
-    /** Saves the mail as a draft, once every file still loading is in it. */
+    /** Saves the mail as a draft, once every pick still loading is in it. */
     fun saveDraft() {
         val s = _state.value
         if (s.sending || s.loading) return
-        if (s.pendingPicks > 0) return _state.update { it.copy(savesOnceAttached = true) }
-        val to = ComposeRules.parseRecipients(s.to.entries)
-        val cc = ComposeRules.parseRecipients(s.cc.entries)
-        val bcc = ComposeRules.parseRecipients(s.bcc.entries)
+        if (s.picking) return _state.update { it.copy(savesOnceAttached = true) }
+        val (to, cc, bcc) = s.parsedRecipients()
         val invalid = to.invalid + cc.invalid + bcc.invalid
         // A draft may legitimately have no recipients yet -- only a token that couldn't be read
         // at all, or an over-budget attachment, blocks saving.
@@ -709,10 +710,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             !s.fitsSizeLimit -> ComposeError.TooLarge
             else -> null
         }
-        if (error != null) {
-            _state.update { it.copy(error = error, errorAcknowledged = false) }
-            return
-        }
+        if (error != null) return _state.update { it.copy(error = error, errorAcknowledged = false) }
         val askedUnder = account.currentSignIn
         withStaged(onError = { ComposeError.DraftFailed(it) }) { attachments ->
             val mail = OutgoingMail(repository.selfAddress(), to.addresses, cc.addresses, bcc.addresses,

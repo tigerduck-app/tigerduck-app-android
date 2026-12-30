@@ -102,8 +102,10 @@ internal fun MailRecipientTokenField(
     suggestions: List<MailAddress> = emptyList(),
     onFocused: () -> Unit = {},
     focusRequester: FocusRequester = remember { FocusRequester() },
-    /** What a contact picked is read on. */
+    /** What a contact picked is read on; [onReadingContact] and [onContactUnread] as [rememberContactPicker]'s. */
     io: CoroutineDispatcher = Dispatchers.IO,
+    onReadingContact: (Boolean) -> Unit = {},
+    onContactUnread: () -> Unit = {},
 ) {
     // The text being typed, live: its cursor and the keyboard's composition with it. Taken from
     // the view model only when the field is created -- after a rotation, exactly what was there --
@@ -148,7 +150,7 @@ internal fun MailRecipientTokenField(
         focusRequester.requestFocus()
     }
 
-    val addContact = rememberContactPicker(io) { contact ->
+    val addContact = rememberContactPicker(io, onReadingContact, onContactUnread) { contact ->
         onDraftChange()
         showDraftOf(latestOnChange { it.pickContact(contact, leftUnfinished) })
         leftUnfinished = null

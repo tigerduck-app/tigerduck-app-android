@@ -18,9 +18,12 @@ internal fun UiState.withRecipients(slot: RecipientSlot, field: RecipientField):
     RecipientSlot.BCC -> copy(bcc = field)
 }
 
+/** To, Cc and Bcc as they would be sent, in that order. */
+internal fun UiState.parsedRecipients() = listOf(to, cc, bcc).map { ComposeRules.parseRecipients(it.entries) }
+
 /** Whether the mail can go to anyone; without it there is nothing to send. */
 internal val UiState.hasRecipient: Boolean
-    get() = listOf(to, cc, bcc).any { ComposeRules.parseRecipients(it.entries).addresses.isNotEmpty() }
+    get() = parsedRecipients().any { it.addresses.isNotEmpty() }
 
 /**
  * Cc and Bcc share one row until it takes the focus, and fold into it again once both are empty
@@ -29,8 +32,13 @@ internal val UiState.hasRecipient: Boolean
  */
 internal fun UiState.withFocusOn(slot: RecipientSlot?): UiState {
     val focused = slot == RecipientSlot.CC || slot == RecipientSlot.BCC
-    return copy(showCcBcc = focused || cc.entries.isNotEmpty() || bcc.entries.isNotEmpty())
+    return copy(showCcBcc = focused || usesCcBcc)
 }
+
+/** Whether Cc or Bcc names anyone, a contact still being read included. */
+internal val UiState.usesCcBcc: Boolean
+    get() = cc.entries.isNotEmpty() || bcc.entries.isNotEmpty() ||
+        RecipientSlot.CC in contactsReading || RecipientSlot.BCC in contactsReading
 
 /**
  * Who [slot]'s field suggests for what is being typed in it, leaving out anyone a bubble of the

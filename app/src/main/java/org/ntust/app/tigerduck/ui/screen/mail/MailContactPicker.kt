@@ -36,21 +36,44 @@ internal object PickEmailAddress : ActivityResultContract<Unit, Uri?>() {
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
 }
 
-/** Opens the contacts and hands [onPicked] the one chosen, read on [io]. */
+/**
+ * Opens the contacts and hands [onPicked] the one chosen, read on [io]. [onReading] hears true once
+ * one is chosen and false once all of them are handed over, [onUnread] of one that could not be read.
+ */
 @Composable
-internal fun rememberContactPicker(io: CoroutineDispatcher, onPicked: (MailAddress) -> Unit): () -> Unit {
+internal fun rememberContactPicker(
+    io: CoroutineDispatcher,
+    onReading: (Boolean) -> Unit,
+    onUnread: () -> Unit,
+    onPicked: (MailAddress) -> Unit,
+): () -> Unit {
     val context = LocalContext.current
     // Every one picked, as text until it is read in its turn: a rotation meanwhile only reads it again.
     var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val latestOnPicked by rememberUpdatedState(onPicked)
+    val latestOnReading by rememberUpdatedState(onReading)
+    val latestOnUnread by rememberUpdatedState(onUnread)
     fun failed() = Toast.makeText(context, R.string.school_mail_error_generic, Toast.LENGTH_SHORT).show()
-    val launcher = rememberLauncherForActivityResult(PickEmailAddress) { uri -> if (uri != null) picked = picked + uri.toString() }
+    val launcher = rememberLauncherForActivityResult(PickEmailAddress) { uri ->
+        if (uri != null) {
+            latestOnReading(true)
+            picked = picked + uri.toString()
+        }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             val next = snapshotFlow { picked.firstOrNull() }.filterNotNull().first()
+            // Told again after the app was ended, when the view model is a new one.
+            latestOnReading(true)
             val contact = withContext(io) { runCatching { context.contentResolver.emailContact(Uri.parse(next)) }.getOrNull() }
             picked = picked.drop(1)
-            if (contact != null) latestOnPicked(contact) else failed()
+            if (contact != null) {
+                latestOnPicked(contact)
+            } else {
+                failed()
+                latestOnUnread()
+            }
+            if (picked.isEmpty()) latestOnReading(false)
         }
     }
     // A phone may have no contacts app.
