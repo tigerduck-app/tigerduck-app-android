@@ -35,7 +35,14 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
 
     private data class Opening(val atMs: Long, val playing: Boolean)
 
-    override val positionMs: Long get() = waiting?.atMs ?: player.time.coerceAtLeast(0)
+    /**
+     * Where a file opened paused stands, until it is played or sought. libVLC draws nothing for one
+     * that starts paused, so it runs unheard until its first picture is there: [drawing].
+     */
+    private var heldAt: Long? = null
+    private var drawing = false
+
+    override val positionMs: Long get() = waiting?.atMs ?: heldAt ?: player.time.coerceAtLeast(0)
 
     /**
      * The page's surface goes while another app is in front, and the picture with it: the file is
@@ -47,7 +54,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = player.vlcVout.setWindowSize(width, height)
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            if (opened) open(positionMs, player.isPlaying, later = true)
+            if (opened) open(positionMs, player.isPlaying && !drawing, later = true)
             player.stop()
             player.vlcVout.detachViews()
         }
@@ -60,7 +67,12 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
                 MediaPlayer.Event.Buffering -> onEvent(if (event.buffering < FULL) SoftwareDecoder.Event.Waiting else SoftwareDecoder.Event.Ready)
                 MediaPlayer.Event.Playing, MediaPlayer.Event.Paused -> onEvent(SoftwareDecoder.Event.Ready)
                 MediaPlayer.Event.LengthChanged -> onEvent(SoftwareDecoder.Event.Length(event.lengthChanged))
-                MediaPlayer.Event.Vout -> tellPicture()
+                MediaPlayer.Event.Vout -> if (event.voutCount > 0) {
+                    tellPicture()
+                    drawn()
+                }
+                // A sound has no picture to wait for.
+                MediaPlayer.Event.TimeChanged -> if (player.videoTracksCount <= 0) drawn()
                 MediaPlayer.Event.EndReached -> {
                     opened = false
                     onEvent(SoftwareDecoder.Event.Ended)
@@ -68,6 +80,17 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
                 MediaPlayer.Event.EncounteredError -> onEvent(SoftwareDecoder.Event.Failed)
             }
         }
+    }
+
+    private fun drawn() {
+        if (!drawing) return
+        player.pauseIfPlaying()
+        letBeHeard()
+    }
+
+    private fun letBeHeard() {
+        drawing = false
+        player.volume = FULL.toInt()
     }
 
     private fun tellPicture() {
@@ -100,16 +123,22 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         val media = Media(vlc, descriptor.fileDescriptor)
         media.setHWDecoderEnabled(false, false)
         if (atMs > 0) media.addOption(":start-time=${atMs / MS_PER_SECOND}")
-        if (!playing) media.addOption(":start-paused")
         player.media = media
         media.release()
+        heldAt = atMs.takeIf { !playing }
+        drawing = !playing
+        player.volume = if (playing) FULL.toInt() else 0
         player.play()
         player.setRate(rate)
         opened = true
     }
 
     override fun play() {
-        waiting?.let { waiting = it.copy(playing = true) } ?: player.play()
+        waiting?.let { waiting = it.copy(playing = true) } ?: run {
+            heldAt = null
+            if (drawing) letBeHeard()
+            player.play()
+        }
     }
 
     override fun pause() {
@@ -127,7 +156,10 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
     }
 
     override fun seekTo(ms: Long) {
-        waiting?.let { waiting = it.copy(atMs = ms) } ?: run { player.time = ms }
+        waiting?.let { waiting = it.copy(atMs = ms) } ?: run {
+            heldAt = ms.takeIf { drawing }
+            player.time = ms
+        }
     }
 
     override fun setRate(rate: Float) {
