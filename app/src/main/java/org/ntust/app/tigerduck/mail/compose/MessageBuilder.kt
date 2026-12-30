@@ -31,7 +31,8 @@ class MessageBuilder(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val now: () -> Date = { Date() },
 ) {
-    fun build(mail: OutgoingMail): BuiltMessage {
+    /** Only a stored [draft] names its Bcc: a mail that goes out, or its sent copy, would show it to its readers. */
+    fun build(mail: OutgoingMail, draft: Boolean = false): BuiltMessage {
         MailProperties.installSystemProperties()
         val session = Session.getInstance(Properties())
         // The sender's own domain, not the school constant: under the debug mail-server
@@ -44,6 +45,7 @@ class MessageBuilder(
         msg.setFrom(internet(mail.from))
         msg.setRecipients(Message.RecipientType.TO, mail.to.map(::internet).toTypedArray())
         if (mail.cc.isNotEmpty()) msg.setRecipients(Message.RecipientType.CC, mail.cc.map(::internet).toTypedArray())
+        if (draft && mail.bcc.isNotEmpty()) msg.setRecipients(Message.RecipientType.BCC, mail.bcc.map(::internet).toTypedArray())
         msg.setSubject(sanitizeHeaderValue(mail.subject), "UTF-8")
         msg.sentDate = now()
         mail.inReplyTo?.let { msg.setHeader("In-Reply-To", MimeUtility.fold("In-Reply-To: ".length, sanitizeHeaderValue(it))) }

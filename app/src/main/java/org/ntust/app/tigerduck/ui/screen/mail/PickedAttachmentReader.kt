@@ -63,7 +63,7 @@ internal fun pickedFileName(
     return "IMG_" + PHOTO_NAME_TIME.format(at) + extension?.let { ".$it" }.orEmpty()
 }
 
-private val PHOTO_NAME_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
+internal val PHOTO_NAME_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
 
 /** The real, `ContentResolver`-backed implementation; only ever driven from [io][org.ntust.app.tigerduck.di.IoDispatcher]. */
 class ContentResolverAttachmentReader @Inject constructor(

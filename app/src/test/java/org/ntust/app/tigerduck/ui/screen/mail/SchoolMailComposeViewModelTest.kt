@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.mail.RecordingNotifier
 import org.ntust.app.tigerduck.mail.RecordingScheduler
 import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.mailSummary
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailAttachment
 import org.ntust.app.tigerduck.mail.model.MailBody
@@ -428,6 +429,190 @@ class SchoolMailComposeViewModelTest {
         assertTrue(vm.state.value.attachments.isEmpty())
     }
 
+    /** A composer whose picks load on [io], one [files] entry for each file picked, in order; null for one that cannot be read. */
+    private fun pickingVm(io: CoroutineDispatcher, vararg files: ComposeAttachment?): SchoolMailComposeViewModel {
+        val queue = ArrayDeque(files.toList())
+        return SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, { queue.removeFirst() }, notices, io, heldSends)
+            .also { it.sendHoldMs = 0; it.prefill(labels); (io as? HeldDispatcher)?.drain() }
+    }
+
+    private fun file(id: String, sizeBytes: Long = 2) =
+        ComposeAttachment(id, "$id.txt", "text/plain", sizeBytes, ComposeAttachment.Source.Local { ByteArrayInputStream("hi".toByteArray()) })
+
+    private val onePick = listOf<Uri?>(null)
+    private fun SchoolMailComposeViewModel.attached() = state.value.attachments.map { it.id }
+
+    @Test
+    fun `two picks loading at once never pass the size limit together`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("a", 30_000_000), file("b", 30_000_000), file("c"))
+        vm.addPicked(onePick)
+        vm.addPicked(listOf(null, null))
+        io.drain()
+
+        assertEquals(listOf("a", "c"), vm.attached())
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        assertFalse(vm.state.value.errorAcknowledged)
+    }
+
+    @Test
+    fun `a file refused for its size keeps its error until the next pick starts`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000), file("a"), file("b"))
+        vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        io.drain()
+        assertEquals(listOf("a"), vm.attached())
+        assertEquals("a later success covered it", ComposeError.TooLarge, vm.state.value.error)
+        vm.setTo("a@x.tw")
+        vm.removeAttachment("a")
+        assertEquals("an edit covered it", ComposeError.TooLarge, vm.state.value.error)
+
+        vm.addPicked(onePick)
+        assertEquals(null, vm.state.value.error)
+        io.drain()
+        assertEquals(listOf("b"), vm.attached())
+        assertEquals(null, vm.state.value.error)
+    }
+
+    @Test
+    fun `a pick started while a refused one's batch still loads does not clear its error`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000), file("a"), file("b"))
+        vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        io.runNext()
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        vm.addPicked(onePick)
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        io.drain()
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+    }
+
+    @Test
+    fun `a file picked twice is attached once, and is not refused`() {
+        val vm = pickingVm(main.dispatcher, file("a", 30_000_000), file("a", 30_000_000), file("a", 30_000_000))
+        vm.addPicked(listOf(null, null))
+        vm.addPicked(onePick)
+        assertEquals(listOf("a"), vm.attached())
+        assertEquals(null, vm.state.value.error)
+    }
+
+    @Test
+    fun `a file whose provider throws is told, not a crash`() {
+        val vm = SchoolMailComposeViewModel(
+            handle(ComposeMode.NEW), repo, account, cache, { throw SecurityException("no access") }, notices, main.dispatcher, heldSends,
+        )
+        vm.addPicked(onePick)
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        assertEquals(0, vm.state.value.pendingPicks)
+    }
+
+    @Test
+    fun `a file refused as the mail is thrown away raises no popup`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000))
+        vm.addPicked(onePick)
+        vm.deleteDraft()
+        io.drain()
+        assertTrue(vm.state.value.done && vm.state.value.errorAcknowledged)
+    }
+
+    @Test
+    fun `a draft saved while files load waits for them, and is saved with them`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("a"), file("b"), file("late"))
+        vm.setTo("a@x.tw")
+        vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        assertEquals("both load at once", 2, vm.state.value.pendingPicks)
+        vm.saveDraft()
+        vm.addPicked(onePick) // the attachment button is off by now
+        assertEquals(2, vm.state.value.pendingPicks)
+        io.runNext()
+        assertEquals(listOf("a"), vm.attached())
+        assertTrue("it saved without the second", repo.drafts.isEmpty() && !vm.state.value.sending)
+        io.drain()
+
+        assertEquals(listOf("a.txt", "b.txt"), repo.drafts.single().first.attachments.map { it.fileName })
+        assertTrue(vm.state.value.savedDraft)
+    }
+
+    /** The page of a changed draft of student b10000001's, once [act] has run on it, signing in whom it names; what it picks loads after. */
+    private fun afterAnotherStudent(act: (SchoolMailComposeViewModel, HeldDispatcher, signIn: (String) -> Unit) -> Unit): SchoolMailComposeViewModel {
+        val server = FakeMailServer().apply { passwords["B10000002"] = "pw" }
+        val account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), server.factory(), cache,
+            FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope)
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        repo.add("草稿匣", mailSummary(9, subject = "draft"))
+        repo.bodies[9] = MailBody(null, "draft body", listOf(MailAttachment("2", "a.pdf", "application/pdf", 12, null)), emptyMap())
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.DRAFT, "草稿匣", 9), repo, account, cache, { file("a") }, notices, io, heldSends)
+            .also { it.sendHoldMs = 0; it.prefill(labels) }
+        io.drain()
+        vm.setTo("a@x.tw")
+        act(vm, io) { id -> assertNull(runBlocking { account.signIn(id, "pw") }) }
+        io.drain()
+        return vm
+    }
+
+    private fun assertNothingWritten(vm: SchoolMailComposeViewModel) {
+        assertTrue(repo.drafts.isEmpty() && repo.deleted.isEmpty() && repo.sent.isEmpty() && repo.discardedDrafts.isEmpty())
+        assertFalse(vm.state.value.done || vm.state.value.sending || vm.state.value.savesOnceAttached)
+        assertTrue(vm.state.value.error != null)
+    }
+
+    @Test
+    fun `a save still waiting for a file as another student signs in is not stored in their mailbox`() =
+        assertNothingWritten(afterAnotherStudent { vm, _, next -> vm.addPicked(onePick); vm.saveDraft(); next("b10000002") })
+
+    @Test
+    fun `nor is one whose files are still fetched from the server`() =
+        assertNothingWritten(afterAnotherStudent { vm, _, next -> vm.saveDraft(); next("b10000002") })
+
+    @Test
+    fun `nor is one asked for once they have`() = assertNothingWritten(afterAnotherStudent { vm, _, next -> next("b10000002"); vm.saveDraft() })
+
+    @Test
+    fun `nor does the last student's page delete a draft of theirs`() =
+        assertNothingWritten(afterAnotherStudent { vm, _, next -> next("b10000002"); vm.deleteDraft() })
+
+    @Test
+    fun `nor send as them`() = assertNothingWritten(afterAnotherStudent { vm, _, next -> next("b10000002"); vm.send() })
+
+    @Test
+    fun `a save waiting as the same student types their password again still goes through`() {
+        val vm = afterAnotherStudent { vm, _, again -> vm.addPicked(onePick); vm.saveDraft(); again("b10000001") }
+        assertTrue(vm.state.value.savedDraft)
+    }
+
+    @Test
+    fun `a wait ends without a save by the refused file, whatever became of its message`() {
+        val ended = SchoolMailComposeViewModel.UiState(pendingPicks = 1, savesOnceAttached = true, pickRefused = true, error = null).pickEnded()
+        assertEquals(ComposeError.TooLarge, ended.error)
+        assertFalse(ended.errorAcknowledged || ended.savesOnceAttached)
+    }
+
+    @Test
+    fun `a draft waiting for a file that is refused is not saved without it`() {
+        val io = HeldDispatcher()
+        val vm = pickingVm(io, file("big", 60_000_000), file("a"))
+        vm.addPicked(onePick)
+        vm.addPicked(onePick)
+        vm.saveDraft()
+        io.runNext()
+        vm.acknowledgeError()
+        io.drain()
+
+        assertTrue(repo.drafts.isEmpty())
+        assertFalse(vm.state.value.done)
+        assertEquals(ComposeError.TooLarge, vm.state.value.error)
+        assertFalse("it says so again, as the save was asked for", vm.state.value.errorAcknowledged)
+        // Told of it, the student saves the draft as it is.
+        vm.saveDraft()
+        assertEquals(1, repo.drafts.size)
+    }
+
     // --- a mailto link -----------------------------------------------------------------
 
     @Test
@@ -589,11 +774,10 @@ class SchoolMailComposeViewModelTest {
         vm.send()
         assertEquals(ComposeError.NoRecipient, vm.state.value.error)
         vm.setTo("a@x.tw")
-        vm.addAttachments(listOf(ComposeAttachment("big", "big.bin", "application/octet-stream", 60_000_000,
-            ComposeAttachment.Source.Local { ByteArrayInputStream(ByteArray(0)) })))
+        vm.setBody("a".repeat(60_000_000))
         vm.send()
         assertEquals(ComposeError.TooLarge, vm.state.value.error)
-        vm.removeAttachment("big")
+        vm.setBody("Hi")
         vm.addAttachments(listOf(ComposeAttachment("s", "s.txt", "text/plain", 2,
             ComposeAttachment.Source.Local { ByteArrayInputStream("hi".toByteArray()) })))
         vm.send()
@@ -680,6 +864,28 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
+    fun `a draft reopens with its Bcc and with a recipient it cannot read, and saves none of them away`() {
+        repo.add("草稿匣", mailSummary(9, subject = "draft", to = listOf(MailAddress(null, "a@x.tw"))))
+        repo.bodies[9] = MailBody(null, "draft body", emptyList(), emptyMap())
+        repo.draftRecipients[9] = DraftRecipients(listOf("a@x.tw", "b@x.tw", "wrong \"quote"), emptyList(), listOf("c@x.tw", "d@x.tw"))
+        val vm = vm(ComposeMode.DRAFT, "草稿匣", 9)
+
+        val s = vm.state.value
+        assertEquals(listOf("a@x.tw", "b@x.tw", "wrong \"quote"), s.to.entries)
+        assertEquals(listOf("c@x.tw", "d@x.tw"), s.bcc.entries)
+        assertTrue(s.showCcBcc)
+        assertFalse(s.dirty)
+        vm.saveDraft()
+        assertEquals(ComposeError.InvalidRecipients(listOf("wrong \"quote")), vm.state.value.error)
+        assertTrue(repo.drafts.isEmpty())
+
+        vm.updateRecipients(RecipientSlot.TO) { it.remove(it.tokens.last().id) }
+        vm.saveDraft()
+        assertEquals(listOf("a@x.tw", "b@x.tw"), repo.drafts.single().first.to.map { it.address })
+        assertEquals(listOf("c@x.tw", "d@x.tw"), repo.drafts.single().first.bcc.map { it.address })
+    }
+
+    @Test
     fun `saveDraft reports an invalid recipient instead of silently dropping it`() {
         val vm = vm(ComposeMode.NEW)
         vm.setTo("not an address, ok@x.tw")
@@ -691,8 +897,7 @@ class SchoolMailComposeViewModelTest {
     @Test
     fun `saveDraft applies the same total-size check as send`() {
         val vm = vm(ComposeMode.NEW)
-        vm.addAttachments(listOf(ComposeAttachment("big", "big.bin", "application/octet-stream", 60_000_000,
-            ComposeAttachment.Source.Local { ByteArrayInputStream(ByteArray(0)) })))
+        vm.setBody("a".repeat(60_000_000))
         vm.saveDraft()
         assertEquals(ComposeError.TooLarge, vm.state.value.error)
         assertTrue(repo.drafts.isEmpty())
@@ -773,7 +978,7 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
-    fun `send and saveDraft are refused while a picked attachment is still being measured`() {
+    fun `send is refused while a picked attachment is still being measured`() {
         val pickerDispatcher = StandardTestDispatcher()
         val slowReader = PickedAttachmentReader {
             ComposeAttachment("p", "p.txt", "text/plain", 3, ComposeAttachment.Source.Local { ByteArrayInputStream("hi!".toByteArray()) })
@@ -784,8 +989,6 @@ class SchoolMailComposeViewModelTest {
         assertTrue(vm.state.value.pendingPicks > 0)
         vm.send()
         assertTrue(repo.sent.isEmpty())
-        vm.saveDraft()
-        assertTrue(repo.drafts.isEmpty())
 
         pickerDispatcher.scheduler.advanceUntilIdle()
         assertEquals(0, vm.state.value.pendingPicks)
@@ -800,8 +1003,7 @@ class SchoolMailComposeViewModelTest {
     fun `acknowledging an error leaves the inline message alone, and a repeated failure raises the popup again`() {
         val vm = vm(ComposeMode.NEW)
         vm.setTo("a@x.tw")
-        vm.addAttachments(listOf(ComposeAttachment("big", "big.bin", "application/octet-stream", 60_000_000,
-            ComposeAttachment.Source.Local { ByteArrayInputStream(ByteArray(0)) })))
+        vm.setBody("a".repeat(60_000_000))
         vm.send()
         assertEquals(ComposeError.TooLarge, vm.state.value.error)
         assertFalse(vm.state.value.errorAcknowledged)
@@ -885,6 +1087,24 @@ class SchoolMailComposeViewModelTest {
         SavedStateHandle(mapOf("mode" to "NEW", "folder" to "", "uid" to -1L, "mailto" to "", "held" to id)),
         repo, account, cache, noPicks, notices, main.dispatcher, afterRestart(),
     ).also { it.prefill(labels) }
+
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `a draft kept by an older build, its UID read under no one knows what, replaces and deletes nothing`() {
+        signedIn()
+        val kept = HeldSendStore.Fields("DRAFT", "草稿匣", 9, true, null, null, emptyList(), emptyList(), emptyList(), "Hi", "Hello")
+        for (validity in listOf(null, 1L)) {
+            repo.drafts.clear()
+            heldSends.keep("m1", owner, kept.copy(sourceUidValidity = validity), emptyList(), account.currentSignIn)
+            val vm = SchoolMailComposeViewModel(
+                SavedStateHandle(mapOf("mode" to "DRAFT", "folder" to "草稿匣", "uid" to 9L, "held" to "m1")),
+                repo, account, cache, noPicks, notices, main.dispatcher, afterRestart(),
+            ).also { it.prefill(labels) }
+            assertEquals(validity != null, vm.opensStoredDraft)
+            vm.saveDraft()
+            assertEquals(9L.takeIf { validity != null }, repo.drafts.single().second)
+        }
+    }
 
     private val keptFields = HeldSendStore.Fields(
         "NEW", "", -1, false, null, null, listOf("amy@mail.ntust.edu.tw"), emptyList(), emptyList(), "Hi", "Hello",
@@ -1343,7 +1563,7 @@ class SchoolMailComposeViewModelTest {
     fun `a reopened mail names the files it could not keep, and shows the rest`() {
         signedIn()
         val picked = HeldSendStore.Keep("p1", "notes.txt", "text/plain", 9, open = { "lab notes".byteInputStream() })
-        val carried = HeldSendStore.Keep("orig-2", "slides.pdf", "application/pdf", 900, original = HeldSendStore.Original("INBOX", 42, "2"))
+        val carried = HeldSendStore.Keep("orig-2", "slides.pdf", "application/pdf", 900, original = HeldSendStore.Original("INBOX", 42, "2", 1))
         heldSends.keep("m1", owner, keptFields, listOf(picked, carried), openSignIn())
         afterRestart().orphan(owner)!!.attachments[0].copy!!.delete()
 

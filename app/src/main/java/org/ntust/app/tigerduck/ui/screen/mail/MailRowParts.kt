@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.Forward
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.ReplyAll
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -21,7 +26,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.ui.component.readToggleIcon
 
 /** The iPhone's orange: the External badge, and the flag mark its list tints Flag with (`MailListRows.swift`). */
 internal val MailOrange = Color(0xFFFF9500)
@@ -44,14 +51,17 @@ private fun CardMark(icon: ImageVector, @StringRes label: Int, tint: Color) {
 }
 
 /**
- * A card's long press: the actions of the mail's own ⋮, in the order of the iPhone's More sheet --
- * read, flag, move, then delete apart, in red. [flagLabel], Flag or Unflag, is null where the mail's
+ * A card's long press: answering the mail, then the actions of its own ⋮ -- read, flag, move, then
+ * delete apart, in red -- each with its icon. [onAnswer] opens the composer, null for a mail not
+ * answered, a draft. [flagLabel], Flag or Unflag, is null where the mail's
  * folder keeps no `\Flagged` (#860), which leaves the item out. Each item closes the menu first.
  */
 @Composable
 internal fun MailRowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    onAnswer: ((ComposeMode) -> Unit)?,
+    isRead: Boolean,
     readLabel: String,
     onToggleRead: () -> Unit,
     flagLabel: String?,
@@ -61,13 +71,40 @@ internal fun MailRowMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = RoundedCornerShape(12.dp)) {
         val closing = { action: () -> Unit -> { onDismiss(); action() } }
-        DropdownMenuItem(text = { Text(readLabel) }, onClick = closing(onToggleRead))
-        if (flagLabel != null) DropdownMenuItem(text = { Text(flagLabel) }, onClick = closing(onToggleFlag))
-        DropdownMenuItem(text = { Text(stringResource(R.string.school_mail_move_to)) }, onClick = closing(onMove))
+        if (onAnswer != null) {
+            MailMenuItem(stringResource(R.string.school_mail_reply), Icons.AutoMirrored.Filled.Reply, closing { onAnswer(ComposeMode.REPLY) })
+            MailMenuItem(stringResource(R.string.school_mail_reply_all), Icons.AutoMirrored.Filled.ReplyAll, closing { onAnswer(ComposeMode.REPLY_ALL) })
+            MailMenuItem(stringResource(R.string.school_mail_forward), Icons.AutoMirrored.Filled.Forward, closing { onAnswer(ComposeMode.FORWARD) })
+            HorizontalDivider()
+        }
+        MailMenuItem(readLabel, readToggleIcon(isRead), closing(onToggleRead))
+        if (flagLabel != null) MailMenuItem(flagLabel, Icons.Filled.Flag, closing(onToggleFlag))
+        MailMenuItem(stringResource(R.string.school_mail_move_to), Icons.AutoMirrored.Filled.DriveFileMove, closing(onMove))
         HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.school_mail_delete), color = MaterialTheme.colorScheme.error) },
-            onClick = closing(onDelete),
-        )
+        MailDeleteItem(closing(onDelete))
     }
+}
+
+/** One action of a mail's menu: every one has an icon, so their titles line up. */
+@Composable
+internal fun MailMenuItem(label: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) = DropdownMenuItem(
+    text = { Text(label) },
+    leadingIcon = { Icon(icon, contentDescription = null) },
+    onClick = onClick,
+    enabled = enabled,
+)
+
+/**
+ * Red, icon and all, like deleting a course from the class table (ClassTableCourseCell) -- the one
+ * entry of a mail's menu that loses mail should read as destructive before it is tapped, not only
+ * once the confirmation dialog is up.
+ */
+@Composable
+internal fun MailDeleteItem(onClick: () -> Unit) {
+    val red = MaterialTheme.colorScheme.error
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.school_mail_delete), color = red) },
+        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = red) },
+        onClick = onClick,
+    )
 }

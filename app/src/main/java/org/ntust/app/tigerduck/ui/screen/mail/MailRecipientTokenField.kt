@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +26,9 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -41,6 +42,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -55,7 +57,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,6 +67,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.compose.ComposeRules
 import org.ntust.app.tigerduck.mail.model.MailAddress
@@ -73,18 +76,6 @@ import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 
 /** A capsule on one line -- half a one-line bubble's height -- that stays a rounded box, rather than a stretched pill, when a long address wraps. */
 private val BubbleShape = RoundedCornerShape(16.dp)
-
-/** The height a finger is entitled to, kept around a bubble that is drawn shorter, as a Material chip keeps it. */
-private val TouchHeight = 48.dp
-
-/**
- * How far a line's contents sit above the middle of its [TouchHeight]. The field already keeps
- * the floated label's lower half clear above the first line and nothing below the last, so a line
- * centred in its own 48dp sat that much low in the field. Raised by half of it, a line of bubbles
- * sits in the middle of the field the way Subject's text does, without the field growing a padding
- * of its own -- which it would only have while the label is floated, and so would jump on focus.
- */
-private val LineRaise = 4.dp
 
 /**
  * A To, Cc or Bcc field that turns each recipient into a bubble as it is typed: `,`, `;`, a space
@@ -95,11 +86,11 @@ private val LineRaise = 4.dp
  *
  * The recipients live in the view model ([field]); each edit is handed over through [onChange] as
  * a change for it to apply to its latest state, which it answers with what the field became. Drawn
- * in an [OutlinedTextFieldDefaults.decorator], so it reads as the same kind of field as Subject
- * and Body beneath it.
+ * as a [MailComposeRow] named [label], as Subject beneath it is.
  *
  * While it is typed in, [suggestions], the people what is typed matches, are listed under it; a
- * tap on one makes it the bubble in place of the typing (tigerduck-app#552).
+ * tap on one makes it the bubble in place of the typing (tigerduck-app#552). The button at its end
+ * picks from the phone's contacts. [onFocused] hears of the field taking the focus.
  */
 @Composable
 internal fun MailRecipientTokenField(
@@ -109,6 +100,12 @@ internal fun MailRecipientTokenField(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     suggestions: List<MailAddress> = emptyList(),
+    onFocused: () -> Unit = {},
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    /** What a contact picked is read on; [onReadingContact] and [onContactUnread] as [rememberContactPicker]'s. */
+    io: CoroutineDispatcher = Dispatchers.IO,
+    onReadingContact: (Boolean) -> Unit = {},
+    onContactUnread: () -> Unit = {},
 ) {
     // The text being typed, live: its cursor and the keyboard's composition with it. Taken from
     // the view model only when the field is created -- after a rotation, exactly what was there --
@@ -118,7 +115,8 @@ internal fun MailRecipientTokenField(
     val draft = remember { RecipientDraft(field.draft) }
     val latestOnChange by rememberUpdatedState(onChange)
     var hadFocus by remember { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
+    // The bubble a half-typed name became as the focus went on to the contacts button. Next finishes twice, last with nothing typed.
+    var leftUnfinished by rememberSaveable { mutableStateOf<Long?>(null) }
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val colors = OutlinedTextFieldDefaults.colors()
@@ -134,7 +132,7 @@ internal fun MailRecipientTokenField(
     fun finishDraft() {
         if (draft.state.composition != null) return
         onDraftChange()
-        showDraftOf(onChange { it.finishDraft() })
+        showDraftOf(onChange { if (it.draft.isNotBlank()) leftUnfinished = it.unfinishedId; it.finishDraft() })
     }
 
     fun edit(id: Long) {
@@ -149,6 +147,13 @@ internal fun MailRecipientTokenField(
         if (draft.state.composition != null) return
         onDraftChange()
         showDraftOf(onChange { it.pick(suggestion) })
+        focusRequester.requestFocus()
+    }
+
+    val addContact = rememberContactPicker(io, onReadingContact, onContactUnread) { contact ->
+        onDraftChange()
+        showDraftOf(latestOnChange { it.pickContact(contact, leftUnfinished) })
+        leftUnfinished = null
         focusRequester.requestFocus()
     }
 
@@ -170,9 +175,6 @@ internal fun MailRecipientTokenField(
         focused -> colors.focusedTextColor
         else -> colors.unfocusedTextColor
     }
-    // What OutlinedTextField reserves above itself when it has a label: the floated label sits
-    // across the top border, half of it above the field.
-    val labelHalfHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
     // Read with the field: without them it announced itself as empty however many it held.
     val finishedText = field.tokens.joinToString(", ") { it.text }
     // [modifier] stays on the text field itself, which is what a tag passed in has to find to type
@@ -183,16 +185,15 @@ internal fun MailRecipientTokenField(
                 state = draft.state,
                 modifier = modifier
                     .fillMaxWidth()
-                    // The label is read as part of the field, as OutlinedTextField's is. Each bubble is
+                    // The title is read as part of the field. Each bubble is
                     // its own clickable, and so stays separately reachable.
                     .semantics(mergeDescendants = true) {
                         if (finishedText.isNotEmpty()) stateDescription = finishedText
                     }
-                    .padding(top = labelHalfHeight)
-                    .defaultMinSize(minWidth = OutlinedTextFieldDefaults.MinWidth, minHeight = OutlinedTextFieldDefaults.MinHeight)
                     .focusRequester(focusRequester)
                     .onFocusChanged {
                         if (hadFocus && !it.isFocused) finishDraft()
+                        if (!hadFocus && it.isFocused) { leftUnfinished = null; onFocused() }
                         hadFocus = it.isFocused
                     }
                     .onPreviewKeyEvent(::onKey),
@@ -207,55 +208,41 @@ internal fun MailRecipientTokenField(
                 lineLimits = TextFieldLineLimits.SingleLine,
                 interactionSource = interactionSource,
                 decorator = { innerTextField ->
-                    // Only whether this is empty matters: it decides where the label sits.
-                    val labelText = draft.state.text.ifEmpty { field.tokens.firstOrNull()?.text.orEmpty() }.toString()
-                    OutlinedTextFieldDefaults.decorator(
-                        state = remember(labelText) { TextFieldState(labelText) },
-                        enabled = enabled,
-                        // Centers the label while it sits inside the field, and one line of bubbles.
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        outputTransformation = null,
-                        interactionSource = interactionSource,
-                        label = { Text(label) },
-                        colors = colors,
-                        // Each line is already a finger's 48dp tall, which puts one line of bubbles
-                        // where Subject's text sits; the floated label keeps its own room above.
-                        contentPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(top = 0.dp, bottom = 0.dp),
-                        container = {
-                            OutlinedTextFieldDefaults.Container(
-                                enabled = enabled,
-                                isError = false,
-                                interactionSource = interactionSource,
-                                colors = colors, shape = MultilineFieldShape,
-                            )
-                        },
-                    ).Decoration {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            @Composable
-                            fun Bubble(token: RecipientField.Token) = RecipientBubble(
-                                token.text,
-                                enabled,
-                                removeLabel,
-                                onEdit = { edit(token.id) },
-                                onRemove = { val _ = onChange { it.remove(token.id) } },
-                            )
-                            val at = field.draftAt.coerceIn(0, field.tokens.size)
-                            field.tokens.subList(0, at).forEach { key(it.id) { Bubble(it) } }
-                            // Where the typing stands: after the last bubble, or in the place of
-                            // one taken back to be edited. One call, wherever that is, so the text
-                            // and the keyboard on it stay put as bubbles pass from one side to the
-                            // other. Wide enough to type into; it moves to a line of its own once
-                            // the bubbles leave it less than that.
-                            Box(
-                                Modifier.widthIn(min = 120.dp).heightIn(min = TouchHeight).padding(bottom = LineRaise * 2),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                innerTextField()
+                    MailFieldBox(enabled, interactionSource, colors, shape = MultilineFieldShape) {
+                        MailComposeRow(label) {
+                            Row {
+                                FlowRow(
+                                    Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    @Composable
+                                    fun Bubble(token: RecipientField.Token) = RecipientBubble(
+                                        token.text,
+                                        enabled,
+                                        removeLabel,
+                                        onEdit = { edit(token.id) },
+                                        onRemove = { val _ = onChange { it.remove(token.id) } },
+                                    )
+                                    val at = field.draftAt.coerceIn(0, field.tokens.size)
+                                    field.tokens.subList(0, at).forEach { key(it.id) { Bubble(it) } }
+                                    // Where the typing stands: after the last bubble, or in the place of
+                                    // one taken back to be edited. One call, wherever that is, so the text
+                                    // and the keyboard on it stay put as bubbles pass from one side to the
+                                    // other. Wide enough to type into; it moves to a line of its own once
+                                    // the bubbles leave it less than that.
+                                    Box(
+                                        Modifier.widthIn(min = 120.dp).heightIn(min = ComposeRowHeight),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        innerTextField()
+                                    }
+                                    field.tokens.subList(at, field.tokens.size).forEach { key(it.id) { Bubble(it) } }
+                                }
+                                IconButton(onClick = addContact, enabled = enabled) {
+                                    Icon(Icons.Filled.PersonAdd, contentDescription = stringResource(R.string.school_mail_add_contact))
+                                }
                             }
-                            field.tokens.subList(at, field.tokens.size).forEach { key(it.id) { Bubble(it) } }
                         }
                     }
                 },
@@ -311,10 +298,11 @@ internal class RecipientDraft(initial: String) {
 @Composable
 private fun RecipientSuggestionList(suggestions: List<MailAddress>, onPick: (MailAddress) -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val suggestionsLabel = stringResource(R.string.a11y_school_mail_recipient_suggestions)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = cs.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics { contentDescription = suggestionsLabel },
     ) {
         Column(Modifier.padding(vertical = 4.dp)) {
             suggestions.forEach { suggestion ->
@@ -323,7 +311,7 @@ private fun RecipientSuggestionList(suggestions: List<MailAddress>, onPick: (Mai
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(min = TouchHeight)
+                            .heightIn(min = ComposeRowHeight)
                             .clickable(role = Role.Button) { onPick(suggestion) }
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.Center,
@@ -353,15 +341,14 @@ private fun RecipientBubble(token: String, enabled: Boolean, removeLabel: String
     val valid = remember(token) { ComposeRules.sendableAddress(token) != null }
     val editInteraction = remember { MutableInteractionSource() }
     val removeInteraction = remember { MutableInteractionSource() }
-    Box(Modifier.heightIn(min = TouchHeight), contentAlignment = Alignment.Center) {
+    Box(Modifier.heightIn(min = ComposeRowHeight), contentAlignment = Alignment.Center) {
         Surface(
             shape = BubbleShape,
             color = if (valid) cs.primary.copy(alpha = 0.25f) else cs.error.copy(alpha = 0.15f),
             contentColor = if (valid) cs.onSurface else cs.error,
             border = if (valid) null else BorderStroke(1.dp, cs.error.copy(alpha = 0.6f)),
-            // Raised by [LineRaise] in its 48dp, which so reaches further below it than above.
             // Read from the touch targets below instead, each named for what it does.
-            modifier = Modifier.padding(bottom = LineRaise * 2).clearAndSetSemantics {},
+            modifier = Modifier.clearAndSetSemantics {},
         ) {
             Row(Modifier.indication(editInteraction, ripple()), verticalAlignment = Alignment.CenterVertically) {
                 // Wraps rather than truncating, so a long address is never shown cut short.
@@ -370,7 +357,7 @@ private fun RecipientBubble(token: String, enabled: Boolean, removeLabel: String
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
                 )
-                Box(Modifier.width(TouchHeight), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(ComposeRowHeight), contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Filled.Close,
                         contentDescription = null,
@@ -389,7 +376,7 @@ private fun RecipientBubble(token: String, enabled: Boolean, removeLabel: String
             )
             Box(
                 Modifier
-                    .width(TouchHeight)
+                    .width(ComposeRowHeight)
                     .fillMaxHeight()
                     .semantics { contentDescription = "$removeLabel $token" }
                     .clickable(removeInteraction, indication = null, enabled = enabled, role = Role.Button, onClick = onRemove),

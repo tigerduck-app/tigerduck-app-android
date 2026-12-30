@@ -10,7 +10,7 @@ enum class ComposeMode { NEW, REPLY, REPLY_ALL, FORWARD, DRAFT }
 object MailRoutes {
     const val LIST = "schoolMail"
     const val MESSAGE = "schoolMail/message/{folder}/{uid}"
-    const val COMPOSE = "schoolMail/compose?mode={mode}&folder={folder}&uid={uid}&mailto={mailto}&to={to}&held={held}"
+    const val COMPOSE = "schoolMail/compose?mode={mode}&folder={folder}&uid={uid}&mailto={mailto}&to={to}&held={held}&fromList={fromList}"
 
     private fun encode(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
@@ -20,7 +20,8 @@ object MailRoutes {
      * [mailto] is a whole `mailto:` link for a new mail to start from, cut down by
      * [MailtoLink.capped] when it is too long to carry in a route. [to] prefills a new message's
      * recipients, as a course member's email does. [held] names a mail kept for its send
-     * ([HeldSendStore]) for the composer to show again. Each rides along only when given.
+     * ([HeldSendStore]) for the composer to show again. [fromList] says the composer goes back to
+     * the mail list though it answers a mail, not to that mail. Each rides along only when given.
      */
     fun compose(
         mode: ComposeMode,
@@ -29,11 +30,13 @@ object MailRoutes {
         mailto: String? = null,
         to: String? = null,
         held: String? = null,
+        fromList: Boolean = false,
     ): String {
         var route = "schoolMail/compose?mode=${mode.name}&folder=${encode(folder.orEmpty())}&uid=${uid ?: -1}"
         if (!mailto.isNullOrBlank()) route += "&mailto=${encode(MailtoLink.capped(mailto))}"
         if (!to.isNullOrBlank()) route += "&to=${encode(to)}"
         if (!held.isNullOrBlank()) route += "&held=${encode(held)}"
+        if (fromList) route += "&fromList=true"
         return route
     }
 
@@ -52,6 +55,7 @@ object MailRoutes {
             folder = fields.sourceFolder.takeIf { mode != ComposeMode.NEW },
             uid = fields.sourceUid.takeIf { mode != ComposeMode.NEW && it >= 0 },
             held = held.id,
+            fromList = fields.fromList,
         )
     }
 }

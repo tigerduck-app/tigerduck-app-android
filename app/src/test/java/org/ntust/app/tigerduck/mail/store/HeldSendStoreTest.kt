@@ -31,7 +31,7 @@ class HeldSendStoreTest {
     )
 
     private val picked = Keep("p1", "report.pdf", "application/pdf", 5, open = { "%PDF-".byteInputStream() })
-    private val carried = Keep("orig-2", "slides.pdf", "application/pdf", 900, original = HeldSendStore.Original("INBOX", 42, "2"))
+    private val carried = Keep("orig-2", "slides.pdf", "application/pdf", 900, original = HeldSendStore.Original("INBOX", 42, "2", 7))
 
     @Test
     fun `a held mail comes back after the app restarts, with copies of the files picked`() {
@@ -44,7 +44,34 @@ class HeldSendStoreTest {
         assertNull("held, its send not started", back.sendingSinceMs)
         assertEquals("%PDF-", back.attachments[0].copy!!.readText())
         assertEquals(listOf("report.pdf", "slides.pdf"), back.attachments.map { it.fileName })
-        assertEquals(HeldSendStore.Original("INBOX", 42, "2"), back.attachments[1].original)
+        assertEquals(HeldSendStore.Original("INBOX", 42, "2", 7), back.attachments[1].original)
+    }
+
+    @Test
+    fun `a kept draft keeps what its UID was read under, not known in a record of an older build`() {
+        val draft = fields.copy(mode = "DRAFT", sourceUidValidity = 7, fromList = true)
+        assertTrue(store().keep("m1", me, draft, emptyList(), openSignIn()))
+        assertEquals(draft, store().orphan(me)!!.fields)
+
+        val record = root.walk().single { it.isFile }
+        val older = record.readText().replace(",\"sourceUidValidity\":7,\"fromList\":true", "")
+        assertTrue(older != record.readText())
+        record.writeText(older)
+        assertEquals(draft.copy(sourceUidValidity = null, fromList = false), store().orphan(me)!!.fields)
+    }
+
+    @Test
+    fun `a carried-over file an older build kept, read under no one knows what, is named as missing`() {
+        assertTrue(store().keep("m1", me, fields, listOf(carried), openSignIn()))
+        val record = root.walk().single { it.isFile }
+        val older = record.readText().replace(",\"uidValidity\":7", "")
+        assertTrue(older != record.readText())
+        record.writeText(older)
+
+        val back = store().orphan(me)!!
+
+        assertEquals(listOf("slides.pdf"), back.missing)
+        assertTrue(back.attachments.isEmpty())
     }
 
     @Test

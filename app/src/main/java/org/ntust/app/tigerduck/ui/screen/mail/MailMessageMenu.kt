@@ -1,10 +1,12 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +20,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.MarkFlag
+import org.ntust.app.tigerduck.ui.component.readToggleIcon
 import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.TextSizeRow
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.ViewMode
@@ -92,31 +95,23 @@ internal fun ColumnScope.MessageMenuItems(
     }
     HorizontalDivider()
     if (seen != null) {
-        DropdownMenuItem(
-            text = { Text(stringResource(if (seen) R.string.school_mail_mark_unread else R.string.school_mail_mark_read)) },
+        MailMenuItem(
+            stringResource(if (seen) R.string.school_mail_mark_unread else R.string.school_mail_mark_read), readToggleIcon(seen),
             onClick = { onToggle(MarkFlag.SEEN) },
         )
     }
     if (flagged != null) {
-        DropdownMenuItem(
-            text = { Text(stringResource(if (flagged) R.string.school_mail_unflag else R.string.school_mail_flag)) },
+        MailMenuItem(
+            stringResource(if (flagged) R.string.school_mail_unflag else R.string.school_mail_flag), Icons.Filled.Flag,
             onClick = { onToggle(MarkFlag.FLAGGED) },
         )
     }
-    DropdownMenuItem(text = { Text(stringResource(R.string.school_mail_move_to)) }, onClick = { onMove?.invoke() }, enabled = onMove != null)
-    HorizontalDivider()
-    // Red, like deleting a course from the class table (ClassTableCourseCell) -- the one
-    // entry in this menu that loses mail should read as destructive before it is tapped,
-    // not only once the confirmation dialog is up.
-    DropdownMenuItem(
-        text = {
-            Text(
-                stringResource(R.string.school_mail_delete),
-                color = MaterialTheme.colorScheme.error,
-            )
-        },
-        onClick = onDelete,
+    MailMenuItem(
+        stringResource(R.string.school_mail_move_to), Icons.AutoMirrored.Filled.DriveFileMove,
+        onClick = { onMove?.invoke() }, enabled = onMove != null,
     )
+    HorizontalDivider()
+    MailDeleteItem(onDelete)
 }
 
 @Composable

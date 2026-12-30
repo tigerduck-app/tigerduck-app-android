@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
@@ -401,7 +402,7 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         if (aheadDepth > 0) askedAhead += "body"
         onBody?.invoke()
         bodyError?.let { throw it }
-        return bodies[uid] ?: throw MailError.Protocol("gone")
+        return bodies[uid]?.copy(uidValidity = pageValidity) ?: throw MailError.Protocol("gone")
     }
 
     /**
@@ -661,7 +662,8 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         return raw
     }
 
-    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) {
+    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) {
+        refuseUnder(uidValidity)
         foldersTouched += folder
         onWriteAttachment?.invoke()
         writeAttachmentError?.let { error ->
@@ -683,7 +685,16 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         return sentCopy
     }
 
-    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?) {
+    /** What a draft's own headers name, by UID, where a test's draft has more than its summary does. */
+    val draftRecipients = mutableMapOf<Long, DraftRecipients>()
+
+    override suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn?): DraftRecipients {
+        readSignIns += signIn
+        return (draftRecipients[uid] ?: sorted(folder).first { it.uid == uid }.let { DraftRecipients.of(it.to, it.cc, emptyList()) }).copy(uidValidity = pageValidity)
+    }
+
+    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?, stillWanted: () -> Boolean) {
+        unlessAbandoned(stillWanted)
         drafts += mail to replacingUid
         resolved.nameOf(SpecialFolder.DRAFTS)?.let { folder ->
             _changes.emit(MailChange.Changed(folder, signIn()))
@@ -691,7 +702,8 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         }
     }
 
-    override suspend fun discardDraft(uid: Long) {
+    override suspend fun discardDraft(uid: Long, uidValidity: Long?, stillWanted: () -> Boolean) {
+        unlessAbandoned(stillWanted)
         discardDraftError?.let { throw it }
         discardedDrafts += uid
         resolved.nameOf(SpecialFolder.DRAFTS)?.let { _changes.emit(MailChange.Removed(it, uid, signIn())) }

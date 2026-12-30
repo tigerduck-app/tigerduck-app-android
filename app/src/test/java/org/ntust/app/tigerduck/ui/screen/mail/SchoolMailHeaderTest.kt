@@ -111,7 +111,7 @@ class SchoolMailHeaderTest {
                     SchoolMailScreen(
                         browserPreference = "in_app",
                         onOpenMessage = { _, _ -> },
-                        onEditDraft = { _, _ -> },
+                        onComposeFrom = { _, _, _ -> },
                         onCompose = {},
                         viewModel = list,
                         accountViewModel = accountViewModel,

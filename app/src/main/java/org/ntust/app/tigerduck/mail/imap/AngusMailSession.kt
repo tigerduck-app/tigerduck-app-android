@@ -28,6 +28,7 @@ import org.eclipse.angus.mail.util.BASE64DecoderStream
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.MailLimits
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.index.MailSearchText
 import org.ntust.app.tigerduck.mail.mime.AddressParser
 import org.ntust.app.tigerduck.mail.mime.EncodedWords
@@ -115,7 +116,6 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
 
     private fun toSummary(f: IMAPFolder, m: IMAPMessage): MailSummary {
         fun header(name: String): String? = m.getHeader(name)?.firstOrNull()
-        val flags = m.flags
         return MailSummary(
             uid = f.getUID(m),
             from = AddressParser.parseList(header("From")).firstOrNull(),
@@ -125,13 +125,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
             subject = TextCleaning.clean(EncodedWords.decode(header("Subject"))),
             sentAt = runCatching { m.sentDate?.toInstant() }.getOrNull(),
             receivedAt = runCatching { m.receivedDate?.toInstant() }.getOrNull(),
-            flags = MailFlags(
-                seen = flags.contains(Flags.Flag.SEEN),
-                answered = flags.contains(Flags.Flag.ANSWERED),
-                flagged = flags.contains(Flags.Flag.FLAGGED),
-                deleted = flags.contains(Flags.Flag.DELETED),
-                draft = flags.contains(Flags.Flag.DRAFT),
-            ),
+            flags = m.flags.toMailFlags(),
             sizeBytes = m.size.toLong().coerceAtLeast(0),
             hasAttachments = runCatching { MimeWalker.leaves(m).any { kindOf(it.part) == PartKind.Attachment } }
                 .getOrDefault(false),
@@ -239,16 +233,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
         val f = folder(folder, Folder.READ_ONLY)
         val messages = f.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
         f.fetch(messages, FetchProfile().apply { add(FetchProfile.Item.FLAGS); add(UIDFolder.FetchProfileItem.UID) })
-        messages.associate { m ->
-            val fl = m.flags
-            f.getUID(m) to MailFlags(
-                seen = fl.contains(Flags.Flag.SEEN),
-                answered = fl.contains(Flags.Flag.ANSWERED),
-                flagged = fl.contains(Flags.Flag.FLAGGED),
-                deleted = fl.contains(Flags.Flag.DELETED),
-                draft = fl.contains(Flags.Flag.DRAFT),
-            )
-        }
+        messages.associate { f.getUID(it) to it.flags.toMailFlags() }
     }
 
     override fun fetchBody(folder: String, uid: Long): MailBody = io {
@@ -285,6 +270,15 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
         )
     }
 
+    override fun draftRecipients(folder: String, uid: Long, uidValidity: Long?): DraftRecipients = io {
+        val f = folder(folder, Folder.READ_ONLY)
+        f.requireUidValidity(uidValidity)
+        val m = message(f, uid)
+        f.fetch(arrayOf(m), FetchProfile().apply { DRAFT_RECIPIENT_HEADERS.forEach { add(it) } })
+        val (to, cc, bcc) = DRAFT_RECIPIENT_HEADERS.map { m.getHeader(it)?.joinToString(", ") }
+        DraftRecipients.ofHeaders(to, cc, bcc, f.uidValidity)
+    }
+
     override fun writeRawSource(folder: String, uid: Long, out: OutputStream) = io {
         // With mail.imap.peek this is BODY.PEEK[]: reading the source never marks the mail read.
         message(folder(folder, Folder.READ_ONLY), uid).writeTo(out)
@@ -301,8 +295,10 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
      * Past the ceiling nothing is truncated — [MailError.TooLarge] is thrown, and the caller drops
      * whatever had already reached [out] (the cache slot, or the document the save targeted).
      */
-    override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) = io {
-        val m = message(folder(folder, Folder.READ_ONLY), uid)
+    override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) = io {
+        val f = folder(folder, Folder.READ_ONLY)
+        f.requireUidValidity(uidValidity)
+        val m = message(f, uid)
         val part = MimeWalker.find(m, partId) ?: throw MailError.Protocol("part $partId not found")
         writeBounded(part, out, MailLimits.ATTACHMENT_BYTES)
     }
@@ -561,6 +557,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
         // trip and is available to the list, not just to an opened mail.
         val SUMMARY_HEADERS =
             arrayOf("From", "Reply-To", "To", "Cc", "Subject", "Date", "Message-ID", "In-Reply-To", "References", "Return-Path")
+        val DRAFT_RECIPIENT_HEADERS = listOf("To", "Cc", "Bcc")
         val WHITESPACE = Regex("\\s+")
 
         /**

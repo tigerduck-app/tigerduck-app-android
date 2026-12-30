@@ -539,7 +539,7 @@ internal fun MainNavigation(
                 org.ntust.app.tigerduck.ui.screen.mail.SchoolMailScreen(
                     browserPreference = appState.browserPreference,
                     onOpenMessage = { folder, uid -> navController.navigate(Screen.SchoolMailMessage.route(folder, uid)) },
-                    onEditDraft = { folder, uid -> navController.navigate(Screen.SchoolMailCompose.route(ComposeMode.DRAFT, folder, uid)) },
+                    onComposeFrom = navController::composeFromMailList,
                     onCompose = { navController.navigate(Screen.SchoolMailCompose.route(ComposeMode.NEW)) },
                 )
             }
@@ -561,14 +561,7 @@ internal fun MainNavigation(
             }
             page(
                 Screen.SchoolMailCompose.route,
-                arguments = listOf(
-                    navArgument("mode") { type = NavType.StringType; defaultValue = ComposeMode.NEW.name },
-                    navArgument("folder") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("uid") { type = NavType.LongType; defaultValue = -1L },
-                    navArgument("mailto") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("to") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("held") { type = NavType.StringType; defaultValue = "" },
-                ),
+                arguments = mailComposeArguments,
             ) { entry ->
                 // Not a bare pop: a send can finish after a link has opened another page over it.
                 org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeScreen(

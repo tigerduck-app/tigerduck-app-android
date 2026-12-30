@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailProperties
 import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.MailTestServer
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -525,6 +526,23 @@ class AngusMailSessionWriteTest {
             assertEquals("中文", s.newestSenderName("寄件備份匣", "B10000001@mail.ntust.edu.tw", window = 20))
             val uid = s.fetchPage("寄件備份匣", null, 10).messages.single().uid
             assertTrue(s.refreshFlags("寄件備份匣", listOf(uid)).getValue(uid).seen)
+        }
+    }
+
+    @Test
+    fun `a draft's own headers name everyone it is to, a group's members and its Bcc included`() {
+        val draft = "From: b10000001@mail.ntust.edu.tw\r\nTo: Team: a@x.tw,\r\n b@x.tw;\r\nCc: wrong\r\nBcc: c@x.tw\r\nSubject: d\r\n\r\nx"
+        session().use { s ->
+            s.createFolder("草稿匣")
+            s.append("草稿匣", draft.toByteArray(), setOf(AppendFlag.SEEN, AppendFlag.DRAFT))
+            val uid = s.allUids("草稿匣").single()
+            val validity = s.uidValidity("草稿匣")
+
+            assertEquals(
+                DraftRecipients(listOf("a@x.tw", "b@x.tw"), listOf("wrong"), listOf("c@x.tw"), validity),
+                s.draftRecipients("草稿匣", uid, validity),
+            )
+            assertTrue(runCatching { s.draftRecipients("草稿匣", uid, validity + 1) }.exceptionOrNull() is MailError.FolderChanged)
         }
     }
 

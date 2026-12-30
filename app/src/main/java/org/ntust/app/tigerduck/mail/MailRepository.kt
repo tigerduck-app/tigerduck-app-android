@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.AppendFlag
@@ -332,22 +333,14 @@ class MailRepository @Inject constructor(
                 }
             }
             seenSync.settledPage(folder, since, page) { settled ->
-                if (beforeSeq == null && !(background && wouldShortenCache(folder, settled))) cache.saveFolderIf(folder, settled) { signIn.isCurrent }
+                if (beforeSeq == null && !(background && settled.shortens(cachedPage(folder)))) cache.saveFolderIf(folder, settled) { signIn.isCurrent }
             }
         }
     }
 
-    /** True when [page] holds less of the same mailbox than the cache already does. */
-    private suspend fun wouldShortenCache(folder: String, page: MailPage): Boolean {
-        val cached = cachedPage(folder) ?: return false
-        return cached.uidValidity == page.uidValidity && cached.messages.size > page.messages.size
-    }
-
     override suspend fun inboxStatus(stillWanted: () -> Boolean): FolderStatus {
-        if (account.isDemo) return FolderStatus(1, 2_000, demoMail.list("INBOX").size, 0)
         // The folder list is a request of this call's too, when nothing has resolved it yet.
-        val inbox = folders(stillWanted).nameOf(SpecialFolder.INBOX) ?: "INBOX"
-        return withSession(stillWanted) { it.status(inbox) }
+        return status(folders(stillWanted).nameOf(SpecialFolder.INBOX) ?: "INBOX", stillWanted)
     }
 
     override suspend fun status(folder: String, stillWanted: () -> Boolean): FolderStatus {
@@ -376,11 +369,11 @@ class MailRepository @Inject constructor(
         // given once it lands after. Asked first: a sign-in that stands is of the mode, demo or real, now.
         val asked = signIn ?: account.currentSignIn
         readUnder(asked)
-        if (account.isDemo) return (demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")).also { readUnder(asked) }
+        if (account.isDemo) return (demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body?.copy(uidValidity = demoMail.page(folder).uidValidity) ?: throw MailError.Protocol("gone")).also { readUnder(asked) }
         // Cache-first, keyed by the cached page's own validity -- a hit never touches the server.
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
-            withContext(Dispatchers.IO) { cache.loadBody(folder, uid, cachedValidity) }?.let { readUnder(asked); return it }
+            withContext(Dispatchers.IO) { cache.loadBody(folder, uid, cachedValidity) }?.let { readUnder(asked); return it.copy(uidValidity = cachedValidity) }
         }
         // A miss (or no cached page at all) means the body is genuinely
         // uncached: fetch it, reading the server's *current* UIDVALIDITY in
@@ -390,7 +383,7 @@ class MailRepository @Inject constructor(
             session.status(folder).uidValidity to session.fetchBody(folder, uid)
         }
         withContext(Dispatchers.IO) { cache.saveBodyIf(folder, uid, validity, body) { asked.isCurrent } }
-        return body.also { readUnder(asked) }
+        return body.copy(uidValidity = validity).also { readUnder(asked) }
     }
 
     // --- actions -----------------------------------------------------------------------
@@ -707,12 +700,19 @@ class MailRepository @Inject constructor(
         return source.also { readUnder(asked) }
     }
 
-    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) {
+    override suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn?): DraftRecipients {
+        val asked = signIn ?: account.currentSignIn
+        if (account.isDemo) return demoMail.draftRecipients(folder, uid).also { readUnder(asked) }
+        val listedUnder = cachedPage(folder)?.uidValidity
+        return withSession({ asked.isCurrent }) { it.draftRecipients(folder, uid, listedUnder) }.also { readUnder(asked) }
+    }
+
+    override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) {
         if (account.isDemo) {
             withContext(Dispatchers.IO) { out.write(demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.attachmentBytes?.get(partId) ?: "TigerDuck demo attachment".toByteArray()) }
             return
         }
-        withSession { it.writeAttachment(folder, uid, partId, out) }
+        withSession { it.writeAttachment(folder, uid, partId, out, uidValidity) }
     }
 
     override suspend fun send(mail: OutgoingMail, answered: Pair<String, Long>?): SentCopy {
@@ -767,7 +767,7 @@ class MailRepository @Inject constructor(
         return result.sentCopy
     }
 
-    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?) {
+    override suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
@@ -785,19 +785,19 @@ class MailRepository @Inject constructor(
         // Unlike the sent copy, a draft that is not kept is the whole operation failing, so a
         // refused CREATE surfaces as the error the compose screen already reports -- and a
         // failure that never reached the server surfaces as itself, which reads better still.
-        val drafts = ensureFolder(SpecialFolder.DRAFTS) ?: throw MailError.Protocol("no drafts folder")
-        val bytes = withContext(Dispatchers.IO) { builder.build(mail).toBytes() }
-        withSession { it.append(drafts, bytes, setOf(AppendFlag.SEEN, AppendFlag.DRAFT)) }
-        // Told now rather than once the old draft is gone: the new one is on the server from here
-        // on, whatever becomes of the delete below.
+        val drafts = ensureFolder(SpecialFolder.DRAFTS, stillWanted) ?: throw MailError.Protocol("no drafts folder")
+        val bytes = withContext(Dispatchers.IO) { builder.build(mail, draft = true).toBytes() }
+        withSession(stillWanted) { it.append(drafts, bytes, setOf(AppendFlag.SEEN, AppendFlag.DRAFT)) }
+        // Told now: the new draft is on the server from here on, whatever becomes of the old one.
         changed(MailChange.Changed(drafts, signIn))
-        if (replacingUid != null) {
-            runExpunging(drafts, replacingUid) { session, owned -> session.deletePermanently(drafts, replacingUid, owned) }
+        if (replacingUid != null) try {
+            runExpunging(drafts, replacingUid, stillWanted) { session, owned -> session.deletePermanently(drafts, replacingUid, owned, uidValidity) }
             changed(MailChange.Removed(drafts, replacingUid, signIn))
+        } catch (_: MailError.FolderChanged) { // Saved: a second try would only store it twice.
         }
     }
 
-    override suspend fun discardDraft(uid: Long) {
+    override suspend fun discardDraft(uid: Long, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
@@ -809,7 +809,7 @@ class MailRepository @Inject constructor(
         // there is no draft to remove either, so a CREATE here would put a folder on the
         // student's real account for an operation that cannot do anything once it has one.
         val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
-        runExpunging(drafts, uid) { session, owned -> session.deletePermanently(drafts, uid, owned) }
+        runExpunging(drafts, uid, stillWanted) { session, owned -> session.deletePermanently(drafts, uid, owned, uidValidity) }
         changed(MailChange.Removed(drafts, uid, signIn))
     }
 

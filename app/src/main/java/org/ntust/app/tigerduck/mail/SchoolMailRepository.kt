@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail
 
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
@@ -305,17 +306,32 @@ interface SchoolMailRepository {
 
     /** Cache-first like [body], so revisiting a mail's source never re-downloads it; read under [signIn] as [body] is. */
     suspend fun rawSource(folder: String, uid: Long, signIn: SignIn? = null): String
-    suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream)
+
+    /**
+     * Who draft [uid] is to, asked of the server each time: a [MailSummary] has no Bcc and leaves
+     * out what it cannot read, and a draft saved over this one would lose both. Read under
+     * [signIn] as [body] is.
+     */
+    suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn? = null): DraftRecipients
+
+    /** [uidValidity] ([MailBody.uidValidity]), when given, must still be the folder's: under another the UID names another mail, and nothing is written. */
+    suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long? = null)
     /**
      * Sends [mail]. Throws only when the mail did not go out; what became of the student's own
      * copy of it comes back as [SentCopy] instead, because by then the mail is already delivered
      * and there is nothing to fail.
      */
     suspend fun send(mail: OutgoingMail, answered: Pair<String, Long>?): SentCopy
-    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?)
 
-    /** Permanently removes a draft after it was sent from the compose screen. */
-    suspend fun discardDraft(uid: Long)
+    /**
+     * Stores [mail] as a draft in place of [replacingUid]. [uidValidity] is the one that UID was
+     * read under ([DraftRecipients.uidValidity]): in a drafts folder made anew since, the UID names
+     * another draft, so nothing is removed, and the save still stands. [stillWanted] as on [move], for each write of it.
+     */
+    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
+
+    /** Permanently removes a draft after it was sent from the compose screen; [uidValidity] and [stillWanted] as on [move]. */
+    suspend fun discardDraft(uid: Long, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
     fun selfAddress(): MailAddress
     fun release()
 

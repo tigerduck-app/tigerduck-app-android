@@ -59,6 +59,20 @@ data class RecipientField(
      */
     fun pick(suggestion: MailAddress): RecipientField = typed(listOf(ComposeRules.formatRecipients(listOf(suggestion))), "")
 
+    /**
+     * [contact], chosen in the phone's contacts, joins the recipients. The part of a name typed to
+     * find them goes, [unfinished] being the bubble it had become when typing left the field; an
+     * address typed in full stays, as a recipient of its own.
+     */
+    fun pickContact(contact: MailAddress, unfinished: Long?): RecipientField {
+        val rest = if (unfinished == null) this else remove(unfinished)
+        val whole = rest.draft.takeIf { ComposeRules.sendableAddress(it) != null }
+        return rest.typed(listOfNotNull(whole, ComposeRules.formatRecipients(listOf(contact))), "")
+    }
+
+    /** The bubble [finishDraft] would make of what is being typed, when no mail could be sent to it. */
+    val unfinishedId: Long? get() = nextId.takeIf { draft.isNotBlank() && ComposeRules.sendableAddress(draft) == null }
+
     /** What was being typed becomes a bubble where it stands, and typing moves back to the end. */
     fun finishDraft(): RecipientField = typed(listOf(draft), "").let { it.copy(draftAt = it.tokens.size) }
 
@@ -97,7 +111,10 @@ data class RecipientField(
          * -- as bubbles. Only `,`/`;` split here, exactly as sending splits it: the value is
          * already a list, and a space inside it belongs to a name.
          */
-        fun of(value: String): RecipientField = RecipientField().typed(AddressParser.splitTopLevel(value), "")
+        fun of(value: String): RecipientField = of(AddressParser.splitTopLevel(value))
+
+        /** Recipients already apart, each its own bubble. */
+        fun of(entries: List<String>): RecipientField = RecipientField().typed(entries, "")
     }
 }
 

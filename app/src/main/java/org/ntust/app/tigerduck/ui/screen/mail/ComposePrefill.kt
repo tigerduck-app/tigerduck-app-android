@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import org.ntust.app.tigerduck.mail.compose.ComposeRules
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
+import org.ntust.app.tigerduck.mail.mime.AddressParser
 import org.ntust.app.tigerduck.mail.model.MailSummary
 
 data class ComposeDraft(
@@ -10,6 +12,8 @@ data class ComposeDraft(
     val body: String,
     val inReplyTo: String?,
     val references: String?,
+    /** The same people, each apart, and a stored draft's Bcc: what the fields are filled with. */
+    val recipients: DraftRecipients = DraftRecipients(AddressParser.splitTopLevel(to), AddressParser.splitTopLevel(cc)),
 )
 
 /** What reply, reply all, forward and draft-editing put in the fields (spec §6.4). Strings come from the caller. */
@@ -58,13 +62,14 @@ object ComposePrefill {
         )
     }
 
-    fun draft(original: MailSummary, text: String) = ComposeDraft(
-        to = ComposeRules.formatRecipients(original.to),
-        cc = ComposeRules.formatRecipients(original.cc),
+    fun draft(original: MailSummary, text: String, recipients: DraftRecipients) = ComposeDraft(
+        to = recipients.to.joinToString(", "),
+        cc = recipients.cc.joinToString(", "),
         subject = original.subject,
         body = text,
         inReplyTo = original.inReplyTo,
         references = original.references,
+        recipients = recipients,
     )
 
     private fun sender(original: MailSummary): String =

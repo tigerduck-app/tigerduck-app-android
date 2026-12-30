@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail
 
 import jakarta.mail.Session
 import jakarta.mail.internet.MimeMessage
+import org.ntust.app.tigerduck.mail.compose.DraftRecipients
 import org.ntust.app.tigerduck.mail.imap.AppendFlag
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
@@ -145,6 +146,9 @@ class FakeMailServer {
         FakeSession(credentials.loginName)
     }
 
+    /** The To, Cc and Bcc headers of a draft as another mail app wrote them, by UID; others have only what their summary names. */
+    val draftHeaders = mutableMapOf<Long, Triple<String?, String?, String?>>()
+
     /** [login]: whose session this is, as its LOGIN named them. */
     inner class FakeSession(private val login: String = "") : MailSession {
         private var closed = false
@@ -205,13 +209,19 @@ class FakeMailServer {
             find(folder, uid).body
         }
 
+        override fun draftRecipients(folder: String, uid: Long, uidValidity: Long?) = call {
+            if (uidValidity != null && uidValidity != this@FakeMailServer.uidValidity) throw MailError.FolderChanged()
+            draftHeaders[uid]?.let { (to, cc, bcc) -> DraftRecipients.ofHeaders(to, cc, bcc, this@FakeMailServer.uidValidity) }
+                ?: find(folder, uid).summary.let { DraftRecipients.of(it.to, it.cc, emptyList(), this@FakeMailServer.uidValidity) }
+        }
+
         override fun writeRawSource(folder: String, uid: Long, out: OutputStream) = call {
             rawSourceFetches++
             out.write("Subject: ${find(folder, uid).summary.subject}\r\n\r\nraw".toByteArray())
         }
 
-        override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) =
-            call { out.write("attachment $partId".toByteArray()) }
+        override fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?) =
+            call { refuseUnder(uidValidity); out.write("attachment $partId".toByteArray()) }
 
         override fun setSeen(folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long?) = call {
             refuseUnder(uidValidity)
@@ -277,7 +287,8 @@ class FakeMailServer {
             val from = AddressParser.parseList(msg.getHeader("From")?.firstOrNull()).firstOrNull()
             deliver(msg.subject.orEmpty(), folder, from ?: MailAddress(null, "unknown@x"),
                 seen = AppendFlag.SEEN in flags, messageId = msg.messageID)
-            Unit
+            fun header(name: String) = msg.getHeader(name)?.joinToString(", ")
+            draftHeaders[list(folder).last().summary.uid] = Triple(header("To"), header("Cc"), header("Bcc"))
         }
 
         override fun hasRecentMessageId(folder: String, messageId: String, window: Int) =

@@ -145,7 +145,11 @@ class AngusMailSessionReadTest {
             assertEquals(1, att.attachments.size)
             assertEquals("報告.pdf", att.attachments[0].fileName)
             assertEquals("application/pdf", att.attachments[0].contentType)
-            val bytes = ByteArrayOutputStream().also { s.writeAttachment("INBOX", attMsg.uid, att.attachments[0].partId, it) }
+            val other = s.uidValidity("INBOX") + 1
+            val refused = ByteArrayOutputStream()
+            assertTrue(runCatching { s.writeAttachment("INBOX", attMsg.uid, att.attachments[0].partId, refused, other) }.exceptionOrNull() is MailError.FolderChanged)
+            assertEquals(0, refused.size())
+            val bytes = ByteArrayOutputStream().also { s.writeAttachment("INBOX", attMsg.uid, att.attachments[0].partId, it, other - 1) }
             assertEquals("%PDF-1.4\n", bytes.toString(Charsets.US_ASCII.name()))
 
             assertEquals("中文郵件", s.fetchBody("INBOX", all.getValue("<big5-1@example.com>").uid).plain?.trim())

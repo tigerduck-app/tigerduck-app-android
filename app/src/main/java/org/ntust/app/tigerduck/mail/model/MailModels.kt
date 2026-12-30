@@ -95,7 +95,11 @@ data class MailPage(
     val messages: List<MailSummary>,
     val nextBeforeSeq: Int?,
     val windowUids: LongRange? = null,
-)
+) {
+    /** Whether this holds less of the same mailbox than [cached] already does. */
+    fun shortens(cached: MailPage?): Boolean =
+        cached != null && cached.uidValidity == uidValidity && cached.messages.size > messages.size
+}
 
 /** [partId] is the MIME tree path ("1", "2.1", …) produced by `MimeWalker`. */
 data class MailAttachment(
@@ -114,4 +118,6 @@ data class MailBody(
     val plain: String?,
     val attachments: List<MailAttachment>,
     val inlineImages: Map<String, InlineImage>,
+    /** The UIDVALIDITY the mail was read under, as the repository gives it: an attachment is fetched by the mail's UID, which names it under no other. */
+    val uidValidity: Long? = null,
 )
