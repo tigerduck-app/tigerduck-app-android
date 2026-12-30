@@ -1,11 +1,14 @@
 package org.ntust.app.tigerduck.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.ntust.app.tigerduck.academic.SchoolEventsClient
 import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.data.model.EventSource
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.util.logSummary
 import java.text.SimpleDateFormat
@@ -28,10 +31,11 @@ internal const val CALENDAR_LINK_YEAR = """(?<!\d)(1\d{2})(?!\d)"""
 class CalendarService internal constructor(
     baseClient: OkHttpClient,
     /** The page listing the academic calendar's ICS files, or a redirect to it. */
-    private val calendarPageUrl: String,
+    private val calendarPageUrl: String = CALENDAR_PAGE_URL,
+    private val backend: SchoolEventsClient? = null,
 ) {
 
-    @Inject constructor(baseClient: OkHttpClient) : this(baseClient, CALENDAR_PAGE_URL)
+    @Inject constructor(baseClient: OkHttpClient, backend: SchoolEventsClient) : this(baseClient, CALENDAR_PAGE_URL, backend)
 
     private val browserClient = baseClient.newBuilder()
         .addInterceptor { chain ->
@@ -42,6 +46,21 @@ class CalendarService internal constructor(
             )
         }
         .build()
+
+    /**
+     * This academic year's events from TigerDuck's backend ([SchoolEventsClient]), and from the
+     * school's own file while the backend asks for a session the app has not. Empty when nothing
+     * came to replace the kept ones, a backend with no calendar yet (`school_events_not_found`)
+     * included. The caller puts them in place of every kept school event, whatever its id.
+     */
+    suspend fun schoolEvents(signIn: SignIn): List<CalendarEvent> = try {
+        backend?.events(signIn) ?: fetchAndParseICS()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w("CalendarService", "Failed to fetch the school events: ${e.logSummary()}")
+        emptyList()
+    }
 
     suspend fun fetchCalendarUrls(): Map<Int, String> = withContext(Dispatchers.IO) {
         try {

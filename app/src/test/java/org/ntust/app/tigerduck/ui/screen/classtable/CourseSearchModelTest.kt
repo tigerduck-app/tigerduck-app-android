@@ -63,6 +63,9 @@ class CourseSearchModelTest {
         return CourseSearchModel(backgroundScope, files, label, io = dispatcher, compute = dispatcher)
     }
 
+    private suspend fun CourseSearchModel.search(query: String, semester: String, fetch: CourseCatalogStore.Fetch) =
+        search(query, semester, fetch, language = "zh", table = TABLE)
+
     private fun CourseSearchModel.found() = results.mapValues { (_, rows) -> rows.map { it.courseNo } }
 
     @Test
@@ -129,6 +132,26 @@ class CourseSearchModelTest {
         assertEquals("資料結構", model.row("CS1002301", "zh")?.courseName)
         assertNull(model.row("CS9999301", "zh"))
         assertEquals(2, backend.sent.size)
+    }
+
+    @Test
+    fun `any filter alone lists the courses that pass it, and every filter at its default lists none`() = runTest {
+        val files = files()
+        for (language in CourseCatalogStore.LANGUAGES) files.save(CatalogFixture.stored(language, "1"), "1151", language)
+        val model = model(files)
+        val backend = Backend { CourseCatalogAnswer.NotModified }
+        suspend fun listed(filters: CourseSearchFilters): List<String>? {
+            model.filters = filters
+            model.search(" ", "1151", backend.fetch)
+            return if (model.hasSearched) model.shown.map { it.course.courseNo } else null
+        }
+
+        assertNull(listed(CourseSearchFilters()))
+        assertTrue(model.shown.isEmpty())
+        assertEquals(listOf("CS1001301", "CS1002301", "CS5101701"), listed(CourseSearchFilters(department = "CS")))
+        assertEquals(CatalogFixture.zhRows.map { it.courseNo }.distinct(), listed(CourseSearchFilters(hideConflicts = true)))
+        assertEquals(emptyList<String>(), listed(CourseSearchFilters(periods = setOf(CourseSlot(6, "D")))))
+        assertNull(listed(CourseSearchFilters()))
     }
 
     @Test
@@ -250,5 +273,9 @@ class CourseSearchModelTest {
 
         model.search("abbr", "1151", backend.fetch)
         assertTrue(model.results.isEmpty())
+    }
+
+    private companion object {
+        val TABLE = emptyList<CourseSearchTableCourse>()
     }
 }

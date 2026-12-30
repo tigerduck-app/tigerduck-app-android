@@ -68,9 +68,9 @@ class ClassTableShownTableTest {
     }
 
     @Test
-    fun `a person imported again without the term on screen opens on the user's term, or their latest`() {
+    fun `a person imported again without the term on screen opens on the nearest they still share`() {
         val shown = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1132", 1), "1151")
-        assertEquals("1151", shown.semester)
+        assertEquals("1142", shown.semester)
 
         val gone = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(), DisplayedTable("ming", "1142", 1), "1151")
         assertNull(gone.person)
@@ -185,16 +185,16 @@ class ClassTableShownTableTest {
     }
 
     @Test
-    fun `a switch keeps the term on screen when the person shared it, else opens on their latest`() {
+    fun `a switch opens on the wanted term when the person shared it, else on the nearest they did`() {
         val start = DisplayedTable(null, null, 0)
 
-        val keeps = nextDisplayedTable(start, tables("ming"), shownSemester = "1142")
+        val keeps = nextDisplayedTable(start, tables("ming"), wanted = "1142")
         assertEquals(DisplayedTable("ming", "1142", 1), keeps)
 
-        val latest = nextDisplayedTable(start, tables("ming"), shownSemester = "1132")
-        assertEquals(DisplayedTable("ming", "1151", 1), latest)
+        assertEquals(DisplayedTable("ming", "1142", 1), nextDisplayedTable(start, tables("ming"), wanted = "1132"))
+        assertEquals(DisplayedTable("ming", "1151", 1), nextDisplayedTable(start, tables("ming"), wanted = "1152"))
 
-        val back = nextDisplayedTable(DisplayedTable("ming", "1151", 1), tables(null), shownSemester = "1151")
+        val back = nextDisplayedTable(DisplayedTable("ming", "1151", 1), tables(null), wanted = "1151")
         assertEquals(DisplayedTable(null, null, 2), back)
     }
 

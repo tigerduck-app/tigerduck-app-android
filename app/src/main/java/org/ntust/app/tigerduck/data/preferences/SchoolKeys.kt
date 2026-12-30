@@ -1,6 +1,10 @@
 package org.ntust.app.tigerduck.data.preferences
 
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.ntust.app.tigerduck.department.SchoolDepartment
 
 /**
  * The school account's keys in `tigerduck_prefs`. Each writes only with a sign-in ([AccountKey]);
@@ -8,7 +12,7 @@ import android.content.SharedPreferences
  * take the keys off it.
  */
 class SchoolKeys internal constructor(
-    prefs: SharedPreferences,
+    private val prefs: SharedPreferences,
     onSchoolDataSynced: (Long) -> Unit,
 ) {
     /**
@@ -102,6 +106,43 @@ class SchoolKeys internal constructor(
         read = { prefs.getLong("assignmentsUploadedAtMs", 0L) },
         write = { prefs.edit().putLong("assignmentsUploadedAtMs", it).apply() },
         empty = 0L,
+    )
+
+    private val _departmentShown = MutableStateFlow(readDepartment())
+
+    /** [department], for the pages that show it. */
+    val departmentShown: StateFlow<SchoolDepartment?> = _departmentShown.asStateFlow()
+
+    /**
+     * The student's own department as the school last named it, and when it was asked; see
+     * `SchoolDepartmentRefresh`. Cleared at sign-out by [AppPreferences.forgetSchoolChoices].
+     */
+    val department = AccountKey<SchoolDepartment?>(
+        read = ::readDepartment,
+        write = {
+            val edit = prefs.edit()
+            if (it == null) {
+                edit.remove("schoolDepartment").remove("schoolDepartmentCheckedAtMs").remove("schoolDepartmentConfirmed")
+            } else {
+                edit.putString("schoolDepartment", it.name).putLong("schoolDepartmentCheckedAtMs", it.checkedAtMs)
+                    .putBoolean("schoolDepartmentConfirmed", it.confirmed)
+            }
+            edit.apply()
+            _departmentShown.value = it
+        },
+        empty = null,
+    )
+
+    private fun readDepartment(): SchoolDepartment? {
+        val checkedAt = prefs.getLong("schoolDepartmentCheckedAtMs", 0L).takeIf { it > 0 } ?: return null
+        return SchoolDepartment(prefs.getString("schoolDepartment", null), checkedAt, prefs.getBoolean("schoolDepartmentConfirmed", false))
+    }
+
+    /** The department the backend last accepted from this phone, as a fingerprint; see `push.DepartmentUpload`. */
+    val departmentUploadFingerprint = AccountKey<String?>(
+        read = { prefs.getString("departmentUploadFingerprint", null) },
+        write = { prefs.edit().putString("departmentUploadFingerprint", it).apply() },
+        empty = null,
     )
 
     /** When the background worker last synced with the backend, epoch ms. */

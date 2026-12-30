@@ -35,6 +35,8 @@ import java.util.Date
  */
 data class DemoFixture(
     val studentId: String?,
+    /** The student's department, as the school names it. */
+    val department: String? = null,
     val schoolPassword: String?,
     val libraryPassword: String?,
     val libraryQrContent: String?,
@@ -122,6 +124,7 @@ data class DemoFixture(
             val qr = root.obj("libraryQr")
             return DemoFixture(
                 studentId = root.str("studentId"),
+                department = root.str("department"),
                 schoolPassword = root.str("school-password"),
                 libraryPassword = root.str("library-password"),
                 libraryQrContent = qr?.str("content"),

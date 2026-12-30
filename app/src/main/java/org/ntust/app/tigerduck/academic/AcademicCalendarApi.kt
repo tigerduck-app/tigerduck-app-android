@@ -13,4 +13,15 @@ internal interface AcademicCalendarApi {
         @Header("Accept") accept: String,
         @Header("If-None-Match") etag: String?,
     ): Call
+
+    /**
+     * The calendar the school publishes for people to read, this academic year's: the signed-in
+     * student's request goes with their session, any other without one. [etag] as in [semesters].
+     */
+    @GET("calendar/school-events")
+    fun schoolEvents(
+        @Header("Authorization") auth: String?,
+        @Header("Accept") accept: String,
+        @Header("If-None-Match") etag: String?,
+    ): Call
 }

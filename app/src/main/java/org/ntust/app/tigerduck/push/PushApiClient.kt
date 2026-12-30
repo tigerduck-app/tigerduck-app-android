@@ -82,6 +82,11 @@ class PushApiClient @Inject constructor(
 
     private val assignmentUploads = AssignmentUploads(api, prefs, policies, { baseUrl }, ::authHeader, assignmentNews)
 
+    private val departmentUpload = DepartmentUpload(api, prefs, policies, { baseUrl }, ::authHeader)
+
+    /** The student's own department, when it changed and the class table syncs; see [DepartmentUpload.upload]. */
+    suspend fun uploadDepartment(name: String, signIn: SignIn) = departmentUpload.upload(name, signIn)
+
     /** The time of an edit made now, by the clocks the writes read their ages by: for a caller's own adds. */
     internal fun editedNow(): EditTime = clocks.now()
 

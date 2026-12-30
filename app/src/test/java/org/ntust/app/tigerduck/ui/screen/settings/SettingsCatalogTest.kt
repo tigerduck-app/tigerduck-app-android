@@ -85,7 +85,8 @@ class SettingsCatalogTest {
             assertEquals(
                 case,
                 mapOf(
-                    SettingsRow.MOODLE_OPEN_IN to null, SettingsRow.PIN_MYSELF to null, SettingsRow.MOODLE_NOTIFICATIONS to schoolGate,
+                    SettingsRow.MOODLE_OPEN_IN to null, SettingsRow.PIN_MYSELF to null, SettingsRow.GUESS_DEPARTMENTS to null,
+                    SettingsRow.MOODLE_NOTIFICATIONS to schoolGate,
                     SettingsRow.MOODLE_STORAGE to null,
                 ),
                 page(PageSettings.MOODLE, state),

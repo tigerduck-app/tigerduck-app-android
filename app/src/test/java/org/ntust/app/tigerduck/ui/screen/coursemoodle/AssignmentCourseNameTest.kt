@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.ntust.app.tigerduck.data.model.Assignment
@@ -54,5 +55,15 @@ class AssignmentCourseNameTest {
         val entry = MoodleAssignmentEntry(record(702), listed = null)
 
         assertEquals("", AssignmentCourseName.of(entry, listOf(record(702)), emptyList(), listOf(renamed)))
+    }
+
+    @Test
+    fun `the heading opens the class table's course, else the school's, else its number and name alone`() = runTest {
+        val listed = Course(courseNo = "CS3005301", courseName = "Listed")
+
+        assertEquals(renamed, AssignmentCourseName.course(row(701), "1151", listOf(renamed)) { error("looked up $it") })
+        assertEquals(listed, AssignmentCourseName.course(row(701), "1151", emptyList()) { listed })
+        val named = AssignmentCourseName.course(row(701), "1151", emptyList()) { null }
+        assertEquals(listOf("CS3005301", "資料結構", "1151CS3005301"), listOf(named.courseNo, named.courseName, named.moodleIdNumber))
     }
 }
