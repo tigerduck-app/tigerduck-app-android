@@ -151,7 +151,8 @@ class PenPalCodeModel internal constructor(
         val penPal = read.penPal
         when {
             read.status == PenPalCodeState.Status.WAITING -> settle(code, asked) { it.copy(asker = null, failure = null) }
-            read.status == PenPalCodeState.Status.ASKED -> settle(code, asked) { it.copy(asker = read.student, failure = null) }
+            // A failed accept's failure stands over the request until the student dismisses it.
+            read.status == PenPalCodeState.Status.ASKED -> settle(code, asked) { it.copy(asker = read.student) }
             read.status == PenPalCodeState.Status.PAIRED && penPal != null ->
                 if (settle(code, asked) { it.paired(penPal) }) scope.launch { refresh(signIn) }
             // Gone, refused, or paired with someone whose pairing has ended since.
@@ -175,9 +176,10 @@ class PenPalCodeModel internal constructor(
 
     /**
      * Pairs with the student who asked. A request that left forgets the code without a word; any
-     * other refusal shows. An accept that got no answer keeps the request, with the failure, for the
-     * student to try again: it stands on the backend, and the next read says whether it still does. Everything before the request runs at once, so a close right after the
-     * call already sees the accept under way.
+     * other refusal shows. An accept that got no answer keeps the request under its failure, which
+     * asks again once dismissed: it stands on the backend, and the next read says whether it still
+     * does. Everything before the request runs at once, so a close right after the call already sees
+     * the accept under way.
      */
     suspend fun accept() {
         val now = _state.value

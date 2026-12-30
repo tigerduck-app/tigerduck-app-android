@@ -293,7 +293,7 @@ class PenPalCodeModelTest {
 
     /** The request still stands on the backend, so the student can try again, until a read says otherwise. */
     @Test
-    fun `an accept with no answer keeps the request asking, with the failure, until it goes through`() = test {
+    fun `an accept with no answer keeps the request asking, under the failure until it is dismissed`() = test {
         val model = showing()
         val asker = PenPalStudent("B11300009", "王小明")
         reading(Status.ASKED, asker)
@@ -305,18 +305,34 @@ class PenPalCodeModelTest {
         assertEquals(PenPalPairingFailure.UNREACHABLE, model.state.value.failure)
         assertFalse(model.state.value.isAnswering)
 
-        // Offline still: the read changes nothing. Back online, it takes the failure away.
+        // Offline still or back online, the failure stays over the request until dismissed.
         backend.answer("code $CODE_ID") { throw IOException("offline") }
         model.poll()
         assertEquals(PenPalPairingFailure.UNREACHABLE, model.state.value.failure)
         reading(Status.ASKED, asker)
         model.poll()
+        assertEquals(PenPalPairingFailure.UNREACHABLE, model.state.value.failure)
+        model.dismissFailure()
         assertEquals(asker, model.state.value.asker)
         assertNull(model.state.value.failure)
 
         backend.answer("accept $CODE_ID") { listed() }
         model.accept()
         assertEquals(PairedPenPal(MING, asker), model.state.value.paired)
+        assertNull(model.state.value.failure)
+    }
+
+    @Test
+    fun `a request that ended while its accept's failure stood takes the failure with it`() = test {
+        val model = showing()
+        reading(Status.ASKED, PenPalStudent("B11300009", "王小明"))
+        model.poll()
+        backend.answer("accept $CODE_ID") { throw IOException("offline") }
+        model.accept()
+        reading(Status.WAITING, null)
+        model.poll()
+
+        assertNull(model.state.value.asker)
         assertNull(model.state.value.failure)
     }
 

@@ -658,7 +658,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/coursemoodle/MoodleMemberScreen.kt",
     "kind": "long-function",
-    "name": "MoodleMemberScreen(Int, ()->Unit, (address:String)->Unit, MoodleCourseViewModel)",
+    "name": "MoodleMemberScreen(Int, ()->Unit, (address:String)->Unit, (String)->Unit, MoodleCourseViewModel)",
     "lines": 133
   },
   {
@@ -728,13 +728,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/files/ArchiveViewer.kt",
     "kind": "long-file",
-    "count": 424
+    "count": 421
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/files/ArchiveViewer.kt",
     "kind": "long-function",
     "name": "ArchiveViewer(ViewedFile, (reason:Int?,failure:ViewerFailure)->Unit, ()->Unit)",
-    "lines": 119
+    "lines": 115
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/AddSectionDialog.kt",

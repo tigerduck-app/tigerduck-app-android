@@ -166,16 +166,19 @@ class PenPalCodeSheetTest {
     }
 
     @Test
-    fun `a request whose accept got no answer stays up, says so, and takes the answer again`() {
-        val answers = mutableListOf<PenPalAnswer>()
-        val prompt = PenPalPrompt.Asked(PenPalStudent("B11300009", "王小明"), PenPalPairingFailure.UNREACHABLE)
-        composeRule.setContent { PenPalPrompts(prompt, busy = false) { answers += it } }
+    fun `an accept that got no answer says so until dismissed, then the request asks again`() {
+        var state by mutableStateOf(CODE.copy(asker = PenPalStudent("B11300009", "王小明"), failure = PenPalPairingFailure.UNREACHABLE))
+        composeRule.setContent {
+            PenPalPrompts(state.prompt, busy = false) { if (it is PenPalAnswer.Dismissed) state = state.copy(failure = null) }
+        }
 
-        composeRule.onNodeWithText("王小明 B11300009").assertExists()
         composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertExists()
-        composeRule.onNodeWithText(string(R.string.pen_pal_accept)).performClick()
+        composeRule.onNodeWithText(string(R.string.pen_pal_accept)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_got_it)).performClick()
 
-        assertEquals(listOf(PenPalAnswer.Accept), answers)
+        composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertDoesNotExist()
+        composeRule.onNodeWithText("王小明 B11300009").assertExists()
+        composeRule.onNodeWithText(string(R.string.pen_pal_accept)).assertExists()
     }
 
     @Test
@@ -235,14 +238,21 @@ class PenPalCodeSheetTest {
     }
 
     @Test
-    fun `the prompt is the pairing first, then a failure but no answer, then a request`() {
+    fun `the prompt is the pairing first, then a failure but one told in the code's place, then a request`() {
         val asker = PenPalStudent("B11300009", "王小明")
         val paired = PairedPenPal("0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f", asker)
-        val asked = PenPalCodeModel.State(asker = asker)
+        val asked = CODE.copy(asker = asker)
         assertEquals(PenPalPrompt.Asked(asker), asked.prompt)
         assertEquals(PenPalPrompt.Failed(PenPalPairingFailure.LIMIT), asked.copy(failure = PenPalPairingFailure.LIMIT).prompt)
-        assertEquals(PenPalPrompt.Asked(asker, PenPalPairingFailure.UNREACHABLE), asked.copy(failure = PenPalPairingFailure.UNREACHABLE).prompt)
-        assertEquals(PenPalPrompt.Asked(asker, PenPalPairingFailure.TOO_MANY_TRIES), asked.copy(failure = PenPalPairingFailure.TOO_MANY_TRIES).prompt)
+        for (passing in listOf(PenPalPairingFailure.UNREACHABLE, PenPalPairingFailure.TOO_MANY_TRIES)) {
+            val failed = asked.copy(failure = passing)
+            assertEquals(PenPalPrompt.Failed(passing), failed.prompt)
+            assertNull(failed.failureInPlaceOfCode)
+            // No code to stand over: the sheet says it in the code's place, and goes on trying.
+            val unissued = PenPalCodeModel.State(failure = passing)
+            assertNull(unissued.prompt)
+            assertEquals(passing, unissued.failureInPlaceOfCode)
+        }
         assertEquals(PenPalPrompt.Paired(paired), asked.copy(paired = paired, failure = PenPalPairingFailure.LIMIT).prompt)
         assertNull(PenPalCodeModel.State().prompt)
     }
@@ -270,5 +280,6 @@ class PenPalCodeSheetTest {
 
     private companion object {
         val NOW: Instant = Instant.ofEpochSecond(1_796_780_700)
+        val CODE = PenPalCodeModel.State(code = PenPalCodeModel.Code("id", "link", NOW))
     }
 }

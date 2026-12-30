@@ -164,8 +164,10 @@ data class MoodleCommonTerm(val term: String?, val courses: List<MoodleCommonCou
     }
 }
 
-/** A course in common as its row shows it, colored as [colorKey] is. */
-data class MoodleCommonCourse(val id: Int, val name: String, val details: List<String>, val colorKey: String) {
+/** A course in common as its row shows it; [courseNo] is null for a Moodle page that belongs to no term. */
+data class MoodleCommonCourse(val id: Int, val name: String, val details: List<String>, val courseNo: String?) {
+    val colorKey: String get() = courseNo ?: id.toString()
+
     companion object {
         /**
          * [course] as [table], the class table of its term, names it, with its number and teacher;
@@ -174,7 +176,7 @@ data class MoodleCommonCourse(val id: Int, val name: String, val details: List<S
          */
         fun of(course: MoodleEnrolledCourse, table: List<Course>?): MoodleCommonCourse {
             val moodleName = MoodleService.courseName(course.fullname).decodeHtmlEntities()
-            if (table == null) return MoodleCommonCourse(course.id, moodleName, emptyList(), course.id.toString())
+            if (table == null) return MoodleCommonCourse(course.id, moodleName, emptyList(), courseNo = null)
             val courseNo = MoodleCourseIds.assignmentCourseNo(course, table.mapTo(mutableSetOf()) { it.courseNo })
             val known = table.firstOrNull { it.courseNo == courseNo }
                 ?: return MoodleCommonCourse(course.id, moodleName, listOf(courseNo), courseNo)

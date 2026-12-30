@@ -1,7 +1,10 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -98,13 +101,13 @@ internal fun homeMenu(
         },
     )
     HorizontalDivider()
-    PageMenuSwitch(stringResource(R.string.settings_invert_slider_direction), on.invertSlider, closing(onInvertSlider))
+    PageMenuSwitch(stringResource(R.string.settings_invert_slider_direction), on.invertSlider, closing(onInvertSlider), icon = Icons.Filled.SwapHoriz)
     PageMenuSwitch(
-        stringResource(R.string.settings_assignment_due_reminder), on.assignmentReminders, closing(onAssignmentReminders),
+        stringResource(R.string.settings_assignment_due_reminder), on.assignmentReminders, closing(onAssignmentReminders), icon = Icons.Filled.Notifications,
     )
     PageMenuSwitch(
         stringResource(R.string.live_activity_channel_name), on.liveUpdates, closing(onLiveUpdates),
-        enabled = !on.liveUpdatesHeldBack,
+        enabled = !on.liveUpdatesHeldBack, icon = Icons.Filled.Bolt,
     )
     HorizontalDivider()
     PageSettingsItem(PageSettings.HOME, close)

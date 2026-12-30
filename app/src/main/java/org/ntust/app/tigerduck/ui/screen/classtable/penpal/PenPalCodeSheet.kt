@@ -223,6 +223,7 @@ private fun CodeHeader(link: String?, onScan: () -> Unit, onDone: () -> Unit) {
 private fun CodeBody(state: PenPalCodeModel.State, icon: AppIcon, clock: () -> Instant) {
     val link = state.code?.link
     val code = remember(link) { link?.let(PenPalQrCode::bitmap) }
+    val failure = state.failureInPlaceOfCode
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -240,8 +241,8 @@ private fun CodeBody(state: PenPalCodeModel.State, icon: AppIcon, clock: () -> I
         ) {
             when {
                 code != null -> PenPalQrImage(code, icon, stringResource(R.string.a11y_pen_pal_code_qr), Modifier.fillMaxSize())
-                state.failure?.mayPassByItself == true -> Text(
-                    text = stringResource(state.failure.title),
+                failure != null -> Text(
+                    text = stringResource(failure.title),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.DarkGray,
                     textAlign = TextAlign.Center,

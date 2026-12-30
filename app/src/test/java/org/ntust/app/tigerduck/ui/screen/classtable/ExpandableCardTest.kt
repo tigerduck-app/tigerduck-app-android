@@ -59,16 +59,17 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The location card on a course's and a club activity's sheet, and the instructor row, as iOS
- * `LocationCard` and `CopyableDetailRow.instructor` (tigerduck-app#1085, #1087): a tap or a long
- * press copies; a location too long for one line opens across the row over the time card, or
- * taller in place where the cards stack; a tap on it or anywhere else on the sheet closes it.
+ * The location and time cards on a course's and a club activity's sheet, and the instructor row, as
+ * iOS `ExpandableCard` and `CopyableDetailRow.instructor` (tigerduck-app#1085, #1087, #1317): a tap
+ * or a long press copies a location; a value too long for one line opens across the row over the
+ * other card, or taller in place where the cards stack; a tap on it or anywhere else on the sheet
+ * closes it. The time copies nothing.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = LocationCardTest.App::class, qualifiers = "en-w360dp-h1000dp")
+@Config(application = ExpandableCardTest.App::class, qualifiers = "en-w360dp-h1000dp")
 // Real text, so whether a location fits one line is measured as on a phone.
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class LocationCardTest {
+class ExpandableCardTest {
     /** A plain Application, but for the haptic a copy asks its preferences for. */
     class App : Application(), GeneratedComponentManager<Any> {
         private val component by lazy {
@@ -102,17 +103,17 @@ class LocationCardTest {
     private lateinit var sheetScroll: ScrollState
 
     /** As CourseDetailSheetPage frames it: the host on the sheet's outer node, then its scroll. */
-    private fun show(classroom: String, instructor: String = course.instructor, fontScale: Float = 1f) {
+    private fun show(classroom: String, instructor: String = course.instructor, fontScale: Float = 1f, time: String = "09:10 - 12:00") {
         composeRule.setContent {
             sheetScroll = rememberScrollState()
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                LocationCardHost { host ->
+                ExpandableCardHost { host ->
                     Column(host.fillMaxSize().testTag("sheet").verticalScroll(sheetScroll).padding(16.dp)) {
                         CourseDetailContent(
                             course = course.copy(instructor = instructor),
                             title = "Operating Systems",
                             classroom = classroom,
-                            timeRange = "09:10 - 12:00",
+                            timeRange = time,
                             assignments = emptyList(),
                             onRename = null,
                             onOpenInMoodle = null,
@@ -130,6 +131,8 @@ class LocationCardTest {
     private fun card(value: String) = composeRule.onNode(hasText(value, substring = true) and hasText(text(R.string.course_detail_classroom_label)))
     private fun bounds(node: SemanticsNodeInteraction): Rect = node.fetchSemanticsNode().boundsInRoot
     private fun timeCard() = bounds(composeRule.onNodeWithText(text(R.string.course_detail_time_label), useUnmergedTree = true))
+
+    private fun timeCard(value: String) = composeRule.onNode(hasText(value, substring = true) and hasText(text(R.string.course_detail_time_label)))
 
     private fun lines(value: String): TextLayoutResult {
         val node = composeRule.onNode(hasText(value), useUnmergedTree = true).fetchSemanticsNode()
@@ -266,6 +269,56 @@ class LocationCardTest {
     }
 
     @Test
+    fun `a time that fits is a plain card`() {
+        show("TR-313")
+
+        composeRule.onNodeWithText("09:10 - 12:00").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun `a long time opens over the location on a tap or a long press, copies nothing, and closes on a tap on it or elsewhere`() {
+        show("TR-313", time = LONG_TIME)
+        val closed = bounds(timeCard(LONG_TIME))
+        assertEquals(1, lines(LONG_TIME).lineCount)
+
+        timeCard(LONG_TIME).performClick()
+        val open = bounds(timeCard(LONG_TIME))
+        assertTrue("not across the row: $closed to $open", open.left < closed.left)
+        assertTrue("the whole time is not shown", lines(LONG_TIME).lineCount > 1 && !lines(LONG_TIME).hasVisualOverflow)
+
+        timeCard(LONG_TIME).performClick()
+        assertEquals(closed, bounds(timeCard(LONG_TIME)))
+
+        timeCard(LONG_TIME).performTouchInput { longClick() }
+        assertEquals(open, bounds(timeCard(LONG_TIME)))
+        composeRule.onNodeWithTag("elsewhere").performClick()
+        assertEquals(closed, bounds(timeCard(LONG_TIME)))
+        assertNull(clip())
+    }
+
+    @Test
+    @Config(qualifiers = "en-w316dp-h1600dp")
+    fun `one card is open at a time`() {
+        show(long, fontScale = 1.5f, time = LONG_TIME)
+        val closed = bounds(card(long))
+        card(long).performClick()
+        assertTrue("the location did not open", bounds(card(long)).height > closed.height)
+
+        timeCard(LONG_TIME).performClick()
+
+        assertEquals(closed, bounds(card(long)))
+        assertTrue("the time did not open", lines(LONG_TIME).lineCount > 1)
+    }
+
+    @Test
+    fun `with TalkBack on a long time takes no tap`() {
+        accessibility.setTouchExplorationEnabled(true)
+        show("TR-313", time = LONG_TIME)
+
+        composeRule.onNodeWithText(LONG_TIME).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
     fun `the instructor row copies the name, labeled for TalkBack, and the code row keeps its own label`() {
         show("TR-313")
         val instructor = composeRule.onNode(hasText("Ada Lovelace"))
@@ -292,12 +345,16 @@ class LocationCardTest {
             id = 1, clubId = 9001, clubName = "Chess Club", color = 0x3366CC, priority = 0, day = "2026-11-09",
             start = 19 * 60, end = 21 * 60, location = long, kind = ClubActivityKind.Event, name = "Practice", content = "",
         )
-        composeRule.setContent { LocationCardHost { host -> ClubActivityDetailContent(club, host) } }
+        composeRule.setContent { ExpandableCardHost { host -> ClubActivityDetailContent(club, host) } }
         val location = composeRule.onNode(hasText(long, substring = true) and hasText(text(R.string.class_table_club_location_label)))
 
         location.performClick()
 
         assertEquals(long, clip())
         assertTrue("the whole location is not shown", lines(long).lineCount > 1)
+    }
+
+    private companion object {
+        const val LONG_TIME = "M3, M4, T1, T2, W6, W7, R8, R9, F3, F4, S1, S2, S3, S4, U6, U7, U8"
     }
 }

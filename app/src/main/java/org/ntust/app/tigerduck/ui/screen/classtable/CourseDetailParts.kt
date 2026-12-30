@@ -32,7 +32,6 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.pageChangeInk
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.cardDividerColor
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
-import org.ntust.app.tigerduck.util.formatCredits
 
 @Composable
 internal fun CourseDetailTitle(
@@ -115,9 +114,9 @@ internal fun CourseDetailPlaceAndTime(classroom: String, timeRange: String?, mee
             location = movedRoom ?: classroom,
             valueColor = if (movedRoom != null) ink else null,
         )
-        EmphasisCard(
+        TimeCard(
             label = stringResource(R.string.course_detail_time_label),
-            value = timeValue,
+            time = timeValue,
             valueColor = if (changedTime != null) ink else null,
         )
     }
@@ -163,14 +162,7 @@ internal fun CourseDetailInfoRows(course: Course, finalGrade: String?) {
                 value = stringResource(it),
             )
         }
-        InfoRow(
-            label = stringResource(R.string.course_detail_credits_label),
-            value = course.credits.formatCredits(),
-        )
-        InfoRow(
-            label = stringResource(R.string.course_detail_enrollment_label),
-            value = "${course.enrolledCount} / ${course.maxCount}",
-        )
+        CourseCounts(course)
         if (finalGrade != null) {
             InfoRow(label = stringResource(R.string.course_detail_grade_label), value = finalGrade)
         }

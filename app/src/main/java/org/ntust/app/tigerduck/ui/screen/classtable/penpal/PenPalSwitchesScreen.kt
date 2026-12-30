@@ -42,7 +42,7 @@ import org.ntust.app.tigerduck.ui.screen.settings.SettingsToggleRow
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.replaceIosArg
 
-/** The pages a pen pal's own page is reached by: `penPal/{id}`, opened from the class table list. */
+/** The pages a pen pal's own page is reached by: `penPal/{id}`, opened from the class table list or the pen pals'. */
 object PenPalPageRoutes {
     const val PAGE = "penPal/{${PenPalSwitchesViewModel.ARG_ID}}"
 
@@ -50,7 +50,7 @@ object PenPalPageRoutes {
 }
 
 /**
- * A pen pal's page, opened from the class table list (iOS PenPalSwitchesView.swift): the school's
+ * A pen pal's page, opened from the class table list or the pen pals' (iOS PenPalSwitchesView.swift): the school's
  * name and the student ID over the student's own three switches for them, and the end of the
  * pairing, asked first. A change that did not go through is told by what failed, or as the
  * network's when the backend was not reached. The page closes itself once the pen pal is gone,
@@ -179,7 +179,7 @@ internal fun PenPalEndDialog(nickname: String, onEnd: () -> Unit, onDismiss: () 
 }
 
 /** The switch's label on a pen pal's page (iOS ImportedPerson.PenPal.Shared.switchKey). */
-private val PenPalShared.switchLabel: Int
+internal val PenPalShared.switchLabel: Int
     get() = when (this) {
         PenPalShared.CLASS_TABLE -> R.string.pen_pal_switch_live
         PenPalShared.CLUBS -> R.string.pen_pal_switch_clubs

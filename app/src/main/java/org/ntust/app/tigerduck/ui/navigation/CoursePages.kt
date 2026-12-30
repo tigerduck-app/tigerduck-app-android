@@ -7,6 +7,8 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusScreen
+import org.ntust.app.tigerduck.ui.screen.classtable.OpenedCourseRoutes
+import org.ntust.app.tigerduck.ui.screen.classtable.OpenedCourseScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentScreen
@@ -185,6 +187,22 @@ private fun NavGraphBuilder.moodleRecordPages(navController: NavController, brow
             onBack = { navController.popIfTop(entry) },
         )
     }
+    page(
+        OpenedCourseRoutes.COURSE,
+        arguments = listOf(
+            moodleCourseArg,
+            navArgument(OpenedCourseRoutes.ARG_SEMESTER) { type = NavType.StringType },
+            navArgument(OpenedCourseRoutes.ARG_COURSE_NO) { type = NavType.StringType },
+            navArgument(OpenedCourseRoutes.ARG_NAME) { type = NavType.StringType; defaultValue = "" },
+        ),
+    ) { entry ->
+        OpenedCourseScreen(
+            semester = entry.arguments?.getString(OpenedCourseRoutes.ARG_SEMESTER).orEmpty(),
+            browserPreference = browserPreference(),
+            onBack = { navController.popIfTop(entry) },
+            onOpenRoute = openRoute,
+        )
+    }
     page(MoodleRoutes.MEMBERS, arguments = listOf(moodleCourseArg)) { entry ->
         MoodleMembersScreen(
             onBack = { navController.popIfTop(entry) },
@@ -204,6 +222,7 @@ private fun NavGraphBuilder.moodleRecordPages(navController: NavController, brow
             onComposeSchoolMail = { address ->
                 navController.navigate(MailRoutes.compose(ComposeMode.NEW, to = address))
             },
+            onOpenRoute = openRoute,
         )
     }
 }
