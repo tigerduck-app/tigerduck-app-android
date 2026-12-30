@@ -29,16 +29,23 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.demo.looksUpCourses
 import org.ntust.app.tigerduck.demo.opensSchoolWebPages
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
+import org.ntust.app.tigerduck.data.model.GradeStatus
+import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
+import org.ntust.app.tigerduck.data.preferences.AccountKey
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.NtustScoreError
 import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
@@ -63,6 +70,12 @@ class ScoreViewModel internal constructor(
     private val strings: (Int) -> String,
     /** The class table's cached courses of a term, portal and hand-added together; see [DataCache.loadCourses]. */
     private val rosterCourses: suspend (term: String) -> List<Course>,
+    /** The courses withdrawn from in a term, as this phone kept them; see [WithdrawnCourseRows][org.ntust.app.tigerduck.data.WithdrawnCourseRows]. */
+    private val withdrawnCourses: suspend (term: String) -> List<Course> = { emptyList() },
+    /** A course as the school's public course query has it, null when it has none or can't be asked. */
+    private val listedCourse: suspend (term: String, courseNo: String) -> Course? = { _, _ -> null },
+    /** The grades the student picked, on this phone alone; see [SchoolKeys.manualGrades][org.ntust.app.tigerduck.data.preferences.SchoolKeys.manualGrades]. */
+    private val manualGrades: AccountKey<Map<String, String>> = AccountKey(read = { emptyMap() }, write = {}, empty = emptyMap()),
     /** Where the score system's answer is reported, for the sync dot; [ServerStatusTracker] in the app. */
     private val recordStatus: (ServerKind, ServerStatus) -> Unit = { server, status -> ServerStatusTracker.set(status, server) },
     /** When a refresh that found no network is worth another try: [NetworkChecker.returns]. */
@@ -80,6 +93,8 @@ class ScoreViewModel internal constructor(
         networkChecker: NetworkChecker,
         dataCache: DataCache,
         sessions: AccountSessions,
+        prefs: AppPreferences,
+        courseService: CourseService,
     ) : this(
         authState = authService.authState,
         accountChanges = sessions.school.changes,
@@ -94,6 +109,9 @@ class ScoreViewModel internal constructor(
         session = sessions.school,
         strings = context::getString,
         rosterCourses = { term -> dataCache.loadCourses(term) },
+        withdrawnCourses = { term -> dataCache.withdrawnRows.toUpload(term) },
+        listedCourse = { term, courseNo -> courseService.lookupOrFallback(term, courseNo, moodle = null).course },
+        manualGrades = prefs.school.manualGrades,
         networkReturns = networkChecker.returns,
     )
 
@@ -149,6 +167,9 @@ class ScoreViewModel internal constructor(
      */
     private var reportStudentId: String? = null
 
+    /** The sign-in [report] is shown under, which a picked grade is kept with. */
+    private var reportSignIn: SignIn? = null
+
     /** The student [load] has loaded for: once per student, not once per view model. */
     private var loadedFor: String? = null
 
@@ -189,11 +210,24 @@ class ScoreViewModel internal constructor(
             // report is nullable (Gson Unsafe defense) — skip the instant
             // paint on a degraded snapshot and let refresh() repopulate.
             cached?.report?.let {
-                _report.value = it
+                show(it)
                 applyDefaultCollapseRule()
             }
             refresh(force = false)
         }
+    }
+
+    private fun show(schoolReport: ScoreReport) {
+        _report.value = schoolReport.applying(manualGrades.get())
+    }
+
+    /** Keeps [grade] for [course] until the school grades it, null for none; nothing for a report shown no more. */
+    fun pickGrade(course: CourseGrade, grade: ManualGrade?) {
+        val signIn = reportSignIn ?: return
+        if (_report.value.courses.none { it.id == course.id && it.status == GradeStatus.PENDING }) return
+        val key = course.manualGradeKey
+        val picks = manualGrades.get()
+        if (manualGrades.set(if (grade == null) picks - key else picks + (key to grade.raw), signIn)) show(_report.value)
     }
 
     /**
@@ -207,9 +241,11 @@ class ScoreViewModel internal constructor(
     }
 
     /** Empties the page for another student, or for nobody, and drops the previous one's work. */
+    @OptIn(StartsAccountWork::class)
     private fun switchAccount(to: String?) {
         if (to == reportStudentId) return
         reportStudentId = to
+        reportSignIn = to?.let { session.current }
         loadedFor = null
         offlineRetry.takePull() // The student's who left.
         accountScope.cancel()
@@ -238,7 +274,8 @@ class ScoreViewModel internal constructor(
 
     /**
      * The class-table course [course] is, from the cached roster of its own
-     * term, or null when the app has none: the score page names a course only
+     * term, else the courses kept of those withdrawn from, else the school's
+     * course query, or null when none has it: the score page names a course only
      * by number and term, and NTUST reissues numbers across terms when a
      * student retakes, so another term's roster is never consulted. Read on
      * demand, not with the report: a transcript spans years of terms, and
@@ -248,7 +285,11 @@ class ScoreViewModel internal constructor(
         // The cache is keyed by the class table's semester code, which the
         // score page's term may not spell the same way; see semesterCode.
         val semester = ScoreCourseRoster.semesterCode(course.term) ?: return null
-        return ScoreCourseRoster.match(rosterCourses(semester), course)
+        ScoreCourseRoster.match(rosterCourses(semester), course)?.let { return it }
+        ScoreCourseRoster.match(withdrawnCourses(semester), course)?.let { return it }
+        val courseNo = course.code.trim()
+        if (courseNo.isEmpty() || !session.looksUpCourses) return null
+        return listedCourse(semester, courseNo)
     }
 
     private suspend fun refresh(force: Boolean) {
@@ -284,7 +325,7 @@ class ScoreViewModel internal constructor(
             // The student signed out while the school answered; cancelled with
             // the account's work, unless the fetch could not be stopped.
             if (studentId != reportStudentId) return
-            _report.value = fresh
+            show(fresh)
             applyDefaultCollapseRule()
             recordStatus(ServerKind.SCORE_SYSTEM, ServerStatus.OK)
         } catch (e: CancellationException) {

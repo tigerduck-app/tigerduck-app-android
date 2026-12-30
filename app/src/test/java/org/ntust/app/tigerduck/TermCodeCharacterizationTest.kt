@@ -22,7 +22,6 @@ import org.ntust.app.tigerduck.ui.screen.classtable.semesterDisplayLabel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.importConfirmRows
 import org.ntust.app.tigerduck.ui.screen.score.ScoreCourseRoster
 import org.ntust.app.tigerduck.ui.screen.score.displayTermShort
-import org.ntust.app.tigerduck.ui.screen.score.formatCurrentTerm
 import java.time.Instant
 import java.time.LocalDate
 
@@ -302,27 +301,27 @@ class TermCodeCharacterizationTest {
     }
 
     @Test
-    fun `score screen current term and trend chart short label`() {
+    fun `score screen trend chart short label`() {
         assertEquals(
             """
-            '1141' -> 114學年度第1學期 | 114-1
-            '1142' -> 114學年度第2學期 | 114-2
-            '114H' -> 114學年度第H學期 | 114-H
-            '113H' -> 113學年度第H學期 | 113-H
-            '1131' -> 113學年度第1學期 | 113-1
-            '114h' -> 114學年度第h學期 | 114-h
-            ' 1141 ' ->  1141  |  1141 
-            '11402' -> 11402 | 11402
-            '' ->  | 
-            'abc' -> abc | abc
-            '1130' -> 113學年度第0學期 | 113-0
-            '1143' -> 114學年度第3學期 | 114-3
-            '114A' -> 114學年度第A學期 | 114-A
-            '991' -> 991 | 991
-            '99 1' -> 99 學年度第1學期 | 99 -1
-            '0991' -> 099學年度第1學期 | 099-1
+            '1141' -> 114-1
+            '1142' -> 114-2
+            '114H' -> 114-H
+            '113H' -> 113-H
+            '1131' -> 113-1
+            '114h' -> 114-h
+            ' 1141 ' ->  1141 
+            '11402' -> 11402
+            '' -> 
+            'abc' -> abc
+            '1130' -> 113-0
+            '1143' -> 114-3
+            '114A' -> 114-A
+            '991' -> 991
+            '99 1' -> 99 -1
+            '0991' -> 099-1
             """.trimIndent(),
-            labelTable { "${formatCurrentTerm("%s學年度第%s學期", it)} | ${displayTermShort(it)}" },
+            labelTable { displayTermShort(it) },
         )
     }
 

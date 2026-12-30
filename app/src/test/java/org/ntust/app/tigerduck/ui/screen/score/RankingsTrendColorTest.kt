@@ -42,7 +42,7 @@ class RankingsTrendColorTest {
         term = term,
         semester = RankingStats(gpa = gpa),
         cumulative = RankingStats(gpa = gpa),
-        isProvisional = provisional,
+        semesterIsEstimate = provisional,
     )
 
     private fun Color.near(other: Color) =

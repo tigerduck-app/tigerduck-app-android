@@ -8,3 +8,6 @@ import org.ntust.app.tigerduck.auth.session.AccountSession
  * school site, as on the iPhone (tigerduck-app#1181).
  */
 val AccountSession.opensSchoolWebPages: Boolean get() = !isDemo
+
+/** Whether a page may look a course up in the school's course query: not for the demo account, for which nothing goes out. */
+val AccountSession.looksUpCourses: Boolean get() = !isDemo

@@ -98,10 +98,10 @@ internal val MissingRoomLookupInterval = 30.minutes
 @HiltViewModel
 class ClassTableViewModel @Inject constructor(
     private val networkChecker: NetworkChecker,
-    private val authService: AuthService,
+    internal val authService: AuthService,
     internal val courseService: CourseService,
     private val moodleService: MoodleService,
-    private val scoreService: NtustScoreService,
+    internal val scoreService: NtustScoreService,
     private val dataCache: DataCache,
     private val courseColorStore: CourseColorStore,
     private val appPreferences: AppPreferences,

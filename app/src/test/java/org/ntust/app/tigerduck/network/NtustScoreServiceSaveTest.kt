@@ -2,6 +2,11 @@ package org.ntust.app.tigerduck.network
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -12,6 +17,7 @@ import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
+import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.account.SignInSeries
@@ -103,6 +109,25 @@ class NtustScoreServiceSaveTest {
         val failure = runCatching { service.fetchScoreReport(STUDENT, "not-a-password", series.current) }.exceptionOrNull()
         assertTrue(failure is NtustScoreError.ParseFailed)
         assertNull(cache.loadScoreReport(STUDENT))
+    }
+
+    @Test
+    fun `a course's grade is the cached report's of its own term, and follows one kept meanwhile`() = runTest {
+        fun course(term: String, grade: String) = CourseGrade(term = term, code = "CS1001301", name = "Calculus", grade = grade, status = GradeStatus.GRADED)
+        cache.saveScoreReport(report.copy(courses = listOf(course("1132", "E"))), STUDENT, series.current)
+        val grades = service.courseGrade({ signedIn }, "CS1001301", "1141").map { it?.grade }
+        assertNull("another term's grade is not this one's", grades.first())
+        val seen = Channel<String?>(Channel.UNLIMITED)
+        val following = launch { grades.collect { seen.send(it) } }
+        assertNull(seen.receive())
+
+        answer.complete(report.copy(courses = listOf(course("1132", "E"), course("11401", "A+"))))
+        service.fetchScoreReport(STUDENT, "not-a-password", series.current, forceRefresh = true)
+        assertEquals("A+", seen.receive())
+        following.cancelAndJoin()
+
+        signedIn = null
+        assertNull(service.courseGrade({ signedIn }, "CS1001301", "1141").first())
     }
 
     private companion object {
