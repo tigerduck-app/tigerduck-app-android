@@ -185,7 +185,7 @@ class ClassTableWiringTest {
     /** The list on screen moves with its tag, so a reader can tell the list from the picker. */
     @Test
     fun `the list on screen is swapped together with the term it belongs to`() {
-        for (name in listOf("setSemester", "followCurrentSemesterIfUnpicked", "loadNow")) {
+        for (name in listOf("setSemester", "followSelectedSemester", "loadNow")) {
             assertCalls(name, "showCourses(")
             assertTrue("$name still swaps the list without its tag", "_courses.value = " !in body(name))
         }
@@ -260,7 +260,7 @@ class ClassTableWiringTest {
     /** A warm's older rows must not land over a reset of the term, or a fetch the user asked for. */
     @Test
     fun `a warm result superseded by a pick, a fetch or a reset is discarded, its upload included`() {
-        for (name in listOf("setSemester", "followCurrentSemesterIfUnpicked", "fetchData", "resetCourses")) {
+        for (name in listOf("setSemester", "followSelectedSemester", "fetchData", "resetCourses")) {
             assertCalls(name, "termWarm.supersede(")
         }
         val reset = body("resetCourses")
@@ -554,25 +554,27 @@ class ClassTableWiringTest {
         val text = source().joinToString("\n")
         assertTrue(
             "the table no longer opens on the stored pick, else the calendar's current term",
-            "ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode())" in text,
+            "ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode(), semesterCatalog.availableSemesters())" in text,
         )
         assertFalse("the table reads course selection's newest term again", "availableSemesters().firstOrNull()" in text)
         assertCalls(
-            "followCurrentSemesterIfUnpicked",
+            "followSelectedSemester",
             "ClassTableTermPick.stored(pick.get(), courseService.confirmedSemesterCode())",
-            "ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value)",
+            "ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), semesterCatalog.availableSemesters(), _currentSemester.value)",
         )
-        for (name in listOf("loadNow", "fetchData")) assertCalls(name, "followCurrentSemesterIfUnpicked()")
+        for (name in listOf("loadNow", "fetchData")) assertCalls(name, "followSelectedSemester()")
         assertTrue(
             "a new current term no longer moves an unpicked table once the page's load is done",
-            Regex("""currentTerm\.drop\(1\)\.collect \{\s*loadJob\?\.join\(\)\s*if \(hasLoaded && authService\.authState\.value && followCurrentSemesterIfUnpicked\(\)\)""")
+            Regex("""currentTerm\.drop\(1\)\.collect \{\s*loadJob\?\.join\(\)\s*if \(hasLoaded && authService\.authState\.value && followSelectedSemester\(\)\)""")
                 .containsMatchIn(text),
         )
         val pick = body("setSemester")
         val stores = pick.indexOf("classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())")
         assertTrue("setSemester no longer stores a pick of the term on screen", stores in 0 until pick.indexOf("if (code == _currentSemester.value) return"))
+        assertTrue("a pick on someone else's class table is stored no more", stores in 0 until pick.indexOf("if (isShowingSomeoneElse)"))
+        assertCalls("followShownTable", "nextDisplayedTable(_displayed.value, tables, wanted)", "followSelectedSemester()")
         assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), courseService.currentSemesterCode(), selected)")
-        val follow = body("followCurrentSemesterIfUnpicked")
+        val follow = body("followSelectedSemester")
         assertTrue(
             "a reload no longer puts the current term in the picker whether the table moves or not",
             follow.indexOf("_availableSemesters.value = semesterOptions(") in 0 until follow.indexOf("?: return false"),

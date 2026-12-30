@@ -51,6 +51,10 @@ internal interface PushApi {
     @PATCH("auth/credentials")
     fun credentials(@Header("Authorization") auth: String, @Body credentials: Map<String, String?>): Call
 
+    /** The student's departments, by kind; a kind left out keeps what the backend holds. */
+    @PATCH("departments")
+    fun departments(@Header("Authorization") auth: String, @Body departments: Map<String, String>): Call
+
     @PATCH("sync/assignments/{assignmentId}/override")
     fun assignmentOverride(
         @Header("Authorization") auth: String,

@@ -122,6 +122,26 @@ class MoodleAssignmentScreenTest {
     }
 
     @Test
+    fun `the course name over the title opens the course`() {
+        var opened = 0
+        composeRule.setContent {
+            AssignmentPageBody(
+                entry = MoodleAssignmentEntry(record(), listed()),
+                courseName = "Data Structures",
+                submission = MoodleFeed.State(value = notSubmitted, fetchedAtMs = 1L, cacheLoaded = true),
+                store = null,
+                browserPreference = "system",
+                onRetry = {},
+                onOpenCourse = { opened++ },
+            )
+        }
+
+        composeRule.onNodeWithText("Data Structures").performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `a submission shows its files, text, time, group and comments`() {
         composeRule.setContent {
             AssignmentPageBody(

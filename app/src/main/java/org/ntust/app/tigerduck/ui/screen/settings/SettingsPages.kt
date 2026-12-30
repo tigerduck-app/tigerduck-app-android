@@ -285,8 +285,8 @@ private fun BrowserPageSettings(appState: AppState) {
 }
 
 /**
- * Moodle's: where "Open in Moodle" goes while the Moodle app is there, Pin myself, Moodle's own
- * notifications, dimmed signed out, and its files.
+ * Moodle's: where "Open in Moodle" goes while the Moodle app is there, Pin myself, the
+ * guessed departments, Moodle's own notifications, dimmed signed out, and its files.
  */
 @Composable
 private fun MoodlePageSettings(viewModel: SettingsViewModel, state: SettingsState, open: (SettingsLink) -> Unit) {
@@ -298,6 +298,8 @@ private fun MoodlePageSettings(viewModel: SettingsViewModel, state: SettingsStat
                 HorizontalDivider()
             }
             PinMyselfSetting(viewModel.prefs.pinMyselfInCourseMembers)
+            HorizontalDivider()
+            GuessDepartmentsSetting(viewModel.prefs.guessDepartmentsInCourseMembers)
         }
     }
     if (SettingsRow.MOODLE_NOTIFICATIONS.isShown(state)) {

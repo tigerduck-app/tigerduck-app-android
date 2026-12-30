@@ -31,10 +31,15 @@ internal const val REFUSED_UPLOAD_PAUSE_MS = 60_000L
  * one once [UNCHANGED_UPLOAD_INTERVAL_MS] has passed, or a clock that moved
  * back past the acceptance.
  */
-internal fun uploadIsDue(acceptedFingerprint: String?, acceptedAtMs: Long, fingerprint: String, nowMs: Long): Boolean {
+internal fun uploadIsDue(
+    acceptedFingerprint: String?, acceptedAtMs: Long, fingerprint: String, nowMs: Long,
+    /** Null for one that never goes again unchanged. */
+    resendAfterMs: Long? = UNCHANGED_UPLOAD_INTERVAL_MS,
+): Boolean {
     if (acceptedFingerprint != fingerprint) return true
+    resendAfterMs ?: return false
     val age = nowMs - acceptedAtMs
-    return age >= UNCHANGED_UPLOAD_INTERVAL_MS || age < 0
+    return age >= resendAfterMs || age < 0
 }
 
 /**
@@ -90,6 +95,8 @@ internal interface UploadLedgerStore {
  */
 internal class UploadLedger(
     private val store: UploadLedgerStore,
+    /** How long an unchanged list waits, or null for never again; see [uploadIsDue]. */
+    private val resendAfterMs: Long? = UNCHANGED_UPLOAD_INTERVAL_MS,
     private val clock: () -> Long,
 ) {
     private val mutex = Mutex()
@@ -128,7 +135,7 @@ internal class UploadLedger(
             // Measured from the refusal, so a clock set back does not stretch the pause.
             refused.entries.removeAll { (_, at) -> now - at !in 0 until REFUSED_UPLOAD_PAUSE_MS }
             if (!always) {
-                if (!uploadIsDue(store.fingerprint, store.acceptedAtMs, fingerprint, now)) return@withLock false
+                if (!uploadIsDue(store.fingerprint, store.acceptedAtMs, fingerprint, now, resendAfterMs)) return@withLock false
                 if (refusalKey in refused) return@withLock false
             }
             try {

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.preferences.GuessDepartmentsPreference
 import org.ntust.app.tigerduck.data.preferences.PinMyselfPreference
 import org.ntust.app.tigerduck.ui.component.PageMenuSwitch
 
@@ -17,6 +18,16 @@ internal fun PinMyselfMenuSwitch(pin: PinMyselfPreference, close: () -> Unit) {
     val on by pin.flow.collectAsStateWithLifecycle()
     PageMenuSwitch(stringResource(R.string.course_members_pin_myself), on, onCheckedChange = {
         pin.value = it
+        close()
+    })
+}
+
+/** "Show guessed departments" after it, as iOS's `PageMenuToggle(row: .guessDepartments)`; Settings has the same switch (`GuessDepartmentsSetting`). */
+@Composable
+internal fun GuessDepartmentsMenuSwitch(guess: GuessDepartmentsPreference, close: () -> Unit) {
+    val on by guess.flow.collectAsStateWithLifecycle()
+    PageMenuSwitch(stringResource(R.string.course_members_show_guessed_departments), on, onCheckedChange = {
+        guess.value = it
         close()
     })
 }

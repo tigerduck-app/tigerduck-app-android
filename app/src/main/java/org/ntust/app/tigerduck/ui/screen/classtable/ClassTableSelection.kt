@@ -54,6 +54,10 @@ object ClassTableSelection {
         return term.firstOrNull { it.courseNo == selected.courseNo } ?: selected
     }
 
+    /** Whether the detail offers a rename: only where the term [detailCourse] reads lists the course, as an older term's or one looked up is in no list to rename. */
+    fun renames(selected: Course?, courses: List<Course>, liveCourses: List<Course>, fromAnotherTerm: Boolean): Boolean =
+        (if (fromAnotherTerm) liveCourses else courses).any { it.courseNo == selected?.courseNo }
+
     /**
      * The course a rename of [courseNo] is measured against and synced for: the copy of the term
      * it was opened from, the live term's for a course picked from the today strip

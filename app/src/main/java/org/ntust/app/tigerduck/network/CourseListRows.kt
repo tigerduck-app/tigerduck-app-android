@@ -9,11 +9,13 @@ import android.util.Log
  * [withdrawn] from in the second round (二次退選), whose rows stay on it. With no [enrolled] it is
  * no answer, as a drifted page reads the same, but its [withdrawn] still leave the term.
  * [readAtMs] is when it was read, by which an answer older than the term's kept one is refused.
+ * [rooms] are the ones its timetable gives ([CourseListTimetable]).
  */
 data class ListedCourses(
     val enrolled: List<String>,
     val withdrawn: Set<String> = emptySet(),
     val readAtMs: Long = System.currentTimeMillis(),
+    val rooms: Map<String, Map<String, String>> = emptyMap(),
 )
 
 internal object CourseListRows {
@@ -42,7 +44,9 @@ internal object CourseListRows {
         val (withdrawn, enrolled) = rows.partition { isWithdrawn(html, it.range) }
         logMentions(html, rows.map { it.range })
         val enrolledNos = enrolled.map { it.groupValues[1] }
-        return ListedCourses(enrolledNos, withdrawn.map { it.groupValues[1] }.toSet() - enrolledNos.toSet())
+        return ListedCourses(
+            enrolledNos, withdrawn.map { it.groupValues[1] }.toSet() - enrolledNos.toSet(), rooms = CourseListTimetable.rooms(html),
+        )
     }
 
     /**
