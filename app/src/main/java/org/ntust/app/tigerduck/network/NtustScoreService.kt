@@ -6,15 +6,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.ntust.app.tigerduck.auth.passwordAttempt
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
-import org.ntust.app.tigerduck.auth.passwordAttempt
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.util.SharedFetch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -78,6 +84,9 @@ class NtustScoreService internal constructor(
      */
     fun cancelSharedFetches() = downloads.cancelAll()
 
+    /** Goes up with each report kept, for a screen that shows a grade meanwhile. */
+    private val keptReports = MutableStateFlow(0)
+
     suspend fun fetchScoreReport(
         studentId: String,
         password: String,
@@ -108,13 +117,22 @@ class NtustScoreService internal constructor(
         // before the fetch, has not ended: the school takes seconds, and a
         // sign-out meanwhile wipes the student's files, which this save would
         // put back. As iOS's persistGuard.
-        if (isSignedInAs(studentId)) dataCache.saveScoreReport(report, studentId, signIn)
+        if (isSignedInAs(studentId) && dataCache.saveScoreReport(report, studentId, signIn)) keptReports.update { it + 1 }
         report
     }
 
     /** Cached snapshot without the network call, for instant first paint. */
     suspend fun cachedScoreReport(studentId: String): DataCache.ScoreReportSnapshot? =
         dataCache.loadScoreReport(studentId)
+
+    /**
+     * [courseNo] in [semester] on the cached report of [studentId], read again with each report kept
+     * here; null when it holds none. The last of two, as iOS.
+     */
+    fun courseGrade(studentId: () -> String?, courseNo: String, semester: String): Flow<CourseGrade?> = keptReports.map {
+        studentId()?.let { dataCache.loadScoreReport(it) }?.report?.courses
+            ?.lastOrNull { it.code.trim() == courseNo.trim() && AcademicTerm.parse(it.term)?.code == semester }
+    }
 
     suspend fun invalidateCache(studentId: String) = dataCache.invalidateScoreReport(studentId)
 

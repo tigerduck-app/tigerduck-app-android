@@ -116,7 +116,7 @@ class OnWallpaperPrimaryTest {
                 RankingsTrendCard(
                     // Every term confirmed, so the last one, selected, is a filled point.
                     points = listOf("1131" to 3.2, "1132" to 3.6, "1141" to 3.9).map { (term, gpa) ->
-                        GpaTrendPoint(term, RankingStats(gpa = gpa), RankingStats(gpa = gpa), isProvisional = false)
+                        GpaTrendPoint(term, RankingStats(gpa = gpa), RankingStats(gpa = gpa))
                     },
                     scope = ScoreViewModel.RankingScope.SEMESTER,
                     onScopeChange = {},

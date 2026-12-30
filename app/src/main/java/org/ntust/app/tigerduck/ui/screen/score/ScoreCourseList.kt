@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
@@ -55,6 +56,7 @@ import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.CreditType
 import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.GpaTrendPoint
+import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.formatCredits
 
@@ -66,6 +68,7 @@ internal fun SemesterSection(
     isCollapsed: Boolean,
     onToggle: () -> Unit,
     onCourseTap: (CourseGrade) -> Unit,
+    onPickGrade: (CourseGrade, ManualGrade?) -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -81,48 +84,7 @@ internal fun SemesterSection(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = displayTerm(term),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    val totalCredits = courses.fold(0f) { acc, c -> acc + (c.credits ?: 0f) }
-                    val parts = buildList {
-                        add(stringResource(R.string.score_semester_total_credits, totalCredits.formatCredits()))
-                        // Before the school posts the ranking the GPA here is
-                        // the estimate from the grades in so far, and says so
-                        // — an unlabelled number this close to the official
-                        // one would be read as the official one.
-                        val gpa = gpaPoint?.semester?.gpa
-                        if (gpa != null) {
-                            val estimate = if (gpaPoint.isProvisional) {
-                                " · " + stringResource(R.string.score_gpa_provisional)
-                            } else {
-                                ""
-                            }
-                            add("GPA %.2f".format(gpa) + estimate)
-                        }
-                        // Ranks only ever come from a published ranking, so
-                        // this row simply does not appear on an estimate.
-                        gpaPoint?.semester?.let {
-                            if (it.classRank != null && it.deptRank != null) {
-                                add(
-                                    stringResource(
-                                        R.string.score_semester_ranking,
-                                        it.deptRank,
-                                        it.classRank
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = parts.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-                    )
-                }
+                SemesterHeading(term, courses, gpaPoint, Modifier.weight(1f))
                 Icon(
                     imageVector = if (isCollapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
                     contentDescription = null,
@@ -139,7 +101,7 @@ internal fun SemesterSection(
                                 modifier = Modifier.padding(start = 16.dp)
                             )
                         }
-                        CourseRow(course = course, onClick = { onCourseTap(course) })
+                        CourseRow(course, onClick = { onCourseTap(course) }, onPickGrade = { onPickGrade(course, it) })
                     }
                 }
             }
@@ -147,14 +109,58 @@ internal fun SemesterSection(
     }
 }
 
+/** A semester's name over its credits, GPA and ranks. */
+@Composable
+private fun SemesterHeading(term: String, courses: List<CourseGrade>, gpaPoint: GpaTrendPoint?, modifier: Modifier) {
+    val credits = stringResource(
+        R.string.score_semester_total_credits,
+        courses.fold(0f) { acc, c -> acc + (c.credits ?: 0f) }.formatCredits(),
+    )
+    // Before the school posts the ranking the GPA here is the estimate from the
+    // grades in so far, and says so — an unmarked number this close to the
+    // official one would be read as the official one.
+    val provisional = stringResource(R.string.score_gpa_provisional)
+    val gpa = gpaPoint?.semester?.gpa?.let { gpaText(it, gpaPoint.semesterIsEstimate, provisional) }
+    // Ranks only ever come from a published ranking, so an estimate shows none.
+    val ranks = gpaPoint?.semester?.let {
+        if (it.classRank == null || it.deptRank == null) return@let null
+        stringResource(R.string.score_semester_ranking, it.deptRank, it.classRank)
+    }
+    fun line(gpa: String?) = listOfNotNull(credits, gpa?.let { "GPA $it" }, ranks).joinToString(" · ")
+    Column(modifier) {
+        Text(
+            text = displayTerm(term),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = line(gpa?.shown),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+            modifier = Modifier.semantics { contentDescription = line(gpa?.spoken) },
+        )
+    }
+}
+
+@Composable
+private fun CourseRow(course: CourseGrade, onClick: () -> Unit, onPickGrade: (ManualGrade?) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CourseFacts(course, Modifier.weight(1f).clickable(onClick = onClick))
+        if (course.status == GradeStatus.PENDING) {
+            ManualGradeMenu(course, onPick = onPickGrade) {
+                Box(Modifier.padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) { GradeChip(course) }
+            }
+        }
+    }
+}
+
+/** The row but for a pending grade, which is a button of its own beside this one. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CourseRow(course: CourseGrade, onClick: () -> Unit) {
+private fun CourseFacts(course: CourseGrade, modifier: Modifier) {
+    val endsInGrade = course.status != GradeStatus.PENDING
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.padding(start = 16.dp, end = if (endsInGrade) 16.dp else 0.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -195,8 +201,10 @@ private fun CourseRow(course: CourseGrade, onClick: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        GradeChip(course)
+        if (endsInGrade) {
+            Spacer(Modifier.width(12.dp))
+            GradeChip(course)
+        }
     }
 }
 
@@ -249,13 +257,15 @@ internal fun gradeStatusIcon(course: CourseGrade): ImageVector? = when (course.s
     GradeStatus.GRADED, GradeStatus.UNKNOWN -> null
 }
 
-/** The outcome of a pass-fail course, which [GradeStatus.PASS_FAIL_GRADED] leaves in the raw grade. */
-private val CourseGrade.passedPassFail: Boolean
-    get() = grade == "通過"
+/** The grade the school gave [course], as the app shows it; null while there is none. */
+@Composable
+internal fun finalGradeLabel(course: CourseGrade): String? =
+    if (course.status == GradeStatus.PENDING || course.status == GradeStatus.UNKNOWN) null else gradeDescriptor(course).first
 
 @Composable
 internal fun gradeDescriptor(course: CourseGrade): Pair<String, Color> = when (course.status) {
-    GradeStatus.PENDING -> stringResource(R.string.score_grade_pending) to Color(0xFF95A5A6)
+    GradeStatus.PENDING -> course.manualGrade?.let { manualGradeLabel(it) to gradeColor(it.raw) }
+        ?: (stringResource(R.string.score_grade_pending) to Color(0xFF95A5A6))
     GradeStatus.WITHDREW -> stringResource(R.string.score_grade_withdrew) to Color(0xFF95A5A6)
     GradeStatus.EXEMPTED -> stringResource(R.string.score_grade_exempted) to Color(0xFF85C1E9)
     GradeStatus.PASS_FAIL_GRADED -> if (course.passedPassFail)

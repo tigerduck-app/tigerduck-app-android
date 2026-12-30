@@ -139,6 +139,21 @@ class WithdrawnCourseGridTest {
     }
 
     @Test
+    fun `the course detail has a grade row once there is one`() {
+        var grade by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            CourseDetailContent(
+                course = discrete, title = "Discrete Math", classroom = "T4-501", timeRange = null, assignments = emptyList(),
+                onRename = null, onOpenInMoodle = null, finalGrade = grade,
+            )
+        }
+        composeRule.onNodeWithText(text(R.string.course_detail_grade_label)).assertDoesNotExist()
+        grade = "A+"
+        composeRule.onNodeWithText(text(R.string.course_detail_grade_label)).assertExists()
+        composeRule.onNodeWithText("A+").assertExists()
+    }
+
+    @Test
     fun `the course detail says it was withdrawn from, and no other's does`() {
         var withdrawn by mutableStateOf(true)
         composeRule.setContent {
