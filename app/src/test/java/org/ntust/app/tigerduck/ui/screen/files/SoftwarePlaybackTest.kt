@@ -80,7 +80,7 @@ class SoftwarePlaybackTest {
         val asked = mutableListOf<String>()
 
         // libVLC ends the app over any of these it cannot load.
-        for (missing in listOf("vlc", "vlcjni")) {
+        for (missing in listOf("c++_shared", "vlc", "vlcjni")) {
             assertFalse(SoftwarePlayback.loads { asked += it; if (it == missing) throw UnsatisfiedLinkError(it) })
             assertEquals(missing, asked.last())
         }

@@ -42,6 +42,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
      */
     private var heldAt: Long? = null
     private var drawing = false
+    private var muted = false
 
     /** Whether a drawn picture left libVLC itself further on than [heldAt]. */
     private var ranOn = false
@@ -70,6 +71,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
     override fun listen(onEvent: (SoftwareDecoder.Event) -> Unit) {
         this.onEvent = onEvent
         player.setEventListener { event ->
+            if (drawing) mute()
             when (event.type) {
                 MediaPlayer.Event.Buffering -> onEvent(if (event.buffering < FULL) SoftwareDecoder.Event.Waiting else SoftwareDecoder.Event.Ready)
                 MediaPlayer.Event.Playing -> onEvent(SoftwareDecoder.Event.Ready)
@@ -111,7 +113,13 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
     private fun runUnheard(from: Long) {
         heldAt = from
         drawing = true
-        player.volume = 0
+        muted = false
+        mute()
+    }
+
+    /** Tried until it takes: libVLC refuses while it has no sound output yet, which it makes as it fills its buffer. */
+    private fun mute() {
+        if (!muted) muted = player.setVolume(0) == 0
     }
 
     private fun letBeHeard() {

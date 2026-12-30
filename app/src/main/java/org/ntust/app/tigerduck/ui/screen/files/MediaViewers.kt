@@ -111,6 +111,9 @@ private class Resume(at: Long, playing: Boolean) {
     var at by mutableLongStateOf(at)
     var playing by mutableStateOf(playing)
 
+    /** Whether the app left the screen since: what is made for this screen after that waits to be played. */
+    var left = false
+
     companion object {
         val Saver = listSaver<Resume, Any>({ listOf(it.at, it.playing) }, { Resume(it[0] as Long, it[1] as Boolean) })
     }
@@ -176,6 +179,7 @@ private fun PhoneMedia(
         fun toSoftware(failure: ViewerFailure?) {
             resume.at = player.currentPosition
             resume.playing = player.playWhenReady
+            resume.left = false
             onSoftware(failure)
         }
         val failure = object : Player.Listener {
@@ -225,7 +229,7 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
             latestOnFailed(ViewerFailure(it))
             return@produceState
         }
-        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.playing)
+        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.playing && !resume.left)
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
         })
@@ -245,14 +249,12 @@ private fun PausedInBackground(player: () -> Player?, resume: Resume) {
         // Stopped before the screen's state is saved, so the place is in it.
         val pause = LifecycleEventObserver { _, event ->
             if (event != Lifecycle.Event.ON_STOP) return@LifecycleEventObserver
-            val made = latest()
-            if (made == null) {
-                resume.playing = false
-            } else {
-                resume.at = made.currentPosition
-                resume.playing = made.playWhenReady
-                made.pause()
+            latest()?.let {
+                resume.at = it.currentPosition
+                resume.playing = it.playWhenReady
+                it.pause()
             }
+            resume.left = true
         }
         lifecycle.addObserver(pause)
         onDispose { lifecycle.removeObserver(pause) }
