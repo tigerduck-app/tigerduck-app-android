@@ -47,9 +47,10 @@ object NtustGradePoints {
     }
 
     /**
-     * Credit-weighted average over the courses that already carry a grade;
+     * Credit-weighted average over the courses that already carry a grade,
+     * the school's or one the student picked ([CourseGrade.manualGrade]);
      * null while nothing in [courses] is gradable yet. Pass/fail, exempted,
-     * withdrawn and pending rows earn no grade points and drop out — which
+     * withdrawn and other pending rows earn no grade points and drop out — which
      * is what lets the estimate exist at all, since a term in progress is
      * mostly those.
      *
@@ -61,10 +62,10 @@ object NtustGradePoints {
         var weighted = 0.0
         var credits = 0.0
         for (course in courses) {
-            if (course.status != GradeStatus.GRADED) continue
+            val grade = if (course.status == GradeStatus.GRADED) course.grade else course.manualGrade?.raw ?: continue
             val credit = course.credits ?: continue
             if (credit <= 0) continue
-            val points = pointsForGrade(course.grade) ?: continue
+            val points = pointsForGrade(grade) ?: continue
             weighted += points * credit
             credits += credit.toDouble()
         }

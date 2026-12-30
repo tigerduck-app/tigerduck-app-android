@@ -882,13 +882,13 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         .map { runCatching(it) }.forEach { it.getOrThrow() }
 
     /**
-     * The term picked in the class table, on which the next student's picker would open, and a
-     * re-enable check left pending, which would hold the next student's marks and then offer Use
-     * Local, sending the data the sign-out wipes over the server's.
+     * The term picked in the class table, on which the next student's picker would open, the grades
+     * picked by hand, and a re-enable check left pending, which would hold the next student's marks
+     * and then offer Use Local, sending the data the sign-out wipes over the server's.
      */
     fun forgetSchoolChoices() {
         school.classTableSelectedSemester.clear()
-        school.pendingConflictCategories.clear()
+        school.pendingConflictCategories.clear(); school.manualGrades.clear()
     }
 
     /**

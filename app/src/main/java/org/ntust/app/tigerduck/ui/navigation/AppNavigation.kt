@@ -221,8 +221,7 @@ internal fun NavHostController.navigateToStartRoute(route: String): Boolean =
         } else {
             navigate(route) { launchSingleTop = true }
         }
-    }
-        .onFailure { Log.w("StartRoute", "not opened: ${it.javaClass.simpleName}") }
+    }.onFailure { Log.w("StartRoute", "not opened: ${it.javaClass.simpleName}") }
         .isSuccess
 
 @Composable

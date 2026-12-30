@@ -25,9 +25,13 @@ import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.data.model.CourseGrade
+import org.ntust.app.tigerduck.data.model.GradeStatus
+import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSession
 
 /**
@@ -47,9 +51,12 @@ class ScoreViewModelAccountTest {
     private val held = mutableMapOf<String, CompletableDeferred<Unit>>()
     private val fetches = mutableListOf<String>()
 
+    private val prefs = AppPreferences(JvmContext())
+    private val picks = prefs.school.manualGrades
+
     private fun report(of: String) = ScoreReport.EMPTY.copy(
         student = of,
-        courses = listOf(CourseGrade(term = "1141", code = "CS1001301", name = "Course of $of")),
+        courses = listOf(CourseGrade(term = "1141", code = "CS1001301", name = "Course of $of", credits = 3f, status = GradeStatus.PENDING)),
     )
 
     private fun viewModel(accountChanges: Flow<Boolean> = signedIn) = ScoreViewModel(
@@ -68,6 +75,7 @@ class ScoreViewModelAccountTest {
         session = session,
         strings = { "string $it" },
         rosterCourses = { emptyList() },
+        manualGrades = picks,
     )
 
     @Test
@@ -152,6 +160,43 @@ class ScoreViewModelAccountTest {
 
         assertEquals("B11300002", vm.report.value.student)
         assertEquals(listOf("B11300001", "B11300002"), fetches)
+    }
+
+    @Test
+    fun `a picked grade shows at once, is there after a restart, and can be taken back`() {
+        signIn("B11300001")
+        val vm = viewModel()
+        val course = vm.report.value.courses.single()
+
+        vm.pickGrade(course, ManualGrade.A_PLUS)
+        assertEquals(ManualGrade.A_PLUS, vm.report.value.courses.single().manualGrade)
+        assertEquals(mapOf("1141-CS1001301" to "A+"), picks.get())
+        assertEquals(ManualGrade.A_PLUS, viewModel().report.value.courses.single().manualGrade)
+
+        vm.pickGrade(course.copy(code = "XX1001301"), ManualGrade.B)
+        assertEquals("a course the report lacks takes none", setOf("1141-CS1001301"), picks.get().keys)
+
+        vm.pickGrade(course, null)
+        assertEquals(null, vm.report.value.courses.single().manualGrade)
+        assertEquals(emptyMap<String, String>(), picks.get())
+    }
+
+    @Test
+    fun `a grade picked as the sign-in ended is not kept, and a sign-out forgets the others`() {
+        signIn("B11300001")
+        val vm = viewModel()
+        val course = vm.report.value.courses.single()
+        vm.pickGrade(course, ManualGrade.D)
+
+        session.signIns.end()
+        vm.pickGrade(course, ManualGrade.A)
+        assertEquals(mapOf("1141-CS1001301" to "D"), picks.get())
+
+        prefs.forgetSchoolChoices()
+        assertEquals(emptyMap<String, String>(), picks.get())
+        signOut()
+        signIn("B11300002")
+        assertEquals(null, vm.report.value.courses.single().manualGrade)
     }
 
     @Test

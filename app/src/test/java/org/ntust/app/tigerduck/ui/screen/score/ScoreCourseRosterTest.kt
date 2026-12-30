@@ -40,7 +40,12 @@ class ScoreCourseRosterTest {
         return DataCache.usableRows(Gson().fromJson(json, type)).single()
     }
 
-    private fun viewModel(rosterCourses: suspend (String) -> List<Course>) = ScoreViewModel(
+    private fun viewModel(
+        withdrawnCourses: suspend (String) -> List<Course> = { emptyList() },
+        listedCourse: suspend (String, String) -> Course? = { _, _ -> null },
+        demo: Boolean = false,
+        rosterCourses: suspend (String) -> List<Course>,
+    ) = ScoreViewModel(
         authState = MutableStateFlow(true),
         accountChanges = MutableStateFlow(true),
         storedStudentId = { "B11300001" },
@@ -48,9 +53,11 @@ class ScoreCourseRosterTest {
         cachedSnapshot = { null },
         fetchReport = { _, _, _ -> error("not fetched here") },
         isOnline = { false },
-        session = testSession(),
+        session = testSession(demo = demo),
         strings = { "string $it" },
         rosterCourses = rosterCourses,
+        withdrawnCourses = withdrawnCourses,
+        listedCourse = listedCourse,
     )
 
     @Test
@@ -219,6 +226,28 @@ class ScoreCourseRosterTest {
 
         assertEquals(calculus, vm.rosterCourse(grade("CS1001301", term = "11201")))
         assertEquals(listOf("1121"), termsAsked)
+    }
+
+    @Test
+    fun `a withdrawn course is the one kept, else the school's course query's`() = runTest {
+        val kept = rosterCourse("CS1001301")
+        val listed = rosterCourse("CS1002302")
+        val asked = mutableListOf<Pair<String, String>>()
+        fun score(demo: Boolean) = viewModel(
+            withdrawnCourses = { if (it == "1141") listOf(kept) else emptyList() },
+            listedCourse = { term, courseNo -> listed.also { asked += term to courseNo } },
+            demo = demo,
+        ) { emptyList() }
+
+        val vm = score(demo = false)
+        assertEquals(kept, vm.rosterCourse(grade("CS1001301")))
+        assertEquals(emptyList<Pair<String, String>>(), asked)
+        assertEquals(listed, vm.rosterCourse(grade(" CS1002302 ")))
+        assertEquals(listOf("1141" to "CS1002302"), asked)
+
+        assertNull("nothing goes out in the demo", score(demo = true).rosterCourse(grade("CS1002302")))
+        assertNull(vm.rosterCourse(grade(" ")))
+        assertEquals(1, asked.size)
     }
 
     @Test

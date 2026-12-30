@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +30,7 @@ class RankingsTrendA11yTest {
         term = term,
         semester = RankingStats(gpa = gpa),
         cumulative = RankingStats(gpa = gpa),
-        isProvisional = isProvisional,
+        semesterIsEstimate = isProvisional,
     )
 
     private fun show() {
@@ -51,6 +52,29 @@ class RankingsTrendA11yTest {
 
         composeRule.onNodeWithContentDescription("GPA trend by semester")
             .assert(stateOf("114-1 GPA 4.00 · Provisional"))
+    }
+
+    @Test
+    fun `the latest GPA's estimate is read in words`() {
+        show()
+
+        composeRule.onNodeWithContentDescription("Latest GPA, 4.00, Provisional").assertExists()
+    }
+
+    @Test
+    fun `the trend is dashed on both sides of an estimate, in the series that is one`() {
+        val points = listOf(point("1131", 3.5), point("1132", 3.8, isProvisional = true), point("1141", 4.0), point("1142", 4.0))
+
+        assertEquals(listOf(1, 2), dashedStretches(points, ScoreViewModel.RankingScope.SEMESTER))
+        assertEquals(emptyList<Int>(), dashedStretches(points, ScoreViewModel.RankingScope.CUMULATIVE))
+        assertEquals(emptyList<Int>(), dashedStretches(emptyList(), ScoreViewModel.RankingScope.SEMESTER))
+    }
+
+    @Test
+    fun `an estimated GPA ends with an asterisk`() {
+        assertEquals(GpaText("3.65*", "3.65, Provisional"), gpaText(3.654, isEstimate = true, "Provisional"))
+        assertEquals(GpaText("4.00", "4.00"), gpaText(4.0, isEstimate = false, "Provisional"))
+        assertEquals("—", gpaText(null, isEstimate = false, "Provisional").shown)
     }
 
     @Test

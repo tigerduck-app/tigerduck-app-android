@@ -8,11 +8,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -21,6 +25,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.CreditType
 import org.ntust.app.tigerduck.data.model.GradeStatus
+import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -45,6 +50,9 @@ class ScoreCourseRowTest {
         status = GradeStatus.GRADED,
     )
 
+    private val tapped = mutableListOf<String>()
+    private val picks = mutableListOf<Pair<String, ManualGrade?>>()
+
     private fun show(course: CourseGrade) {
         composeRule.setContent {
             SemesterSection(
@@ -53,7 +61,8 @@ class ScoreCourseRowTest {
                 gpaPoint = null,
                 isCollapsed = false,
                 onToggle = {},
-                onCourseTap = {},
+                onCourseTap = { tapped += it.code },
+                onPickGrade = { picked, grade -> picks += picked.code to grade },
             )
         }
     }
@@ -82,6 +91,61 @@ class ScoreCourseRowTest {
 
         composeRule.onNodeWithText("Pending").assertExists()
         composeRule.onAllNodesWithContentDescription("Pending", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    private fun gradeButton() = composeRule.onNodeWithContentDescription("Calculus, Grade")
+
+    @Test
+    fun `a pending grade is a button of its own, whose menu picks a grade`() {
+        show(calculus.copy(grade = "", status = GradeStatus.PENDING))
+
+        gradeButton().performClick()
+        assertEquals(emptyList<String>(), tapped)
+        composeRule.onNodeWithText("B-").performClick()
+        assertEquals(listOf("CS1001301" to ManualGrade.B_MINUS), picks)
+
+        composeRule.onNodeWithText("Calculus").performClick()
+        assertEquals(listOf("CS1001301"), tapped)
+    }
+
+    @Test
+    fun `a picked grade shows in the chip and is still read as pending, and Pending takes it back`() {
+        show(calculus.copy(grade = "", status = GradeStatus.PENDING, manualGrade = ManualGrade.A_PLUS))
+
+        composeRule.onNodeWithText("A+").assertExists()
+        gradeButton().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Pending, A+")).performClick()
+        composeRule.onNodeWithText("Pending").performClick()
+        assertEquals(listOf<Pair<String, ManualGrade?>>("CS1001301" to null), picks)
+    }
+
+    @Test
+    fun `the menu runs from A+ to X and ends with withdrew`() {
+        val labels = listOf("A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D", "E", "X", "withdrew")
+        assertEquals(labels, ManualGrade.entries.map { it.raw })
+    }
+
+    @Test
+    fun `a grade the school gave is no button`() {
+        show(calculus)
+
+        gradeButton().assertDoesNotExist()
+    }
+
+    @Test
+    fun `a final grade is the school's, as its status reads, and never a picked one`() {
+        val grades = listOf(
+            calculus,
+            calculus.copy(grade = "通過", status = GradeStatus.PASS_FAIL_GRADED),
+            calculus.copy(grade = "不通過", status = GradeStatus.PASS_FAIL_GRADED),
+            calculus.copy(status = GradeStatus.WITHDREW),
+            calculus.copy(status = GradeStatus.PENDING, manualGrade = ManualGrade.A),
+            calculus.copy(status = GradeStatus.UNKNOWN),
+        )
+        var labels = emptyList<String?>()
+        composeRule.setContent { labels = grades.map { finalGradeLabel(it) } }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("A", "Pass", "Fail", "Withdrew", null, null), labels)
     }
 
     /** "EP" is for the eye; TalkBack gets the credit type in full. */
