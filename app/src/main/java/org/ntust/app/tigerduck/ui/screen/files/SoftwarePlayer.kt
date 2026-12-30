@@ -28,7 +28,7 @@ internal interface SoftwareDecoder {
 
     fun listen(onEvent: (Event) -> Unit)
 
-    /** Opens the file from its start again, at [atMs]. */
+    /** Opens the file from its start again, at [atMs], at the rate last set. */
     fun open(atMs: Long, playing: Boolean)
     fun play()
     fun pause()
@@ -51,6 +51,8 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
     private var stoodAt = atMs
     private var lengthMs = C.TIME_UNSET
     private var picture = VideoSize.UNKNOWN
+    /** Set for the one state that tells the page a picture is there, which it keeps covered until then. */
+    private var showsFirst = false
     private var speed = PlaybackParameters.DEFAULT
     private var failure: PlaybackException? = null
     private var released = false
@@ -60,6 +62,7 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
             if (released) return@listen
             hear(event)
             invalidateState()
+            showsFirst = false
         }
     }
 
@@ -77,7 +80,10 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
                 failure = PlaybackException("the software decoder could not play it", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
             }
             is SoftwareDecoder.Event.Length -> if (event.ms > 0) lengthMs = event.ms
-            is SoftwareDecoder.Event.Picture -> picture = VideoSize(event.width, event.height)
+            is SoftwareDecoder.Event.Picture -> {
+                picture = VideoSize(event.width, event.height)
+                showsFirst = true
+            }
         }
     }
 
@@ -100,6 +106,7 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
         .setPlayerError(failure)
         .setPlaybackParameters(speed)
         .setVideoSize(picture)
+        .setNewlyRenderedFirstFrame(showsFirst)
         .setContentPositionMs(::position)
         .build()
 
@@ -108,7 +115,6 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
         stage = Player.STATE_BUFFERING
         failure = null
         decoder.open(ms, playing)
-        if (speed != PlaybackParameters.DEFAULT) decoder.setRate(speed.speed)
     }
 
     override fun handlePrepare() = done { if (stage == Player.STATE_IDLE) openAt(stoodAt) }

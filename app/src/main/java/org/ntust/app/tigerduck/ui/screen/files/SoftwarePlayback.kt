@@ -16,11 +16,10 @@ import androidx.media3.common.util.UnstableApi
 internal object SoftwarePlayback {
 
     /**
-     * Whether software may play what the phone's player stopped on with [error]: a decoder that is
-     * missing, refuses the file or fails in it, or a container the player does not read. Not a
-     * file that cannot be read at all.
+     * Whether software may play what the phone's player stopped on with [error]: anything, as a
+     * phone's decoder fails in ways of its own, but a file that cannot be read at all.
      */
-    fun takesOver(error: PlaybackException): Boolean = error.errorCode in PARSING_AND_DECODING
+    fun takesOver(error: PlaybackException): Boolean = error.errorCode !in READING
 
     /**
      * Whether the file has a picture or a sound the phone has no decoder for at all. The player
@@ -29,8 +28,8 @@ internal object SoftwarePlayback {
     fun takesOver(tracks: Tracks): Boolean =
         listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).any { tracks.containsType(it) && !tracks.isTypeSupported(it, true) }
 
-    /** Media3's codes for reading a container (3xxx) and for decoding (4xxx). */
-    private val PARSING_AND_DECODING = 3000..4999
+    /** Media3's codes for reading a file (2xxx). */
+    private val READING = 2000..2999
 
     /**
      * Whether libVLC is there for this phone: it is left out of the app for x86. Asked before

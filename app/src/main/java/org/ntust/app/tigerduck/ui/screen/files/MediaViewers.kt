@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -52,6 +53,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.PlayerView
 import com.mikepenz.markdown.compose.LazyMarkdownSuccess
 import com.mikepenz.markdown.m3.Markdown
@@ -122,20 +124,39 @@ internal fun MediaViewer(uri: Uri, audio: Boolean, onFailed: (ViewerFailure) -> 
     var software by rememberSaveable(uri) { mutableStateOf(false) }
     // What the phone's decoders failed on, which says more of the file than libVLC does.
     var refusal by remember(uri) { mutableStateOf<ViewerFailure?>(null) }
-    if (software) {
-        SoftwareMedia(uri, audio, resume) { onFailed(refusal ?: it) }
-    } else {
-        PhoneMedia(uri, audio, resume, onFailed) { failure ->
-            refusal = failure
-            software = true
+    var decoders by remember(uri) { mutableStateOf(DecodersInUse()) }
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.weight(1f)) {
+            if (software) {
+                SoftwareMedia(uri, audio, resume) { onFailed(refusal ?: it) }
+            } else {
+                PhoneMedia(uri, audio, resume, { decoders = it(decoders) }, onFailed) { failure ->
+                    refusal = failure
+                    software = true
+                }
+            }
         }
+        if (DecodersInUse.shownFor(uri)) DecoderLine(if (software) DecodersInUse.LIBVLC else decoders)
     }
+}
+
+@Composable
+private fun DecoderLine(decoders: DecodersInUse) {
+    val said = remember(decoders) { decoders.describe() }
+    Text(said, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = Color.White)
 }
 
 /** The file on the phone's decoders. [onSoftware] hears of one they do not play and software might. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun PhoneMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (ViewerFailure) -> Unit, onSoftware: (ViewerFailure?) -> Unit) {
+private fun PhoneMedia(
+    uri: Uri,
+    audio: Boolean,
+    resume: Resume,
+    onDecoders: ((DecodersInUse) -> DecodersInUse) -> Unit,
+    onFailed: (ViewerFailure) -> Unit,
+    onSoftware: (ViewerFailure?) -> Unit,
+) {
     val context = LocalContext.current
     val player = remember(uri) {
         // Another of the phone's decoders before software of our own, where it has one.
@@ -166,6 +187,13 @@ private fun PhoneMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (View
             }
         }
         player.addListener(failure)
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) =
+                onDecoders { it.copy(video = decoderName) }
+
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) =
+                onDecoders { it.copy(sound = decoderName) }
+        })
         onDispose {
             player.removeListener(failure)
             player.release()
@@ -181,7 +209,10 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
     val latestOnFailed by rememberUpdatedState(onFailed)
     val player by produceState<SoftwarePlayer?>(null, uri) {
         // Made to the end even if the page closes meanwhile, so what was made is let go of.
-        val decoder = withContext(NonCancellable) { withContext(Dispatchers.IO) { VlcDecoder(context, uri) } }
+        val decoder = withContext(NonCancellable + Dispatchers.IO) { runCatching { VlcDecoder(context, uri) } }.getOrElse {
+            latestOnFailed(ViewerFailure(it))
+            return@produceState
+        }
         val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.playing)
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))

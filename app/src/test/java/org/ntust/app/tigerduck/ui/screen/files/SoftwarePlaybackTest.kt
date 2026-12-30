@@ -35,6 +35,9 @@ class SoftwarePlaybackTest {
             PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            // A decoder that dies while the player is still setting it up.
+            PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK,
+            PlaybackException.ERROR_CODE_UNSPECIFIED,
         )) {
             assertTrue(PlaybackException.getErrorCodeName(code), SoftwarePlayback.takesOver(error(code)))
         }
@@ -46,7 +49,6 @@ class SoftwarePlaybackTest {
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
             PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-            PlaybackException.ERROR_CODE_UNSPECIFIED,
         )) {
             assertFalse(PlaybackException.getErrorCodeName(code), SoftwarePlayback.takesOver(error(code)))
         }
@@ -80,6 +82,25 @@ class SoftwarePlaybackTest {
         assertFalse(SoftwarePlayback.loads { asked += it; if (it == "vlc") throw UnsatisfiedLinkError(it) })
         assertEquals("vlc", asked.last())
         assertTrue(SoftwarePlayback.loads { })
+    }
+
+    @Test
+    fun `the developer's line says which decoders play the file, and whether they are the phone's hardware`() {
+        val hardware = setOf("c2.exynos.hevc.decoder")
+
+        assertEquals(
+            "Video: hardware (c2.exynos.hevc.decoder)\nSound: software (c2.android.aac.decoder)",
+            DecodersInUse(video = "c2.exynos.hevc.decoder", sound = "c2.android.aac.decoder").describe(hardware::contains),
+        )
+        assertEquals("Sound: software (c2.android.mp3.decoder)", DecodersInUse(sound = "c2.android.mp3.decoder").describe(hardware::contains))
+        assertEquals("Software (libVLC)", DecodersInUse.LIBVLC.describe(hardware::contains))
+        assertEquals("No decoder yet", DecodersInUse().describe(hardware::contains))
+    }
+
+    @Test
+    fun `only a developer's sample has that line`() {
+        assertTrue(DecodersInUse.shownFor(android.net.Uri.parse("content://org.ntust.app.tigerduck.fileprovider/viewer_samples/bundled/h264.mp4")))
+        assertFalse(DecodersInUse.shownFor(android.net.Uri.parse("content://org.ntust.app.tigerduck.fileprovider/moodle/viewer_samples/h264.mp4")))
     }
 
     @Test

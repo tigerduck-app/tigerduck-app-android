@@ -253,6 +253,11 @@ android {
             // redistributed with the code.
             merges += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
         }
+        jniLibs {
+            // libVLC, some 20 MB compressed for each kind of processor, is for phones and tablets,
+            // whose are ARM. On x86 the viewer goes without it (SoftwarePlayback.available).
+            excludes += setOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so")
+        }
     }
 }
 

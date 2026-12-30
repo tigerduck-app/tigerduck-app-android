@@ -20,29 +20,35 @@ import java.io.IOException
  */
 internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDecoder {
     private val resolver = context.applicationContext.contentResolver
-    private val vlc = LibVLC(context.applicationContext, OPTIONS)
+    private val vlc = LibVLC(context.applicationContext, OPTIONS.toMutableList()) // which adds its own
     private val player = MediaPlayer(vlc)
     private var file: ParcelFileDescriptor? = null
     private var onEvent: (SoftwareDecoder.Event) -> Unit = {}
     private var surface: SurfaceView? = null
 
-    override val positionMs: Long get() = player.time.coerceAtLeast(0)
+    /** The opening asked for before the page's view was ready: a picture with nowhere to go breaks off, and the frames after it with it. */
+    private var waiting: Opening? = null
 
-    /** libVLC sets its views going for one surface only: each new one, as after a visit to another app, is handed over here. */
+    /** Whether the file is open, which it no longer is at its end. */
+    private var opened = false
+    private var rate = 1f
+
+    private data class Opening(val atMs: Long, val playing: Boolean)
+
+    override val positionMs: Long get() = waiting?.atMs ?: player.time.coerceAtLeast(0)
+
+    /**
+     * The page's surface goes while another app is in front, and the picture with it: the file is
+     * let go of there and opened again where it stood, which draws that picture also while paused.
+     */
     private val surfaces = object : SurfaceHolder.Callback {
-        override fun surfaceCreated(holder: SurfaceHolder) {
-            attach()
-            // Drawn again at once, also while it is paused.
-            if (player.hasMedia()) {
-                player.setVideoTrackEnabled(true)
-                player.time = player.time
-            }
-        }
+        override fun surfaceCreated(holder: SurfaceHolder) = attach()
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = player.vlcVout.setWindowSize(width, height)
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            player.setVideoTrackEnabled(false)
+            if (opened) open(positionMs, player.isPlaying, later = true)
+            player.stop()
             player.vlcVout.detachViews()
         }
     }
@@ -55,7 +61,10 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
                 MediaPlayer.Event.Playing, MediaPlayer.Event.Paused -> onEvent(SoftwareDecoder.Event.Ready)
                 MediaPlayer.Event.LengthChanged -> onEvent(SoftwareDecoder.Event.Length(event.lengthChanged))
                 MediaPlayer.Event.Vout -> tellPicture()
-                MediaPlayer.Event.EndReached -> onEvent(SoftwareDecoder.Event.Ended)
+                MediaPlayer.Event.EndReached -> {
+                    opened = false
+                    onEvent(SoftwareDecoder.Event.Ended)
+                }
                 MediaPlayer.Event.EncounteredError -> onEvent(SoftwareDecoder.Event.Failed)
             }
         }
@@ -67,41 +76,64 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         if (width > 0 && height > 0) onEvent(SoftwareDecoder.Event.Picture(width, height))
     }
 
-    override fun open(atMs: Long, playing: Boolean) {
+    override fun open(atMs: Long, playing: Boolean) = open(atMs, playing, later = !player.vlcVout.areViewsAttached())
+
+    private fun open(atMs: Long, playing: Boolean, later: Boolean) {
+        opened = false
+        if (later) {
+            waiting = Opening(atMs, playing)
+            return
+        }
+        waiting = null
         player.stop()
         file?.close()
         // A descriptor of its own each time: libVLC reads on from where the last one stood.
-        val opened = try {
+        val descriptor = try {
             resolver.openFileDescriptor(uri, "r")
         } catch (_: IOException) {
             null
         } catch (_: SecurityException) {
             null
         }
-        file = opened
-        if (opened == null) return onEvent(SoftwareDecoder.Event.Failed)
-        val media = Media(vlc, opened.fileDescriptor)
+        file = descriptor
+        if (descriptor == null) return onEvent(SoftwareDecoder.Event.Failed)
+        val media = Media(vlc, descriptor.fileDescriptor)
         media.setHWDecoderEnabled(false, false)
         if (atMs > 0) media.addOption(":start-time=${atMs / MS_PER_SECOND}")
         if (!playing) media.addOption(":start-paused")
         player.media = media
         media.release()
         player.play()
+        player.setRate(rate)
+        opened = true
     }
 
-    override fun play() = player.play()
+    override fun play() {
+        waiting?.let { waiting = it.copy(playing = true) } ?: player.play()
+    }
 
     override fun pause() {
-        if (player.isPlaying) player.pause()
+        waiting?.let { waiting = it.copy(playing = false) } ?: player.pauseIfPlaying()
     }
 
-    override fun stop() = player.stop()
+    private fun MediaPlayer.pauseIfPlaying() {
+        if (isPlaying) pause()
+    }
+
+    override fun stop() {
+        waiting = null
+        opened = false
+        player.stop()
+    }
 
     override fun seekTo(ms: Long) {
-        player.time = ms
+        waiting?.let { waiting = it.copy(atMs = ms) } ?: run { player.time = ms }
     }
 
-    override fun setRate(rate: Float) = player.setRate(rate)
+    override fun setRate(rate: Float) {
+        this.rate = rate
+        player.setRate(rate)
+    }
 
     override fun show(on: Any?) {
         surface?.holder?.removeCallback(surfaces)
@@ -120,6 +152,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         vout.setVideoView(view)
         vout.setWindowSize(view.width, view.height)
         vout.attachViews()
+        waiting?.let { open(it.atMs, it.playing) }
     }
 
     override fun release() {

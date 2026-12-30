@@ -95,9 +95,16 @@ class SoftwarePlayerTest {
     @Test
     fun `the picture's size reaches the page, which shapes itself to it`() {
         val player = player()
+        var uncovered = 0
+        player.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() { uncovered++ }
+        })
         say(*started, SoftwareDecoder.Event.Picture(1080, 1920))
+        player.pause()
+        say(SoftwareDecoder.Event.Ready)
 
         assertEquals(1080 to 1920, player.videoSize.width to player.videoSize.height)
+        assertEquals("the page takes its cover off the picture, once", 1, uncovered)
     }
 
     @Test
