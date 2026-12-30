@@ -6,8 +6,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
@@ -52,6 +54,43 @@ class SnowFieldTest {
 
         val offsets = (0 until field.count).map { field.alphaOffset[it] }
         assertTrue("${offsets.min()} to ${offsets.max()}", offsets.min() in -0.1f..-0.05f && offsets.max() in 0.05f..0.1f)
+    }
+
+    @Test
+    fun `flakes come in every shape, turned every way, and at 0_6 to 1_4 of their depth's size`() {
+        val field = field(seed = 1)
+        field.run(seconds = 20)
+
+        assertEquals(Snow.SHAPES.indices.toSet(), (0 until field.count).map { field.shape[it] }.toSet())
+        val sizes = (0 until field.count).map { field.sizeFactor[it] }
+        assertTrue("${sizes.min()} to ${sizes.max()}", sizes.min() in 0.6f..0.7f && sizes.max() in 1.3f..1.4f)
+        val turns = (0 until field.count).map { sin(field.rotation(it)) }
+        assertTrue(turns.min() < -0.9f && turns.max() > 0.9f)
+    }
+
+    @Test
+    fun `a flake keeps its shape and turns little by little as others leave`() {
+        val field = field(seed = 12)
+        field.run(seconds = 40)
+        field.emitting = false
+        var before = (0 until field.count).associate { field.swayPhase[it] to (field.shape[it] to field.rotation(it)) }
+        val full = field.count
+        // The most it spins and rocks in a frame, the rocking at its quickest sway.
+        val most = (SnowField.FASTEST_SPIN + SnowField.ROCKING * 2 * PI.toFloat() * 0.45f) * frame + 1e-3f
+        var turned = 0f
+        repeat(600) {
+            field.step(frame, 0f)
+            for (i in 0 until field.count) {
+                val (shape, rotation) = before.getValue(field.swayPhase[i])
+                assertEquals(shape, field.shape[i])
+                val turn = abs(field.rotation(i) - rotation)
+                assertTrue("turned $turn", turn <= most)
+                turned = maxOf(turned, turn)
+            }
+            before = (0 until field.count).associate { field.swayPhase[it] to (field.shape[it] to field.rotation(it)) }
+        }
+        assertTrue(field.count < full)
+        assertTrue("the quickest turned $turned in a frame", turned > most / 2)
     }
 
     @Test
@@ -189,19 +228,19 @@ class SnowFieldTest {
     }
 
     @Test
-    fun `a phone's fall allocates nothing at its steepest, and a tablet's grows its arrays a few times in all`() {
+    fun `a phone's fall allocates nothing at its steepest, and a denser one on a tablet grows its arrays a few times in all`() {
         val phone = field(seed = 10)
         val array = phone.x
         phone.run(seconds = 120, toward = SnowField.STEEPEST)
         assertSame("${phone.count} flakes", array, phone.x)
 
-        val tablet = field(seed = 11, width = 1_280f, height = 800f)
+        val tablet = field(seed = 11, width = 1_280f, height = 800f, thickness = 3f)
         val arrays = mutableListOf(tablet.x)
         repeat(120 * 60) {
             tablet.step(frame, SnowField.STEEPEST)
             if (tablet.x !== arrays.last()) arrays += tablet.x
         }
-        assertTrue("grew ${arrays.size - 1} times", arrays.size - 1 <= 2)
+        assertTrue("grew ${arrays.size - 1} times", arrays.size - 1 in 1..2)
     }
 
     private companion object {

@@ -1,4 +1,4 @@
-// The falling snow's flakes, as the iPhone's SnowField moves them (tigerduck-app#1244). Plain
+// The falling snow's flakes, as the iPhone's SnowField moves them (tigerduck-app#1244, #1322). Plain
 // arrays kept from one frame to the next, so a frame, its step and its drawing, allocates nothing.
 
 package org.ntust.app.tigerduck.ui.screen.home.snow
@@ -58,6 +58,12 @@ internal class SnowField(private val random: Random = Random.Default) {
         private set
     var swayPhase = FloatArray(ROOM)
         private set
+
+    /** Which of [Snow.SHAPES] the flake is drawn as. */
+    var shape = IntArray(ROOM)
+        private set
+    private var startAngle = FloatArray(ROOM)
+    private var spin = FloatArray(ROOM)
     private var speed = FloatArray(ROOM)
     private var headingOffGravity = FloatArray(ROOM)
     private var swaySpeed = FloatArray(ROOM)
@@ -103,6 +109,10 @@ internal class SnowField(private val random: Random = Random.Default) {
 
     private fun swayNow(i: Int): Float = swaySpeed[i] * sin(2 * PI * swayHertz[i] * seconds + swayPhase[i]).toFloat()
 
+    /** How far flake [i] is turned now, in radians: it spins on and rocks with its sway. */
+    fun rotation(i: Int): Float =
+        (startAngle[i] + spin[i] * seconds + ROCKING * sin(2 * PI * swayHertz[i] * seconds + swayPhase[i])).toFloat()
+
     private fun terminalX(i: Int, angle: Float, sway: Float): Float = sin(angle) * speed[i] + cos(angle) * sway
 
     private fun terminalY(i: Int, angle: Float, sway: Float): Float = cos(angle) * speed[i] - sin(angle) * sway
@@ -134,8 +144,11 @@ internal class SnowField(private val random: Random = Random.Default) {
         swaySpeed[i] = fall * between(0.08f, 0.25f)
         swayHertz[i] = between(0.15f, 0.45f)
         swayPhase[i] = between(0f, (2 * PI).toFloat())
-        sizeFactor[i] = between(0.2f, 1.8f)
+        sizeFactor[i] = between(0.6f, 1.4f)
         alphaOffset[i] = between(-0.1f, 0.1f)
+        shape[i] = random.nextInt(Snow.SHAPES.size)
+        startAngle[i] = between(0f, (2 * PI).toFloat())
+        spin[i] = between(-FASTEST_SPIN, FASTEST_SPIN)
         val angle = gravityAngle + headingOffGravity[i]
         val sway = swayNow(i)
         vx[i] = terminalX(i, angle, sway)
@@ -155,6 +168,9 @@ internal class SnowField(private val random: Random = Random.Default) {
         swayPhase[to] = swayPhase[from]
         sizeFactor[to] = sizeFactor[from]
         alphaOffset[to] = alphaOffset[from]
+        shape[to] = shape[from]
+        startAngle[to] = startAngle[from]
+        spin[to] = spin[from]
     }
 
     /** Twice the room: a phone's fall never needs it, and a tablet's a few times in all. */
@@ -172,6 +188,9 @@ internal class SnowField(private val random: Random = Random.Default) {
         swayPhase = swayPhase.copyOf(room)
         sizeFactor = sizeFactor.copyOf(room)
         alphaOffset = alphaOffset.copyOf(room)
+        shape = shape.copyOf(room)
+        startAngle = startAngle.copyOf(room)
+        spin = spin.copyOf(room)
     }
 
     private fun between(from: Float, to: Float): Float = from + random.nextFloat() * (to - from)
@@ -202,6 +221,10 @@ internal class SnowField(private val random: Random = Random.Default) {
 
         /** Each flake falls up to this far off gravity's direction, either side. */
         private const val HEADING_RANGE = (PI / 18).toFloat()
+
+        /** How far a flake rocks either way as it sways, in radians, and the most it spins in a second. */
+        const val ROCKING = 0.35f
+        const val FASTEST_SPIN = 0.8f
 
         /** Room for a phone's fall leaning its most. */
         private const val ROOM = 2_048

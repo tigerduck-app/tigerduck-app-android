@@ -102,6 +102,6 @@ class HomeSnowOrderTest {
         const val SEED = 957
 
         /** Pixels of the content flakes lie over: the seed's flakes cover well more, a fall behind it none. */
-        const val FLAKED = 1_000
+        const val FLAKED = 500
     }
 }

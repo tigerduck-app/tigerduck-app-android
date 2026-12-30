@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.home.snow
 
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -9,7 +10,7 @@ import kotlin.math.sin
 
 /**
  * The fall's look and the gravity it falls along, as the iPhone's `SnowfallView`
- * (tigerduck-app#1244) gives them: three depths, and gravity turned by the wind, a gust on a 9 s
+ * (tigerduck-app#1244, #1322) gives them: three depths, and gravity turned by the wind, a gust on a 9 s
  * sine and the phone's tilt toward the ground.
  */
 class SnowMathTest {
@@ -20,8 +21,8 @@ class SnowMathTest {
     fun `the three depths look as the iPhone's, dark and light`() {
         fun row(look: SnowLook) = listOf(look.scale, look.alpha)
 
-        assertEquals(listOf(listOf(0.08f, 0.175f), listOf(0.15f, 0.3f), listOf(0.28f, 0.45f)), Snow.looks(dark = true).map(::row))
-        assertEquals(listOf(listOf(0.08f, 0.25f), listOf(0.15f, 0.35f), listOf(0.22f, 0.4f)), Snow.looks(dark = false).map(::row))
+        assertEquals(listOf(listOf(0.1f, 0.3f), listOf(0.15f, 0.45f), listOf(0.21f, 0.6f)), Snow.looks(dark = true).map(::row))
+        assertEquals(listOf(listOf(0.1f, 0.35f), listOf(0.15f, 0.5f), listOf(0.21f, 0.6f)), Snow.looks(dark = false).map(::row))
         assertEquals(48f, Snow.FLAKE_DP, 0f)
     }
 
@@ -96,16 +97,20 @@ class SnowMathTest {
     }
 
     @Test
-    fun `a dark page's flake is a soft dot of 236 242 255, a light page's a gray blue that fades out`() {
-        fun rgb(r: Int, g: Int, b: Int, a: Float) = Color(r, g, b).copy(alpha = a)
+    fun `flakes are near white on a dark page and gray blue on a light one`() {
+        assertEquals(Color(236, 242, 255), Snow.flakeColor(dark = true))
+        assertEquals(Color(172, 186, 208), Snow.flakeColor(dark = false))
+    }
 
-        assertEquals(
-            listOf(0f to rgb(236, 242, 255, 1f), 0.35f to rgb(236, 242, 255, 0.85f), 0.6f to rgb(236, 242, 255, 0.4f), 1f to rgb(236, 242, 255, 0f)),
-            Snow.flakeStops(dark = true),
-        )
-        assertEquals(
-            listOf(0f to rgb(172, 186, 208, 0.9f), 0.5f to rgb(182, 194, 214, 0.65f), 0.8f to rgb(194, 205, 222, 0.25f), 1f to rgb(194, 205, 222, 0f)),
-            Snow.flakeStops(dark = false),
-        )
+    /** Past its cell a lump would show cut off, and its neighbor on the sheet along with it. */
+    @Test
+    fun `every lump, its soft edge included, stays within its cell`() {
+        assertEquals(6, Snow.SHAPES.size)
+        // Two standard deviations out, next to nothing is left to see.
+        val edge = 2 * Snow.EDGE_DP / Snow.FLAKE_DP
+        for (grain in Snow.SHAPES.flatten()) {
+            assertTrue(grain.x - grain.a - edge > 0f && grain.x + grain.a + edge < 1f)
+            assertTrue(grain.y - grain.b - edge > 0f && grain.y + grain.b + edge < 1f)
+        }
     }
 }

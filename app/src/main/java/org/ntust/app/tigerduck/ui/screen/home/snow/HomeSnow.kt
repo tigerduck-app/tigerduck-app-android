@@ -1,5 +1,5 @@
 // Snow while the portal turns it on (`snow` in GET /v4/app-home) and the stored answer is fresh, as
-// the iPhone's HomeSnowfall (tigerduck-app#1244): snow falling over the whole app from Home, which
+// the iPhone's HomeSnowfall (tigerduck-app#1244, #1322): snow falling over the whole app from Home, which
 // the system's remove-animations setting stops, and a bank behind Home's content, which fades out
 // over the next page once Home is left.
 
