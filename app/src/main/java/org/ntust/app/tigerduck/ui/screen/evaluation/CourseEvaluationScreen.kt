@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,6 +49,7 @@ import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.PageWebItem
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -162,12 +162,7 @@ private fun EvaluationList(viewModel: CourseEvaluationViewModel, onOpenWeb: () -
 internal fun webMenu(show: Boolean, onOpenWeb: () -> Unit): PageMenu? {
     if (!show) return null
     val label = stringResource(R.string.action_open_in_browser)
-    return PageMenu(label = label) { close ->
-        DropdownMenuItem(text = { Text(label) }, onClick = {
-            close()
-            onOpenWeb()
-        })
-    }
+    return PageMenu(label = label) { close -> PageWebItem(onOpenWeb, close) }
 }
 
 private fun LazyListScope.content(

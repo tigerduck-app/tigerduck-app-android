@@ -27,7 +27,10 @@ internal class CountedClubStores(context: Context, server: FakeClubServer) : Aut
     val activities = counted("feed") { ClubActivities(context.getSharedPreferences("club_activities", 0), server.api) }
 
     val directory = counted("directory") {
-        ClubDirectory(context.getSharedPreferences("club_directory", 0), server.api, { true }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined))
+        ClubDirectory(
+            context.getSharedPreferences("club_directory", 0), server.api, { true }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined),
+            keywords = { mapOf(9001 to listOf("Grandmasters")) },
+        )
     }
 
     val stores = ClubStores(subscriptions, activities, directory, io)

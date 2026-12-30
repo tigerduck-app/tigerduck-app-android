@@ -100,7 +100,7 @@ class ClassTableClubsViewModel @Inject constructor(
 
     fun displayName(club: ClubCard): String = ready?.directory?.displayName(club) ?: club.name
 
-    fun search(query: String) = ClubDirectory.matching(query, directoryState.value.clubs)
+    fun search(query: String): List<ClubCard> = ready?.directory?.search(query).orEmpty()
 
     fun color(id: Int): Int = ready?.subscriptions?.color(id) ?: ClubColors.defaultColor(id)
 

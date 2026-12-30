@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -77,9 +78,12 @@ fun PageMenuSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
+    /** Beside the label, so it lines up with the menu's other rows. */
+    icon: ImageVector? = null,
 ) {
     DropdownMenuItem(
         text = { Text(label) },
+        leadingIcon = icon?.let { { Icon(it, contentDescription = null) } },
         trailingIcon = {
             // The item handles it; a second target would be read on its own.
             Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = tigerDuckSwitchColors())

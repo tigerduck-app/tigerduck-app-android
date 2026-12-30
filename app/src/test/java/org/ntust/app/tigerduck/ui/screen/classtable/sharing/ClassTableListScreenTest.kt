@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -86,7 +87,7 @@ class ClassTableListScreenTest {
     ) {
         val actions = ClassTableListActions(
             onRename = { done += "rename ${it.nickname}" },
-            onDelete = { done += "delete ${it.nickname}" },
+            onRemove = { done += "delete ${it.nickname}" },
             onMove = { id, placement, before -> done += "move $id to ${placement.stored} before $before" },
             onOpenPenPal = { done += "open ${it.nickname}" },
             onRenameOwn = if (renamesOwn) ({ done += "rename own" }) else null,
@@ -412,7 +413,7 @@ class ClassTableListScreenTest {
     }
 
     @Test
-    fun `a tap on a pen pal's name renames them, beside it opens their page, and no swipe deletes them`() {
+    fun `a tap on a pen pal's name renames them, beside it opens their page, and a swipe asks to remove them`() {
         showList(listOf(ming, lin, hua))
         val name = composeRule.onNodeWithText("Lin", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val row = composeRule.onNodeWithText("Lin")
@@ -427,8 +428,9 @@ class ClassTableListScreenTest {
         }
         composeRule.waitForIdle()
 
-        assertEquals(listOf("rename Lin", "open Lin"), done.take(2))
-        assertEquals("a swipe deletes no pen pal", emptyList<String>(), done.filter { it.startsWith("delete") })
+        assertEquals(listOf("rename Lin", "open Lin", "delete Lin"), done)
+        // Asked about, not gone: the row is back.
+        composeRule.onNodeWithText("Lin").assertIsDisplayed()
     }
 
     @Test
@@ -449,7 +451,7 @@ class ClassTableListScreenTest {
     }
 
     @Test
-    fun `TalkBack opens a pen pal's page from the row, and offers a rename and the moves, but no delete`() {
+    fun `TalkBack opens a pen pal's page from the row, and offers a rename, the moves and the end of the pairing`() {
         showList(listOf(ming, lin, hua))
         val actions = talkBackActions("Lin")
         assertEquals(
@@ -457,6 +459,7 @@ class ClassTableListScreenTest {
                 string(R.string.class_table_rename_title),
                 string(R.string.class_table_list_section_long_press),
                 string(R.string.class_table_list_section_other),
+                string(R.string.pen_pal_end),
             ),
             actions.map { it.label },
         )
@@ -465,8 +468,9 @@ class ClassTableListScreenTest {
 
         val _ = click.action!!.invoke()
         val _ = actions[0].action()
+        val _ = actions[3].action()
 
-        assertEquals(listOf("open Lin", "rename Lin"), done)
+        assertEquals(listOf("open Lin", "rename Lin", "delete Lin"), done)
     }
 
     @Test

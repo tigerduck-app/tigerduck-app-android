@@ -129,7 +129,7 @@ internal fun CourseDetailSheetPage(
 
     val sheetScroll = remember(scrollState) { SheetContentScroll(scrollState) }
     // Centred and held to a readable width on a tablet or in landscape.
-    LocationCardHost { host ->
+    ExpandableCardHost { host ->
         Box(
             modifier = Modifier.fillMaxSize().then(host).then(sheetScroll.modifier).verticalScroll(scrollState),
             contentAlignment = Alignment.TopCenter,

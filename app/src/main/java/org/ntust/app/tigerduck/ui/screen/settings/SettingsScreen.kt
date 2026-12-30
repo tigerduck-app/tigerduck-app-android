@@ -42,6 +42,7 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.ManualCheckResult
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
+import org.ntust.app.tigerduck.data.preferences.effectiveCloudSyncEnabled
 import org.ntust.app.tigerduck.liveactivity.LiveUpdateSegments
 import org.ntust.app.tigerduck.sensor.FlipDetector
 import org.ntust.app.tigerduck.ui.component.FlashRequests
@@ -244,6 +245,7 @@ internal fun settingsState(hasWhatsNew: Boolean = false, gates: SettingsGatesVie
         hasWhatsNew = hasWhatsNew,
         hasMoodleApp = hasMoodleApp,
         hasImportedClassTables = importedTables.hasPeople,
+        pairsPenPals = effectiveCloudSyncEnabled(storedValue = true), // Pen pals ride on TigerSync, which fdroid has not.
         mailQuietHoursOn = remember(gates) { gates.mailQuietHoursOn() },
         // Read again at each composition: the demo's sign-in and its exit each come with a change of [accounts].
         hasMoodleNotifications = gates.hasMoodleNotifications(),

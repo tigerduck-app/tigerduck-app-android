@@ -217,6 +217,20 @@ class PenPalRequestModelTest {
     }
 
     @Test
+    fun `leaving while the pen pal is being named keeps the pairing, which the list was read for`() = test {
+        val request = waiting()
+        looking(Status.PAIRED, OWNER, listed())
+        request.poll()
+
+        request.cancel()
+
+        assertTrue(request.isIdle)
+        assertEquals(listOf(signIn), refreshed)
+        assertTrue(named.isEmpty())
+        assertEquals(0, backend.count("withdraw $CODE"))
+    }
+
+    @Test
     fun `a pairing whose pen pal is gone already says the code is gone`() = test {
         val request = waiting()
         looking(Status.PAIRED, OWNER, penPal = null)

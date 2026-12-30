@@ -27,7 +27,7 @@ class SettingsSearchTest {
     private val everyRowShown = SettingsState(
         schoolSignedIn = true, librarySignedIn = true, coursesInEnglish = true, usesEnglishClassroomNames = true, hasFlipToLibrary = true,
         hasWatch = true, hasLiveUpdateGradient = true, hasUpdateCheck = true, hasWhatsNew = true, hasMoodleApp = true,
-        hasImportedClassTables = true, hasMoodleNotifications = true,
+        hasImportedClassTables = true, pairsPenPals = true, hasMoodleNotifications = true,
     )
 
     private fun search(query: String, state: SettingsState = everyRowShown) = SettingsSearch.results(query, state, label)

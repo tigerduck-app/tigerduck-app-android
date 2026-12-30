@@ -27,7 +27,7 @@ internal object ClassTableListRows {
     data class Person(val person: ImportedPerson, val mark: PenPalMark? = null) : Row {
         override val key: String get() = person.id
 
-        /** A pen pal's row opens their page, and has no delete. */
+        /** A pen pal's row opens their page. */
         val isPenPal: Boolean get() = person.penPal != null
     }
 

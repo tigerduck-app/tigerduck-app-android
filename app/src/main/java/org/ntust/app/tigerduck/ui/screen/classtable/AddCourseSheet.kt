@@ -18,13 +18,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +49,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -276,7 +278,7 @@ private fun hidesKeyboard(): NestedScrollConnection {
     }
 }
 
-/** The title, the filter button, filled while any filter is off its default as on the iPhone, and Close. */
+/** The title, the filter button, filled with the accent while any filter is off its default as on the iPhone, and Close. */
 @Composable
 private fun SearchHeader(filtersSet: Boolean, onFilters: () -> Unit, onDismiss: () -> Unit) {
     Row(
@@ -288,11 +290,12 @@ private fun SearchHeader(filtersSet: Boolean, onFilters: () -> Unit, onDismiss: 
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onFilters) {
-            Icon(
-                if (filtersSet) Icons.Filled.FilterAlt else Icons.Outlined.FilterAlt,
-                contentDescription = stringResource(R.string.course_search_filters),
-            )
+        IconButton(
+            onClick = onFilters,
+            colors = if (filtersSet) IconButtonDefaults.filledIconButtonColors() else IconButtonDefaults.iconButtonColors(),
+            modifier = Modifier.semantics { selected = filtersSet },
+        ) {
+            Icon(Icons.Filled.FilterList, contentDescription = stringResource(R.string.course_search_filters))
         }
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
     }
