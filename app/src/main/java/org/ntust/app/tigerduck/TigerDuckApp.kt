@@ -257,6 +257,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
+        DeveloperValues.clearOnRelease(this, appPreferences)
         PretendMissingApps.init(this) // debug builds' switches
         // Before anything uses DataCache: the owed sign-out above clears none of its files, and its
         // wipe below does. BootReceiver and BackgroundSyncWorker both run without an
@@ -294,7 +295,6 @@ class TigerDuckApp : Application(), Configuration.Provider {
         startWearBridge()
         // The background sync, reminders, notifications and Live Update follow the sign-in from every page.
         accountSessionEffects.start(appScope, signOutCutShort)
-        DeveloperValues.clearOnRelease(this, appPreferences, signOutPlans)
         // A stored password the school or the library refused goes again once its wait is over.
         storedPasswordRetry.start(appScope)
         libraryPasswordRetry.start(appScope)

@@ -244,7 +244,7 @@ class SchedulePersistence(private val context: Context) {
             prefs[KEY_SYNCED_AT] = syncedAtMs
             prefs[KEY_LOGGED_IN] = loggedIn
             if (languageTag != null) prefs[KEY_LANGUAGE] = languageTag
-            prefs[KEY_DISABLE_SCREEN_CAPTURE_PROTECTION] = disableScreenCaptureProtection
+            prefs[KEY_DISABLE_SCREEN_CAPTURE_PROTECTION] = BuildConfig.DEBUG && disableScreenCaptureProtection
             // Replaced on every write, not kept like the language tag: a phone
             // that predates quiet days sends none, and the watch must then show
             // every class rather than the days an earlier phone sent.
