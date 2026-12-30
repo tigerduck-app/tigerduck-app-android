@@ -46,6 +46,7 @@ class DeveloperValuesTest {
         prefs.disableScreenCaptureProtection = true
         // Lets the writes reach the disk, as they have when another build starts.
         for (file in files) context.getSharedPreferences(file, Context.MODE_PRIVATE).edit().commit()
+        for (file in files) assertTrue(file, context.getSharedPreferences(file, Context.MODE_PRIVATE).all.isNotEmpty())
     }
 
     @After
