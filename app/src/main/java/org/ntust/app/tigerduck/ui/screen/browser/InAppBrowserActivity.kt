@@ -322,8 +322,8 @@ class InAppBrowserActivity : AppCompatActivity() {
     /** Loads [target], or the page put back from [pendingPage], once no sign-out's clearing is owed. */
     private fun startPage(target: String) {
         lifecycleScope.launch {
-            // Nothing loads while a sign-out clears the browser, a page put back from saved state
-            // included: the departing student's session is still there.
+            if (opening.signsIn) SchoolSiteCookies.forgetEndedSessions()
+            // Nothing loads, nor is put back, while a sign-out clears the departing student's session.
             BrowserSession.clearing.first { !it }
             if (!BrowserSession.usable || BrowserCleanup.of(this@InAppBrowserActivity).isPending()) {
                 finish()

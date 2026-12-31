@@ -16,6 +16,9 @@ interface SchoolSite {
     /** The site's own sign-in forms, by the exact encoded path of the page each is on. */
     val signInForms: Map<String, SiteSignInForm> get() = emptyMap()
 
+    /** Whether the site opens without its own cookies each time, to sign in anew through SSO. */
+    val signsInAnew: Boolean get() = false
+
     fun isLogout(url: String): Boolean {
         val parsed = url.toHttpUrlOrNull() ?: return false
         return parsed.host.trimEnd('.').lowercase() in hosts && logoutRules.any { it.matches(parsed) }

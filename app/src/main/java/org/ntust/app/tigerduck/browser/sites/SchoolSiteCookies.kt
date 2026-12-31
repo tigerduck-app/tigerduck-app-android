@@ -8,6 +8,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Deletes only the opening host's cookies; a parent domain's SSO session stays. */
 object SchoolSiteCookies {
+    private val endedSessions = EndedSessions(BrowserSchoolSites.all) { opening, ready -> prepare(opening, sessionCleared = {}, ready = ready) }
+
+    /** See [EndedSessions.forget]. */
+    suspend fun forgetEndedSessions() = endedSessions.forget()
+
     fun prepare(opening: String, sessionCleared: () -> Unit, ready: () -> Unit) {
         val url = opening.toHttpUrlOrNull()
         if (url == null || !SchoolSiteCookieBudget.appliesTo(opening) ||
