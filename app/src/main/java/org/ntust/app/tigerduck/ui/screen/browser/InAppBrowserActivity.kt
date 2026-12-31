@@ -336,7 +336,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             // Saved state from before a sign-out is the departing student's: started afresh instead.
             val saved = pendingPage
             pendingPage = null
-            val restored = saved != null && saved.session == session && webView.restoreState(saved.webState) != null
+            val restored = saved != null && saved.returnsTo(session) && webView.restoreState(saved.webState) != null
             if (!restored) open(target)
         }
     }
@@ -364,7 +364,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         val session = loadedSession
         val page = if (::webView.isInitialized && session != null) {
-            SavedPage(Bundle().also { webView.saveState(it) }, session, loads.signInTarget)
+            SavedPage(Bundle().also { webView.saveState(it) }, session, loads.signInTarget, webView.url)
         } else {
             // Not started yet: the page being put back is saved again, or a later recreation would
             // open the first address instead.
