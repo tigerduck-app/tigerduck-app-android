@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.network.CourseSelectionLists.ListAnswer
 import org.ntust.app.tigerduck.network.CourseSelectionLists.NEXT_LIST_URL
 import org.ntust.app.tigerduck.network.CourseSelectionLists.NextList
 import org.ntust.app.tigerduck.network.CourseSelectionLists.Page
+import org.ntust.app.tigerduck.network.CourseSelectionLists.SUMMER_LIST_URL
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableTermSource
 
@@ -34,6 +35,15 @@ class CourseSelectionListsTest {
     private val d01Courses = listOf("CS1010001", "3CS1010002", "3N1010003", "3T1010004")
     private val d03Courses = listOf("CS2020001", "3EE2020002", "3N2020003")
 
+    private val summer = "<html><body><table><tr><td>CS4040004</td><td>課程</td></tr></table></body></html>"
+    private val summerCourses = listOf("CS4040004")
+
+    /** A list page with the menu's links, each list with the text its link has, and D01's courses. */
+    private fun menuPage(vararg links: Pair<String, String>) =
+        links.joinToString("", "<html><body>", "<table><tr><td>CS1010001</td><td>課程</td></tr></table></body></html>") { (list, text) ->
+            """<li> <a Style="font-size:18px;" href="/ChooseList/$list/$list">$text</a></li>"""
+        }
+
     /** The pages asked for, in order. */
     private val asked = mutableListOf<String>()
 
@@ -44,11 +54,13 @@ class CourseSelectionListsTest {
         next: String = d03,
         currentAt: String = CURRENT_LIST_URL,
         nextAt: String = NEXT_LIST_URL,
+        summerAt: String = SUMMER_LIST_URL,
     ): List<String> = CourseSelectionLists.courseNosFor(term) { url ->
         asked += url
         when (url) {
             CURRENT_LIST_URL -> ListAnswer(currentAt.toHttpUrl(), current)
             NEXT_LIST_URL -> ListAnswer(nextAt.toHttpUrl(), next)
+            SUMMER_LIST_URL -> ListAnswer(summerAt.toHttpUrl(), summer)
             else -> error("asked for $url")
         }
     }.enrolled
@@ -85,8 +97,8 @@ class CourseSelectionListsTest {
 
     /** No failure, and as course selection's empty answer, no answer: the term keeps its courses. */
     @Test
-    fun `any other term reads neither list, and is no failure`() = runTest {
-        for (term in listOf("1142", "1161", "1162", "115H", "1141")) {
+    fun `any other regular term reads no list, and is no failure`() = runTest {
+        for (term in listOf("1142", "1161", "1162", "1141")) {
             assertEquals(term, emptyList<String>(), courseNosFor(term))
         }
         assertEquals("D03 is never asked for", setOf(CURRENT_LIST_URL), asked.toSet())
@@ -192,15 +204,76 @@ class CourseSelectionListsTest {
     /** iOS `listPageOfTerm`. */
     @Test
     fun `the next term reads its own list, the term before it the first one, and another term neither`() {
-        val next = AcademicTerm.parse("1152")
+        val next = linked(null, summer = "", next = "1152")
         assertEquals(Page.NEXT_TERM, CourseSelectionLists.pageFor("1152", next))
         assertEquals(Page.TERM_IN_SESSION, CourseSelectionLists.pageFor("1151", next))
-        assertEquals(Page.TERM_IN_SESSION, CourseSelectionLists.pageFor("1152", null))
+        assertEquals(Page.TERM_IN_SESSION, CourseSelectionLists.pageFor("1152", linked(null)))
         assertNull(CourseSelectionLists.pageFor("1142", next))
         // A summer term has no regular term before it here: only itself reads D03.
-        assertEquals(Page.NEXT_TERM, CourseSelectionLists.pageFor("115H", AcademicTerm.parse("115H")))
-        assertNull(CourseSelectionLists.pageFor("1152", AcademicTerm.parse("115H")))
+        assertEquals(Page.NEXT_TERM, CourseSelectionLists.pageFor("115H", linked(null, next = "115H")))
+        assertNull(CourseSelectionLists.pageFor("1152", linked(null, next = "115H")))
         assertNull(CourseSelectionLists.pageFor("not a term", next))
+    }
+
+    /** iOS `listPageOfASummerTerm`. */
+    @Test
+    fun `a summer term reads the summer list, unless the menu names it another summer or has none beside D03`() {
+        assertEquals(Page.SUMMER, CourseSelectionLists.pageFor("115H", linked(null, summer = "")))
+        assertEquals(Page.SUMMER, CourseSelectionLists.pageFor("115H", linked(null, summer = "115H", next = "1161")))
+        assertNull(CourseSelectionLists.pageFor("115H", linked(null, summer = "114H", next = "1161")))
+        assertNull(CourseSelectionLists.pageFor("115H", linked(null, next = "1161")))
+        assertEquals(Page.TERM_IN_SESSION, CourseSelectionLists.pageFor("115H", linked(null)))
+        assertNull(CourseSelectionLists.pageFor("115H", linked("1152")))
+    }
+
+    /** What xinshou expects once the term changes: D01 named 1152 and D03 1161. */
+    @Test
+    fun `once the term changes, each list is read for the term the menu names it`() = runTest {
+        val menu = menuPage("D01" to "選課清單(1152)", "D03" to "選課清單(1161)", "D02" to "暑期選課清單")
+        assertEquals(listOf("CS1010001"), courseNosFor("1152", current = menu))
+        assertEquals(d03Courses, courseNosFor("1161", current = menu))
+        assertEquals("1151 is on neither", emptyList<String>(), courseNosFor("1151", current = menu))
+        // And as today, with no term on D01.
+        assertEquals(listOf("CS1010001"), courseNosFor("1152", current = menuPage("D01" to "選課清單", "D03" to "選課清單(1161)")))
+    }
+
+    @Test
+    fun `D01 named a term is read for that one alone, with no D03 or one that names none`() = runTest {
+        val alone = menuPage("D01" to "選課清單(1152)")
+        assertEquals(listOf("CS1010001"), courseNosFor("1152", current = alone))
+        assertEquals(emptyList<String>(), courseNosFor("1161", current = alone))
+
+        val unnamed = menuPage("D01" to "選課清單(1152)", "D03" to "選課清單")
+        assertEquals(listOf("CS1010001"), courseNosFor("1152", current = unnamed))
+        assertNoAnswer("1161") { courseNosFor("1161", current = unnamed) }
+    }
+
+    @Test
+    fun `a summer term's courses come from D02, and never from D01 in its place`() = runTest {
+        val menu = menuPage("D01" to "選課清單", "D02" to "暑期選課清單")
+        assertEquals(summerCourses, courseNosFor("115H", current = menu))
+        assertEquals(listOf(CURRENT_LIST_URL, SUMMER_LIST_URL), asked)
+        assertEquals("a regular term keeps D01", listOf("CS1010001"), courseNosFor("1152", current = menu))
+        for (landed in listOf(CURRENT_LIST_URL, NEXT_LIST_URL, "https://courseselection.ntust.edu.tw/")) {
+            assertNoAnswer(landed) { courseNosFor("115H", current = menu, summerAt = landed) }
+        }
+    }
+
+    /** iOS `listsInTheMenu`. */
+    @Test
+    fun `the menu links the lists there are, each with the term its link names`() {
+        val menu = menuPage("D01" to "選課清單", "D03" to "選課清單(1152)", "D02" to "暑期選課清單")
+        assertEquals(linked(null, summer = "", next = "1152"), CourseSelectionLists.linkedLists(menu))
+        assertEquals(emptyMap<Page, AcademicTerm?>(), CourseSelectionLists.linkedLists("""<a href="/Add/D03/D03">加選(1152)</a>"""))
+        val old = """<!-- <a href="/ChooseList/D01/D01">選課清單(1142)</a> --><a href="/ChooseList/D01/D01">選課清單</a>"""
+        assertEquals("a commented-out link names D01 nothing", linked(null), CourseSelectionLists.linkedLists(old))
+    }
+
+    /** The menu's lists with their terms; one left null is not linked, but D01, which is, and "" names no term. */
+    private fun linked(current: String?, summer: String? = null, next: String? = null): Map<Page, AcademicTerm?> = buildMap {
+        put(Page.TERM_IN_SESSION, AcademicTerm.parse(current))
+        summer?.let { put(Page.SUMMER, AcademicTerm.parse(it)) }
+        next?.let { put(Page.NEXT_TERM, AcademicTerm.parse(it)) }
     }
 
     /** iOS `nextTermInMenu`. */

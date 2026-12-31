@@ -1,7 +1,9 @@
 // Course selection's two lists of a student's courses (選課清單), and which one a term's courses
 // are read from. On 2026-12-21 the site split its list: D01 now lists the term in session, and
 // D03, whose link the menu labels with its term, 選課清單(1152), lists the term selection is open
-// for (querycourse's LoginEnable). As iOS `CourseSelectionService` (tigerduck-app#1246).
+// for (querycourse's LoginEnable). A summer term's list is D02, 暑期選課清單, which the menu has given no
+// term so far. Any list the menu labels with a term is that term's. As iOS `CourseSelectionService`
+// (tigerduck-app#1246).
 
 package org.ntust.app.tigerduck.network
 
@@ -18,8 +20,15 @@ internal object CourseSelectionLists {
     /** The list of the term the menu names, the term selection is open for. */
     const val NEXT_LIST_URL = "https://courseselection.ntust.edu.tw/ChooseList/D03/D03"
 
-    /** The list a term's courses are on: D01, or D03; iOS `ListPage`. */
-    enum class Page { TERM_IN_SESSION, NEXT_TERM }
+    /** A summer term's list. */
+    const val SUMMER_LIST_URL = "https://courseselection.ntust.edu.tw/ChooseList/D02/D02"
+
+    /** The list a term's courses are on: D01, D02 or D03; iOS `ListPage`. */
+    enum class Page(val url: String) {
+        TERM_IN_SESSION(CURRENT_LIST_URL),
+        SUMMER(SUMMER_LIST_URL),
+        NEXT_TERM(NEXT_LIST_URL),
+    }
 
     /** What D01's menu says of D03: no link to it, or a link naming the [term] it lists, null when it names none. */
     sealed interface NextList {
@@ -81,18 +90,32 @@ internal object CourseSelectionLists {
     }
 
     private fun nextListInHtml(html: String, base: HttpUrl): NextList {
-        var linked = html.contains(nextPath, ignoreCase = true)
-        for (anchor in ANCHOR.findAll(html)) {
-            if (!goesToNextList(anchor.groupValues[1], base)) continue
-            linked = true
-            termIn(anchor.groupValues[2])?.let { return NextList.Of(it) }
-        }
-        return if (linked) NextList.Of(null) else NextList.Absent
+        val links = linksTo(nextPath, html, base)
+        links.firstNotNullOfOrNull { it.term }?.let { return NextList.Of(it) }
+        return if (links.isNotEmpty() || html.contains(nextPath, ignoreCase = true)) NextList.Of(null) else NextList.Absent
     }
 
-    private fun goesToNextList(attributes: String, base: HttpUrl): Boolean {
+    /**
+     * The lists [page]'s menu links, each with the term its link names, null when it names none: D03 as
+     * [nextListIn] reads it, D01 and D02 by their links outside comments. As iOS `linkedLists(inListPage:)`.
+     */
+    fun linkedLists(page: String, base: HttpUrl = current): Map<Page, AcademicTerm?> = buildMap {
+        val live = page.replace(COMMENT, "")
+        for (list in listOf(Page.TERM_IN_SESSION, Page.SUMMER)) {
+            val links = linksTo(list.url.toHttpUrl().encodedPath, live, base)
+            if (links.isNotEmpty()) put(list, links.firstNotNullOfOrNull { it.term })
+        }
+        (nextListIn(page, base) as? NextList.Of)?.let { put(Page.NEXT_TERM, it.term) }
+    }
+
+    private class Link(val term: AcademicTerm?)
+
+    private fun linksTo(path: String, html: String, base: HttpUrl): List<Link> =
+        ANCHOR.findAll(html).filter { goesTo(path, it.groupValues[1], base) }.map { Link(termIn(it.groupValues[2])) }.toList()
+
+    private fun goesTo(path: String, attributes: String, base: HttpUrl): Boolean {
         val href = HREF.find(attributes)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() } ?: return false
-        return isNextList(base.resolve(href.trim().decodeHtmlEntities()) ?: return false)
+        return isPage(base.resolve(href.trim().decodeHtmlEntities()) ?: return false, path)
     }
 
     private fun isNextList(url: HttpUrl): Boolean = isPage(url, nextPath)
@@ -107,31 +130,32 @@ internal object CourseSelectionLists {
     }
 
     /**
-     * Which list holds [term], by [nextTerm], the term the menu gives D03, null while there is no
-     * D03: D03 for that term; D01 for the regular term before it (1151 before 1152), which D01
-     * keeps in session, and for every term while there is no D03; null, no list, for any other
-     * term. As iOS `page(for:nextTerm:)`.
+     * Which list holds [term], by the lists the menu links ([linkedLists]): the one it names [term];
+     * for a summer term D02, unless the menu names it another summer; none when D01 is named another
+     * term; D01 while there is no D03 with a term, and beside one for the regular term before it
+     * (1151 before 1152), which D01 keeps in session; null, no list, for any other term. As iOS
+     * `page(for:linked:)`.
      */
-    fun pageFor(term: String, nextTerm: AcademicTerm?): Page? {
-        nextTerm ?: return Page.TERM_IN_SESSION
+    fun pageFor(term: String, linked: Map<Page, AcademicTerm?>): Page? {
         val asked = AcademicTerm.parse(term)
-        return when (asked) {
-            nextTerm -> Page.NEXT_TERM
-            nextTerm.previous() -> Page.TERM_IN_SESSION
-            else -> null
-        }
+        if (asked != null) Page.entries.firstOrNull { linked[it] == asked }?.let { return it }
+        if (asked?.part == 'H' && Page.SUMMER in linked) return Page.SUMMER.takeIf { linked[it] == null }
+        if (linked[Page.TERM_IN_SESSION] != null) return null
+        val nextTerm = linked[Page.NEXT_TERM] ?: return Page.TERM_IN_SESSION
+        return Page.TERM_IN_SESSION.takeIf { asked == nextTerm.previous() }
     }
 
     /**
      * The course numbers course selection lists for [term], each page asked for through [read]:
-     * D01 first, whose menu says which term D03 lists, then D03 when [pageFor] says. None, with
-     * D03 not asked for, when neither list holds the term: no failure, and as course selection's
+     * D01 first, whose menu says which lists there are and of which term, then the one [pageFor]
+     * says. None, with no other asked for, when no list holds the term: no failure, and as course selection's
      * empty answer, no answer, which takes no course off the term. Throws
-     * [CourseServiceError.NoCourseData] for a menu that links D03 without a term to read: either
-     * list may then hold either term, and D01 is not read for one (iOS: `noCourseData`). And for
-     * a request the site sent to the other list, or one for D03 it sent anywhere else: the rows
-     * carry no term, so the page they came from is all that says whose they are. A request for D01
-     * sent to any other page, such as the site's front page, is no answer either, and no failure.
+     * [CourseServiceError.NoCourseData] for a menu that links D03 without a term to read, unless
+     * it names another list [term]: either list may then hold either term, and D01 is not read for one
+     * (iOS: `noCourseData`). And for a request the site sent to another list, or one for D02 or D03 it
+     * sent anywhere else: the rows carry no term, so the page they came from is all that says whose
+     * they are. A request for D01 sent to any other page, such as the site's front page, is no
+     * answer either, and no failure.
      */
     suspend fun courseNosFor(term: String, read: suspend (url: String) -> ListAnswer): ListedCourses {
         val currentAnswer = read(CURRENT_LIST_URL)
@@ -141,22 +165,22 @@ internal object CourseSelectionLists {
             Log.w(LOG_TAG, "D01 was answered with another page; no list is read for $term")
             return ListedCourses(emptyList())
         }
-        val next = nextListIn(currentPage, currentAnswer.landedAt)
-        if (next is NextList.Of && next.term == null) {
+        val linked = linkedLists(currentPage, currentAnswer.landedAt)
+        val page = pageFor(term, linked)
+        val named = page != null && linked[page] != null
+        if (!named && Page.NEXT_TERM in linked && linked[Page.NEXT_TERM] == null) {
             Log.w(LOG_TAG, "D03 is linked with no term to read; no list is read for $term")
             throw CourseServiceError.NoCourseData()
         }
-        val nextTerm = (next as? NextList.Of)?.term
-        val page = pageFor(term, nextTerm)
-        if (nextTerm != null) Log.i(LOG_TAG, "D03 lists ${nextTerm.code}; $term is read from ${page ?: "neither list"}")
+        Log.i(LOG_TAG, "The menu lists ${linked.map { (list, of) -> "$list ${of?.code}" }}; $term is read from ${page ?: "no list"}")
         return when (page) {
             Page.TERM_IN_SESSION -> CourseService.courseNosInListPage(currentPage)
-            Page.NEXT_TERM -> {
-                val nextAnswer = read(NEXT_LIST_URL)
-                if (!isNextList(nextAnswer.landedAt)) throw elsewhere("D03", term)
-                CourseService.courseNosInListPage(nextAnswer.html)
-            }
             null -> ListedCourses(emptyList())
+            else -> {
+                val answer = read(page.url)
+                if (!isPage(answer.landedAt, page.url.toHttpUrl().encodedPath)) throw elsewhere(page.name, term)
+                CourseService.courseNosInListPage(answer.html)
+            }
         }
     }
 
