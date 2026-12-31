@@ -118,8 +118,6 @@ internal object CourseSelectionLists {
         return isPage(base.resolve(href.trim().decodeHtmlEntities()) ?: return false, path)
     }
 
-    private fun isNextList(url: HttpUrl): Boolean = isPage(url, nextPath)
-
     private fun isPage(url: HttpUrl, path: String): Boolean =
         url.host == current.host && url.encodedPath.trimEnd('/').equals(path, ignoreCase = true)
 
@@ -151,7 +149,7 @@ internal object CourseSelectionLists {
      * says. None, with no other asked for, when no list holds the term: no failure, and as course selection's
      * empty answer, no answer, which takes no course off the term. Throws
      * [CourseServiceError.NoCourseData] for a menu that links D03 without a term to read, unless
-     * it names another list [term]: either list may then hold either term, and D01 is not read for one
+     * it names another list [term], or [term] is a summer's on D02: either list may then hold either term, and D01 is not read for one
      * (iOS: `noCourseData`). And for a request the site sent to another list, or one for D02 or D03 it
      * sent anywhere else: the rows carry no term, so the page they came from is all that says whose
      * they are. A request for D01 sent to any other page, such as the site's front page, is no
@@ -159,7 +157,7 @@ internal object CourseSelectionLists {
      */
     suspend fun courseNosFor(term: String, read: suspend (url: String) -> ListAnswer): ListedCourses {
         val currentAnswer = read(CURRENT_LIST_URL)
-        if (isNextList(currentAnswer.landedAt)) throw elsewhere("D01", term)
+        if (listOf(Page.SUMMER, Page.NEXT_TERM).any { isPage(currentAnswer.landedAt, it.url.toHttpUrl().encodedPath) }) throw elsewhere("D01", term)
         val currentPage = currentAnswer.html
         if (!isPage(currentAnswer.landedAt, current.encodedPath)) {
             Log.w(LOG_TAG, "D01 was answered with another page; no list is read for $term")
@@ -167,8 +165,8 @@ internal object CourseSelectionLists {
         }
         val linked = linkedLists(currentPage, currentAnswer.landedAt)
         val page = pageFor(term, linked)
-        val named = page != null && linked[page] != null
-        if (!named && Page.NEXT_TERM in linked && linked[Page.NEXT_TERM] == null) {
+        val known = page == Page.SUMMER || (page != null && linked[page] != null)
+        if (!known && Page.NEXT_TERM in linked && linked[Page.NEXT_TERM] == null) {
             Log.w(LOG_TAG, "D03 is linked with no term to read; no list is read for $term")
             throw CourseServiceError.NoCourseData()
         }

@@ -137,11 +137,12 @@ class CourseSelectionListsTest {
     }
 
     @Test
-    fun `a request for D01 that ends on D03 is no answer`() = runTest {
+    fun `a request for D01 that ends on D02 or D03 is no answer`() = runTest {
         for (term in listOf("1151", "1152")) {
             assertNoAnswer(term) { courseNosFor(term, current = d03, currentAt = NEXT_LIST_URL) }
+            assertNoAnswer(term) { courseNosFor(term, current = summer, currentAt = SUMMER_LIST_URL) }
         }
-        assertEquals(listOf(CURRENT_LIST_URL, CURRENT_LIST_URL), asked)
+        assertEquals(setOf(CURRENT_LIST_URL), asked.toSet())
     }
 
     /** With selection closed the site may send D01 elsewhere: no courses, and no failure, as before. */
@@ -150,9 +151,8 @@ class CourseSelectionListsTest {
         val home = "<html><body><p>選課系統</p></body></html>"
         assertEquals(emptyList<String>(), courseNosFor("1151", current = home, currentAt = "https://courseselection.ntust.edu.tw/Home/Index"))
         // Nor when that page has courses of its own: they are no term's that was asked for.
-        for (landed in listOf("https://courseselection.ntust.edu.tw/ChooseList/D02/D02", "https://courseselection.ntust.edu.tw/")) {
-            assertEquals(landed, emptyList<String>(), courseNosFor("1151", current = d01, currentAt = landed))
-        }
+        val front = "https://courseselection.ntust.edu.tw/"
+        assertEquals(emptyList<String>(), courseNosFor("1151", current = d01, currentAt = front))
     }
 
     @Test
@@ -246,6 +246,9 @@ class CourseSelectionListsTest {
         val unnamed = menuPage("D01" to "選課清單(1152)", "D03" to "選課清單")
         assertEquals(listOf("CS1010001"), courseNosFor("1152", current = unnamed))
         assertNoAnswer("1161") { courseNosFor("1161", current = unnamed) }
+        val withSummer = menuPage("D01" to "選課清單", "D02" to "暑期選課清單", "D03" to "選課清單")
+        assertEquals(summerCourses, courseNosFor("115H", current = withSummer))
+        assertNoAnswer("1152") { courseNosFor("1152", current = withSummer) }
     }
 
     @Test
