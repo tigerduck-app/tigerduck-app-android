@@ -22,7 +22,7 @@ import javax.inject.Singleton
 
 /**
  * The demo account's course evaluation, from `assets/demo.json`'s `courseEvaluations` section: a
- * list of made-up courses, one done, and one form for every course, the school's own form B word
+ * list of made-up courses, some done and one withdrawn, and one form for every course, the school's own form B word
  * for word in the app's language. Courses the demo sends are marked done on the device only;
  * nothing reaches the school, nor the backend. As the iPhone's `CourseEvaluationDemo`, which reads
  * its questions in Chinese alone.
@@ -66,7 +66,7 @@ class EvaluationDemo @Inject constructor(
 
 /** The demo's courses and questions, in one language: English when [english], and its form reads so. */
 data class DemoEvaluations(val courses: List<Course>, val questions: List<Question>, val english: Boolean = false) {
-    data class Course(val courseNo: String, val name: String, val teacher: String, val done: Boolean)
+    data class Course(val courseNo: String, val name: String, val teacher: String, val done: Boolean, val withdrawn: Boolean = false)
 
     data class Question(val section: String, val title: String, val options: List<String>)
 
@@ -76,7 +76,7 @@ data class DemoEvaluations(val courses: List<Course>, val questions: List<Questi
             val isDone = course.done || course.courseNo in done
             EvaluationCourse(
                 courseNo = course.courseNo, name = course.name, teacher = course.teacher, section = EvaluationSection.GENERAL,
-                isDone = isDone, opening = if (isDone) null else EvaluationCourse.Opening("0", "T00$index"),
+                isDone = isDone, opening = if (isDone || course.withdrawn) null else EvaluationCourse.Opening("0", "T00$index"),
             )
         },
         token = "demo",
@@ -107,7 +107,10 @@ data class DemoEvaluations(val courses: List<Course>, val questions: List<Questi
             val courses = (section.get("courses") as? JsonArray).orEmpty().mapNotNull { element ->
                 val course = element as? JsonObject ?: return@mapNotNull null
                 val courseNo = course.text("courseNo") ?: return@mapNotNull null
-                Course(courseNo, localized(course, "name", lang), localized(course, "teacher", lang), course.get("done")?.asBoolean == true)
+                Course(
+                    courseNo, localized(course, "name", lang), localized(course, "teacher", lang), course.get("done")?.asBoolean == true,
+                    withdrawn = course.get("withdrawn")?.asBoolean == true,
+                )
             }
             val questions = (section.get("questions") as? JsonArray).orEmpty().mapNotNull { element ->
                 val question = element as? JsonObject ?: return@mapNotNull null

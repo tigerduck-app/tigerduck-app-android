@@ -81,15 +81,15 @@ class DemoFeaturesSessionTest {
         assertTrue(world.demoSignIn())
 
         val shows = world.demoShows
-        val wednesday = DemoFeatures.nextDate(3, TaipeiClock.today())!!
-        val exam = shows.courseChanges.current().changes("CS3005301", wednesday)
+        val monday = DemoFeatures.nextDate(1, TaipeiClock.today())!!
+        val exam = shows.courseChanges.current().changes("BA4717301", monday)
         assertTrue(exam.any { it.kind == CourseChange.Kind.ASSESSMENT })
         assertEquals(world.dataCache.currentSemesterCode(), shows.courseChanges.current().term)
         val report = world.dataCache.loadScoreReport(demoStudent)?.report
-        assertEquals(58f, report?.creditSummary?.earned?.total)
+        assertEquals(74f, report?.creditSummary?.earned?.total)
         assertEquals(81, shows.clubDirectory.state.value.clubs.size)
-        assertEquals(setOf(991001, 991002), shows.clubActivities.activities.value.map { it.id }.toSet())
-        assertEquals(setOf(139, 93), shows.clubSubscriptions.subscribedIds.toSet())
+        assertEquals((991001..991015).toSet(), shows.clubActivities.activities.value.map { it.id }.toSet())
+        assertEquals(setOf(139, 93, 108), shows.clubSubscriptions.subscribedIds.toSet())
         assertEquals("the stored directory stays on the device", envelope(club(9001, "測試棋藝社")), clubPrefs("club_directory"))
         assertNull("the activities are in memory alone", clubPrefs("club_activities"))
 
@@ -113,7 +113,7 @@ class DemoFeaturesSessionTest {
 
         world.demoAccount.reapply()
 
-        assertEquals(listOf(93), world.demoShows.clubSubscriptions.subscribedIds)
+        assertEquals(listOf(108, 93), world.demoShows.clubSubscriptions.subscribedIds)
         assertTrue("still in the directory", world.demoShows.clubDirectory.state.value.clubs.any { it.id == 139 })
     }
 

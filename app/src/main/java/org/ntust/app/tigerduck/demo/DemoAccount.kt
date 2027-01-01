@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.department.SchoolDepartment
 import org.ntust.app.tigerduck.network.CourseService
@@ -57,8 +58,8 @@ import javax.inject.Singleton
  *
  * The file's dates follow today ([DemoDates]). Its course changes, transcript, Information System
  * services and clubs go where the real ones do, the club directory and activities in memory alone,
- * since those caches are public. Its pen pal joins the class table list as a pairing would
- * ([DemoPenPals]), and the pen pal's assignments are held in memory, as a read holds them; on a
+ * since those caches are public. Its pen pals join the class table list as a pairing would
+ * ([DemoPenPals]), and the pen pals' assignments are held in memory, as a read holds them; on a
  * build with pen pals only, so not on F-Droid.
  */
 @Singleton
@@ -223,25 +224,33 @@ class DemoAccount @Inject constructor(
         fixture.bulletins?.let { bulletins -> bulletinCache.saveIf(bulletins, fetchedAt = null) { signIn.isCurrent } }
         fixture.calendar?.let { dataCache.saveCalendarEvents(it, signIn) }
         writeFeatures(fixture, term, signIn)
-        fixture.shownPenPal?.let { showPenPalAssignments(it, term, signIn) }
+        val penPals = fixture.shownPenPals.ifEmpty { return }
+        val shared = penPals.map { DemoPenPals.person(it, term, now()) }
+        importedClassTables.update(signIn) { DemoPenPals.refreshed(it, shared) }
+        showPenPalAssignments(penPals, importedClassTables.load().people, term, signIn)
     }
 
     /**
-     * The file's pen pal, on a build with pen pals ([PenPalGate.buildPairs]): F-Droid's has none,
+     * The file's pen pals, on a build with pen pals ([PenPalGate.buildPairs]): F-Droid's has none,
      * so its demo shows none either. Play's demo keeps its own, which store review sees.
      */
-    private val DemoFixture.shownPenPal: DemoFixture.PenPal? get() = penPal?.takeIf { penPalGate.buildPairs }
+    private val DemoFixture.shownPenPals: List<DemoFixture.PenPal> get() = penPals.orEmpty().takeIf { penPalGate.buildPairs }.orEmpty()
+
+    private fun now(): Instant = AppClock.instant().truncatedTo(ChronoUnit.MINUTES)
 
     /**
-     * The pen pal's assignments, which live in memory alone, on the term its class table is on, else
-     * [term] (iOS DemoAccount.showUnstored): again at each start, since no read brings them in the demo.
+     * The assignments of each of [penPals], which live in memory alone, on the term its class table
+     * in [people] is on, else [term] (iOS DemoAccount.showUnstored): again at each start, since no
+     * read brings them in the demo.
      */
-    private suspend fun showPenPalAssignments(penPal: DemoFixture.PenPal, term: String, signIn: SignIn) {
-        val listed = importedClassTables.load().people.firstOrNull { it.id == DemoPenPals.ID }?.terms?.firstOrNull()?.semester
-        val assignments = DemoPenPals.assignments(penPal, listed ?: term)
-        val refresh = penPals.get()
-        // A sign-out ends the sign-in before it forgets the assignments, so none is left for the next student.
-        signIn.ifCurrent { refresh.show(assignments, DemoPenPals.ID) }
+    private fun showPenPalAssignments(penPals: List<DemoFixture.PenPal>, people: List<ImportedPerson>, term: String, signIn: SignIn) {
+        val refresh = this.penPals.get()
+        for (penPal in penPals) {
+            val listed = people.firstOrNull { it.penPal != null && it.studentId == penPal.studentId }
+            val assignments = DemoPenPals.assignments(penPal, listed?.terms?.firstOrNull()?.semester ?: term)
+            // A sign-out ends the sign-in before it forgets the assignments, so none is left for the next student.
+            signIn.ifCurrent { refresh.show(assignments, listed?.id ?: DemoPenPals.id(penPal.studentId)) }
+        }
     }
 
     /**
@@ -288,10 +297,9 @@ class DemoAccount @Inject constructor(
 
     /**
      * The file's subscribed clubs, subscribed, the classmates' class tables, imported as their
-     * share codes would import them, and then the pen pal, paired with every switch on
-     * ([DemoPenPals.person]), on the term the demo courses are in (iOS DemoAccount.enter), where
-     * the build has pen pals ([shownPenPal]). Called by the demo sign-in once the store knows the
-     * demo account signed in, so another account's leftovers are gone first. Only at sign-in, not
+     * share codes would import them, and then the pen pals ([DemoPenPals.person]), on the term the
+     * demo courses are in (iOS DemoAccount.enter), where the build has pen pals ([shownPenPals]).
+     * Called by the demo sign-in once the store knows the demo account signed in, so another account's leftovers are gone first. Only at sign-in, not
      * on each start: a club unsubscribed, a classmate deleted and a pairing ended stay so. A
      * sign-out empties them with every other subscription and import, and one past [signIn]'s end,
      * whose would be the next student's, is not made.
@@ -300,10 +308,11 @@ class DemoAccount @Inject constructor(
         val fixture = load(currentLang()) ?: return
         fixture.clubs.orEmpty().filter { it.subscribed }.forEach { clubStores.subscriptions().subscribe(it.id, signIn) }
         val semester = dataCache.currentSemesterCode()
-        val now = AppClock.instant().truncatedTo(ChronoUnit.MINUTES)
-        fixture.classmates?.let { importDemoClassmates(importedClassTables, semester, it, now) { signIn.isCurrent } }
-        val penPal = fixture.shownPenPal?.let { DemoPenPals.person(it, semester, now) } ?: return
-        importedClassTables.update(signIn) { people -> if (people.any { it.id == penPal.id }) people else people + penPal }
+        fixture.classmates?.let { importDemoClassmates(importedClassTables, semester, it, now()) { signIn.isCurrent } }
+        val penPals = fixture.shownPenPals.ifEmpty { return }.map { DemoPenPals.person(it, semester, now()) }
+        importedClassTables.update(signIn) { people ->
+            people + penPals.filter { penPal -> people.none { it.penPal != null && it.studentId == penPal.studentId } }
+        }
     }
 
     private fun load(lang: String): DemoFixture? = runCatching {

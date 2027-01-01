@@ -154,7 +154,7 @@ class DemoSessionTest {
     }
 
     @Test
-    fun `the demo's classmates are imported at its sign-in, then its pen pal joins, and nobody else's`() = runBlocking {
+    fun `the demo's classmates are imported at its sign-in, then its pen pals join, and nobody else's`() = runBlocking {
         val world = world()
         assertTrue(world.auth.login(STUDENT, "made-up-password"))
         assertEquals(emptyList<Any>(), world.imported.tables.value.people)
@@ -163,7 +163,7 @@ class DemoSessionTest {
 
         assertTrue(world.demoSignIn())
 
-        assertEquals(fixture.classmates!!.map { it.nickname } + fixture.penPal!!.name, world.imported.tables.value.people.map { it.nickname })
+        assertEquals(fixture.classmates!!.map { it.nickname } + fixture.penPals!!.map { it.nickname ?: it.name }, world.imported.tables.value.people.map { it.nickname })
     }
 
     @Test

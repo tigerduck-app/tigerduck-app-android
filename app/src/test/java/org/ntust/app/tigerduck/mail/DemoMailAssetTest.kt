@@ -17,6 +17,7 @@ class DemoMailAssetTest {
         for (lang in listOf("zh", "en")) {
             val box = DemoMailFixture.parse(json, lang)!!
             assertTrue(box.matches("B11308964", "its-my-duty"))
+            assertTrue("each name in one language", box.messages.all { it.summary.from?.name != null && it.summary.to.all { to -> to.name != null } })
             val warnings = box.messages.flatMap { m ->
                 val html = m.body.html?.let { HtmlSanitizer.sanitize(it, allowRemoteImages = false) }
                 val plain = m.body.plain ?: html?.let { HtmlSanitizer.plainText(it.html) }.orEmpty()
@@ -27,11 +28,9 @@ class DemoMailAssetTest {
             assertTrue(box.messages.any { it.body.html != null })
             assertTrue(box.messages.any { it.body.attachments.isNotEmpty() })
             assertTrue(box.messages.any { m -> m.body.html?.let { HtmlSanitizer.sanitize(it, false).blockedRemoteImages > 0 } == true })
-            // A plain-text mail with a web link and an address in it, so the plain view's links,
-            // and a mailto link opening School Mail compose, can be tried too.
+            // A plain-text mail with a web link in it, so the plain view's links can be tried too.
             val plainLinks = box.messages.filter { it.body.html == null }.flatMap { PlainTextLinks.find(it.body.plain.orEmpty()) }
             assertTrue(plainLinks.any { it.href.startsWith("https://") })
-            assertTrue(plainLinks.any { it.href.startsWith("mailto:") })
         }
     }
 }

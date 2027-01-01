@@ -86,40 +86,40 @@ class DemoMaterialsPageTextTest {
         composeRule.setContent {
             MaterialsList(store, rememberMoodleFileOpener(store, ""), browserPreference = "", onOpenRoute = { routes += it })
         }
-        composeRule.waitUntil(5_000) { hasRow("Read chapter 1 this week") }
+        composeRule.waitUntil(5_000) { hasRow("Syllabus") }
 
         val list = composeRule.onNode(hasScrollToNodeAction())
-        list.performScrollToNode(hasContentDescription("9/25 23:59", substring = true))
+        list.performScrollToNode(hasContentDescription("Chapters 1 and 2.", substring = true))
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithContentDescription("9/25 23:59", substring = true).fetchSemanticsNodes().any { opens.matches(it) }
+            composeRule.onAllNodesWithContentDescription("Chapters 1 and 2.", substring = true).fetchSemanticsNodes().any { opens.matches(it) }
         }
-        composeRule.onNodeWithContentDescription("9/25 23:59", substring = true).performClick()
+        composeRule.onNodeWithContentDescription("Chapters 1 and 2.", substring = true).performClick()
 
         // The image label: media alone, named as its kind.
         list.performScrollToNode(hasContentDescription("Image"))
         composeRule.onNodeWithContentDescription("Image").performClick()
 
-        assertEquals(listOf(MoodleRoutes.pageText(course.moodleId, 2, 905198), MoodleRoutes.pageText(course.moodleId, 3, 905199)), routes)
+        assertEquals(listOf(MoodleRoutes.pageText(course.moodleId, 102002, 103003), MoodleRoutes.pageText(course.moodleId, 102003, 103011)), routes)
     }
 
     @Test
     fun `the note's page shows its whole text under its section's name`() {
-        composeRule.setContent { MoodlePageTextContent(store, 2, 905198, browserPreference = "", onBack = {}) }
+        composeRule.setContent { MoodlePageTextContent(store, 102002, 103003, browserPreference = "", onBack = {}) }
 
-        composeRule.waitUntil(5_000) { shows("files named otherwise are not graded") }
-        assertTrue(shows("Week 1: arrays and lists"))
-        assertTrue(shows("9/25 23:59"))
+        composeRule.waitUntil(5_000) { shows("save the sample data to your own drive first") }
+        assertTrue(shows("Cleaning and exploring data"))
+        assertTrue(shows("Chapters 1 and 2."))
     }
 
     @Test
     fun `the image label's page draws its picture from the bundled file`() {
-        composeRule.setContent { MoodlePageTextContent(store, 3, 905199, browserPreference = "", onBack = {}) }
+        composeRule.setContent { MoodlePageTextContent(store, 102003, 103011, browserPreference = "", onBack = {}) }
 
         // Drawn, named Image for want of alt text; one that failed would be a link that reads Image instead.
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithContentDescription("Image").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(!shows("Image"))
 
-        val url = "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/0/mod_label/intro/905199/schedule.png"
+        val url = "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/0/mod_label/intro/103011/clusters.png"
         val image = runBlocking { store.inlineImage(url, 200, MoodleImageBudget(Long.MAX_VALUE)) }
         assertEquals(200, (image as MoodleInlineImageResult.Loaded).image.width)
     }

@@ -93,8 +93,8 @@ object DemoMailFixture {
         val folder = parseFolder(o)
         val summary = MailSummary(
             uid = 1_000L + index,
-            from = MailAddress(fromObj.get("name")?.asString, address),
-            replyTo = emptyList(), to = parseAddresses(o, "to"), cc = parseAddresses(o, "cc"),
+            from = MailAddress(localized(fromObj, "name", lang).ifBlank { null }, address),
+            replyTo = emptyList(), to = parseAddresses(o, "to", lang), cc = parseAddresses(o, "cc", lang),
             subject = localized(o, "subject", lang),
             sentAt = sentAt, receivedAt = sentAt,
             // A Drafts-folder entry is flagged \Draft the same way a real IMAP append would be.
@@ -121,11 +121,11 @@ object DemoMailFixture {
             else -> SpecialFolder.INBOX
         }
 
-    private fun parseAddresses(o: JsonObject, key: String): List<MailAddress> =
+    private fun parseAddresses(o: JsonObject, key: String, lang: String): List<MailAddress> =
         o.get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
             val a = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
             val address = a.get("address")?.asString ?: return@mapNotNull null
-            MailAddress(a.get("name")?.asString, address)
+            MailAddress(localized(a, "name", lang).ifBlank { null }, address)
         }.orEmpty()
 
     /** A plain string or a `{"zh", "en"}` pair, falling back to the other language rather than blank. */

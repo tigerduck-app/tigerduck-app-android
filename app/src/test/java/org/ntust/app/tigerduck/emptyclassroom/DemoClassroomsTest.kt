@@ -24,14 +24,14 @@ class DemoClassroomsTest {
 
     @Test
     fun `the demo student's own classes sit in their rooms, in the language asked for`() {
-        val en = requireNotNull(DemoClassrooms.parse(json, "en")).usage(LocalDate.of(2026, 10, 14))
-        val zh = requireNotNull(DemoClassrooms.parse(json, "zh")).usage(LocalDate.of(2026, 10, 14))
+        val en = requireNotNull(DemoClassrooms.parse(json, "en")).usage(LocalDate.of(2026, 10, 12))
+        val zh = requireNotNull(DemoClassrooms.parse(json, "zh")).usage(LocalDate.of(2026, 10, 12))
 
-        // Data Structures meets in TR-215 on Wednesdays at periods 6 and 7.
-        assertEquals(RoomSlotUse.Course("Data Structures", "Wang Hsiao-Ming"), en.rooms.first { it.room == "TR-215" }.slots[5])
-        assertEquals(RoomSlotUse.Course("資料結構", "王小明"), zh.rooms.first { it.room == "TR-215" }.slots[6])
-        assertEquals(RoomSlotUse.Booked, en.rooms.first { it.room == "TR-209" }.slots[4])
-        assertEquals(RoomSlotUse.Free, en.rooms.first { it.room == "IB-508" }.slots[0])
+        // Marketing Data Science meets in MA-519 on Mondays at periods 2 to 4.
+        assertEquals(RoomSlotUse.Course("Marketing Data Science", "Yeh Shu-Hao"), en.rooms.first { it.room == "MA-519" }.slots[1])
+        assertEquals(RoomSlotUse.Course("行銷資料科學", "葉書豪"), zh.rooms.first { it.room == "MA-519" }.slots[3])
+        assertEquals(RoomSlotUse.Booked, en.rooms.first { it.room == "MA-519" }.slots[7])
+        assertEquals(RoomSlotUse.Free, en.rooms.first { it.room == "MA-519" }.slots[0])
     }
 
     @Test
