@@ -575,6 +575,21 @@ class PushRegistrationServiceTest {
         assertEquals(emptyList<FakeBackend.Received>(), backend.received(ANNOUNCE))
     }
 
+    /** The settings page closed with the request out: its view model's scope is cancelled. */
+    @Test
+    fun `a server push choice is kept once the backend takes it, though the page that asked has gone`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val page = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+
+        page.cancel()
+        held.release(200)
+        page.join()
+
+        assertTrue(service.isServerPushOptedOut())
+    }
+
     // The sign-out's unregister
 
     private fun departing() = DepartingSession(

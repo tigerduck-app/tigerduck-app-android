@@ -724,8 +724,11 @@ class PushRegistrationService @Inject constructor(
      *  this is the actual boundary to the network call, so it is guarded
      *  here too rather than trusted to stay unreachable from the UI alone —
      *  the signed-in branch below has no FCM token dependency to fall back
-     *  on the way [performRegister] does. */
-    suspend fun updateServerPushOptOut(optOut: Boolean): Boolean {
+     *  on the way [performRegister] does. To its end once asked, past a screen
+     *  that has gone: the backend can take the PATCH after the caller left. */
+    suspend fun updateServerPushOptOut(optOut: Boolean): Boolean = withContext(NonCancellable) { sendServerPushOptOut(optOut) }
+
+    private suspend fun sendServerPushOptOut(optOut: Boolean): Boolean {
         if (BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true)) return false
         // Demo account: kept on the device, and reported as accepted.
         if (authTokenManager.session.isDemo) {
@@ -738,12 +741,9 @@ class PushRegistrationService @Inject constructor(
         // An account whose session is gone signs in first, as its row is the
         // one that decides. Outside the mutex, which registrations wait on.
         val signedIn = authTokenManager.signInIfSignedOut()
-        // Hold the mutex across the PATCH AND the pref write so a concurrent
-        // performRegister (which snapshots under the same mutex) can't read
-        // an in-flight value, and so rapid toggle taps serialize their
-        // PATCH calls on the wire instead of racing to last-write-wins.
-        // updateDiagnostic also acquires the mutex, so it has to run outside
-        // this critical section to avoid self-deadlock.
+        // Across the PATCH AND the pref write, so a concurrent performRegister (which snapshots under
+        // the same mutex) can't read an in-flight value, and rapid toggle taps go out in order.
+        // updateDiagnostic takes the mutex too, so it runs after, or it would deadlock.
         val error: String? = mutex.withLock {
             // Two different rows hold this flag, and which one decides
             // depends on whether there is an account. Signed in, operator
