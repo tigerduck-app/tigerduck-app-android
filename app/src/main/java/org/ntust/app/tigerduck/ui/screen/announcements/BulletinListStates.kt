@@ -1,7 +1,15 @@
 package org.ntust.app.tigerduck.ui.screen.announcements
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.model.BulletinSummary
+import org.ntust.app.tigerduck.ui.component.AppBarState
 import java.time.Instant
 
 /**
@@ -68,3 +76,23 @@ private fun parseInstant(raw: String): Instant =
     } catch (_: Exception) {
         Instant.EPOCH
     }
+
+/**
+ * A changed filter's or search's list starts at its top. Only a change: the list coming back into
+ * the composition, as after a bulletin or a recreated activity, keeps the place it restores.
+ */
+@Composable
+internal fun ScrollToTopOnFilter(state: AnnouncementsViewModel.State, listState: LazyListState, appBar: AppBarState) {
+    val filter = listOf(state.unreadOnly, state.selectedOrgs.sorted(), state.selectedTags.sorted(), state.searchText).toString()
+    var shownFilter by rememberSaveable { mutableStateOf(filter) }
+    LaunchedEffect(filter) {
+        if (filter == shownFilter) return@LaunchedEffect
+        shownFilter = filter
+        // The bar first, then the jump. `scrollToItem` does not dispatch a single nested-scroll
+        // delta, so a bar left part way up by the scroll that preceded the filter tap would stay
+        // there over a list now at its very top -- a band of bare `contentPadding` where the
+        // chrome belongs, until some later gesture happened to bring it back.
+        appBar.snapToRest()
+        listState.scrollToItem(0)
+    }
+}
