@@ -8,7 +8,6 @@ package org.ntust.app.tigerduck.ui.screen.home
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -59,16 +59,115 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.WidgetItem
 import org.ntust.app.tigerduck.ui.navigation.icon
-import kotlin.math.roundToInt
 
 private const val COLUMNS = 2
 private val CardGap = 12.dp
 private val CardHeight = 88.dp
+
+/**
+ * A drag of a shortcut card. [onMove] puts the card at a slot, as soon as it is the nearest one;
+ * [shown] is the cards' order as the page shows it.
+ */
+@Stable
+private class ShortcutDrag(
+    private val gap: Float,
+    private val edges: EdgeScroll?,
+    shown: () -> List<String>,
+    private val onMove: (id: String, toIndex: Int) -> Unit,
+    private val haptic: () -> Unit,
+) {
+    var id by mutableStateOf<String?>(null)
+        private set
+
+    /** How far the held card is from its slot. */
+    var offset by mutableStateOf(Offset.Zero)
+        private set
+
+    /** Every card's size, as all are the same: the last one measured. Until one is, a drag moves nothing. */
+    var cell = IntSize.Zero
+
+    private val order = OrderWhileHeld(shown)
+
+    /** The held card's slot when it was lifted. */
+    private var startedAt = 0
+
+    fun calls(card: String) = DragCalls(
+        start = { at ->
+            if (id == null && edges?.start(at, ::shift) != false) {
+                id = card
+                offset = Offset.Zero
+                order.start()
+                startedAt = order.now().indexOf(card)
+                haptic()
+            }
+        },
+        move = { by, at ->
+            if (id == card) {
+                edges?.move(at)
+                shift(by)
+            }
+        },
+        end = { if (id == card) letGo() },
+        cancel = {
+            if (id == card) {
+                if (order.now().indexOf(card) != startedAt) onMove(card, startedAt)
+                letGo()
+            }
+        },
+    )
+
+    fun letGo() {
+        if (id == null) return
+        id = null
+        offset = Offset.Zero
+        edges?.stop()
+    }
+
+    private fun shift(by: Offset) {
+        val held = id ?: return
+        offset += by
+        if (cell == IntSize.Zero) return
+        val cards = order.now()
+        val from = cards.indexOf(held)
+        if (from < 0) return
+        val pitchX = cell.width + gap
+        val pitchY = cell.height + gap
+        val to = ShortcutGridGeometry.targetIndex(
+            from = from, count = cards.size, columns = COLUMNS,
+            dx = offset.x, dy = offset.y, pitchX = pitchX, pitchY = pitchY,
+        )
+        if (to == from) return
+        onMove(held, to)
+        order.move(from, to)
+        // The card now has a new resting slot; take that slot's distance
+        // out of the offset so it stays under the finger instead of jumping.
+        offset -= Offset(
+            x = (to % COLUMNS - from % COLUMNS) * pitchX,
+            y = (to / COLUMNS - from / COLUMNS) * pitchY,
+        )
+        haptic()
+    }
+}
+
+@Composable
+private fun rememberShortcutDrag(
+    widgets: List<WidgetItem>,
+    onMove: (id: String, toIndex: Int) -> Unit,
+    edges: EdgeScroll?,
+    haptic: () -> Unit,
+): ShortcutDrag {
+    val latestOrder by rememberUpdatedState(widgets.map { it.id })
+    val latestOnMove by rememberUpdatedState(onMove)
+    val latestHaptic by rememberUpdatedState(haptic)
+    val gap = with(LocalDensity.current) { CardGap.toPx() }
+    return remember(edges, gap) { ShortcutDrag(gap, edges, { latestOrder }, { id, to -> latestOnMove(id, to) }, { latestHaptic() }) }
+}
 
 /**
  * @param onOpen a card tapped outside edit mode; the caller decides between
@@ -89,6 +188,10 @@ internal fun ShortcutGrid(
     onMove: (widgetId: String, toIndex: Int) -> Unit,
     onAdd: () -> Unit,
     onStep: (widgetId: String, by: Int) -> HomeSectionLayout.Step? = { _, _ -> null },
+    /** The page's, while arranged, which a card held near the page's top or bottom scrolls. */
+    edges: EdgeScroll? = null,
+    /** What a lifted card, and each slot it takes, is felt as. */
+    haptic: () -> Unit = {},
 ) {
     if (widgets.isEmpty()) {
         // 4dp outside plus the button's own 12dp lines its label up with the
@@ -101,48 +204,11 @@ internal fun ShortcutGrid(
         return
     }
 
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
-    // Every card is the same size (equal widths, fixed height), so the last
-    // one measured stands for all of them. Needed to turn a drag distance
-    // into a slot; until a card reports, a drag moves nothing.
-    var cellSize by remember { mutableStateOf(IntSize.Zero) }
-    val gapPx = with(LocalDensity.current) { CardGap.toPx() }
-    // The drag runs inside pointerInput, which is keyed per card and does not restart when the
-    // list reorders under it, so it reads the list and the callback through these.
-    val currentWidgets by rememberUpdatedState(widgets)
-    val currentOnMove by rememberUpdatedState(onMove)
-
+    val drag = rememberShortcutDrag(widgets, onMove, edges, haptic)
+    PinnedWhile(drag.id != null)
     // Leaving edit mode mid-drag (back gesture, Done) must not leave a
     // card hanging where the finger was.
-    LaunchedEffect(isEditing) {
-        if (!isEditing) {
-            draggingId = null
-            dragOffset = Offset.Zero
-        }
-    }
-
-    fun settle(delta: Offset) {
-        val id = draggingId ?: return
-        dragOffset += delta
-        if (cellSize == IntSize.Zero) return
-        val list = currentWidgets
-        val from = list.indexOfFirst { it.id == id }
-        val pitchX = cellSize.width + gapPx
-        val pitchY = cellSize.height + gapPx
-        val to = ShortcutGridGeometry.targetIndex(
-            from = from, count = list.size, columns = COLUMNS,
-            dx = dragOffset.x, dy = dragOffset.y, pitchX = pitchX, pitchY = pitchY,
-        )
-        if (to == from) return
-        currentOnMove(id, to)
-        // The card now has a new resting slot; take that slot's distance
-        // out of the offset so it stays under the finger instead of jumping.
-        dragOffset -= Offset(
-            x = (to % COLUMNS - from % COLUMNS) * pitchX,
-            y = (to / COLUMNS - from / COLUMNS) * pitchY,
-        )
-    }
+    LaunchedEffect(isEditing) { if (!isEditing) drag.letGo() }
 
     // One parent for every card, not a Row per line: `key` keeps a card's
     // composition — and the pointerInput carrying its drag — only while it
@@ -151,7 +217,7 @@ internal fun ShortcutGrid(
     TwoColumnLayout(modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
         widgets.forEachIndexed { index, widget ->
             key(widget.id) {
-                val isDragging = draggingId == widget.id
+                val isDragging = drag.id == widget.id
                 ShortcutCard(
                     widget = widget,
                     index = index,
@@ -165,30 +231,14 @@ internal fun ShortcutGrid(
                         // Over its neighbours while lifted; the layout
                         // honours zIndex like any other.
                         .zIndex(if (isDragging) 1f else 0f)
-                        .offset {
-                            if (isDragging) IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt())
-                            else IntOffset.Zero
-                        }
-                        .onSizeChanged { cellSize = it }
+                        .offset { if (drag.id == widget.id) drag.offset.round() else IntOffset.Zero }
+                        .onSizeChanged { drag.cell = it }
                         .then(
                             if (isEditing) {
                                 // After a long press, as on the iPhone: the
                                 // page scrolls while editing, and a swipe
                                 // that starts on a card is that scroll.
-                                Modifier.pointerInput(widget.id) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = {
-                                            draggingId = widget.id
-                                            dragOffset = Offset.Zero
-                                        },
-                                        onDragEnd = { draggingId = null; dragOffset = Offset.Zero },
-                                        onDragCancel = { draggingId = null; dragOffset = Offset.Zero },
-                                        onDrag = { change, delta ->
-                                            change.consume()
-                                            settle(delta)
-                                        },
-                                    )
-                                }
+                                Modifier.movedByDrag(widget.id, drag.calls(widget.id), afterHold = true)
                             } else {
                                 Modifier
                             }

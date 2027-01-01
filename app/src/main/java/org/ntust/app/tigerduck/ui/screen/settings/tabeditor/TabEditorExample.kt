@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -111,13 +114,16 @@ internal class TabEditorExample {
         drag.pointer = from.center
         alpha = 1f
         drag.lifted = Lift(feature, fromBar = false, bounds = from, grab = from.center - from.topLeft)
+        bar.inExample = feature
         try {
             delay(EXAMPLE_HOLD_MS)
             glide(from.center, to.center, EXAMPLE_GLIDE_MS, Glide(edit, feature, target), bar)
             delay(EXAMPLE_REST_MS)
             glide(to.center, from.center, EXAMPLE_RETURN_MS, Glide(edit, feature, target), bar)
+            bar.inExample = null
             animate(1f, 0f, animationSpec = tween(EXAMPLE_FADE_MS)) { value, _ -> alpha = value }
         } finally {
+            bar.inExample = null
             drag.lifted = null
             drag.target = null
             // A real drag that began over the swap has cleared it already, and may show its own.
@@ -144,8 +150,11 @@ internal class TabEditorExample {
     }
 }
 
-/** Ends [example] at the first touch anywhere under this, which still goes on to what it touched. */
-internal fun Modifier.endsExampleOnTouch(example: TabEditorExample): Modifier = pointerInput(example) {
+/** Ends [example] at the first touch or key anywhere under this, which still goes on to what it was for. */
+internal fun Modifier.endsExampleOnTouch(example: TabEditorExample): Modifier = onPreviewKeyEvent {
+    if (it.type == KeyEventType.KeyDown) example.stop()
+    false
+}.pointerInput(example) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         example.stop()

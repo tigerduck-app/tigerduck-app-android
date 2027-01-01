@@ -89,7 +89,7 @@ fun TigerPullToRefresh(
     val dragY = remember { Animatable(0f) }
     val pullProgress = remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
 
     val latestIsRefreshing by rememberUpdatedState(isRefreshing)
     val latestOnRefresh by rememberUpdatedState(onRefresh)
@@ -156,7 +156,8 @@ fun TigerPullToRefresh(
             scope = scope, limit = limit,
             isRefreshing = { latestIsRefreshing },
             onRefresh = { latestOnRefresh() },
-            onThresholdHaptic = { Haptics.perform(context, HapticScenario.PullToRefresh) },
+            onThresholdHaptic = { Haptics.perform(view.context, HapticScenario.PullToRefresh) },
+            onStepHaptic = { Haptics.pullStep(view) },
         )
     }
 
@@ -176,9 +177,7 @@ fun TigerPullToRefresh(
         // onPreFling, skipping its `crossedThreshold = false` and stranding the next pull's
         // threshold haptic. isRunning is false when dragY was parked by snapTo — the hang this
         // effect exists for — so guarding on it takes nothing away.
-        if (releaseHandledByFling.value || dragY.isRunning || dragY.value == 0f) {
-            return@LaunchedEffect
-        }
+        if (releaseHandledByFling.value || dragY.isRunning || dragY.value == 0f) return@LaunchedEffect
         isUserPulling.value = false
         dragY.animateTo(
             targetValue = 0f,

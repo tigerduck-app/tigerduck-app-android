@@ -131,7 +131,7 @@ internal fun ReorderableRow(
 
 /** What a lifted item, and each one it passes, is felt as. */
 @Composable
-private fun reorderHaptic(): () -> Unit {
+internal fun reorderHaptic(): () -> Unit {
     val context = LocalContext.current
     return { Haptics.perform(context, HapticScenario.TabReorder) }
 }
