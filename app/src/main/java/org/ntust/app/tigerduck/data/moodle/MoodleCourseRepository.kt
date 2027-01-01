@@ -210,6 +210,12 @@ class MoodleCourseRepository internal constructor(
             )
         }
 
+    /** What [MoodleAhead] loads with; null when signed out and for the demo account. */
+    internal suspend fun aheadSource(): AheadSource? = lock.withLock {
+        val account = account()?.takeIf { signedIn() && !session.isDemo } ?: return@withLock null
+        AheadSource(contextLocked(account), liveApi, idMap(), ownCourses.enrolledIds(), withContext(Dispatchers.IO) { downloadsDir(account) })
+    }
+
     /** The Moodle the account's stores ask: the demo account's own, else the live site; null when the demo has none. */
     private fun apiLocked(): MoodleCourseApi? = if (session.isDemo) {
         demo ?: demoApi()?.let(::SwitchableApi)?.also { demo = it }
