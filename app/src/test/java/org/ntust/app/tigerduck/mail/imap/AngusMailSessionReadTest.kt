@@ -192,8 +192,9 @@ class AngusMailSessionReadTest {
             val body = s.fetchBody("INBOX", summary.uid)
             assertEquals("plain outside", body.plain?.trim())
             assertTrue(body.html!!.contains("deep <b>html</b>"))
-            assertEquals(listOf("deep.pdf"), body.attachments.map { it.fileName })
-            assertEquals("image/png", body.inlineImages.getValue("deep@x").contentType)
+            // The HTML does not name the picture beside it, so that is an attachment too.
+            assertEquals(listOf("image.png", "deep.pdf"), body.attachments.map { it.fileName })
+            assertTrue(body.inlineImages.isEmpty())
         }
     }
 

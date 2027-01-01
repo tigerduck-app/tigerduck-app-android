@@ -25,6 +25,7 @@ import org.eclipse.angus.mail.imap.protocol.SearchSequence
 import org.eclipse.angus.mail.imap.protocol.Status
 import org.eclipse.angus.mail.imap.protocol.UID
 import org.eclipse.angus.mail.util.BASE64DecoderStream
+import org.ntust.app.tigerduck.mail.InlinePictures
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.MailLimits
@@ -36,8 +37,6 @@ import org.ntust.app.tigerduck.mail.mime.MailCharsets
 import org.ntust.app.tigerduck.mail.mime.MimeWalker
 import org.ntust.app.tigerduck.mail.mime.TextCleaning
 import org.ntust.app.tigerduck.mail.model.FolderStatus
-import org.ntust.app.tigerduck.mail.model.InlineImage
-import org.ntust.app.tigerduck.mail.model.MailAttachment
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailPage
@@ -127,7 +126,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
             receivedAt = runCatching { m.receivedDate?.toInstant() }.getOrNull(),
             flags = m.flags.toMailFlags(),
             sizeBytes = m.size.toLong().coerceAtLeast(0),
-            hasAttachments = runCatching { MimeWalker.leaves(m).any { kindOf(it.part) == PartKind.Attachment } }
+            hasAttachments = runCatching { MailBodyReader.hasAttachments(MimeWalker.leaves(m).map { kindOf(it.part) }) }
                 .getOrDefault(false),
             messageId = header("Message-ID")?.trim(),
             inReplyTo = header("In-Reply-To")?.trim(),
@@ -238,36 +237,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
 
     override fun fetchBody(folder: String, uid: Long): MailBody = io {
         val f = folder(folder, Folder.READ_ONLY)
-        val m = message(f, uid)
-        val html = mutableListOf<String>()
-        val plain = mutableListOf<String>()
-        val attachments = mutableListOf<MailAttachment>()
-        val inline = LinkedHashMap<String, InlineImage>()
-        for (leaf in MimeWalker.leaves(m)) {
-            RequestStop.check() // each part is a FETCH
-            when (val kind = kindOf(leaf.part)) {
-                is PartKind.Text -> if (kind.html) html += readText(leaf.part) else plain += readText(leaf.part)
-                // [kindOf] only names a part inline once BODYSTRUCTURE has put it under the
-                // limit, and the same limit bounds the read: what the structure claimed and
-                // what the server then sends need not agree.
-                is PartKind.Inline -> inline[kind.contentId] =
-                    InlineImage(baseType(leaf.part), readBounded(leaf.part, MailLimits.INLINE_IMAGE_BYTES.toInt()))
-                PartKind.Attachment -> attachments += MailAttachment(
-                    partId = leaf.path,
-                    fileName = TextCleaning.clean(runCatching { leaf.part.fileName }.getOrNull()).ifBlank { "attachment" },
-                    contentType = baseType(leaf.part),
-                    sizeBytes = leaf.part.size.toLong().coerceAtLeast(0),
-                    contentId = runCatching { (leaf.part as? MimePart)?.contentID }.getOrNull()
-                        ?.trim()?.removePrefix("<")?.removeSuffix(">"),
-                )
-            }
-        }
-        MailBody(
-            html = html.joinToString("\n").ifEmpty { null },
-            plain = plain.joinToString("\n\n").ifEmpty { null },
-            attachments = attachments,
-            inlineImages = inline,
-        )
+        MailBodyReader.read(message(f, uid))
     }
 
     override fun draftRecipients(folder: String, uid: Long, uidValidity: Long?): DraftRecipients = io {
@@ -583,12 +553,11 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
                 if (part.isMimeType("text/html")) return PartKind.Text(html = true)
                 if (part.isMimeType("text/plain")) return PartKind.Text(html = false)
             }
-            val contentId = runCatching { (part as? MimePart)?.contentID }.getOrNull()
-                ?.trim()?.removePrefix("<")?.removeSuffix(">")?.takeIf { it.isNotEmpty() }
+            val contentId = MimeWalker.contentId(part)
             // A negative size means BODYSTRUCTURE did not say how big the part is. That used to
             // count as inlineable, which skipped the limit altogether for exactly the parts whose
             // size nothing had vouched for; an unknown size is now simply not small enough.
-            if (!attachment && contentId != null && part.isMimeType("image/*") &&
+            if (!attachment && contentId != null && baseType(part) in InlinePictures.DRAWN_TYPES &&
                 part.size in 0..MailLimits.INLINE_IMAGE_BYTES
             ) return PartKind.Inline(contentId)
             return PartKind.Attachment
@@ -642,7 +611,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
          *
          * Not `InputStream.readNBytes`, which needs API 33.
          */
-        private fun copyBounded(input: InputStream, out: OutputStream, limit: Long): Boolean {
+        fun copyBounded(input: InputStream, out: OutputStream, limit: Long): Boolean {
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             var written = 0L
             while (written < limit) {

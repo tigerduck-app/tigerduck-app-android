@@ -42,7 +42,6 @@ import org.ntust.app.tigerduck.mail.sanitize.HtmlSanitizer
 import org.ntust.app.tigerduck.mail.sanitize.MailLink
 import org.ntust.app.tigerduck.mail.sanitize.MailReadableHtml
 import org.ntust.app.tigerduck.mail.sanitize.PlainTextLink
-import org.ntust.app.tigerduck.mail.sanitize.PlainTextLinks
 import org.ntust.app.tigerduck.mail.sanitize.SanitizedHtml
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.warning.LinkVerdict
@@ -344,39 +343,11 @@ class SchoolMailMessageViewModel @Inject constructor(
         }
     }
 
-    /** What [render] made, the page it chose for the mail if the mail had none yet, and the page it drew. */
-    private class Rendered(val content: Content.Ready, val viewInLight: Boolean?, val page: MailHtmlTheme)
-
-    /**
-     * Turns a fetched body into the [Content.Ready] the screen renders, entirely on [io], on the
-     * page this mail is shown on: the one already chosen, or else the one its colors choose, so
-     * the first document is already the right one.
-     *
-     * Every step here is a jsoup parse or worse over a string the *sender* chose: the sanitizer's
-     * parse plus `Cleaner` plus its per-element CSS filter, [MailReadableHtml]'s parse and color
-     * search, [MailHtmlDocument.build]'s link parses and its Base64-encoding of every inline image
-     * into the document string, another parse for the plain-text fallback, and the link/warning
-     * scan on top. `viewModelScope.launch`
-     * resumes on `Main.immediate`, so with none of this hopped off it, a mail with a large HTML
-     * part and a few MB of inline images janked and could ANR -- on attacker-chosen input.
-     */
-    private suspend fun render(summary: MailSummary, body: MailBody, allowRemote: Boolean): Rendered {
-        // Read here, on Main, which is where they are written.
+    /** [renderMail] on [io], with the page and theme read here, on Main, which is where they are written. */
+    private suspend fun render(summary: MailSummary, body: MailBody, allowRemote: Boolean): RenderedMail {
         val app = appTheme
         val chosen = viewInLight
-        return withContext(io) {
-            val html = body.html?.let { HtmlSanitizer.sanitize(it, allowRemoteImages = allowRemote) }
-            val readable = html?.let { MailReadableHtml(it.html) }
-            val inLight = chosen ?: readable?.setsColors
-            val page = app.page(inLight == true)
-            val document = readable?.let { MailHtmlDocument.build(it, body.inlineImages, allowRemote, page) }
-            val plain = body.plain ?: html?.let { HtmlSanitizer.plainText(it.html) }.orEmpty()
-            val warnings = MailWarnings.evaluate(
-                summary.from, summary.subject, plain, html?.links.orEmpty(), body.attachments, summary.returnPath,
-                domain = mailDomain,
-            )
-            Rendered(Content.Ready(summary, body, html, document, plain, warnings, PlainTextLinks.find(plain)), inLight, page)
-        }
+        return withContext(io) { renderMail(summary, body, allowRemote, app, chosen, mailDomain) }
     }
 
     private suspend fun markSeen(summary: MailSummary, signIn: SignIn) {

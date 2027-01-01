@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.mail.RecordingScheduler
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.mailSummary
+import org.ntust.app.tigerduck.mail.model.InlineImage
 import org.ntust.app.tigerduck.mail.model.MailAttachment
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.schoolMailSite
@@ -67,6 +68,19 @@ class SchoolMailMessagePartsTest {
     private val SchoolMailMessageViewModel.listed get() = (state.value.content as Content.Ready).body.attachments
 
     private val file = MailAttachment("2", "a.txt", "text/plain", 10, null)
+
+    @Test
+    fun `a picture the page does not draw is listed and opens, and one it draws is not listed`() {
+        val vm = opened(
+            MailBody(
+                """<p><img src="cid:drawn@x"></p>""", null, listOf(file),
+                mapOf("drawn@x" to InlineImage("image/png", ByteArray(3)), "left@x" to InlineImage("image/png", ByteArray(3))),
+            ),
+        )
+        assertEquals(listOf("a.txt", "image.png"), vm.listed.map { it.fileName })
+        vm.requestOpen(vm.listed.last())
+        assertEquals("image.png", vm.state.value.openRequest!!.file.name)
+    }
 
     @Test
     fun `once the folder is made anew no file, move or delete of the open mail goes through`() {
