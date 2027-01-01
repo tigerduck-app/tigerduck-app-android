@@ -82,6 +82,19 @@ class ReorderableRowTest {
     }
 
     @Test
+    fun `items that go while one is held end the drag, and change no order`() {
+        show()
+        hold(Offset(60f, 20f))
+        touch { repeat(12) { moveBy(Offset(15f, 0f)) } }
+        ids = listOf("a", "b", "d", "e")
+        composeRule.waitForIdle()
+        touch { up() }
+
+        assertTrue(reorders.isEmpty())
+        assertEquals(listOf("a", "b", "d", "e"), ids)
+    }
+
+    @Test
     fun `a finger far below the row still drags it`() {
         show()
         hold(Offset(60f, 20f))

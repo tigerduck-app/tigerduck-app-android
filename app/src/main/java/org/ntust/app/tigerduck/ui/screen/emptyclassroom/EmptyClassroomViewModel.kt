@@ -249,7 +249,9 @@ class EmptyClassroomViewModel internal constructor(
             }
             val kept = service.keptUsage(day)
             edit { it.copy(content = kept?.let(::contentOf) ?: FinderContent.Loading, syncedAtMs = kept?.fetchedAtMs, isReading = true) }
+            var read: CampusUsage? = null
             val onPart = { part: CampusUsage ->
+                read = part
                 if (kept == null && _state.value.selectedDay == day) edit { it.copy(content = FinderContent.Rooms(part, null)) }
             }
             val outcome = try {
@@ -274,15 +276,15 @@ class EmptyClassroomViewModel internal constructor(
                     )
                 }
                 readAhead(credentials, signIn)
-            }.onFailure { error -> if (error !is ClassroomUsageError.SignedOut) failed(kept, offline = env.isOffline(error)) }
+            }.onFailure { error -> if (error !is ClassroomUsageError.SignedOut) failed(kept, read, offline = env.isOffline(error)) }
         }
     }
 
-    /** What shows already, [kept] or the first pages of the day, stays, unless it is too old to stand in for the day. */
-    private fun failed(kept: KeptUsage?, offline: Boolean) = edit {
+    /** What shows already, [kept] or the pages [read], stays; with a kept day too old to stand in, those pages take its place. */
+    private fun failed(kept: KeptUsage?, read: CampusUsage?, offline: Boolean) = edit {
         val stays = it.content != FinderContent.Loading && (kept == null || service.standsIn(kept.fetchedAtMs))
         it.copy(
-            content = if (stays) it.content else FinderContent.Failed(offline),
+            content = if (stays) it.content else read?.let { part -> FinderContent.Rooms(part, null) } ?: FinderContent.Failed(offline),
             syncedAtMs = it.syncedAtMs.takeIf { stays },
             isRefreshing = false,
             isReading = false,
