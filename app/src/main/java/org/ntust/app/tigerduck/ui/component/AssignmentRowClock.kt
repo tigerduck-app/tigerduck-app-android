@@ -61,5 +61,7 @@ internal fun untilRowChanges(assignment: Assignment, nowMillis: Long): Long? {
  * minute tick reads a row due on the minute; and when Home's 全部 moves it among the past ones
  * (`HomeAssignmentFilters.untilReorder`), so the row turns and moves at once.
  */
-internal fun untilDatePasses(assignment: Assignment, nowMillis: Long): Long? =
-    assignment.listedDate?.let { it.time - nowMillis + 1 }?.takeIf { it > 0 }
+internal fun untilDatePasses(assignment: Assignment, nowMillis: Long): Long? = untilPassed(assignment.listedDate, nowMillis)
+
+/** How long after [nowMillis] [date] is past, or null once it is, or with none. */
+internal fun untilPassed(date: Date?, nowMillis: Long): Long? = date?.let { it.time - nowMillis + 1 }?.takeIf { it > 0 }

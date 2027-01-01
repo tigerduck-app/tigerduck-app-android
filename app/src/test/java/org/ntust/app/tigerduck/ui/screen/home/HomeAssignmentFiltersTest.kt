@@ -219,63 +219,38 @@ class HomeAssignmentFiltersTest {
         assertEquals(listOf("soon", "extended", "past"), ids(everything))
     }
 
+    /** iOS's `homeOrdered` (tigerduck-app#1379). */
     @Test
-    fun `undated work still to do comes first in each tab, by title`() {
+    fun `未完成 runs from the oldest date to the latest, undated work by when it was published`() {
         val all = listOf(
-            assignment("undated-b", null),
-            assignment("past", at(-1)),
-            assignment("undated-a", null),
-            assignment("soon", at(1)),
+            assignment("later", at(48)), assignment("B", null), published("open", at(-2)), assignment("soon", at(2)),
+            assignment("A", null), assignment("overdue", at(-1)), assignment("longOverdue", at(-3)),
         )
-
-        fun visible(filter: AssignmentFilter) = ids(HomeAssignmentFilters.visible(all, emptySet(), filter, now))
-
-        assertEquals(listOf("undated-a", "undated-b", "past", "soon"), visible(AssignmentFilter.INCOMPLETE))
-        assertEquals(listOf("undated-a", "undated-b", "soon", "past"), visible(AssignmentFilter.ALL))
-    }
-
-    @Test
-    fun `undated work ignored or submitted comes last, by title`() {
-        val all = listOf(
-            assignment("undated-ignored", null),
-            assignment("undated-open", null),
-            assignment("past", at(-1)),
-            assignment("undated-submitted", null, completed = true),
-            assignment("soon", at(1)),
-            assignment("ignored-soon", at(2)),
-        )
-        val ignored = setOf("undated-ignored", "ignored-soon")
-
-        fun visible(filter: AssignmentFilter) = ids(HomeAssignmentFilters.visible(all, ignored, filter, now))
-
         assertEquals(
-            listOf("undated-open", "soon", "ignored-soon", "past", "undated-ignored", "undated-submitted"),
-            visible(AssignmentFilter.ALL),
+            listOf("longOverdue", "open", "overdue", "soon", "later", "A", "B"),
+            ids(HomeAssignmentFilters.visible(all, emptySet(), AssignmentFilter.INCOMPLETE, now)),
         )
-        assertEquals(listOf("ignored-soon", "undated-ignored"), visible(AssignmentFilter.IGNORED))
-        assertEquals(listOf("undated-open", "past", "soon"), visible(AssignmentFilter.INCOMPLETE))
     }
 
-    /**
-     * iOS's `homeOrdered` (tigerduck-app 54a319421): a submission's time dates a submitted
-     * assignment Moodle gives no due date, which then sorts among the dated ones by it.
-     */
+    /** A hand-in's time comes before when it was published, and one opening later is still to come. */
     @Test
-    fun `an undated submitted assignment is ordered by when it was handed in`() {
+    fun `全部 and 已忽略 list undated work among the rest, and end with what has no date at all`() {
         val all = listOf(
-            assignment("future", at(2)),
-            assignment("ignored", null),
-            assignment("B", null),
-            assignment("ignoredPast", at(-3)),
-            assignment("handedIn", null, completed = true).copy(submittedAt = at(-1)),
-            assignment("A", null),
+            assignment("B", null), published("open", at(-2)), assignment("past", at(-3)),
+            published("opensLater", at(3)), assignment("future", at(2)), assignment("A", null),
         )
+        val order = listOf("future", "opensLater", "open", "past", "A", "B")
+        assertEquals(order, ids(HomeAssignmentFilters.visible(all, emptySet(), AssignmentFilter.ALL, now)))
+        assertEquals(order, ids(HomeAssignmentFilters.visible(all, ids(all).toSet(), AssignmentFilter.IGNORED, now)))
 
+        val handedIn = published("handedIn", at(-9)).copy(isCompleted = true, submittedAt = at(-1))
         assertEquals(
-            listOf("A", "B", "future", "handedIn", "ignoredPast", "ignored"),
-            ids(HomeAssignmentFilters.visible(all, setOf("ignored", "ignoredPast"), AssignmentFilter.ALL, now)),
+            listOf("future", "opensLater", "handedIn", "open", "past", "A", "B"),
+            ids(HomeAssignmentFilters.visible(all + handedIn, emptySet(), AssignmentFilter.ALL, now)),
         )
     }
+
+    private fun published(id: String, at: Date) = assignment(id, null).copy(publishedAt = at)
 
     @Test
     fun `undated titles sort as iOS's localizedStandardCompare does, numbers by value`() {
@@ -292,12 +267,12 @@ class HomeAssignmentFiltersTest {
     }
 
     /**
-     * 全部 orders anew as the next due time still to come passes, the moment its row turns past
-     * due, whatever is ignored or handed in; the other tabs by date alone. A cutoff moves
+     * 全部 and 已忽略 order anew as the next date still to come passes, for a due time the moment its
+     * row turns past due, whatever is ignored or handed in; 未完成 by date alone. A cutoff moves
      * nothing: an assignment Moodle no longer takes stays where its due time puts it.
      */
     @Test
-    fun `全部 is next ordered anew as its next due time passes, and the other tabs never by the clock`() {
+    fun `全部 and 已忽略 are next ordered anew as their next date passes, and 未完成 never by the clock`() {
         val all = listOf(
             assignment("past", at(-1)).copy(cutoffDate = at(2)),
             assignment("later", at(3)),
@@ -311,12 +286,13 @@ class HomeAssignmentFiltersTest {
         assertEquals(1L, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.ALL, at(3).time))
         assertEquals(null, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.ALL, at(3).time + 1))
         assertEquals(null, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.INCOMPLETE, ms))
-        assertEquals(null, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.IGNORED, ms))
+        assertEquals(3_600_001L, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.IGNORED, ms))
+        assertEquals(1L, HomeAssignmentFilters.untilReorder(listOf(published("opens", now)), AssignmentFilter.ALL, ms))
 
         // A millisecond before and at that moment: the ignored one moves among the past ones then.
         val before = HomeAssignmentFilters.visible(all, setOf("ignored"), AssignmentFilter.ALL, at(1))
         val after = HomeAssignmentFilters.visible(all, setOf("ignored"), AssignmentFilter.ALL, Date(at(1).time + 1))
-        assertEquals(listOf("undated", "ignored", "handedIn", "later", "past"), ids(before))
-        assertEquals(listOf("undated", "handedIn", "later", "ignored", "past"), ids(after))
+        assertEquals(listOf("ignored", "handedIn", "later", "past", "undated"), ids(before))
+        assertEquals(listOf("handedIn", "later", "ignored", "past", "undated"), ids(after))
     }
 }
