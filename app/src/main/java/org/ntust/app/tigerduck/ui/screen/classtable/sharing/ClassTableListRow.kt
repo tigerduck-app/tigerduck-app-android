@@ -206,7 +206,7 @@ private class NameTouch {
 @Composable
 internal fun PenPalListMark(mark: PenPalMark) {
     val locale = LocalConfiguration.current.locales[0]
-    val day = remember(mark) { mark.day() }
+    val day = mark.day()
     val spoken = mark.spoken(mark.spokenDay(locale))
     val color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
     Row(

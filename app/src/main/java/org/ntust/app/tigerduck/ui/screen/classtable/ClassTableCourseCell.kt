@@ -308,7 +308,7 @@ internal fun blockBottomLine(change: ClassSlot?, roomHint: String?, showsRooms: 
  * block whose inner meeting moved while its own ends held shows both ends, as neither end alone moved.
  */
 internal fun changedTimeText(meeting: ClassSlot): String? = when {
-    meeting.innerTimesChanged -> TimeRange.text(hm(meeting.start), hm(meeting.end))
+    meeting.innerTimesChanged && meeting.originalStart == null && meeting.originalEnd == null -> TimeRange.text(hm(meeting.start), hm(meeting.end))
     else -> TimeRange.partial(meeting.originalStart?.let { hm(meeting.start) }, meeting.originalEnd?.let { hm(meeting.end) })
 }
 

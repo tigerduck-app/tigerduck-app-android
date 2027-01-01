@@ -74,7 +74,7 @@ internal fun ClassTableOwnerLabel(
 ) {
     val name = owner?.takeIf { it.isNotBlank() }
     val locale = LocalConfiguration.current.locales[0]
-    val day = remember(mark) { mark?.day() }
+    val day = mark?.day()
     val spoken = listOfNotNull(name, mark?.spoken(mark.spokenDay(locale)) ?: stringResource(R.string.class_table_total_credits_value, credits.formatCredits()))
         .joinToString(" · ")
     if (!tables.hasPeople) {

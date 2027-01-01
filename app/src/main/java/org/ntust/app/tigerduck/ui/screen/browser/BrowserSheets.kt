@@ -38,9 +38,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GppBad
@@ -50,12 +53,9 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
@@ -105,8 +105,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -120,21 +120,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.BrowserAppearance
 import org.ntust.app.tigerduck.browser.BrowserDownload
-import org.ntust.app.tigerduck.ui.component.EmptyStateView
-import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
-import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.browser.CertificateInfo
 import org.ntust.app.tigerduck.browser.UploadSource
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheetMotion
+import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
+import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.util.replaceIosArg
-import java.text.DateFormat
 import java.util.Date
-import kotlinx.coroutines.launch
 
 @Composable
 private fun BrowserSheetFrame(onDismiss: () -> Unit, skipPartial: Boolean = true, content: @Composable () -> Unit) {
@@ -536,9 +537,7 @@ internal fun InfoRow(icon: ImageVector, title: String, detail: String?) {
 @Composable
 internal fun BrowserCertificatePage(state: BrowserPageState, actions: BrowserActions, onBack: (() -> Unit)?) {
     val info = state.shownCertificate
-    val locale = LocalConfiguration.current.locales[0]
-    val dates = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
-    fun date(d: Date?) = d?.let(dates::format) ?: "—"
+    fun date(d: Date?) = d?.let { DateText.fullDate(it.toInstant().atZone(TaipeiClock.zone).toLocalDate()) } ?: "—"
     val issuedTo = stringResource(R.string.browser_certificate_issued_to)
     val issuedBy = stringResource(R.string.browser_certificate_issued_by)
     val commonName = stringResource(R.string.browser_certificate_common_name)
