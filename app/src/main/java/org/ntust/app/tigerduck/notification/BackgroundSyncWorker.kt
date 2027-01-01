@@ -148,7 +148,6 @@ class BackgroundSyncWorker @AssistedInject constructor(
             else -> syncAssignments()
         }
         if (!signIn.isCurrent) return Result.success()
-        inbox?.runInBackground(signIn)
         // Only after something was fetched: with nothing new in the cache
         // there is nothing for the Live Update, the widgets or the open
         // screens to pick up.
@@ -157,7 +156,7 @@ class BackgroundSyncWorker @AssistedInject constructor(
                 dataCache.notifyBackgroundSyncComplete()
             }
         }
-
+        inbox?.runInBackground(signIn)
         if (coursesOk && assignmentsOk) return Result.success()
         return resultForFailedSync(triggered, runAttemptCount, passwordRejected = storedPasswordLatch.postMustWait())
     }

@@ -74,6 +74,18 @@ class InboxStoreTest {
     }
 
     @Test
+    fun `news is told when the last of the refreshes that overlap is cut short`() = runTest {
+        note()
+        val slow = launch { store.holdingNews(signIn) { CompletableDeferred<Unit>().await() } }
+        testScheduler.runCurrent()
+        store.holdingNews(signIn) { note(post(1, 31)) }
+        assertEquals(emptyList<List<String>>(), told)
+        slow.cancel()
+        slow.join()
+        assertEquals(listOf(listOf("announcement/31")), told)
+    }
+
+    @Test
     fun `news of a refresh cut short waits for the next, in a new process too, but not once read`() = runTest {
         note()
         runCatching { store.holdingNews(signIn) { note(post(1, 31), post(2, 32)); error("cut short") } }

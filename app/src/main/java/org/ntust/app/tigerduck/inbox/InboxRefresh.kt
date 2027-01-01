@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -62,6 +64,8 @@ class InboxRefresh @Inject constructor(
     private val backend: PushApiClient,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
+    private val notingGrades = Mutex()
+
     /** [run] on the application scope, then the backend's report. */
     fun start(signIn: SignIn, pulled: Boolean = false) {
         if (!signIn.asksTheSchool) return
@@ -98,9 +102,9 @@ class InboxRefresh @Inject constructor(
         store.holdingNews(signIn) { read(signIn, if (pulled) GradesCheck.PULL else GradesCheck.IN_APP) }
     }
 
-    /** The background worker's, only when a notification could tell what it finds, and once the app has listed what is no news. */
+    /** The background worker's, only when a notification could tell what it finds. */
     suspend fun runInBackground(signIn: SignIn) {
-        if (!signIn.asksTheSchool || !notifier.canTell || store.document.value.lastRead(InboxSource.MOODLE_NOTIFICATIONS) == null) return
+        if (!signIn.asksTheSchool || !notifier.canTell) return
         store.holdingNews(signIn) { read(signIn, GradesCheck.BACKGROUND) }
     }
 
@@ -108,7 +112,7 @@ class InboxRefresh @Inject constructor(
     suspend fun pull(signIn: SignIn) {
         if (!signIn.asksTheSchool) return
         store.holdingNews(signIn) {
-            attempting("assignments") { fetchAssignments() }
+            attempting("assignments") { fetchAssignments(signIn) }
             read(signIn, GradesCheck.PULL)
         }
     }
@@ -125,19 +129,22 @@ class InboxRefresh @Inject constructor(
         noteGrades(signIn)
     }
 
-    private suspend fun noteGrades(signIn: SignIn) {
-        val kept = credentials.ntustStudentId?.let { scores.cachedScoreReport(it)?.report } ?: return
+    /** One at a time, each on the report kept at its turn: an older one noted after a newer would take its grades back. */
+    private suspend fun noteGrades(signIn: SignIn) = notingGrades.withLock {
+        val kept = credentials.ntustStudentId?.let { scores.cachedScoreReport(it)?.report } ?: return@withLock
         store.noteGrades(kept, AppClock.nowMillis(), signIn)
     }
 
     private suspend fun noteAssignments(signIn: SignIn) {
-        // Until a round has landed, what is kept is no first read.
+        // Until a round of this build's has landed, what is kept is no first read.
         if (prefs.schoolDataSyncedAtMs.value <= 0) return
+        val records = dataCache.keptAssignmentRecords() ?: return
         val now = AppClock.nowMillis()
         val rows = dataCache.loadAssignments().associateBy { it.assignmentId }
         val outstanding = dataCache.loadOutstandingAssignments().mapTo(HashSet()) { it.assignmentId }
-        store.noteAssignments(dataCache.loadAssignmentRecords(), now, signIn) { record ->
-            val row = rows[record.assignId.toString()] ?: return@noteAssignments null
+        // A round keeps its records before its rows: one without its row yet waits for the next look.
+        store.noteAssignments(records.filter { it.assignId.toString() in rows }, now, signIn) { record ->
+            val row = rows.getValue(record.assignId.toString())
             val isDone = row.assignmentId !in outstanding || row.studentDueDate?.before(Date(now)) == true
             InboxCourse(record.courseId, row.courseNo, row.courseName) to isDone
         }
@@ -176,13 +183,15 @@ class InboxRefresh @Inject constructor(
         if (!gradesAreDue(check, store.document.value.gradesAskedAtMs, keptAt, now)) return
         // A yes counts as asked, however the request then ends.
         store.update(signIn) { it.copy(gradesAskedAtMs = now) }
-        val report = scores.fetchScoreReport(studentId, password = null, signIn, forceRefresh = check == GradesCheck.PULL)
-        store.noteGrades(report, AppClock.nowMillis(), signIn)
+        scores.fetchScoreReport(studentId, password = null, signIn, forceRefresh = check == GradesCheck.PULL)
+        noteGrades(signIn)
     }
 
-    private suspend fun fetchAssignments() {
+    private suspend fun fetchAssignments(signIn: SignIn) {
         moodleService.expireSharedResults()
-        val answer = moodleService.fetchAssignments(moodleService.fetchEnrolledCourses(thenAssignments = true)) ?: return
+        val courses = moodleService.fetchEnrolledCourses(thenAssignments = true)
+        if (!signIn.isCurrent) return
+        val answer = moodleService.fetchAssignments(courses)?.takeIf { it.signIn == signIn } ?: return
         val merged = CourseRosterMerge.assignmentsToStore(remote = answer.assignments, cached = dataCache.loadAssignments()) ?: return
         val written = moodleService.storeAssignments(merged, answer) ?: return
         uploads.assignments(written, answer.signIn) { Log.w(TAG, "uploadAssignments failed (non-fatal): ${it.logSummary()}") }
@@ -202,6 +211,7 @@ class InboxRefresh @Inject constructor(
             store.update(signIn) { it.copy(reportAskedAtMs = now) }
             if (!backend.moodleReports.areOn(signIn) || !sends()) return@attempting
             val discussions = notifications.latest(signIn).mapNotNull { it.subject as? MoodleNotification.Subject.Discussion }
+                .filter { store.document.value.isNewsForum[it.forumId] == true }
             if (discussions.isNotEmpty() && sends()) backend.moodleReports.send(discussions, signIn)
         }
         uploads.afterFirstPull(signIn, "moodle report", now = { send() }, later = { send() })

@@ -57,10 +57,15 @@ internal fun InboxScreen(
 
     val scope = rememberCoroutineScope()
     var openingJob by remember { mutableStateOf<Job?>(null) }
+    // Once for each tap of a notification: not on the way back from what it opened, but again after
+    // a rotation that came before it did.
+    var opened by rememberSaveable(opening) { mutableStateOf(false) }
     val open: (InboxItem) -> Unit = { item ->
         openingJob?.cancel()
         openingJob = scope.launch {
-            when (val place = viewModel.open(item)) {
+            val place = viewModel.open(item)
+            opened = true
+            when (place) {
                 null -> Unit
                 is InboxPlace.AssignmentOnMoodle -> openMoodlePage(context, MoodlePage.assignment(place.cmid))
                 else -> onOpen(place)
@@ -72,14 +77,7 @@ internal fun InboxScreen(
         viewModel.shown(true)
         onPauseOrDispose { viewModel.shown(false) }
     }
-    // Once for each tap of a notification: not on the way back from what it opened.
-    var opened by rememberSaveable(opening) { mutableStateOf(false) }
-    LaunchedEffect(opening) {
-        if (opening != null && !opened) {
-            opened = true
-            viewModel.item(opening)?.let(open)
-        }
-    }
+    LaunchedEffect(opening) { if (opening != null && !opened) viewModel.item(opening)?.let(open) }
 
     PageScaffold(
         title = stringResource(R.string.inbox_title),

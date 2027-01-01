@@ -31,6 +31,9 @@ class InboxStore internal constructor(
     private val lock = Any()
     private var holds = 0
 
+    /** Whether a refresh of those that overlap ran to its end. */
+    private var anyFinished = false
+
     // Lazy, so injecting the store on the app's start costs no disk read.
     private val _document: MutableStateFlow<InboxDocument> by lazy {
         MutableStateFlow(prefs.getString(KEY_DOCUMENT, null)?.let(InboxJson::decode) ?: InboxDocument())
@@ -59,17 +62,19 @@ class InboxStore internal constructor(
 
     /**
      * Keeps news back while [refresh] runs, so refreshes that overlap tell theirs in one
-     * notification. News of one cut short waits for the next.
+     * notification. News of one cut short waits for the next, unless another finished beside it.
      */
     suspend fun holdingNews(signIn: SignIn, refresh: suspend () -> Unit) {
         synchronized(lock) { holds += 1 }
-        var finished = false
         try {
             refresh()
-            finished = true
+            synchronized(lock) { anyFinished = true }
         } finally {
-            val last = synchronized(lock) { holds -= 1; holds == 0 }
-            if (last && finished) tellNews(signIn)
+            val tells = synchronized(lock) {
+                holds -= 1
+                (holds == 0 && anyFinished).also { if (holds == 0) anyFinished = false }
+            }
+            if (tells) tellNews(signIn)
         }
     }
 

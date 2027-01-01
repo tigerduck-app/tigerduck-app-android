@@ -422,13 +422,13 @@ class DataCache @Inject constructor(
         return written
     }
 
-    suspend fun loadAssignmentRecords(): List<MoodleAssignmentRecord> {
-        val type = object : TypeToken<List<MoodleAssignmentRecord>>() {}.type
-        return cacheMutex.withLock {
-            withContext(Dispatchers.IO) {
-                readMoodleEnvelope<List<MoodleAssignmentRecord>>(gson, File(cacheDir, ASSIGNMENT_RECORDS_FILE), type)?.value
-            }
-        }.orEmpty()
+    suspend fun loadAssignmentRecords(): List<MoodleAssignmentRecord> = keptAssignmentRecords().orEmpty()
+    /** Null while no round of this build's shape is kept. */
+    suspend fun keptAssignmentRecords(): List<MoodleAssignmentRecord>? = cacheMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val type = object : TypeToken<List<MoodleAssignmentRecord>>() {}.type
+            readMoodleEnvelope<List<MoodleAssignmentRecord>>(gson, File(cacheDir, ASSIGNMENT_RECORDS_FILE), type)?.value
+        }
     }
 
     /**
