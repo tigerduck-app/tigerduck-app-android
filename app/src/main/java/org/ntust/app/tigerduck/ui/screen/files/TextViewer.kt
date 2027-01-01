@@ -140,7 +140,7 @@ private fun TextLines(loaded: LoadedText, options: TextFileOptions, note: String
     val textStart = with(LocalDensity.current) { (PAGE_PADDING + (gutter?.let { it + GUTTER_GAP } ?: 0.dp)).toPx() }
     selector.textLeft = { textStart - if (options.wrapsLines) 0 else sideways.value }
     val marks = colors.secondary.copy(alpha = 0.7f).takeIf { options.showsWhitespace }
-    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).clipToBounds().selectsText(selector, state, sideways)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).clipToBounds().selectsText(selector, state, sideways.takeIf { !options.wrapsLines })) {
         // The widest a row has been drawn, for one the guess below falls short of: it is never cut off.
         var drawn by remember(rows, style) { mutableFloatStateOf(0f) }
         var wraps = options.wrapsLines

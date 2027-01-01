@@ -152,6 +152,7 @@ class TextViewerTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("課".repeat(2_000)).fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(1, layoutOf("課".repeat(2_000)).lineCount)
     }
 
     @Test
@@ -311,11 +312,45 @@ class TextViewerTest {
     @Test
     fun `a line cut into rows copies as the one line it is`() {
         val line = "a".repeat(1_500) + " " + "b".repeat(1_500)
-        show("a.js", "$line\nend".toByteArray(), ViewerKind.CODE)
+        show("a.js", "$line\nend".toByteArray(), ViewerKind.CODE, TextFileOptions(wrapsLines = false))
         waitFor(line.take(2_000))
         press(centerOf(line.take(2_000)).let { Offset(it.left + 4, it.top + 4) })
         composeRule.runOnIdle { toolbar.all!!() }
         assertEquals("$line\nend", copied())
+
+        // The second row's own word, which begins in the first.
+        press(centerOf(line.drop(2_000)).let { Offset(it.left + 4, it.top + 4) })
+        assertEquals(line.drop(2_000), copied())
+    }
+
+    @Test
+    fun `a symbol is taken whole, and a drag past the end takes the last line break`() {
+        show("a.txt", "𝄞\nlast\n".toByteArray(), ViewerKind.TEXT)
+        waitFor("last")
+        press(centerOf("𝄞").let { Offset(it.left + 2, it.center.y) })
+        assertEquals("𝄞", copied())
+
+        val last = centerOf("last")
+        press(Offset(last.left + 4, last.center.y), listOf(Offset(last.left + 20, last.bottom + 60)))
+        assertEquals("last\n", copied())
+    }
+
+    @Test
+    fun `a blank line's start handle drags its start`() {
+        show("a.txt", "first\n\nlast".toByteArray(), ViewerKind.TEXT)
+        waitFor("last")
+        val first = centerOf("first")
+        val last = centerOf("last")
+        val blank = (first.bottom + last.top) / 2
+        press(Offset(first.left + 4, blank))
+        composeRule.onRoot().performTouchInput {
+            down(Offset(first.left - 10, last.top + 8))
+            moveBy(Offset(1f, -1f))
+            moveTo(Offset(first.left + layoutOf("first").getHorizontalPosition(2, true) - 10, first.bottom + 7))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals("rst\n\n", copied())
     }
 
     @Test

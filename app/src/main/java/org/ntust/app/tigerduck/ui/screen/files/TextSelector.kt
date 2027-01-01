@@ -10,7 +10,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import org.ntust.app.tigerduck.files.TextRows
+import kotlin.math.abs
 
 /**
  * What is selected of a text file, as places in the file's own text, so it goes on over any number of
@@ -91,7 +93,7 @@ internal class TextSelector(val rows: TextRows, private val list: LazyListState,
         ).filter { (place, _, tip) ->
             val disc = tip + Offset(if (place == range.min) -radius else radius, radius)
             point.y >= tip.y && (disc - point).getDistance() <= touch
-        }.minByOrNull { (_, _, tip) -> (tip - point).getDistance() } ?: return false
+        }.minByOrNull { (place, _, tip) -> abs(tip.x + (if (place == range.min) -radius else radius) - point.x) } ?: return false
         held = TextRange(other)
         reach = tip - point - Offset(0f, 1f)
         finger = point
@@ -100,8 +102,13 @@ internal class TextSelector(val rows: TextRows, private val list: LazyListState,
 
     /** The finger is at [point], or the page moved under it. */
     fun drag(point: Offset) {
+        // Copied, or let go by the keyboard, under the finger.
+        if (range == null) return
         finger = point
-        val place = placeAt(point + reach) ?: return
+        val at = point + reach
+        val (row, inRow) = placeAt(at) ?: return
+        // Past the last row, its line break too, which no row follows.
+        val place = if (isPastEnd(at)) rows.text.length else rows.start(row) + inRow
         range = when {
             place < held.min -> TextRange(held.max, place)
             place > held.max -> TextRange(held.min, place)
@@ -129,7 +136,7 @@ internal class TextSelector(val rows: TextRows, private val list: LazyListState,
 
     private fun endOf(layout: TextLayoutResult, at: Int): Float {
         val line = layout.getLineForOffset(at - 1)
-        return if (layout.getLineForOffset(at) == line) layout.getHorizontalPosition(at, true) else layout.getLineRight(line)
+        return if (layout.getLineForOffset(at) == line) layout.getHorizontalPosition(at, true) else layout.lineEnd(line)
     }
 
     private fun holds(row: Int, place: Int, isStart: Boolean): Boolean {
@@ -137,43 +144,51 @@ internal class TextSelector(val rows: TextRows, private val list: LazyListState,
         return if (isStart) place >= rows.start(row) && (place < end || row == rows.size - 1) else place > rows.start(row) && place <= end
     }
 
-    /** What of the selection is on a page of [height], for the toolbar to stand clear of; null while it is all off it. */
-    fun bounds(width: Float, height: Float): Rect? {
+    /** What of the selection is on a page of [height], with a [handle] under its end, for the toolbar to stand clear of; null while it is all off it. */
+    fun bounds(width: Float, height: Float, handle: Float): Rect? {
         val shown = visibleRows().filter { inRow(it.index - rowsFrom) != null }
         if (shown.isEmpty()) return null
         val top = range?.let { handleAt(it.min, isStart = true) }
         val bottom = range?.let { handleAt(it.max, isStart = false) }
         val firstLine = top?.let { layouts[shown.first().index - rowsFrom]?.getLineBottom(0) ?: 0f } ?: 0f
-        return Rect(0f, (top?.y?.minus(firstLine) ?: 0f).coerceIn(0f, height), width, (bottom?.y ?: height).coerceIn(0f, height))
+        return Rect(0f, (top?.y?.minus(firstLine) ?: 0f).coerceIn(0f, height), width, (bottom?.y?.plus(handle) ?: height).coerceIn(0f, height))
     }
 
     private fun visibleRows(): List<LazyListItemInfo> = list.layoutInfo.visibleItemsInfo.filter { it.index >= rowsFrom }
 
     private fun top(item: LazyListItemInfo): Float = (item.offset - list.layoutInfo.viewportStartOffset).toFloat()
 
-    /** The place in the file nearest [point]: past the rows, in the first or the last one on the page. */
-    private fun placeAt(point: Offset): Int? {
+    private fun isPastEnd(point: Offset): Boolean =
+        list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index - rowsFrom == rows.size - 1 && point.y > top(it) + it.size } == true
+
+    /** The row nearest [point] and the place in it: past the rows, in the first or the last one on the page. */
+    private fun placeAt(point: Offset): Pair<Int, Int>? {
         val shown = visibleRows()
         val item = shown.lastOrNull { top(it) <= point.y } ?: shown.firstOrNull() ?: return null
         val row = item.index - rowsFrom
         val layout = layouts[row] ?: return null
         val inRow = layout.getOffsetForPosition(Offset(point.x - textLeft(), point.y - top(item)))
-        return rows.start(row) + inRow.coerceAtMost(rows.end(row) - rows.start(row))
+        return row to inRow.coerceAtMost(rows.end(row) - rows.start(row))
     }
 
-    /** The word at [point], or on an empty line its line break. */
+    /** The word at [point], or on an empty line its line break; null over the note above the rows. */
     private fun wordAt(point: Offset): TextRange? {
-        val place = placeAt(point) ?: return null
-        val row = visibleRows().map { it.index - rowsFrom }.lastOrNull { rows.start(it) <= place } ?: return null
+        if (visibleRows().firstOrNull()?.let { it.index > 0 && it.index == rowsFrom && point.y < top(it) } == true) return null
+        val (row, inRow) = placeAt(point) ?: return null
         val layout = layouts[row] ?: return null
         val start = rows.start(row)
-        val word = layout.getWordBoundary(place - start)
+        val word = layout.getWordBoundary(inRow)
         if (!word.collapsed) return TextRange(start + word.min, start + word.max)
-        val next = minOf(place + 1, rows.text.length)
+        // No word, as in an empty line or at a symbol outside every script: the one character there, whole.
+        val place = start + inRow
         return when {
-            next > place -> TextRange(place, next)
-            place > 0 -> TextRange(place - 1, place)
+            place < rows.text.length -> TextRange(place, rows.text.offsetByCodePoints(place, 1))
+            place > 0 -> TextRange(rows.text.offsetByCodePoints(place, -1), place)
             else -> null
         }
     }
 }
+
+/** Where [line] ends: at its left where its text runs to the left. */
+internal fun TextLayoutResult.lineEnd(line: Int): Float =
+    if (getParagraphDirection(getLineStart(line)) == ResolvedTextDirection.Rtl) getLineLeft(line) else getLineRight(line)

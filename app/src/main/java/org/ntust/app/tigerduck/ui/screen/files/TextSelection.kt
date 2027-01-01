@@ -19,7 +19,11 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -27,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -42,8 +47,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -52,6 +56,7 @@ import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.core.content.FileProvider
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.util.fileProviderAuthority
@@ -60,15 +65,17 @@ import java.io.File
 /**
  * Lets [selector]'s text be selected on the page this is on: a long press takes a word, a drag from it
  * or from a handle goes on over as many lines as it reaches, the page moving along at its edges, and
- * the phone's own toolbar copies it or takes the whole file. A tap, or Back, lets it go.
+ * the phone's own toolbar copies it or takes the whole file. A tap, or Back, lets it go. [sideways] is
+ * the page's own scroll across, null while its lines wrap.
  */
-internal fun Modifier.selectsText(selector: TextSelector, list: LazyListState, sideways: ScrollState): Modifier = composed {
+internal fun Modifier.selectsText(selector: TextSelector, list: LazyListState, sideways: ScrollState?): Modifier = composed {
     val haptics = LocalHapticFeedback.current
     val toolbar = LocalTextToolbar.current
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
-    val page = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    var page by remember { mutableStateOf(Rect.Zero) }
     val edge = with(LocalDensity.current) { EDGE.toPx() }
+    val handle = with(LocalDensity.current) { HANDLE_RADIUS.toPx() * 2 }
     fun copy() {
         copyText(context, selector.text)
         selector.clear()
@@ -79,29 +86,26 @@ internal fun Modifier.selectsText(selector: TextSelector, list: LazyListState, s
         while (selector.finger != null) {
             withFrameNanos {}
             val finger = selector.finger ?: break
-            val size = page[0]?.size ?: break
-            val down = list.scrollBy(pull(finger.y, size.height, edge))
-            val across = sideways.scrollBy(pull(finger.x, size.width, edge))
+            val down = pull(finger.y, page.height, edge).let { if (it == 0f) 0f else list.scrollBy(it) }
+            val across = pull(finger.x, page.width, edge).let { if (it == 0f || sideways == null) 0f else sideways.scrollBy(it) }
             if (down != 0f || across != 0f) selector.drag(finger)
         }
     }
-    LaunchedEffect(selector.range, selector.finger != null, list.isScrollInProgress, sideways.isScrollInProgress) {
-        val at = page[0]?.takeIf { it.isAttached }
-        val bounds = at?.let { selector.bounds(it.size.width.toFloat(), it.size.height.toFloat()) }
-        if (bounds == null || selector.finger != null || list.isScrollInProgress || sideways.isScrollInProgress) {
-            toolbar.hide()
-        } else {
-            focus.requestFocus()
-            toolbar.showMenu(
-                bounds.translate(at.positionInRoot()),
-                onCopyRequested = ::copy,
-                onSelectAllRequested = if (selector.isAll) null else selector::selectAll,
-            )
+    // Where the toolbar stands, if it does: measured again as the text is laid out anew.
+    val bounds by remember(selector, sideways) {
+        derivedStateOf {
+            val still = selector.finger == null && !list.isScrollInProgress && sideways?.isScrollInProgress != true
+            if (still) selector.bounds(page.width, page.height, handle)?.translate(page.topLeft) else null
         }
+    }
+    LaunchedEffect(bounds, selector.range) {
+        val at = bounds ?: return@LaunchedEffect toolbar.hide()
+        focus.requestFocus()
+        toolbar.showMenu(at, onCopyRequested = ::copy, onSelectAllRequested = if (selector.isAll) null else selector::selectAll)
     }
     DisposableEffect(toolbar) { onDispose { toolbar.hide() } }
 
-    onPlaced { page[0] = it }
+    onGloballyPositioned { page = Rect(it.positionInRoot(), it.size.toSize()) }
         .focusRequester(focus)
         .onKeyEvent {
             when {
@@ -149,7 +153,7 @@ private suspend fun AwaitPointerEventScope.dragEnd(id: PointerId, selector: Text
 }
 
 /** How far the page moves in a frame for a finger at [at] of [size]: none but near an edge, faster the nearer. */
-private fun pull(at: Float, size: Int, edge: Float): Float = when {
+private fun pull(at: Float, size: Float, edge: Float): Float = when {
     at < edge -> at - edge
     at > size - edge -> at - (size - edge)
     else -> 0f
@@ -184,7 +188,9 @@ internal fun Modifier.selectionBehind(layout: () -> TextLayoutResult?, color: Co
         if (range.max > length) {
             val line = text.lineCount - 1
             val top = text.getLineTop(line)
-            drawRect(color, Offset(text.getLineRight(line), top), Size(letter / 2, text.getLineBottom(line) - top))
+            val end = text.lineEnd(line)
+            val left = if (end == text.getLineRight(line)) end else end - letter / 2
+            drawRect(color, Offset(left, top), Size(letter / 2, text.getLineBottom(line) - top))
         }
     }
 
@@ -197,6 +203,8 @@ private fun copyText(context: Context, text: String) {
     } catch (_: RuntimeException) {
         val copied = runCatching {
             val file = File(context.cacheDir, "copied_text/text.txt").apply { parentFile?.mkdirs() }
+            // A new file each time: a paste may still be reading the last.
+            file.delete()
             file.writeText(text)
             clipboard.setPrimaryClip(ClipData("text", arrayOf("text/plain"), ClipData.Item(FileProvider.getUriForFile(context, fileProviderAuthority(context), file))))
         }
