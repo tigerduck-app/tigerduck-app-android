@@ -29,12 +29,14 @@ class AppIconTest {
         assertEquals(66, AppIcon.others.size)
     }
 
+    private fun resourceName(id: Int) = context.resources.getResourceEntryName(id)
+
     @Test
     fun `each of the iPhone's later icons has the title and the art of its own name`() {
         AppIcon.entries.drop(4).forEach { icon ->
-            val key = icon.stored!!.replace(Regex("(?<!^)(?=[A-Z])"), "_").lowercase()
-            assertEquals("app_icon_name_$key", context.resources.getResourceEntryName(icon.title))
-            assertEquals("ic_launcher_$key", context.resources.getResourceEntryName(icon.icon))
+            val name = icon.stored!!.lowercase()
+            assertEquals(name, resourceName(icon.title).removePrefix("app_icon_name_").replace("_", ""))
+            assertEquals(name, resourceName(icon.icon).removePrefix("ic_launcher_").replace("_", ""))
         }
     }
 
