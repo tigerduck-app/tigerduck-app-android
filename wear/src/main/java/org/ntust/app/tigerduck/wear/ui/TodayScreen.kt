@@ -16,19 +16,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import org.ntust.app.tigerduck.shared.TodayClassEntry
 import org.ntust.app.tigerduck.shared.TodayClassStatus
 import org.ntust.app.tigerduck.wear.R
 import org.ntust.app.tigerduck.wear.data.WatchSnapshot
+import org.ntust.app.tigerduck.wear.ui.theme.CourseCardColors
 import org.ntust.app.tigerduck.wear.ui.theme.LocalScreenPadding
 import org.ntust.app.tigerduck.wear.ui.theme.WatchCardStyle
 import org.ntust.app.tigerduck.wear.ui.theme.courseCardColors
@@ -75,7 +81,7 @@ fun TodayScreen(
 }
 
 @Composable
-private fun TodayRow(entry: TodayClassEntry, style: WatchCardStyle, onClick: () -> Unit) {
+internal fun TodayRow(entry: TodayClassEntry, style: WatchCardStyle, onClick: () -> Unit) {
     val courseColor = wearCourseColor(entry.course)
     val ended = entry.status == TodayClassStatus.Ended
     // A TAT row that's over steps back with a paler pastel instead, its text still dark.
@@ -109,18 +115,39 @@ private fun TodayRow(entry: TodayClassEntry, style: WatchCardStyle, onClick: () 
             )
             Spacer(Modifier.width(6.dp))
         }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(text = entry.course.displayName, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                color = colors.secondaryText,
-                text = todayLine(entry.classroom, entry.startMinute, entry.endMinute),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Column(modifier = Modifier.fillMaxWidth()) { TodayRowText(entry, colors) }
     }
 }
 
-/** A Today row's line under the name: the class's [classroom], then its range, "TR-313 · 10:20–12:10"; the range alone with no room. */
-internal fun todayLine(classroom: String, startMinute: Int, endMinute: Int): String =
-    dotLine(classroom, rangeText(startMinute, endMinute))
+/** A Today row, as the iPhone's: the room first, or the name with no room, and the start; then the name. */
+@Composable
+private fun TodayRowText(entry: TodayClassEntry, colors: CourseCardColors) {
+    val room = roomLine(entry.classroom, moved = entry.change?.room != null, courseInk = colors.emphasis, changeInk = colors.changeInk)
+    val spoken = spokenRange(LocalContext.current, entry.startMinute, entry.endMinute)
+    Row {
+        Text(
+            text = room ?: AnnotatedString(entry.course.displayName),
+            modifier = Modifier.weight(1f).alignByBaseline(),
+            color = colors.text,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = clockText(entry.startMinute),
+            modifier = Modifier.alignByBaseline().semantics { contentDescription = spoken },
+            color = if (entry.change?.start != null || entry.change?.end != null) colors.changeInk else colors.secondaryText,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (room != null) {
+        Text(
+            text = entry.course.displayName,
+            color = colors.text,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

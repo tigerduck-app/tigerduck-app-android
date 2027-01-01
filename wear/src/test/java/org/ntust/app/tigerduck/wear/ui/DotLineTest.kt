@@ -46,10 +46,4 @@ class DotLineTest {
         assertEquals("TR-313", dotLine("TR-313", "  "))
         assertEquals("10:20\u202F–\u200912:10", dotLine(null, "10:20\u202F–\u200912:10"))
     }
-
-    @Test
-    fun `the Today list's line is the room before the range, or the range alone`() {
-        assertEquals("TR-313 · 10:20\u202F–\u200912:10", todayLine("TR-313", 10 * 60 + 20, 12 * 60 + 10))
-        assertEquals("10:20\u202F–\u200912:10", todayLine("", 10 * 60 + 20, 12 * 60 + 10))
-    }
 }

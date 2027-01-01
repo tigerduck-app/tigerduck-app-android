@@ -38,8 +38,18 @@ class CourseCardColorsTest {
     fun `a TigerDuck card is the course color over the black, as it has always been`() {
         val colors = courseCardColors(WatchCardStyle.Tint, Color(0xFFDC2626), tintAlpha = 0.22f, muted = false)
         assertEquals(Color(0xFFDC2626).copy(alpha = 0.22f), colors.fill)
-        assertEquals(Color(0xFFDC2626), colors.emphasis)
         assertEquals(Color.Unspecified, colors.text)
+    }
+
+    @Test
+    fun `a room reads on a TigerDuck card of any course color, which it keeps where it can`() {
+        for (course in courseColors) for (alpha in listOf(0.08f, 0.12f, 0.22f)) {
+            val colors = courseCardColors(WatchCardStyle.Tint, course, alpha, muted = false)
+            val onCard = contrast(colors.emphasis, colors.fill.compositeOver(Color.Black))
+            assertTrue("$course at $alpha: $onCard", onCard >= 4.5f)
+        }
+        val yellow = Color(0xFFFFEB3B)
+        assertEquals(yellow, courseCardColors(WatchCardStyle.Tint, yellow, tintAlpha = 0.22f, muted = false).emphasis)
     }
 
     @Test
