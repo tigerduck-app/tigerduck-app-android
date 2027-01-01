@@ -172,7 +172,7 @@ internal class PullChromeConnection(
         // A pull that starts anew, also after one that no fling ended.
         val before = if (dragY.value == 0f) 0 else step
         step = pullStep(after = before, progress = pulled / thresholdPx)
-        if (step in (before + 1) until PULL_STEPS) onStepHaptic()
+        if (step in (before + 1) until PULL_STEPS && refusedGesture != gesture.intValue) onStepHaptic()
     }
 
     /** A pull let go past the threshold. */

@@ -420,6 +420,48 @@ class HomeEditPageTest {
     }
 
     @Test
+    @Config(qualifiers = "+h1300dp")
+    fun `one fast move passes several sections, and a cancel before the next frame puts them all back`() {
+        show((1..4).map(::custom), isEditing = true)
+        val step = bounds("Section 3").top - bounds("Section 2").top
+
+        grab("Section 1")
+        dragBy(step * 2)
+        assertEquals(listOf(2, 3, 1, 4).map { "custom-$it" }, sections.value.map { it.id })
+        composeRule.onRoot().performTouchInput {
+            moveBy(Offset(0f, -step))
+            cancel()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals((1..4).map { "custom-$it" }, sections.value.map { it.id })
+    }
+
+    @Test
+    @Config(qualifiers = "+h1300dp")
+    fun `a second finger takes no section while the first holds one`() {
+        show((1..4).map(::custom), isEditing = true)
+        val step = bounds("Section 3").top - bounds("Section 2").top
+        val other = bounds("Section 4")
+
+        hold("Section 1")
+        composeRule.onRoot().performTouchInput { down(1, other.center) }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onRoot().performTouchInput { moveBy(1, Offset(0f, -step)) }
+        composeRule.waitForIdle()
+        assertEquals((1..4).map { "custom-$it" }, sections.value.map { it.id })
+        assertEquals(other.top, bounds("Section 4").top, 2f)
+
+        composeRule.onRoot().performTouchInput {
+            up(1)
+            moveBy(0, Offset(0f, step * 0.75f))
+            up(0)
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(2, 1, 3, 4).map { "custom-$it" }, sections.value.map { it.id })
+    }
+
+    @Test
     fun `a section drag the system cancels puts the section back`() {
         show((1..4).map(::custom), isEditing = true)
         val step = bounds("Section 3").top - bounds("Section 2").top

@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +19,7 @@ import org.ntust.app.tigerduck.data.model.WhatsNewSummary
 import org.ntust.app.tigerduck.data.model.WhatsNewSummaryItem
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 // An update past several versions shows each one's summary in turn: every summary but the last
 // moves on with Next, so Continue, which closes What's New, comes only once the last is reached.
@@ -62,5 +65,20 @@ class WhatsNewSummaryStepsTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("What's new in 2.3.1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `from Settings, back goes to the earlier summaries and then closes`() {
+        val summaries = mapOf(29 to summary(29, "What's new in 2.3.1"), 30 to summary(30, "What's new in 2.4.0"))
+        var closed = 0
+        composeRule.setContent { WhatsNewScreen(checkNotNull(WhatsNewFlow.history(summaries, upTo = 30)), onDismiss = { closed++ }) }
+        composeRule.waitForIdle()
+
+        composeRule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        composeRule.onNodeWithText("What's new in 2.3.1").assertIsDisplayed()
+        assertEquals(0, closed)
+        composeRule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(1, closed)
     }
 }

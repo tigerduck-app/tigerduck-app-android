@@ -151,4 +151,20 @@ class ShortcutGridDragTest {
 
         assertEquals(features, widgets.value.map { it.feature })
     }
+
+    @Test
+    fun `a cancel in the same frame as the move puts the card back`() {
+        show()
+        val pitchY = bounds(AppFeature.EMPTY_CLASSROOM).top - bounds(AppFeature.ANNOUNCEMENTS).top
+
+        hold(AppFeature.ANNOUNCEMENTS)
+        card(AppFeature.ANNOUNCEMENTS).performTouchInput {
+            moveBy(Offset(0f, pitchY))
+            cancel()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(features, widgets.value.map { it.feature })
+        assertEquals(listOf("w-announcements" to 2, "w-announcements" to 0), moves)
+    }
 }

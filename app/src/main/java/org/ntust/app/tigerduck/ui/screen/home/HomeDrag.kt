@@ -31,8 +31,30 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 
-/** What a gesture does to the item it holds. [start] gets where the finger is in the root. */
-internal class DragCalls(val start: (Offset) -> Unit, val move: (Offset) -> Unit, val end: () -> Unit, val cancel: () -> Unit)
+/** What a gesture does to the item it holds. [start] gets where the finger is in the root, [move] how far it went and where to. */
+internal class DragCalls(val start: (Offset) -> Unit, val move: (by: Offset, at: Offset) -> Unit, val end: () -> Unit, val cancel: () -> Unit)
+
+/**
+ * The order during a drag, its moves in it at once, where the page shows them a frame later: the next
+ * move, and a cancel, go by it. Items that come or go meanwhile start it over from the page's.
+ */
+internal class OrderWhileHeld(private val shown: () -> List<String>) {
+    private var ids = emptyList<String>()
+
+    fun start() {
+        ids = shown()
+    }
+
+    fun now(): List<String> {
+        val page = shown()
+        if (ids.size != page.size || !ids.containsAll(page)) ids = page
+        return ids
+    }
+
+    fun move(from: Int, to: Int) {
+        ids = ids.toMutableList().apply { add(to, removeAt(from)) }
+    }
+}
 
 /**
  * Drags the item [key] through [calls]: at once, or, [afterHold], once the finger has held still, so
@@ -44,12 +66,13 @@ internal fun Modifier.movedByDrag(key: Any, calls: DragCalls, afterHold: Boolean
     val latest by rememberUpdatedState(calls)
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     return onGloballyPositioned { place[0] = it }.pointerInput(key, afterHold) {
-        val start = { at: Offset -> latest.start(place[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: at) }
+        val inRoot = { at: Offset -> place[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: at }
+        val start = { at: Offset -> latest.start(inRoot(at)) }
         val end = { latest.end() }
         val cancel = { latest.cancel() }
         val move = { change: PointerInputChange, by: Offset ->
             change.consume()
-            latest.move(by)
+            latest.move(by, inRoot(change.position))
         }
         if (afterHold) detectDragGesturesAfterLongPress(start, end, cancel, move) else detectDragGestures(start, end, cancel, move)
     }
@@ -86,19 +109,24 @@ internal class EdgeScroll(
     private var lowest = 0f
     private var onScrolled: (Offset) -> Unit = {}
 
-    /** [onScrolled] gets how far the page went under the finger, for the held item to go as far. */
-    fun start(at: Offset, onScrolled: (Offset) -> Unit) {
+    /**
+     * [onScrolled] gets how far the page went under the finger, for the held item to go as far. False,
+     * with nothing changed, while another finger holds an item already.
+     */
+    fun start(at: Offset, onScrolled: (Offset) -> Unit): Boolean {
+        if (finger != null) return false
         this.onScrolled = onScrolled
         highest = at.y
         lowest = at.y
         finger = at.y
+        return true
     }
 
-    fun move(by: Offset) {
-        val at = (finger ?: return) + by.y
-        highest = minOf(highest, at)
-        lowest = maxOf(lowest, at)
-        finger = at
+    fun move(at: Offset) {
+        if (finger == null) return
+        highest = minOf(highest, at.y)
+        lowest = maxOf(lowest, at.y)
+        finger = at.y
     }
 
     fun stop() {
@@ -145,13 +173,13 @@ internal fun rememberEdgeScroll(list: LazyListState): EdgeScroll {
 
 /**
  * The section being dragged. [move] puts one in another's place, as soon as the held one is over half
- * of the step to it; [order] is the sections' order as shown, which follows a move a little later.
+ * of the step to it; [shown] is the sections' order as the page shows it.
  */
 @Stable
 internal class SectionDrag(
     private val edges: EdgeScroll,
     private val gap: Float,
-    private val order: () -> List<String>,
+    shown: () -> List<String>,
     private val move: (fromId: String, toId: String) -> Unit,
     private val haptic: () -> Unit,
 ) {
@@ -165,31 +193,39 @@ internal class SectionDrag(
     /** Each section's height, by its id. Not its position, which a move under way changes. */
     val heights = mutableMapOf<String, Float>()
 
+    private val order = OrderWhileHeld(shown)
+
     /** Where the held section was when it was lifted. */
     private var startedAt = 0
 
     fun calls(section: String) = DragCalls(
         start = { at ->
-            id = section
-            offset = Offset.Zero
-            startedAt = order().indexOf(section)
-            edges.start(at, ::shift)
-            haptic()
+            if (edges.start(at, ::shift)) {
+                id = section
+                offset = Offset.Zero
+                order.start()
+                startedAt = order.now().indexOf(section)
+                haptic()
+            }
         },
-        move = { by ->
-            edges.move(by)
-            shift(by)
+        move = { by, at ->
+            if (id == section) {
+                edges.move(at)
+                shift(by)
+            }
         },
-        end = ::letGo,
+        end = { if (id == section) letGo() },
         cancel = {
-            val held = id
-            val before = order().getOrNull(startedAt)
-            if (held != null && before != null && before != held) move(held, before)
-            letGo()
+            if (id == section) {
+                val before = order.now().getOrNull(startedAt)
+                if (before != null && before != section) move(section, before)
+                letGo()
+            }
         },
     )
 
     fun letGo() {
+        if (id == null) return
         id = null
         offset = Offset.Zero
         edges.stop()
@@ -198,18 +234,22 @@ internal class SectionDrag(
     private fun shift(by: Offset) {
         val held = id ?: return
         offset += by
-        val shown = order()
-        val from = shown.indexOf(held)
-        if (from < 0) return
-        val way = if (offset.y > 0) 1 else -1
-        val next = shown.getOrNull(from + way) ?: return
-        // The neighbor's height and the gap after it. The same step both ways, or a move would land
-        // past the point that moves it back.
-        val step = (heights[next] ?: return) + gap
-        if (abs(offset.y) <= step / 2f) return
-        move(held, next)
-        // Its place is that much further along, so it stays under the finger.
-        offset -= Offset(0f, way * step)
-        haptic()
+        // A fast drag can pass more than one place at once.
+        while (true) {
+            val now = order.now()
+            val from = now.indexOf(held)
+            if (from < 0) return
+            val way = if (offset.y > 0) 1 else -1
+            val next = now.getOrNull(from + way) ?: return
+            // The neighbor's height and the gap after it. The same step both ways, or a move would land
+            // past the point that moves it back.
+            val step = (heights[next] ?: return) + gap
+            if (abs(offset.y) <= step / 2f) return
+            move(held, next)
+            order.move(from, from + way)
+            // Its place is that much further along, so it stays under the finger.
+            offset -= Offset(0f, way * step)
+            haptic()
+        }
     }
 }
