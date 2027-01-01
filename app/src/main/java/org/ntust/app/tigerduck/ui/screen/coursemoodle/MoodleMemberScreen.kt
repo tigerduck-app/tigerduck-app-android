@@ -74,15 +74,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
-import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 import org.ntust.app.tigerduck.data.moodle.MoodleLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleMemberPlacement
 import org.ntust.app.tigerduck.data.moodle.MoodleMembers
 import org.ntust.app.tigerduck.data.moodle.name
 import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -386,7 +386,7 @@ private fun MemberProfile(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MemberPicture(member.name, picture, onOpenPicture, openingPicture, onChangePicture, changingPicture)
+            MemberPicture(member.fullName, picture, onOpenPicture, openingPicture, onChangePicture, changingPicture)
             Spacer(Modifier.width(4.dp))
             SelectionContainer {
                 Text(
@@ -508,7 +508,7 @@ private fun copyAddress(context: Context, address: String) {
  */
 @Composable
 internal fun MemberPicture(
-    name: String,
+    fullName: String,
     picture: ImageBitmap?,
     onOpen: (() -> Unit)?,
     opening: Boolean,
@@ -527,7 +527,7 @@ internal fun MemberPicture(
     }
     Box {
         Box(button, contentAlignment = Alignment.Center) {
-            MoodleAvatar(name, picture, 88.dp)
+            MoodleAvatar(fullName, 88.dp, picture)
             if (opening || changing) CircularProgressIndicator(Modifier.size(32.dp))
         }
         if (onChange != null) {
