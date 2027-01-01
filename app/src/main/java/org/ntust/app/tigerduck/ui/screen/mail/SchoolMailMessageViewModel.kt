@@ -120,6 +120,8 @@ class SchoolMailMessageViewModel @Inject constructor(
         val loadingRemoteImages: Boolean = false,
         val parseFailed: Boolean = false,
         val source: String? = null,
+        /** [source] in pieces of [SOURCE_ROW_LINES] lines, one for each row of the source view. */
+        val sourceRows: List<String> = emptyList(),
         val sourceLoading: Boolean = false,
         /** The source view's last load failed: shown in its place with a Retry ([retrySource]). */
         val sourceError: MailError? = null,
@@ -440,7 +442,9 @@ class SchoolMailMessageViewModel @Inject constructor(
                 signIn = reader.signIn().takeIf { it != signIn && !_state.value.closed } ?: throw e
                 repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
             }
-            update { it.copy(source = TextCleaning.stripBidi(raw), sourceLoading = false) }
+            val (source, rows) = withContext(io) { TextCleaning.stripBidi(raw).let { it to it.lineSequence().chunked(SOURCE_ROW_LINES) { row -> row.joinToString("\n") }.toList() } }
+            reader.ensure(signIn)
+            update { it.copy(source = source, sourceRows = rows, sourceLoading = false) }
         } catch (e: MailError) {
             if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
             if (_state.value.closed) return
@@ -451,6 +455,9 @@ class SchoolMailMessageViewModel @Inject constructor(
             update { it.copy(sourceLoading = false, sourceError = e) }
         }
     }
+
+    /** Where "Copy all" leaves a source too long for the clipboard: in School Mail's cache, which a sign-out clears. */
+    val copiedSourceFolder: File get() = File(cache.attachmentsDir, "copied_text")
 
     // The view before Source, which a source read let go twice goes back to; main thread.
     private var viewBeforeSource = ViewMode.FORMATTED
@@ -748,6 +755,8 @@ class SchoolMailMessageViewModel @Inject constructor(
 
     companion object {
         private val EMPTY_BODY = MailBody(null, null, emptyList(), emptyMap())
+
+        private const val SOURCE_ROW_LINES = 200
 
         /** [viewInLight]'s key in the saved state. */
         private const val VIEW_IN_LIGHT = "viewInLight"

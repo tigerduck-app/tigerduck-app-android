@@ -1,11 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.text.format.Formatter
 import android.widget.Toast
@@ -63,6 +61,7 @@ import androidx.core.content.FileProvider
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.openLink
+import org.ntust.app.tigerduck.ui.screen.files.copyText
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,8 +87,6 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.util.replaceIosArg
 
-private val WarningOrange = Color(0xFFFF9500)
-private const val SOURCE_CHUNK_LINES = 200
 
 /** Spec §6.3 — AnnouncementDetail's layout over one mail. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -252,13 +249,6 @@ fun SchoolMailMessageScreen(
                 }
             }
             is Content.Ready -> {
-                // Splitting a source that can run to hundreds of KB is too expensive to redo on
-                // every recomposition, and LazyColumn's content lambda is not a composable scope,
-                // so it cannot be remembered where the chunks are consumed. Each chunk is joined
-                // back into its final string here too, so the items only read it.
-                val sourceChunks = remember(state.source) {
-                    state.source?.lines()?.chunked(SOURCE_CHUNK_LINES)?.map { it.joinToString("\n") }
-                }
                 val listState = rememberLazyListState()
                 LazyColumn(
                     state = listState,
@@ -328,9 +318,8 @@ fun SchoolMailMessageScreen(
                         }
                         ViewMode.SOURCE -> {
                             val source = state.source
-                            val chunks = sourceChunks
                             val sourceError = state.sourceError
-                            if ((source == null || chunks == null) && sourceError != null && !state.sourceLoading) {
+                            if (source == null && sourceError != null && !state.sourceLoading) {
                                 item(key = "source-failed") {
                                     EmptyStateView(
                                         icon = Icons.Filled.WarningAmber,
@@ -340,7 +329,7 @@ fun SchoolMailMessageScreen(
                                         onAction = countedRefresh(viewModel::retrySource),
                                     )
                                 }
-                            } else if (source == null || chunks == null) {
+                            } else if (source == null) {
                                 item(key = "source-loading") {
                                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                                         if (state.sourceLoading) CircularProgressIndicator()
@@ -348,14 +337,14 @@ fun SchoolMailMessageScreen(
                                 }
                             } else {
                                 item(key = "source-copy") {
-                                    TextButton(onClick = { copySource(context, source) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    TextButton(onClick = { copyText(context, source, R.string.school_mail_source_copied, viewModel.copiedSourceFolder) }, modifier = Modifier.padding(horizontal = 8.dp)) {
                                         Text(stringResource(R.string.school_mail_copy_all))
                                     }
                                 }
-                                items(chunks.size, key = { "source-$it" }) { index ->
+                                items(state.sourceRows.size, key = { "source-$it" }) { index ->
                                     SelectionContainer {
                                         Text(
-                                            chunks[index],
+                                            state.sourceRows[index],
                                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                         )
@@ -685,11 +674,4 @@ internal fun attachmentShareIntent(context: Context, request: SchoolMailMessageV
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     send.clipData = ClipData.newRawUri(request.file.name, uri)
     return Intent.createChooser(send, request.file.name)
-}
-
-/** Copy all, which says Copied, as on the iPhone, where Android 13 and later do not say so themselves. */
-private fun copySource(context: Context, text: String) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("mail source", text))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.school_mail_source_copied, Toast.LENGTH_SHORT).show()
 }

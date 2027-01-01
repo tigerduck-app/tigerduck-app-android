@@ -32,6 +32,7 @@ import org.ntust.app.tigerduck.mail.schoolMailSite
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.Content
+import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.ViewMode
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.ByteArrayOutputStream
 
@@ -98,5 +99,23 @@ class SchoolMailMessagePartsTest {
         refused { vm.moveTo("回收筒") }
         refused { vm.delete() }
         assertNull(vm.state.value.openRequest)
+    }
+
+    @Test
+    fun `the source is cut into its rows off the main thread`() {
+        val vm = opened(MailBody(null, "x", emptyList(), emptyMap()))
+        repo.raw = (1..450).joinToString("\n") { "line $it" }
+        vm.selectMode(ViewMode.SOURCE)
+        val rows = vm.state.value.sourceRows
+        assertEquals(3, rows.size)
+        assertEquals(repo.raw, rows.joinToString("\n"))
+
+        val io = HeldDispatcher()
+        val held = opened(MailBody(null, "x", emptyList(), emptyMap()), io).also { io.drain() }
+        held.selectMode(ViewMode.SOURCE)
+        assertNull(held.state.value.source)
+        assertTrue(held.state.value.sourceLoading)
+        io.drain()
+        assertEquals(3, held.state.value.sourceRows.size)
     }
 }
