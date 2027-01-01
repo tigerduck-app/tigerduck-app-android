@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.wear.data
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,6 +38,8 @@ class LibraryQRController(
     /** Shown for a code whose account signed out or changed on the phone while it was fetched. */
     private val accountChangedMessage: String,
     private val renderContext: CoroutineContext = Dispatchers.Default,
+    /** Time since boot, which a code's 30 seconds are counted on. */
+    private val elapsedMs: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val _qrBitmap = MutableStateFlow<Bitmap?>(null)
     val qrBitmap: StateFlow<Bitmap?> = _qrBitmap.asStateFlow()
@@ -64,14 +67,20 @@ class LibraryQRController(
     // it stops each of them.
     private var refreshJob: Job? = null
 
-    // The account the bitmap on screen is a code of.
-    private var shownAccount: String? = null
+    /** A code of [account]'s, good until [validUntil] on [elapsedMs]. */
+    private class Code(val text: String, val account: String?, val validUntil: Long)
+
+    // The code on screen, and the side it is drawn at.
+    private var code: Code? = null
+    private var drawnSidePx = 0
 
     /**
-     * Start (or restart) the fetch + countdown cycle, and start it afresh each
-     * time [accounts] names another account: a code fetched as the phone handed
-     * over an account is dropped, and its error would otherwise stand until the
-     * page is opened again.
+     * Start (or restart) the fetch + countdown cycle, as the page comes to the
+     * screen, changes its code's size or tries again after a failure. A code
+     * still good is drawn at [qrSidePx] and counted down, and only then is the
+     * next one fetched. The cycle starts afresh each time [accounts] names
+     * another account: a code fetched as the phone handed over an account is
+     * dropped, and its error would otherwise stand until another try.
      */
     fun start(qrSidePx: Int, accounts: Flow<String?>) {
         val previous = refreshJob
@@ -79,22 +88,24 @@ class LibraryQRController(
             // Joined, not only cancelled: its render may still be finishing, and
             // its cleanup would mark this one's fetch as done.
             previous?.cancelAndJoin()
+            // One that ran out while the page was away is no use to a scanner.
+            if (codeLeftMs() <= 0) clearCode()
             accounts.distinctUntilChanged()
                 // Another account's code is not this one's. Taken off as the account changes,
                 // before collectLatest waits for the previous account's cycle to end, which a
                 // fetch still running can hold up.
-                .onEach { account -> if (!sameStudentId(account, shownAccount)) clearCode() }
+                .onEach { account -> if (!sameStudentId(account, code?.account)) clearCode() }
                 // collectLatest cancels and joins the previous account's cycle the same way.
                 .collectLatest { account ->
-                    if (!sameStudentId(account, shownAccount)) clearCode()
-                    // Until a fetch fails, as before: the page is opened again for another try.
-                    while (refresh(qrSidePx, account)) countDown()
+                    if (!sameStudentId(account, code?.account)) clearCode()
+                    // Until a fetch fails: the page's error is tapped for another try.
+                    while (show(qrSidePx, account)) countDown()
                 }
         }
     }
 
     private fun clearCode() {
-        shownAccount = null
+        code = null
         _qrBitmap.value = null
         _qrPatternBounds.value = null
         _countdown.value = 0
@@ -112,19 +123,26 @@ class LibraryQRController(
         _error.value = null
     }
 
-    /** Fetches and renders a code for [account], and says whether it did. */
-    private suspend fun refresh(qrSidePx: Int, account: String?): Boolean {
+    /** How long the code on screen is still good for; 0 or less with none. */
+    private fun codeLeftMs(): Long = (code?.validUntil ?: return 0) - elapsedMs()
+
+    /** Draws the code at hand while it is good, else one it fetches for [account], and says whether it did. */
+    private suspend fun show(qrSidePx: Int, account: String?): Boolean {
         _isLoading.value = _qrBitmap.value == null
         _error.value = null
         try {
-            val qrData = generate()
-            val rendered = withContext(renderContext) {
-                val bmp = LibraryQRRenderer.render(qrData, qrSidePx)
-                bmp to LibraryQRRenderer.patternBounds(bmp)
+            val held = code?.takeIf { codeLeftMs() > 0 }
+            val next = held ?: Code(generate(), account, elapsedMs() + LibraryApi.QR_VALID_SECONDS * 1000L)
+            if (held == null || drawnSidePx != qrSidePx) {
+                val rendered = withContext(renderContext) {
+                    val bmp = LibraryQRRenderer.render(next.text, qrSidePx)
+                    bmp to LibraryQRRenderer.patternBounds(bmp)
+                }
+                _qrBitmap.value = rendered.first
+                _qrPatternBounds.value = rendered.second
+                drawnSidePx = qrSidePx
             }
-            _qrBitmap.value = rendered.first
-            _qrPatternBounds.value = rendered.second
-            shownAccount = account
+            code = next
             return true
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             // Never swallow cancellation: doing so breaks structured
@@ -144,8 +162,7 @@ class LibraryQRController(
             } else {
                 qrErrorDetail(e)
             }
-            _qrBitmap.value = null
-            _qrPatternBounds.value = null
+            clearCode()
             return false
         } finally {
             _isLoading.value = false
@@ -153,10 +170,12 @@ class LibraryQRController(
     }
 
     private suspend fun countDown() {
-        _countdown.value = LibraryApi.QR_VALID_SECONDS
-        while (_countdown.value > 0) {
-            delay(1000)
-            _countdown.value--
+        while (true) {
+            val left = codeLeftMs().coerceAtLeast(0)
+            val seconds = (left + 999) / 1000
+            _countdown.value = seconds.toInt()
+            if (seconds == 0L) return
+            delay(left - (seconds - 1) * 1000)
         }
     }
 }

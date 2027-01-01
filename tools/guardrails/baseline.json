@@ -1197,14 +1197,9 @@
   },
   {
     "path": "wear/src/main/java/org/ntust/app/tigerduck/wear/ui/LibraryQRScreen.kt",
-    "kind": "long-file",
-    "count": 474
-  },
-  {
-    "path": "wear/src/main/java/org/ntust/app/tigerduck/wear/ui/LibraryQRScreen.kt",
     "kind": "long-function",
     "name": "LoggedInState(String?)",
-    "lines": 93
+    "lines": 92
   },
   {
     "path": "wear/src/main/java/org/ntust/app/tigerduck/wear/ui/PaddingSettingsScreen.kt",
