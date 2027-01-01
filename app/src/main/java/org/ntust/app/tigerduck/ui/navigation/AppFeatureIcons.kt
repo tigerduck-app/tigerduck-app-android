@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Translate
@@ -42,6 +43,7 @@ val AppFeature.icon: ImageVector
         AppFeature.FREE_LUNCH -> Icons.Filled.LunchDining
         AppFeature.CLUBS -> Icons.Filled.Groups
         AppFeature.EMPTY_CLASSROOM -> Icons.Filled.Business
+        AppFeature.PEN_PALS -> Icons.Filled.People
         AppFeature.SCHOLARSHIP -> Icons.Filled.Payments
         AppFeature.ENGLISH_VOCAB -> Icons.Filled.Translate
         AppFeature.MORE -> Icons.Filled.MoreHoriz

@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.data.model
 import androidx.annotation.StringRes
 import com.google.gson.annotations.SerializedName
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.preferences.effectiveCloudSyncEnabled
 
 enum class AppFeature(val id: String) {
     HOME("home"),
@@ -26,6 +27,7 @@ enum class AppFeature(val id: String) {
     FREE_LUNCH("freeLunch"),
     CLUBS("clubs"),
     EMPTY_CLASSROOM("emptyClassroom"),
+    PEN_PALS("penPals"),
     SCHOLARSHIP("scholarship"),
     ENGLISH_VOCAB("englishVocab"),
     MORE("more"),
@@ -50,6 +52,7 @@ enum class AppFeature(val id: String) {
             FREE_LUNCH -> R.string.feature_free_lunch
             CLUBS -> R.string.feature_clubs
             EMPTY_CLASSROOM -> R.string.feature_empty_classroom
+            PEN_PALS -> R.string.feature_pen_pals
             SCHOLARSHIP -> R.string.feature_scholarship
             ENGLISH_VOCAB -> R.string.feature_english_vocab
             MORE -> R.string.feature_more
@@ -75,6 +78,7 @@ enum class AppFeature(val id: String) {
             FREE_LUNCH -> R.string.feature_free_lunch_short
             CLUBS -> R.string.feature_clubs_short
             EMPTY_CLASSROOM -> R.string.feature_empty_classroom_short
+            PEN_PALS -> R.string.feature_pen_pals
             SCHOLARSHIP -> R.string.feature_scholarship_short
             ENGLISH_VOCAB -> R.string.feature_english_vocab_short
             MORE -> R.string.feature_more_short
@@ -86,7 +90,7 @@ enum class AppFeature(val id: String) {
             CLASS_TABLE, CALENDAR, SCORE, COURSE_EVALUATION, INFORMATION_SYSTEM, COURSE_SELECTION, GRADUATION_REQUIREMENTS, SCHOOL_MAIL ->
                 FeatureCategory.ACADEMIC
             LIBRARY, DISCUSSION_ROOM, LIBRARY_LECTURE -> FeatureCategory.LIBRARY
-            ANNOUNCEMENTS, FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, SCHOLARSHIP -> FeatureCategory.LIFE
+            ANNOUNCEMENTS, FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, PEN_PALS, SCHOLARSHIP -> FeatureCategory.LIFE
             ENGLISH_VOCAB -> FeatureCategory.LANGUAGE
             SETTINGS -> FeatureCategory.SYSTEM
             else -> null
@@ -112,6 +116,8 @@ enum class AppFeature(val id: String) {
         get() = when (this) {
             HOME, CLASS_TABLE, CALENDAR, ANNOUNCEMENTS, LIBRARY, SCORE, SCHOOL_MAIL, EMPTY_CLASSROOM, INFORMATION_SYSTEM,
             COURSE_EVALUATION -> true
+            // They ride on TigerSync, which F-Droid's build has not (PenPalGate.buildPairs).
+            PEN_PALS -> effectiveCloudSyncEnabled(storedValue = true)
             else -> false
         }
 
@@ -152,7 +158,7 @@ enum class AppFeature(val id: String) {
             HOME, CLASS_TABLE, CALENDAR, ANNOUNCEMENTS, SCHOOL_MAIL, LIBRARY, SCORE, COURSE_EVALUATION,
             INFORMATION_SYSTEM, COURSE_SELECTION, GRADUATION_REQUIREMENTS,
             DISCUSSION_ROOM, LIBRARY_LECTURE,
-            FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, SCHOLARSHIP,
+            FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, PEN_PALS, SCHOLARSHIP,
             ENGLISH_VOCAB,
         )
 
@@ -162,7 +168,7 @@ enum class AppFeature(val id: String) {
             LIBRARY, ANNOUNCEMENTS,
             INFORMATION_SYSTEM, COURSE_SELECTION, GRADUATION_REQUIREMENTS,
             DISCUSSION_ROOM, LIBRARY_LECTURE,
-            FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, SCHOLARSHIP,
+            FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, PEN_PALS, SCHOLARSHIP,
             ENGLISH_VOCAB,
         )
 

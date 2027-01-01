@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailRoutes
+import org.ntust.app.tigerduck.ui.screen.penpals.PenPalRoutes
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -42,6 +43,8 @@ class StartRouteNavigationTest {
             NavHost(navController = navController, startDestination = "home") {
                 composable("home") {}
                 composable("classTable") {}
+                composable(Screen.PenPals.route) {}
+                composable(PenPalRoutes.REQUESTS) {}
                 composable(
                     MailRoutes.COMPOSE,
                     arguments = listOf("mode", "folder", "mailto", "to", "held").map { name ->
@@ -97,6 +100,34 @@ class StartRouteNavigationTest {
         val entry = navController.currentBackStackEntry!!
         assertNotEquals(rebuilt, entry.id)
         assertEquals("m1", entry.arguments?.getString("held"))
+        composeRule.runOnIdle { navController.popBackStack() }
+        assertEquals("home", current)
+    }
+
+    /** From a notification, past the pages open over a tab. */
+    private fun openFromOutside(route: String) {
+        composeRule.runOnIdle { navController.openStartRoute(route, setOf("home", "classTable"), "home", TabTap()) }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `the pen pal requests open over the pen pals, where back leads, and open once`() {
+        repeat(2) { openFromOutside(PenPalRoutes.REQUESTS) }
+        assertEquals(PenPalRoutes.REQUESTS, current)
+
+        composeRule.runOnIdle { navController.popBackStack() }
+        assertEquals(Screen.PenPals.route, current)
+        composeRule.runOnIdle { navController.popBackStack() }
+        assertEquals("home", current)
+    }
+
+    @Test
+    fun `the requests open over the pen pals already on screen`() {
+        openFromOutside(Screen.PenPals.route)
+        openFromOutside(PenPalRoutes.REQUESTS)
+
+        composeRule.runOnIdle { navController.popBackStack() }
+        assertEquals(Screen.PenPals.route, current)
         composeRule.runOnIdle { navController.popBackStack() }
         assertEquals("home", current)
     }

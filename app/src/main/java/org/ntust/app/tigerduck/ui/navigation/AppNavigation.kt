@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -32,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -119,7 +117,7 @@ sealed class Screen(val route: String) {
     object Settings : Screen("settings")
     object TabEditor : Screen("tabEditor")
     object ClassTableList : Screen("classTableList")
-    object PenPalList : Screen("penPalList")
+    object PenPals : Screen("penPals")
     object LanguagePicker : Screen("languagePicker")
     object AccentColor : Screen("accentColor")
     object LiveActivitySettings : Screen("liveActivitySettings")
@@ -660,11 +658,12 @@ internal fun MainNavigation(
             page(Screen.CourseNameSizeSettings.route) {
                 CourseNameSizeSettingsScreen(onBack = { navController.popBackStack() })
             }
-            page(Screen.LanguagePicker.route) {
-                LanguagePickerScreen(onBack = { navController.popBackStack() })
-            }
+            page(Screen.LanguagePicker.route) { LanguagePickerScreen(onBack = { navController.popBackStack() }) }
             page(Screen.AccentColor.route) { AccentColorScreen(onBack = { navController.popBackStack() }) }
             classTablePages(navController, classTableViewModel.ownName) { classTableViewModel.studentId }
+            penPalPages(navController, classTableSheets.codes::open, classTableImportViewModel::start, openSignInSettings) {
+                openTab(Screen.ClassTable.route)
+            }
             page(Screen.TabEditor.route) {
                 TabEditorScreen(
                     appState = appState,
@@ -713,11 +712,10 @@ internal fun MainNavigation(
     }
 
     // Over every page: the tab's menu can start an import from any of them.
-    ClassTableOverlays(classTableSheets, classTableViewModel, classTableImportViewModel, signedIn, navController) {
+    val openRoute: (String) -> Unit = { navController.openStartRoute(it, tabRoutes, firstTab = popUpToDest, tabTap) }
+    ClassTableOverlays(classTableSheets, classTableViewModel, classTableImportViewModel, signedIn, navController, openRoute) {
         // The class table shows the person just imported.
-        if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
-            openTab(Screen.ClassTable.route)
-        }
+        if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) openTab(Screen.ClassTable.route)
     }
 }
 
@@ -738,21 +736,6 @@ internal fun NavBackStackEntry?.showsPage(target: String): Boolean {
         Screen.Assignment.route, MoodleRoutes.ASSIGNMENT ->
             Screen.Assignment.idIn(target)?.let { it == args.getString(MoodleRoutes.ARG_ASSIGNMENT_ID) } == true
         else -> false
-    }
-}
-
-/**
- * Opens [target] from outside the app, a widget or a notification: a tab as the bottom bar opens
- * it, so a page pushed over it is cleared rather than covered by a second copy of the tab.
- */
-internal fun NavHostController.openStartRoute(target: String, tabRoutes: Set<String>, firstTab: String, tabTap: TabTap) {
-    // As the bottom bar does: navigating to the page on screen pops it before singleTop applies,
-    // which rebuilds the tab, or closes a mail being written without offering to save it.
-    if (currentBackStackEntry?.destination?.route == target) return
-    if (target in tabRoutes) {
-        navigateToTab(target, firstTab, tabTap)
-    } else {
-        navigateToStartRoute(target)
     }
 }
 
@@ -779,16 +762,4 @@ internal fun NavController.navigateToTab(route: String, firstTab: String, tabTap
         restoreState = route != Screen.More.route
     }
     tabTap.record(fromId, currentBackStackEntry?.id)
-}
-
-/**
- * The class table widget draws the user's own class table, so each start from it, a
- * [startRoute] that opens the class table, shows that one with [showOwnClassTable].
- */
-@Composable
-internal fun ShowOwnClassTableFromWidget(startRoute: String?, showOwnClassTable: () -> Unit) {
-    val latest by rememberUpdatedState(showOwnClassTable)
-    LaunchedEffect(startRoute) {
-        if (startRoute == Screen.ClassTable.route) latest()
-    }
 }
