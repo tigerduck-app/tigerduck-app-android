@@ -29,7 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -52,10 +52,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 
 private const val COLUMNS = 3
@@ -65,7 +68,8 @@ private val RingGap = 4.dp
 
 /**
  * App icon, under Other settings: each icon [AppIcon] offers, drawn as the launcher draws it, three
- * to a row, as on the iPhone (tigerduck-app#1026), Default as the icon the portal's order makes it.
+ * to a row, as on the iPhone (tigerduck-app#1026), Default as the icon the portal's order makes it;
+ * the main ones first and the rest under Other.
  * A tap puts the icon on the launcher at once and keeps the pick ([AppIconViewModel.choose]), the
  * library QR shortcut moved onto the new launcher entry with it, off the main thread.
  */
@@ -94,17 +98,25 @@ internal fun AppIconChoices(
             .verticalScroll(rememberScrollState())
             .padding(top = 12.dp, bottom = 32.dp),
     ) {
-        ContentCard {
-            Column(Modifier.padding(vertical = 12.dp).selectableGroup()) {
-                AppIcon.entries.chunked(COLUMNS).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                        row.forEach { icon ->
-                            AppIconCell(icon, previewOf(icon, defaultShows), icon == chosen, Modifier.weight(1f)) {
-                                onChoose(icon)
-                            }
+        AppIconGrid(AppIcon.main, chosen, defaultShows, onChoose)
+        Spacer(Modifier.height(16.dp))
+        SectionHeader(title = stringResource(R.string.settings_app_icon_section_other))
+        AppIconGrid(AppIcon.others, chosen, defaultShows, onChoose)
+    }
+}
+
+@Composable
+private fun AppIconGrid(icons: List<AppIcon>, chosen: AppIcon, defaultShows: AppIcon, onChoose: (AppIcon) -> Unit) {
+    ContentCard {
+        Column(Modifier.padding(vertical = 12.dp).selectableGroup()) {
+            icons.chunked(COLUMNS).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    row.forEach { icon ->
+                        AppIconCell(icon, previewOf(icon, defaultShows), icon == chosen, Modifier.weight(1f)) {
+                            onChoose(icon)
                         }
-                        repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                     }
+                    repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -142,7 +154,10 @@ private fun AppIconCell(icon: AppIcon, drawn: AppIcon, selected: Boolean, modifi
 private fun AppIconPreview(icon: AppIcon, selected: Boolean) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { IconSize.roundToPx() }
-    val drawn = remember(icon, sizePx) { drawIcon(context, icon, sizePx) }
+    // Off the main thread: decoding them all there would hold up the page as it opens.
+    val drawn by produceState<DrawnIcon?>(null, icon, sizePx) {
+        value = withContext(Dispatchers.Default) { drawIcon(context, icon, sizePx) }
+    }
     val accent = MaterialTheme.colorScheme.primary
     Box(Modifier.size(IconSize + (RingWidth + RingGap) * 2), contentAlignment = Alignment.Center) {
         drawn?.let { Image(it.image, contentDescription = null, modifier = Modifier.size(IconSize)) }

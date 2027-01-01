@@ -106,7 +106,7 @@ class DeviceRequestsTest {
     /**
      * The icons the build ships (`app_icons`, MOCK-SPEC 3.5), which the portal's Default icon list
      * chooses among: by the iPhone's names, the last part of each alias's, so one order serves both
-     * apps; within the backend's limit of 32 names of `A-Z a-z 0-9 _ . -`.
+     * apps; within the backend's limit of 128 names, since 4.30.0, of `A-Z a-z 0-9 _ . -`.
      */
     @Test
     fun `a registration reports the icons the build ships, by name`() {
@@ -114,8 +114,8 @@ class DeviceRequestsTest {
         val json = Gson().toJsonTree(requests.versionRequest(null)).asJsonObject
 
         val sent = json.getAsJsonArray("app_icons").map { it.asString }
-        assertEquals(listOf("TigerDuck", "Naihu", "TigerDuckChristmas"), sent)
-        assertTrue(sent.size <= 32)
+        assertEquals(listOf("TigerDuck", "Naihu", "TigerDuckChristmas"), sent.take(3))
+        assertEquals(68, sent.size)
         sent.forEach { assertTrue(it, Regex("[A-Za-z0-9_.-]{1,64}").matches(it)) }
         val aliases = AppIcon.entries.filter { it != AppIcon.DEFAULT }.map { it.alias.substringAfterLast('.') }
         assertEquals(aliases, sent)

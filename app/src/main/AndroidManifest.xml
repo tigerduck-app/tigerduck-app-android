@@ -174,6 +174,786 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.TigerDuckFlat"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_tiger_duck_flat"
+            android:roundIcon="@mipmap/ic_launcher_tiger_duck_flat"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.TigerDuckNight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_tiger_duck_night"
+            android:roundIcon="@mipmap/ic_launcher_tiger_duck_night"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.TigerDuckMint"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_tiger_duck_mint"
+            android:roundIcon="@mipmap/ic_launcher_tiger_duck_mint"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.TigerDuckSakura"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_tiger_duck_sakura"
+            android:roundIcon="@mipmap/ic_launcher_tiger_duck_sakura"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.WhiteTiger"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_white_tiger"
+            android:roundIcon="@mipmap/ic_launcher_white_tiger"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Cow"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_cow"
+            android:roundIcon="@mipmap/ic_launcher_cow"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Panda"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_panda"
+            android:roundIcon="@mipmap/ic_launcher_panda"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Shark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_shark"
+            android:roundIcon="@mipmap/ic_launcher_shark"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Astronaut"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_astronaut"
+            android:roundIcon="@mipmap/ic_launcher_astronaut"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.PenguinEmperor"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_penguin_emperor"
+            android:roundIcon="@mipmap/ic_launcher_penguin_emperor"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.PenguinRockhopper"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_penguin_rockhopper"
+            android:roundIcon="@mipmap/ic_launcher_penguin_rockhopper"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.PenguinBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_penguin_blue"
+            android:roundIcon="@mipmap/ic_launcher_penguin_blue"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.PenguinGentoo"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_penguin_gentoo"
+            android:roundIcon="@mipmap/ic_launcher_penguin_gentoo"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.PenguinScarf"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_penguin_scarf"
+            android:roundIcon="@mipmap/ic_launcher_penguin_scarf"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.PenguinPink"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_penguin_pink"
+            android:roundIcon="@mipmap/ic_launcher_penguin_pink"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.PenguinWhite"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_penguin_white"
+            android:roundIcon="@mipmap/ic_launcher_penguin_white"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SkyTone"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky_tone"
+            android:roundIcon="@mipmap/ic_launcher_sky_tone"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SkyMono"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky_mono"
+            android:roundIcon="@mipmap/ic_launcher_sky_mono"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SkySnow"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky_snow"
+            android:roundIcon="@mipmap/ic_launcher_sky_snow"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SkyPatch"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky_patch"
+            android:roundIcon="@mipmap/ic_launcher_sky_patch"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SkyScarf"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky_scarf"
+            android:roundIcon="@mipmap/ic_launcher_sky_scarf"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SkyPeek"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky_peek"
+            android:roundIcon="@mipmap/ic_launcher_sky_peek"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SkySnowday"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky_snowday"
+            android:roundIcon="@mipmap/ic_launcher_sky_snowday"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.CrayonDuck"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_crayon_duck"
+            android:roundIcon="@mipmap/ic_launcher_crayon_duck"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Pencil"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pencil"
+            android:roundIcon="@mipmap/ic_launcher_pencil"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Watercolor"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_watercolor"
+            android:roundIcon="@mipmap/ic_launcher_watercolor"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.WatercolorDuck"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_watercolor_duck"
+            android:roundIcon="@mipmap/ic_launcher_watercolor_duck"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.BallPen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ball_pen"
+            android:roundIcon="@mipmap/ic_launcher_ball_pen"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Chalk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_chalk"
+            android:roundIcon="@mipmap/ic_launcher_chalk"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Ink"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ink"
+            android:roundIcon="@mipmap/ic_launcher_ink"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Knit"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_knit"
+            android:roundIcon="@mipmap/ic_launcher_knit"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.StainedGlass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_stained_glass"
+            android:roundIcon="@mipmap/ic_launcher_stained_glass"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Mosaic"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mosaic"
+            android:roundIcon="@mipmap/ic_launcher_mosaic"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.LowPoly"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_low_poly"
+            android:roundIcon="@mipmap/ic_launcher_low_poly"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Clay"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_clay"
+            android:roundIcon="@mipmap/ic_launcher_clay"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Linocut"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_linocut"
+            android:roundIcon="@mipmap/ic_launcher_linocut"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Blueprint"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blueprint"
+            android:roundIcon="@mipmap/ic_launcher_blueprint"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Neon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_neon"
+            android:roundIcon="@mipmap/ic_launcher_neon"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Pixel"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pixel"
+            android:roundIcon="@mipmap/ic_launcher_pixel"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Handheld"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_handheld"
+            android:roundIcon="@mipmap/ic_launcher_handheld"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.Blocky"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blocky"
+            android:roundIcon="@mipmap/ic_launcher_blocky"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SolidFaceYellow"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_face_yellow"
+            android:roundIcon="@mipmap/ic_launcher_solid_face_yellow"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SolidFaceBlack"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_face_black"
+            android:roundIcon="@mipmap/ic_launcher_solid_face_black"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SolidFaceBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_face_blue"
+            android:roundIcon="@mipmap/ic_launcher_solid_face_blue"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SolidFaceWhite"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_face_white"
+            android:roundIcon="@mipmap/ic_launcher_solid_face_white"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SolidFaceRed"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_face_red"
+            android:roundIcon="@mipmap/ic_launcher_solid_face_red"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SolidFaceGreen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_face_green"
+            android:roundIcon="@mipmap/ic_launcher_solid_face_green"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SideBlack"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_side_black"
+            android:roundIcon="@mipmap/ic_launcher_side_black"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SideOrange"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_side_orange"
+            android:roundIcon="@mipmap/ic_launcher_side_orange"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.SideGreen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_side_green"
+            android:roundIcon="@mipmap/ic_launcher_side_green"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GeoBauhaus"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_geo_bauhaus"
+            android:roundIcon="@mipmap/ic_launcher_geo_bauhaus"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GeoPeek"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_geo_peek"
+            android:roundIcon="@mipmap/ic_launcher_geo_peek"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GeoEgg"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_geo_egg"
+            android:roundIcon="@mipmap/ic_launcher_geo_egg"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GeoPaw"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_geo_paw"
+            android:roundIcon="@mipmap/ic_launcher_geo_paw"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GeoFoot"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_geo_foot"
+            android:roundIcon="@mipmap/ic_launcher_geo_foot"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GeoTiles"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_geo_tiles"
+            android:roundIcon="@mipmap/ic_launcher_geo_tiles"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GeoSquare"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_geo_square"
+            android:roundIcon="@mipmap/ic_launcher_geo_square"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.LetterTD"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_letter_td"
+            android:roundIcon="@mipmap/ic_launcher_letter_td"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.LetterTiger"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_letter_tiger"
+            android:roundIcon="@mipmap/ic_launcher_letter_tiger"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.LetterLower"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_letter_lower"
+            android:roundIcon="@mipmap/ic_launcher_letter_lower"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.LetterCrayon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_letter_crayon"
+            android:roundIcon="@mipmap/ic_launcher_letter_crayon"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.LetterWatercolor"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_letter_watercolor"
+            android:roundIcon="@mipmap/ic_launcher_letter_watercolor"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GlassPaw"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_glass_paw"
+            android:roundIcon="@mipmap/ic_launcher_glass_paw"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GlassFace"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_glass_face"
+            android:roundIcon="@mipmap/ic_launcher_glass_face"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.ntust.app.tigerduck.icon.GlassNight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_glass_night"
+            android:roundIcon="@mipmap/ic_launcher_glass_night"
+            android:targetActivity="org.ntust.app.tigerduck.MainActivityHost">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- The TigerDuck browser (InAppBrowser.open). Not exported: only the app opens it. It keeps
              its WebView through a rotation, a resize and a dark-mode switch, which the page follows

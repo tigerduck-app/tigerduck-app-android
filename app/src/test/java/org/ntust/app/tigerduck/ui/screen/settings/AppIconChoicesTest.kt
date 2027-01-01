@@ -40,21 +40,22 @@ class AppIconChoicesTest {
     private fun title(icon: AppIcon) = composeRule.activity.getString(icon.title)
 
     @Test
-    fun `every icon is a choice in the iPhone's order, named, with the pick marked`() {
+    fun `every icon is a choice, the main ones first and the rest under Other, named, with the pick marked`() {
         var chosen by mutableStateOf(AppIcon.DEFAULT)
         val picks = mutableListOf<AppIcon>()
         composeRule.setContent { AppIconChoices(chosen) { picks += it; chosen = it } }
 
         val choices = composeRule.onAllNodes(isSelectable())
         choices.assertCountEquals(AppIcon.entries.size)
-        AppIcon.entries.forEachIndexed { i, icon -> choices[i].assert(choice).assert(hasText(title(icon))) }
+        (AppIcon.main + AppIcon.others).forEachIndexed { i, icon -> choices[i].assert(choice).assert(hasText(title(icon))) }
         choices[0].assertIsSelected()
         choices[1].assertIsNotSelected()
 
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.app_icon_name_tigerduck_christmas)).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_app_icon_section_other)).assertExists()
 
         assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS), picks)
-        choices[3].assertIsSelected()
+        choices[2].assertIsSelected()
         choices[0].assertIsNotSelected()
     }
 

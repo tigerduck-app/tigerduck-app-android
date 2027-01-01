@@ -20,19 +20,13 @@ class AppIconTest {
 
     @Test
     fun `the choices are the iPhone's, in its order, each kept under the iPhone's name`() {
-        assertEquals(
-            listOf(null, "TigerDuck", "Naihu", "TigerDuckChristmas"),
-            AppIcon.entries.map { it.stored },
-        )
-        assertEquals(
-            listOf(
-                R.string.settings_app_icon_default,
-                R.string.app_icon_name_tigerduck,
-                R.string.app_icon_name_naihu,
-                R.string.app_icon_name_tigerduck_christmas,
-            ),
-            AppIcon.entries.map { it.title },
-        )
+        assertEquals(listOf(null, "TigerDuck", "Naihu", "TigerDuckChristmas"), AppIcon.entries.take(4).map { it.stored })
+        assertEquals("each once", 69, AppIcon.entries.distinctBy { it.stored }.size)
+        assertEquals("each with its own name", 69, AppIcon.entries.distinctBy { context.getString(it.title) }.size)
+        assertEquals("each with its own art", 69, AppIcon.entries.distinctBy { it.icon }.size)
+        assertEquals(listOf(AppIcon.DEFAULT, AppIcon.TIGER_DUCK, AppIcon.TIGER_DUCK_CHRISTMAS), AppIcon.main)
+        assertEquals(AppIcon.NAIHU, AppIcon.others.first())
+        assertEquals(AppIcon.entries.toSet(), (AppIcon.main + AppIcon.others).toSet())
     }
 
     @Test
