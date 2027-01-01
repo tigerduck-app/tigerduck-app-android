@@ -87,6 +87,11 @@ android {
         }
     }
 
+    // The NDK whose strip takes the debug information out of the libraries' native code: libVLC's
+    // libc++_shared.so for 64-bit ARM comes with 8 MB of it. The release workflows name the one their
+    // runner has; without one a build goes on, and packages them as they came.
+    providers.gradleProperty("stripWithNdk").orNull?.let { ndkVersion = it }
+
     buildTypes {
         debug {
             // Default to the local backend, NOT production — a debug build must

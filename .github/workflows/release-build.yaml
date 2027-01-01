@@ -122,6 +122,7 @@ jobs:
       # gradle.properties sizes the build for a laptop: a 2 GB heap, which the
       # Kotlin daemon copies. As ci.yaml's legs do on the same 16 GB runner,
       # this gives the build 6 GB and the Kotlin daemon 3 GB.
+      # The runner brings NDKs of its own; the newest strips the native libraries.
       - name: Build ${{ matrix.leg }}
         env:
           KEYSTORE_PASSWORD: ${{ inputs.upload && secrets.KEYSTORE_PASSWORD || 'throwaway' }}
@@ -132,6 +133,7 @@ jobs:
           ./gradlew
           -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8"
           -Pkotlin.daemon.jvmargs=-Xmx3g
+          -PstripWithNdk="$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)"
           $TASKS
 
       # An unsigned build would land as *-release-unsigned.apk, and this mv
