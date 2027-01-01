@@ -54,7 +54,8 @@ class InboxLinksViewModel @Inject constructor(
     /** Home was pulled: the notifications and the grades are asked again as well. */
     fun homePulled() = refresh.start(session.current, pulled = true)
 
-    fun markRead(matches: (InboxItem) -> Boolean) = store.setRead(true, session.current, matches)
+    /** The page that shows what those that [matches] tell of is open. */
+    suspend fun keepRead(matches: (InboxItem) -> Boolean) = store.keepingRead(session.current, matches)
 
     /** The grades are on the screen, those just fetched included. */
     fun scoresSeen() = refresh.scoresSeen(session.current)
@@ -85,13 +86,13 @@ internal fun InboxButton(hasUnread: Boolean, onClick: () -> Unit) {
 /** The page around this shows announcement [discussionId], opened from anywhere: its item is read. */
 @Composable
 internal fun MarksAnnouncementRead(discussionId: Int, links: InboxLinksViewModel = hiltViewModel()) {
-    LaunchedEffect(discussionId) { links.markRead { it.content == InboxContent.Announcement(discussionId) } }
+    LaunchedEffect(discussionId) { links.keepRead { it.content == InboxContent.Announcement(discussionId) } }
 }
 
 /** The page around this shows assignment [id], its grade included. */
 @Composable
 internal fun MarksAssignmentRead(id: String?, links: InboxLinksViewModel = hiltViewModel()) {
-    LaunchedEffect(id) { if (id != null) links.markRead { it.assignmentId?.toString() == id } }
+    LaunchedEffect(id) { if (id != null) links.keepRead { it.assignmentId?.toString() == id } }
 }
 
 /** The page around this shows the grades, as it opens and as it is left. */

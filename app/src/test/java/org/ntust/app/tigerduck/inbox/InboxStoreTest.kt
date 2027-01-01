@@ -197,4 +197,17 @@ class InboxStoreTest {
         news.notePenPals(listOf(earlier), signIn)
         assertEquals(listOf("penPalPaired/a"), keys)
     }
+
+    @Test
+    fun `an item listed while its page is open is read too, and the others stay unread`() = runTest {
+        note()
+        note(post(1, 31))
+        val page = launch { store.keepingRead(signIn) { it.content == InboxContent.Announcement(32) } }
+        testScheduler.runCurrent()
+        note(post(2, 32), post(3, 33))
+        testScheduler.runCurrent()
+        page.cancel()
+
+        assertEquals(listOf("announcement/32"), store.document.value.items.filter { it.isRead }.map { it.key })
+    }
 }

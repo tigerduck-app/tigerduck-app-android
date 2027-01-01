@@ -46,6 +46,7 @@ import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.RequestsStoppedException
 import org.ntust.app.tigerduck.util.RequestStopRule
+import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -136,6 +137,19 @@ class AuthTokenManagerRefreshTest {
         tokens = V3TokenStore(file)
         sentRefreshTokens.clear()
         relogins = 0
+    }
+
+    @Test
+    fun `a held header is the stored token's alone, and never refreshes or signs in for one`() {
+        val manager = manager(Reply.Pair("access-2", "refresh-2"))
+        val signIn = testSignIn()
+        assertEquals("one past its time", null, manager.heldAuthHeader(signIn))
+
+        storePair(expiresAt = clock + 60_000)
+        assertEquals("Bearer access-1", manager(Reply.Pair("access-2", "refresh-2")).heldAuthHeader(signIn))
+
+        assertEquals(emptyList<String>(), sentRefreshTokens)
+        assertEquals(0, relogins)
     }
 
     @Test

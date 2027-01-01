@@ -121,10 +121,7 @@ class AuthTokenManager(
      */
     val lastSignInFailed: StateFlow<Boolean> = _lastSignInFailed.asStateFlow()
 
-    // Resolve per-call so the debug API-endpoint override applies immediately,
-    // matching PushApiClient — pinning at construction made login/refresh
-    // traffic ignore an override that push traffic honored, minting tokens on
-    // one host and presenting them to another.
+    // Read for each call, as PushApiClient does, so a new API endpoint never gets tokens minted on the old one.
     private val baseUrl: String
         get() = resolveAnnouncementEndpoint(prefs).url.trimEnd('/')
 
@@ -182,6 +179,9 @@ class AuthTokenManager(
         if (!hasSessionAt(baseUrl)) throw NotSignedInException()
         return "Bearer $access"
     }
+
+    /** [requireAuthHeader] for what nobody asked for: null, and nothing sent, rather than a refresh or a sign-in. */
+    fun heldAuthHeader(signIn: SignIn): String? = if (hasSessionAt(baseUrl)) validTokenIfSignedIn(signIn)?.let { "Bearer $it" } else null
 
     /**
      * Signs in with no session at the current backend, and says whether there is one now.

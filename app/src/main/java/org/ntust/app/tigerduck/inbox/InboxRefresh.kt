@@ -17,12 +17,14 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.demo.asksTheSchool
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.MoodleCourseIds
+import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.network.decodeHtmlEntities
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.network.moodle.MoodleNotification
 import org.ntust.app.tigerduck.network.moodle.MoodleNotificationList
+import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -62,6 +64,8 @@ class InboxRefresh @Inject constructor(
     private val prefs: AppPreferences,
     private val uploads: SchoolUploads,
     private val backend: PushApiClient,
+    private val reminders: AssignmentNotificationScheduler,
+    private val liveActivity: LiveActivityManager,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     private val notingGrades = Mutex()
@@ -195,6 +199,10 @@ class InboxRefresh @Inject constructor(
         val merged = CourseRosterMerge.assignmentsToStore(remote = answer.assignments, cached = dataCache.loadAssignments()) ?: return
         val written = moodleService.storeAssignments(merged, answer) ?: return
         uploads.assignments(written, answer.signIn) { Log.w(TAG, "uploadAssignments failed (non-fatal): ${it.logSummary()}") }
+        // The reminders, the Live Update and the other pages follow the cache, as after every round.
+        reminders.rescheduleFromCache(dataCache, prefs)
+        liveActivity.refresh()
+        dataCache.notifyBackgroundSyncComplete()
     }
 
     /**
@@ -207,7 +215,7 @@ class InboxRefresh @Inject constructor(
         if (!sends()) return
         suspend fun send() = attempting("moodle report") {
             val now = AppClock.nowMillis()
-            if (!sends() || !isDue(store.document.value.reportAskedAtMs, REPORT_EVERY_MS, now)) return@attempting
+            if (!sends() || !backend.moodleReports.canGo(signIn) || !isDue(store.document.value.reportAskedAtMs, REPORT_EVERY_MS, now)) return@attempting
             store.update(signIn) { it.copy(reportAskedAtMs = now) }
             if (!backend.moodleReports.areOn(signIn) || !sends()) return@attempting
             val discussions = notifications.latest(signIn).mapNotNull { it.subject as? MoodleNotification.Subject.Discussion }
