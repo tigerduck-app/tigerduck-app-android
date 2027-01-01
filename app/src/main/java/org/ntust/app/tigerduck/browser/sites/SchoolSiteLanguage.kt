@@ -24,12 +24,13 @@ class SchoolSiteLanguage(
     /** Has every site open in English, or in Chinese again. */
     suspend fun apply(english: Boolean) {
         addresses.forEach { (url, names) ->
-            // First the ones there: a site's own may be on another path or domain than the one set here.
+            // First the ones there: a site's own may be for another domain than the one set here.
             cookiesOf(url).filter { it.name in names }.forEach { put(url, SchoolSiteCookies.deletion(it)) }
         }
-        if (!english) return
-        put(EVERY_SITE, "$NTUST_LANGUAGE=$ENGLISH; Domain=ntust.edu.tw; Path=/; Secure")
-        cultureHosts.forEach { put("https://$it/", "$CULTURE=$ENGLISH; Path=/; Secure") }
+        // The ones set here go by name, as an old WebView can't say which it holds.
+        val rest = "Path=/; Secure" + if (english) "" else "; Max-Age=0"
+        put(EVERY_SITE, "$NTUST_LANGUAGE=$ENGLISH; Domain=ntust.edu.tw; $rest")
+        cultureHosts.forEach { put("https://$it/", "$CULTURE=$ENGLISH; $rest") }
     }
 
     private suspend fun put(url: String, cookie: String) = suspendCoroutine { done -> set(url, cookie) { done.resume(Unit) } }
@@ -42,6 +43,9 @@ class SchoolSiteLanguage(
         private const val NTUST_LANGUAGE = "ntustLan"
         private const val ENGLISH = "en-US"
         private const val EVERY_SITE = "https://www.ntust.edu.tw/"
+
+        /** Every language cookie: what a sign-in brings back of them is not the student's choice. */
+        val NAMES = setOf(CULTURE, NTUST_LANGUAGE)
 
         private val cultureHosts = BrowserSchoolSites.all.filter { it.hasCultureCookie }.flatMap { it.hosts }
 

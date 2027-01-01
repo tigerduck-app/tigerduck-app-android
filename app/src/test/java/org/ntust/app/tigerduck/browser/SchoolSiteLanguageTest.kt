@@ -51,13 +51,24 @@ class SchoolSiteLanguageTest {
     }
 
     @Test
-    fun `a site's own choice gives way, whatever its path and domain, and a session stays`() = runTest {
+    fun `a site's own choice gives way, whatever its domain, and a session stays`() = runTest {
         visit("https://sa02.ntust.edu.tw/", "_culture=zh-TW; Path=/; HttpOnly")
         visit("https://stuinfosys.ntust.edu.tw/", "_culture=zh-TW; Domain=stuinfosys.ntust.edu.tw; Path=/")
         visit("https://sa02.ntust.edu.tw/", "ASP.NET_SessionId=s; Path=/")
         language.apply(english = true)
         assertEquals(setOf("ntustLan=en-US", "_culture=en-US", "ASP.NET_SessionId=s"), sent("https://sa02.ntust.edu.tw/"))
         assertEquals(setOf("ntustLan=en-US", "_culture=en-US"), sent("https://stuinfosys.ntust.edu.tw/"))
+    }
+
+    @Test
+    fun `back in Chinese the app's own are taken back on a WebView that can't say what it holds`() = runTest {
+        language.apply(english = true)
+        SchoolSiteLanguage({ emptyList() }, { url, line, done ->
+            val cookie = cookie(url, line)
+            if (cookie.expiresAt <= System.currentTimeMillis()) kept.removeAll { it.name == cookie.name && it.domain == cookie.domain }
+            done()
+        }).apply(english = false)
+        assertTrue(kept.toString(), kept.isEmpty())
     }
 
     @Test
@@ -72,7 +83,8 @@ class SchoolSiteLanguageTest {
         val front = "https://ae.cge.ntust.edu.tw/"
         assertEquals("https://ae.cge.ntust.edu.tw/language/en", BrowserSchoolSites.inLanguage(front, english = true))
         assertEquals("https://ae.cge.ntust.edu.tw/language/zh-TW", BrowserSchoolSites.inLanguage("https://ae.cge.ntust.edu.tw", english = false))
-        for (other in listOf("https://ae.cge.ntust.edu.tw/course/1", "http://ae.cge.ntust.edu.tw/", "https://sa.ntust.edu.tw/", "no url")) {
+        assertEquals("as Information System links it", "https://ae.cge.ntust.edu.tw/language/en", BrowserSchoolSites.inLanguage(front + "index.php?lang=en", english = true))
+        for (other in listOf("https://ae.cge.ntust.edu.tw/?return=1", "https://ae.cge.ntust.edu.tw/course/1", "http://ae.cge.ntust.edu.tw/", "https://sa.ntust.edu.tw/", "no url")) {
             assertEquals(other, BrowserSchoolSites.inLanguage(other, english = true))
         }
     }
