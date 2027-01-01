@@ -86,7 +86,7 @@ class EvaluationReminder internal constructor(
     fun screenDisappeared() = synchronized(lock) { screens = maxOf(0, screens - 1) }
 
     /**
-     * Reads the list when a check is due, or whenever [manual] (Home's pull), under [signIn]: never
+     * Reads the list when a check is due ([isDue]), [manual] for Home's pull, under [signIn]: never
      * while the page is open or reading, a post or another check is under way, the account is the
      * demo or signing in, the stored password was refused, or onboarding is unfinished.
      */
@@ -94,7 +94,7 @@ class EvaluationReminder internal constructor(
         val job = synchronized(lock) {
             if (!signIn.isCurrent || !mayCheckLocked()) return
             val (studentId, password) = credentials() ?: return
-            if (!manual && !isDue(memory.check.value, memory.checkAttemptedAtMs, now())) return
+            if (!isDue(memory.check.value, memory.checkAttemptedAtMs, now(), manual)) return
             if (!online()) return
             // Claimed before the lock is let go; it starts once its end is watched.
             scope.launch(start = CoroutineStart.LAZY) { read(studentId, password, signIn) }.also { running = it }
@@ -215,8 +215,14 @@ class EvaluationReminder internal constructor(
     companion object {
         const val ATTEMPT_INTERVAL_MS = 30 * 60 * 1000L
 
-        fun isDue(stored: EvaluationCheck?, lastAttemptMs: Long?, nowMs: Long): Boolean {
-            if (stored?.isFresh(nowMs) == true) return false
+        /**
+         * Not more often than [ATTEMPT_INTERVAL_MS], and not while the last list is fresh. Home's pull
+         * ([manual]) reads past a fresh one, and while the red dot shows at once: the student may have
+         * just filled the last one in (#1061).
+         */
+        fun isDue(stored: EvaluationCheck?, lastAttemptMs: Long?, nowMs: Long, manual: Boolean = false): Boolean {
+            if (manual && stored?.showsDot(nowMs) == true) return true
+            if (!manual && stored?.isFresh(nowMs) == true) return false
             if (lastAttemptMs == null) return true
             val age = nowMs - lastAttemptMs
             return age >= ATTEMPT_INTERVAL_MS || age < 0
