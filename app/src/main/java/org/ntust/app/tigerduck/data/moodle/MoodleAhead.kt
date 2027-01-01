@@ -5,7 +5,6 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import com.google.gson.JsonElement
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +65,8 @@ class MoodleAhead @Inject constructor(
     /** A round for [signIn], unless one is under way. */
     @Synchronized
     fun start(signIn: SignIn) {
+        // One that has ended is not to stop the round of the one after it.
+        if (!signIn.isCurrent) return
         running?.let { (its, job) ->
             if (its == signIn && job.isActive) return
             job.cancel()
@@ -86,7 +87,7 @@ class MoodleAhead @Inject constructor(
         val source = repository.aheadSource()?.takeIf { it.context.isCurrent() } ?: return
         MoodleAheadRound(
             cache = source.context.cache,
-            entries = moodleCopiesAhead(source, dataCache.currentSemesterCode(), ::gradedAtMs),
+            entries = moodleCopiesAhead(source, dataCache.currentSemesterCode(), ::gradedAtMs) { mayRun(signIn) },
             mayLoad = {
                 MoodleTraffic.shared.awaitIdle(QUIET_MS)
                 mayRun(signIn) && isOn(signIn)
@@ -122,7 +123,7 @@ class MoodleAhead @Inject constructor(
  * The copies, the most often opened first. A course with downloaded files keeps its materials until its
  * page asks again: a newer list no longer opens a file the teacher has replaced.
  */
-internal fun moodleCopiesAhead(source: AheadSource, currentTerm: String, gradedAtMs: (Int) -> Long?): List<AheadCopies> {
+internal fun moodleCopiesAhead(source: AheadSource, currentTerm: String, gradedAtMs: (Int) -> Long?, mayAsk: () -> Boolean): List<AheadCopies> {
     val current = source.enrolled
         .filter { currentTerm in MoodleCourseStore.term(it, source.idMap).orEmpty().split("-") }.sorted()
     val past = (source.enrolled - current.toSet()).sortedDescending()
@@ -134,7 +135,7 @@ internal fun moodleCopiesAhead(source: AheadSource, currentTerm: String, gradedA
         isKept: suspend (Int) -> Boolean = { false },
         newsAtMs: (Int) -> Long? = { null },
         load: suspend MoodleCourseStore.() -> MoodleFeed<*>,
-    ) = AheadCopies(name, days?.let { it * MoodleAheadRound.DAY_MS }, courses, cacheName, isKept, newsAtMs) { source.load(it, load) }
+    ) = AheadCopies(name, days?.let { it * MoodleAheadRound.DAY_MS }, courses, cacheName, isKept, newsAtMs) { source.load(it, mayAsk, load) }
     return listOf(
         copies("members", 14, current, MoodleCopyNames::members) { refreshMembers(); members },
         // One copy for the whole term.
@@ -150,13 +151,15 @@ internal fun moodleCopiesAhead(source: AheadSource, currentTerm: String, gradedA
  * Runs [load] on a store of its own, which goes once it is done, and answers the feed's failure. An
  * answer a page got while this one was on its way stays.
  */
-private suspend fun AheadSource.load(courseId: Int, load: suspend MoodleCourseStore.() -> MoodleFeed<*>): Throwable? = coroutineScope {
+private suspend fun AheadSource.load(
+    courseId: Int,
+    mayAsk: () -> Boolean,
+    load: suspend MoodleCourseStore.() -> MoodleFeed<*>,
+): Throwable? = coroutineScope {
     val askedAtMs = context.now()
     val cache = object : MoodleCachePort by context.cache {
-        override suspend fun save(value: Any, fetchedAtMs: Long, name: String) {
-            val kept = context.cache.load<JsonElement>(JsonElement::class.java, name)?.second
-            if (kept == null || kept < askedAtMs) context.cache.save(value, fetchedAtMs, name)
-        }
+        override suspend fun save(value: Any, fetchedAtMs: Long, name: String) =
+            context.cache.saveUnlessNewer(value, fetchedAtMs, name, askedAtMs)
     }
     val store = MoodleCourseStore(
         courseId = courseId,
@@ -164,7 +167,7 @@ private suspend fun AheadSource.load(courseId: Int, load: suspend MoodleCourseSt
         courseCodes = emptyList(),
         api = api,
         context = MoodleCacheContext(context.account, cache, context.isCurrent, context.now),
-        scope = CoroutineScope(coroutineContext + context.calls + StoredTokenOnly),
+        scope = CoroutineScope(coroutineContext + context.calls + StoredTokenOnly(mayAsk)),
         term = MoodleCourseStore.term(courseId, idMap),
     )
     try {

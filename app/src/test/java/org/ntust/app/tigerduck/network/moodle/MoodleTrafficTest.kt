@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -25,5 +26,17 @@ class MoodleTrafficTest {
         runCurrent()
         traffic.awaitIdle(10_000)
         assertEquals(19_000, currentTime)
+    }
+
+    @Test
+    fun `what nobody waits for is not sent while anything else runs, and holds up nothing`() = runTest {
+        val traffic = MoodleTraffic { currentTime }
+        val page = launch { traffic.track { delay(3_000) } }
+        runCurrent()
+        assertTrue(runCatching { traffic.trackBehind { error("sent") } }.exceptionOrNull() is MoodleNotNow)
+        page.join()
+
+        assertEquals("one of its own may follow", 2, traffic.trackBehind { 1 + traffic.trackBehind { 1 } })
+        assertEquals(3, traffic.trackBehind { traffic.track { 3 } })
     }
 }

@@ -85,7 +85,7 @@ class MoodleWebservice internal constructor(
      * [StoredTokenOnly] it is [withStoredToken]'s.
      */
     suspend fun <T> withToken(body: suspend (token: String) -> T): T = forOneSignIn(currentSignIn) { signIn ->
-        if (currentCoroutineContext()[StoredTokenOnly.Key] != null) withStoredToken(signIn, body) else traffic.track { withToken(signIn, body) }
+        if (currentCoroutineContext()[StoredTokenOnly] != null) withStoredToken(signIn, body) else traffic.track { withToken(signIn, body) }
     }
 
     private suspend fun <T> withToken(signIn: SignIn, body: suspend (token: String) -> T): T {
@@ -119,7 +119,7 @@ class MoodleWebservice internal constructor(
     suspend fun <T> withStoredToken(signIn: SignIn, body: suspend (token: String) -> T): T = withContext(MoodleSignIn(signIn)) {
         signIn.orStop()
         val token = tokens.stored() ?: throw MoodleWebserviceError.InvalidToken()
-        traffic.track { body(token) }
+        traffic.trackBehind { body(token) }
     }
 
     /** [function]'s answer under [token], as JSON. Throws [MoodleWebserviceError] for Moodle's errors. */
@@ -129,6 +129,7 @@ class MoodleWebservice internal constructor(
         params: List<Pair<String, String>> = emptyList(),
     ): JsonElement = withContext(Dispatchers.IO) {
         signIn().orStop()
+        currentCoroutineContext()[StoredTokenOnly]?.orStop()
         val body = execute(client(), request(function, token, params))
         try {
             JsonParser.parseString(body)

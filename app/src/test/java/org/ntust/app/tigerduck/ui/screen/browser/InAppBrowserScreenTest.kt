@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -733,6 +736,19 @@ class InAppBrowserScreenTest {
 
         assertEquals(listOf("delete week3.pdf"), calls)
         composeRule.onNodeWithText(string(R.string.action_delete)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a held download's menu stays with its file as the one above it goes`() {
+        val files = (1L..3L).map { BrowserDownload(it, "week$it.pdf", "application/pdf", state = BrowserDownload.State.DONE) }
+        var shownFiles by mutableStateOf(files)
+        composeRule.setContent { BrowserDownloadsPage(shownFiles, actions, onBack = null) }
+
+        composeRule.onNodeWithText("week2.pdf").performTouchInput { longClick() }
+        shownFiles = files.drop(1)
+        composeRule.onNodeWithText(string(R.string.action_delete)).performClick()
+
+        assertEquals(listOf("delete week2.pdf"), calls)
     }
 
     @Test

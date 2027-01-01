@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +49,8 @@ internal fun BrowserDownloadsPage(downloads: List<BrowserDownload>, actions: Bro
     Column(Modifier.fillMaxWidth()) {
         PageTitle(stringResource(R.string.browser_downloads), onBack, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         if (downloads.isEmpty()) EmptyStateView(Icons.Outlined.FileDownload, stringResource(R.string.browser_downloads_empty), message = null)
-        downloads.forEach { DownloadRow(it, actions) }
+        // By its download, or a row's open menu would move on to the next file as one above it goes.
+        downloads.forEach { key(it.id) { DownloadRow(it, actions) } }
     }
 }
 

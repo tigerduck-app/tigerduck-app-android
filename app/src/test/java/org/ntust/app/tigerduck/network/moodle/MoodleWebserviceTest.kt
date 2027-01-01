@@ -553,11 +553,33 @@ class MoodleWebserviceTest {
         val asked = mutableListOf<String>()
 
         val failure = runCatching {
-            withContext(StoredTokenOnly) { webservice.withToken { asked += it; webservice.call("f", it) } }
+            withContext(StoredTokenOnly()) { webservice.withToken { asked += it; webservice.call("f", it) } }
         }.exceptionOrNull()
 
         assertTrue("$failure", failure is MoodleWebserviceError.InvalidToken)
         assertEquals(1, asked.size)
         assertEquals(emptyList<String?>(), tokens.renewed)
+    }
+
+    @Test
+    fun `what loads ahead sends no further request once it may not`() = runTest {
+        var inFront = true
+        val webservice = MoodleWebservice({ answering(ok("{}")) }, Tokens("good"))
+        var answers = 0
+
+        val failure = runCatching {
+            withContext(StoredTokenOnly { inFront }) {
+                webservice.withToken {
+                    webservice.call("f", it)
+                    answers++
+                    inFront = false
+                    webservice.call("g", it)
+                    answers++
+                }
+            }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleNotNow)
+        assertEquals(1, answers)
     }
 }

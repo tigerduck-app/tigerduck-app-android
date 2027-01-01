@@ -3,12 +3,17 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,7 +23,6 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.Instant
 
 /**
  * The owner beside the term picker (iOS ClassTableOwnerLabel): "name · credits", and on a pen
@@ -75,5 +79,18 @@ class ClassTableOwnerLabelTest {
         val person = ShownClassTable(ming, "1151", emptyList(), emptyList(), 0, true)
         assertEquals(false, person.hasTerms)
         assertEquals(true, person.copy(person = null).hasTerms)
+    }
+
+    @Test
+    fun `the open terms close once there are none left`() {
+        var terms by mutableStateOf(listOf("1151", "1142"))
+        composeRule.setContent { MaterialTheme { SemesterPicker("1151", terms, labelFor = { "Term $it" }, onPick = {}) } }
+        composeRule.onNodeWithText("Term 1151").performClick()
+        composeRule.onNodeWithText("Term 1142").assertExists()
+
+        terms = emptyList()
+        composeRule.waitForIdle()
+        terms = listOf("1151", "1142")
+        composeRule.onNodeWithText("Term 1142").assertDoesNotExist()
     }
 }

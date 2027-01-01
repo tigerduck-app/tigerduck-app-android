@@ -39,7 +39,7 @@ internal fun SemesterPicker(
     labelFor: (String) -> String,
     onPick: (String) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(options.isEmpty()) { mutableStateOf(false) }
     val currentLabel = labelFor(current)
     Box(if (options.isEmpty()) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier) {
         Row(

@@ -140,7 +140,7 @@ class MoodleAheadTest {
         idMap = mapOf("1151AA1001" to 11, "1151AA1002" to 12, "1142AA1003" to 9), enrolled = setOf(11, 12, 9, 5), downloadsDir = null,
     )
 
-    private fun ahead(name: String) = moodleCopiesAhead(source, "1151") { null }.first { it.name == name }
+    private fun ahead(name: String) = moodleCopiesAhead(source, "1151", { null }, { true }).first { it.name == name }
 
     @Test
     fun `this term's courses get every kind, the others their members alone, the newest first`() {
