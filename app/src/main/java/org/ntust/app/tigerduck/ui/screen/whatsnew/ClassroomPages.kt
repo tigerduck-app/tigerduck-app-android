@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
+import org.ntust.app.tigerduck.shared.time.TimeRange
 
 /**
  * "Find a free classroom": the nearest free room between your classes, and
@@ -132,7 +133,7 @@ private fun EmptyClassroomScene(shown: (Int) -> () -> Float) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         MockText(SUGGESTED_ROOM, Modifier.weight(1f), size = 20.sp, weight = FontWeight.Bold)
-                        MockText("13:20–15:20", size = 10.sp, weight = FontWeight.SemiBold, color = FreeGreen)
+                        MockText(TimeRange.text("13:20", "15:20"), size = 10.sp, weight = FontWeight.SemiBold, color = FreeGreen)
                     }
                     Box {
                         routes.forEachIndexed { index, route ->

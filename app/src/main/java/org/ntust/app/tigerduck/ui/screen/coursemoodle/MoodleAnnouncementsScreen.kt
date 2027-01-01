@@ -237,7 +237,7 @@ internal fun MoodleDiscussionCard(
     val attachmentsLabel = stringResource(R.string.school_mail_attachments)
     val openInMoodle = stringResource(R.string.action_open_in_moodle)
     val replyLabel = stringResource(R.string.school_mail_reply)
-    val date = remember(dateSeconds) { MoodleDates.listDate(dateSeconds, System.currentTimeMillis()) }
+    val date = remember(dateSeconds) { MoodleDates.listDate(dateSeconds) }
     val author = discussion.authorName?.let(MoodlePersonName::displayName)?.takeIf { it.isNotEmpty() }
     val replies = remember(discussion.replyCount) { NumberFormat.getIntegerInstance().format(discussion.replyCount) }
     val footer = showsFooter && (author != null || discussion.replyCount > 0)
@@ -246,7 +246,7 @@ internal fun MoodleDiscussionCard(
             unreadLabel.takeIf { unread },
             pinnedLabel.takeIf { discussion.isPinned },
             discussion.title,
-            MoodleDates.dateTime(dateSeconds),
+            MoodleDates.spoken(dateSeconds),
             discussion.preview.takeIf { it.isNotEmpty() },
             attachmentsLabel.takeIf { discussion.attachments.isNotEmpty() },
             author.takeIf { showsFooter },

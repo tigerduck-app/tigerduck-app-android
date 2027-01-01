@@ -9,6 +9,7 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.academic.QuietDays
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.ClassTimeline
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
@@ -155,7 +156,7 @@ object ClassTableSelection {
         if (today in quietDays) emptyList() else coursesOn(courses, today.dayOfWeek.value)
 
     /**
-     * "09:10 - 12:00" for the tapped day, spanning the course's first to last
+     * `09:10 – 12:00` for the tapped day, spanning the course's first to last
      * period on it that has a time, as iOS does: a period the school gave no
      * time is left out of the range rather than hiding it. Null when the course
      * does not meet that day, or meets only in periods with no time.
@@ -163,12 +164,12 @@ object ClassTableSelection {
     fun timeRange(course: Course, weekday: Int): String? =
         course.schedule[weekday]?.let(::timeRange)
 
-    /** "10:20 - 12:10" from the first of [periods] to the last, in the order they are taught, those with a time. */
+    /** `10:20 – 12:10` from the first of [periods] to the last, in the order they are taught, those with a time. */
     fun timeRange(periods: List<String>): String? {
         val timed = timedPeriodsInOrder(periods)
         val first = AppConstants.PeriodTimes.mapping[timed.firstOrNull() ?: return null] ?: return null
         val last = AppConstants.PeriodTimes.mapping[timed.last()] ?: return null
-        return "${first.first} - ${last.second}"
+        return TimeRange.text(first.first, last.second)
     }
 
     /**

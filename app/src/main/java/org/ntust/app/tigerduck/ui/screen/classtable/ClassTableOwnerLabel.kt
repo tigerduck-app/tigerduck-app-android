@@ -4,7 +4,6 @@
 
 package org.ntust.app.tigerduck.ui.screen.classtable
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,17 +38,20 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.penpal.PenPalMark
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.choose
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.formatCredits
 import org.ntust.app.tigerduck.util.replaceIosArg
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -72,8 +74,8 @@ internal fun ClassTableOwnerLabel(
 ) {
     val name = owner?.takeIf { it.isNotBlank() }
     val locale = LocalConfiguration.current.locales[0]
-    val day = remember(mark, locale) { mark?.day(locale) }
-    val spoken = listOfNotNull(name, mark?.spoken(day) ?: stringResource(R.string.class_table_total_credits_value, credits.formatCredits()))
+    val day = remember(mark) { mark?.day() }
+    val spoken = listOfNotNull(name, mark?.spoken(mark.spokenDay(locale)) ?: stringResource(R.string.class_table_total_credits_value, credits.formatCredits()))
         .joinToString(" · ")
     if (!tables.hasPeople) {
         OwnerText(name, mark, day, MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY), spoken)
@@ -145,10 +147,14 @@ internal val PenPalMark.icon: ImageVector
         is PenPalMark.Frozen -> Icons.Outlined.AcUnit
     }
 
-/** The day a frozen class table was last read, as its month and day in Taipei, "12/3" (iOS Date.shortDateString); null for any other mark. */
-internal fun PenPalMark.day(locale: Locale): String? = (this as? PenPalMark.Frozen)?.let {
-    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "Md"), locale).format(it.since.atZone(TaipeiClock.zone))
-}
+/** The day in Taipei a frozen class table was last read; null for any other mark. */
+private val PenPalMark.since: LocalDate? get() = (this as? PenPalMark.Frozen)?.since?.atZone(TaipeiClock.zone)?.toLocalDate()
+
+/** That day as drawn, `12/3`, with the year in another one (iOS `shortDateString`). */
+internal fun PenPalMark.day(): String? = since?.let { DateText.shortDate(it, AppClock.localDateTime().toLocalDate()) }
+
+/** What TalkBack says for [day]. */
+internal fun PenPalMark.spokenDay(locale: Locale): String? = since?.let { SpokenDates.shortDate(it, AppClock.localDateTime().toLocalDate(), locale) }
 
 /** What TalkBack reads for a pen pal's mark, with the [day] a frozen one carries ([PenPalMark.day]). */
 @Composable

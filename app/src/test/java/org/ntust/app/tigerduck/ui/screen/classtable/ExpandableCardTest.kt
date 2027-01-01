@@ -103,7 +103,7 @@ class ExpandableCardTest {
     private lateinit var sheetScroll: ScrollState
 
     /** As CourseDetailSheetPage frames it: the host on the sheet's outer node, then its scroll. */
-    private fun show(classroom: String, instructor: String = course.instructor, fontScale: Float = 1f, time: String = "09:10 - 12:00") {
+    private fun show(classroom: String, instructor: String = course.instructor, fontScale: Float = 1f, time: String = "09:10\u202F–\u200912:00") {
         composeRule.setContent {
             sheetScroll = rememberScrollState()
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -272,7 +272,7 @@ class ExpandableCardTest {
     fun `a time that fits is a plain card`() {
         show("TR-313")
 
-        composeRule.onNodeWithText("09:10 - 12:00").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        composeRule.onNodeWithText("09:10\u202F–\u200912:00").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
     }
 
     @Test

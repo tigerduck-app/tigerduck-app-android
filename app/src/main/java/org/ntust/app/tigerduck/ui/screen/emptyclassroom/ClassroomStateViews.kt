@@ -39,6 +39,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.ui.component.SpokenDates
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.time.LocalDate
 
@@ -84,7 +87,7 @@ internal fun NextTeachingDayButton(day: LocalDate, onSelect: (LocalDate) -> Unit
         onClick = { onSelect(day) },
         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
     ) {
-        Text(dateText(day, locale))
+        Text(DateText.dayWeekday(day, locale), Modifier.spokenAs(SpokenDates.day(day, locale)))
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,

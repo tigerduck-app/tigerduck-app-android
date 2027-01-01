@@ -95,10 +95,10 @@ class AssignmentItemDueTimeTest {
     fun `an overdue assignment shows only its due date and time`() {
         show(assignment(past))
 
-        composeRule.onNodeWithText(formatAbsolute(past), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(drawnDue(past), useUnmergedTree = true).assertExists()
         composeRule.onAllNodesWithText(ago, substring = true, useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText(text(R.string.assignment_status_overdue), useUnmergedTree = true).assertCountEquals(0)
-        assertEquals(course + "${formatAbsolute(past)}, ${text(R.string.assignment_status_overdue)}", spoken())
+        assertEquals(course + "${spokenDue(past)}, ${text(R.string.assignment_status_overdue)}", spoken())
     }
 
     @Test
@@ -106,18 +106,18 @@ class AssignmentItemDueTimeTest {
         show(assignment(future))
 
         val relative = drawnRelative()
-        composeRule.onNodeWithText(formatAbsolute(future), useUnmergedTree = true).assertExists()
-        assertEquals(course + "$relative, ${formatAbsolute(future)}", spoken())
+        composeRule.onNodeWithText(drawnDue(future), useUnmergedTree = true).assertExists()
+        assertEquals(course + "$relative, ${spokenDue(future)}", spoken())
     }
 
     @Test
     fun `a submitted assignment shows no status word, only its time, with no star`() {
         show(assignment(past, submitted = true, submittedAt = past), ignored = true)
 
-        composeRule.onNodeWithText(formatAbsolute(past), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(drawnDue(past), useUnmergedTree = true).assertExists()
         composeRule.onAllNodesWithText(HAND_SET_MARK, substring = true, useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText(text(R.string.assignment_status_submitted), useUnmergedTree = true).assertCountEquals(0)
-        assertEquals(course + "${formatAbsolute(past)}, ${text(R.string.assignment_status_submitted)}", spoken())
+        assertEquals(course + "${spokenDue(past)}, ${text(R.string.assignment_status_submitted)}", spoken())
     }
 
     @Test
@@ -126,11 +126,11 @@ class AssignmentItemDueTimeTest {
 
         val relative = drawnRelative()
         assertEquals(
-            course + "$relative, ${formatAbsolute(future)}, ${text(R.string.assignment_filter_ignored)}",
+            course + "$relative, ${spokenDue(future)}, ${text(R.string.assignment_filter_ignored)}",
             spoken(),
         )
         // Drawn with the star on both lines, and no word.
-        composeRule.onNodeWithText(formatAbsolute(future) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(drawnDue(future) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText(relative + HAND_SET_MARK, useUnmergedTree = true).assertExists()
         composeRule.onAllNodesWithText(text(R.string.assignment_filter_ignored), useUnmergedTree = true).assertCountEquals(0)
     }
@@ -139,9 +139,9 @@ class AssignmentItemDueTimeTest {
     fun `an assignment ignored with its course says it is ignored`() {
         show(assignment(past), courseIgnored = true)
 
-        composeRule.onNodeWithText(formatAbsolute(past) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(drawnDue(past) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
         assertEquals(
-            course + listOf(formatAbsolute(past), text(R.string.assignment_filter_ignored), text(R.string.assignment_status_overdue))
+            course + listOf(spokenDue(past), text(R.string.assignment_filter_ignored), text(R.string.assignment_status_overdue))
                 .joinToString(", "),
             spoken(),
         )
@@ -151,7 +151,7 @@ class AssignmentItemDueTimeTest {
     fun `a submitted assignment with no due date shows when it was handed in`() {
         show(assignment(due = null, submitted = true, submittedAt = past))
 
-        composeRule.onNodeWithText(formatAbsolute(past), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(drawnDue(past), useUnmergedTree = true).assertExists()
     }
 
     @Test

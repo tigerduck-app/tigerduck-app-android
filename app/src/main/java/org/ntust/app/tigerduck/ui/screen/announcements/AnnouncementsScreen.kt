@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
+import java.time.LocalDate
+import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -63,11 +67,14 @@ import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.network.model.localizedTagLabel
 import org.ntust.app.tigerduck.network.model.orgLabel
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.RowSwipe
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
 import org.ntust.app.tigerduck.ui.component.ServerKind
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.SwipeableRow
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
@@ -81,6 +88,7 @@ import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
+import org.ntust.app.tigerduck.ui.component.spokenAs
 
 @Composable
 fun AnnouncementsScreen(
@@ -454,7 +462,8 @@ private fun BulletinCard(
                 Spacer(Modifier.weight(1f))
                 item.postedAt?.let {
                     Text(
-                        text = bulletinDateLabel(it),
+                        text = bulletinDateLabel(it, AppClock.localDateTime().toLocalDate()),
+                        modifier = Modifier.spokenAs(spokenBulletinDate(it, LocalConfiguration.current.locales[0])),
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -595,36 +604,23 @@ private fun TagStrip(tags: List<String>, taxonomy: TaxonomyResponse?) {
     }
 }
 
-internal fun bulletinDateLabel(raw: String): String {
-    // Server emits ISO-8601 with Z; show just the date portion in Taipei time, like every
-    // other date in the app, so a phone in another zone still sees the school's day. Falling
-    // back to the raw string preserves whatever the server sent if parsing fails.
-    return try {
-        val instant = java.time.Instant.parse(raw)
-        java.time.format.DateTimeFormatter
-            .ofPattern("M/d")
-            .withZone(AppConstants.TAIPEI_ZONE)
-            .format(instant)
-    } catch (_: Exception) {
-        raw.substringBefore('T')
-    }
-}
+/** A bulletin's date in the list: its day in Taipei, with the year in one other than [today]'s. */
+internal fun bulletinDateLabel(raw: String, today: LocalDate): String =
+    bulletinDay(raw)?.let { DateText.shortDate(it, today) } ?: raw.substringBefore('T')
+
+/** The full date on a bulletin's detail. */
+internal fun bulletinFullDateLabel(raw: String): String = bulletinDay(raw)?.let(DateText::fullDate) ?: raw.substringBefore('T')
+
+/** What TalkBack says for either. */
+internal fun spokenBulletinDate(raw: String, locale: Locale): String =
+    bulletinDay(raw)?.let { SpokenDates.date(it, locale) } ?: raw.substringBefore('T')
 
 /**
- * The full date on a bulletin's detail, in Taipei time like the list's short date. Reading the
- * UTC date here would show a bulletin posted after midnight in Taipei on the previous day.
+ * The day in Taipei of the server's ISO-8601 time; null for one that does not parse, shown as sent.
+ * The UTC date would put a bulletin posted after midnight in Taipei on the previous day.
  */
-internal fun bulletinFullDateLabel(raw: String): String {
-    return try {
-        val instant = java.time.Instant.parse(raw)
-        java.time.format.DateTimeFormatter
-            .ofPattern("yyyy-MM-dd")
-            .withZone(AppConstants.TAIPEI_ZONE)
-            .format(instant)
-    } catch (_: Exception) {
-        raw.substringBefore('T')
-    }
-}
+private fun bulletinDay(raw: String): LocalDate? =
+    runCatching { Instant.parse(raw).atZone(AppConstants.TAIPEI_ZONE).toLocalDate() }.getOrNull()
 
 /**
  * The id of the last bulletin on screen, which is what asks for the next page.

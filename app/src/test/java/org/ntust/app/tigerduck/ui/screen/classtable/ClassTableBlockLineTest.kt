@@ -67,7 +67,7 @@ class ClassTableBlockLineTest {
         val block = CourseMeetings.meeting(split, listOf("4", "6"), CourseChangeFixture.thursday, changes)!!
         val alone = CourseMeetings.meeting(split, listOf("4"), CourseChangeFixture.thursday, changes)!!
 
-        assertEquals("11:20–14:10", changedTimeText(block))
+        assertEquals("11:20\u202F–\u200914:10", changedTimeText(block))
         assertEquals("–11:45", changedTimeText(alone))
     }
 }

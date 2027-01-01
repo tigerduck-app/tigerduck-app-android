@@ -254,27 +254,27 @@ class ClassTableSelectionTest {
     @Test
     fun `time range spans first period start to last period end`() {
         val c = course("A", mapOf(1 to listOf("1", "2")))
-        assertEquals("08:10 - 10:00", ClassTableSelection.timeRange(c, weekday = 1))
+        assertEquals("08:10\u202F–\u200910:00", ClassTableSelection.timeRange(c, weekday = 1))
     }
 
     @Test
     fun `time range uses chronological order, not list order`() {
         val c = course("A", mapOf(1 to listOf("2", "1")))
-        assertEquals("08:10 - 10:00", ClassTableSelection.timeRange(c, weekday = 1))
+        assertEquals("08:10\u202F–\u200910:00", ClassTableSelection.timeRange(c, weekday = 1))
     }
 
     @Test
     fun `a single period still yields a range`() {
         val c = course("A", mapOf(1 to listOf("3")))
-        assertEquals("10:20 - 11:10", ClassTableSelection.timeRange(c, weekday = 1))
+        assertEquals("10:20\u202F–\u200911:10", ClassTableSelection.timeRange(c, weekday = 1))
     }
 
     @Test
     fun `time range runs over the periods with a time and skips the others`() {
         val mixed = course("A", mapOf(1 to listOf("E", "2", "1")))
         val untimed = course("B", mapOf(1 to listOf("E")))
-        assertEquals("08:10 - 10:00", ClassTableSelection.timeRange(mixed, weekday = 1))
-        assertEquals("08:10 - 10:00", ClassTableSelection.timeRange(listOf("1", "2", "E")))
+        assertEquals("08:10\u202F–\u200910:00", ClassTableSelection.timeRange(mixed, weekday = 1))
+        assertEquals("08:10\u202F–\u200910:00", ClassTableSelection.timeRange(listOf("1", "2", "E")))
         assertNull(ClassTableSelection.timeRange(untimed, weekday = 1))
     }
 
@@ -430,7 +430,7 @@ class ClassTableSelectionTest {
     fun `a tapped period opens its own block, not the whole day`() {
         assertEquals(listOf("3", "4"), ClassTableSelection.block(morningAndAfternoon, 1, "4"))
         assertEquals(listOf("7", "8"), ClassTableSelection.block(morningAndAfternoon, 1, "8"))
-        assertEquals("14:20 - 16:20", ClassTableSelection.timeRange(listOf("7", "8")))
+        assertEquals("14:20\u202F–\u200916:20", ClassTableSelection.timeRange(listOf("7", "8")))
     }
 
     @Test
@@ -452,10 +452,10 @@ class ClassTableSelectionTest {
     @Test
     fun `the detail's time is the opened block's, else the whole day's`() {
         assertEquals(
-            "10:20 - 12:10",
+            "10:20\u202F–\u200912:10",
             ClassTableSelection.detailTimeRange(morningAndAfternoon, 1, block = listOf("3", "4")),
         )
-        assertEquals("10:20 - 16:20", ClassTableSelection.detailTimeRange(morningAndAfternoon, 1, block = null))
+        assertEquals("10:20\u202F–\u200916:20", ClassTableSelection.detailTimeRange(morningAndAfternoon, 1, block = null))
     }
 
     @Test

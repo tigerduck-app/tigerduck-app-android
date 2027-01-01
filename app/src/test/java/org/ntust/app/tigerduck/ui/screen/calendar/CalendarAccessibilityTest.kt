@@ -87,6 +87,6 @@ class CalendarAccessibilityTest {
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) { CalendarDayHeading(date = day, today = day) }
         }
-        composeRule.onNodeWithText("Oct 14 (Today)").assert(isHeading())
+        composeRule.onNodeWithText("Today Wednesday, October 14").assert(isHeading())
     }
 }

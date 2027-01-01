@@ -52,6 +52,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.H
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.Row
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.User
 import org.ntust.app.tigerduck.ui.screen.classtable.spoken
+import org.ntust.app.tigerduck.ui.screen.classtable.spokenDay
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /** The test tag of a person's drag handle on the Class tables list. */
@@ -205,8 +206,8 @@ private class NameTouch {
 @Composable
 internal fun PenPalListMark(mark: PenPalMark) {
     val locale = LocalConfiguration.current.locales[0]
-    val day = remember(mark, locale) { mark.day(locale) }
-    val spoken = mark.spoken(day)
+    val day = remember(mark) { mark.day() }
+    val spoken = mark.spoken(mark.spokenDay(locale))
     val color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
     Row(
         Modifier.clearAndSetSemantics { contentDescription = spoken },

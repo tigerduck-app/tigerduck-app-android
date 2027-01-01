@@ -83,7 +83,7 @@ class LiveActivityNotifierClockTest {
             LiveActivitySnapshot(
                 scenario = LiveActivityScenario.IN_CLASS,
                 title = "Operating Systems",
-                subtitle = "10:20–12:10",
+                subtitle = "10:20\u202F–\u200912:10",
                 locationText = "TR-614",
                 instructor = null,
                 countdownTarget = Date(appNow + HOUR_MS),
@@ -106,7 +106,7 @@ class LiveActivityNotifierClockTest {
             LiveActivitySnapshot(
                 scenario = LiveActivityScenario.CLASS_PREPARING,
                 title = "Operating Systems",
-                subtitle = "10:20–12:10",
+                subtitle = "10:20\u202F–\u200912:10",
                 locationText = "TR-614",
                 instructor = null,
                 countdownTarget = Date(appNow + 5_000L),
@@ -129,7 +129,7 @@ class LiveActivityNotifierClockTest {
             LiveActivitySnapshot(
                 scenario = LiveActivityScenario.IN_CLASS,
                 title = "Operating Systems",
-                subtitle = "10:20–12:10",
+                subtitle = "10:20\u202F–\u200912:10",
                 locationText = "TR-614",
                 instructor = null,
                 countdownTarget = null,

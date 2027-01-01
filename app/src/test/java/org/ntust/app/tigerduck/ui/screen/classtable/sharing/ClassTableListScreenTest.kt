@@ -43,7 +43,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalMark
 import org.ntust.app.tigerduck.penpal.PenPalRecord
-import org.ntust.app.tigerduck.ui.screen.classtable.day
+import org.ntust.app.tigerduck.ui.screen.classtable.spokenDay
 import org.ntust.app.tigerduck.util.replaceIosArg
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -479,7 +479,7 @@ class ClassTableListScreenTest {
         var paused by mutableStateOf(false)
         composeRule.setContent { MaterialTheme { ClassTableList(listOf(lin, yun, ming), "B11300000", ClassTableListActions({}, {}, { _, _, _ -> }), paused) } }
         fun spoken(text: String) = composeRule.onNodeWithText(text).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-        val day = PenPalMark.Frozen(yun.importedAt).day(composeRule.activity.resources.configuration.locales[0])!!
+        val day = PenPalMark.Frozen(yun.importedAt).spokenDay(composeRule.activity.resources.configuration.locales[0])!!
 
         assertEquals(emptyList<String>(), spoken("Lin"))
         assertEquals(listOf(string(R.string.a11y_pen_pal_frozen).replaceIosArg(1, day)), spoken("Yun"))

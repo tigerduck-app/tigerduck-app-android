@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.emptyclassroom.RoomMove
 import org.ntust.app.tigerduck.emptyclassroom.RoomPlace
 import org.ntust.app.tigerduck.emptyclassroom.RoomSuggestion
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -72,7 +73,7 @@ internal fun SuggestionSection(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${EmptyClassroomSchedule.startTime(span.first)}–${EmptyClassroomSchedule.endTime(span.last)}",
+                            text = TimeRange.text(EmptyClassroomSchedule.startTime(span.first), EmptyClassroomSchedule.endTime(span.last)),
                             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = TabularFigures),
                             color = FinderColors.freeText,
                             maxLines = 1,

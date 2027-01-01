@@ -17,8 +17,8 @@ class ClassTimesTest {
 
     @Test
     fun `a class's times read as its full range`() {
-        assertEquals("08:10–09:00", rangeText(8 * 60 + 10, 9 * 60))
-        assertEquals("10:20–12:10", rangeText(10 * 60 + 20, 12 * 60 + 10))
+        assertEquals("08:10\u202F–\u200909:00", rangeText(8 * 60 + 10, 9 * 60))
+        assertEquals("10:20\u202F–\u200912:10", rangeText(10 * 60 + 20, 12 * 60 + 10))
     }
 
     @Test
@@ -44,11 +44,11 @@ class ClassTimesTest {
     @Test
     @Config(qualifiers = "en")
     fun `a card's caption is its headline, then its range`() {
-        assertEquals("NOW · 10:20–12:10", cardCaption(context.getString(R.string.watch_now), 10 * 60 + 20, 12 * 60 + 10))
+        assertEquals("NOW · 10:20\u202F–\u200912:10", cardCaption(context.getString(R.string.watch_now), 10 * 60 + 20, 12 * 60 + 10))
         assertEquals(
-            "Tomorrow · 08:10–09:00",
+            "Tomorrow · 08:10\u202F–\u200909:00",
             cardCaption(context.getString(nextHeadlineRes(1, 2)), 8 * 60 + 10, 9 * 60),
         )
-        assertEquals("Tue · 08:10–09:00", cardCaption(context.getString(nextHeadlineRes(2, 2)), 8 * 60 + 10, 9 * 60))
+        assertEquals("Tue · 08:10\u202F–\u200909:00", cardCaption(context.getString(nextHeadlineRes(2, 2)), 8 * 60 + 10, 9 * 60))
     }
 }

@@ -36,7 +36,7 @@ class NoInstructorShownTest {
                 course = Course(courseNo = "AI6002301", courseName = "Made-up Seminar", instructor = instructor),
                 title = "Made-up Seminar",
                 classroom = "IB-505",
-                timeRange = "14:20 - 17:20",
+                timeRange = "14:20\u202F–\u200917:20",
                 assignments = emptyList(),
                 onRename = null,
                 onOpenInMoodle = null,

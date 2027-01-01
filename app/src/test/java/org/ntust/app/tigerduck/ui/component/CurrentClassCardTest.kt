@@ -63,14 +63,14 @@ class CurrentClassCardTest {
     fun `its name and its time stand level with the other cards'`() {
         show()
         assertEquals(top("Later"), top("Going on"), 1f)
-        assertEquals(bottom("13:20-15:10"), bottom("09:10 - 12:10"), 1f)
+        assertEquals(bottom("13:20-15:10"), bottom("09:10\u202F–\u200912:10"), 1f)
     }
 
     @Test
     fun `beside a taller card its time stays at the bottom`() {
         show(Modifier.height(200.dp))
         assertEquals(top("Later"), top("Going on"), 1f)
-        assertEquals(bottom("13:20-15:10"), bottom("09:10 - 12:10"), 1f)
+        assertEquals(bottom("13:20-15:10"), bottom("09:10\u202F–\u200912:10"), 1f)
     }
 
     @Test

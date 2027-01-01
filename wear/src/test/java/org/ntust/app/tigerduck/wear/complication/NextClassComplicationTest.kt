@@ -94,12 +94,12 @@ class NextClassComplicationTest {
     fun `long text is the name on top, then the room before the range`() {
         val now = data(ComplicationType.LONG_TEXT, at(monday, 11, 15)) as LongTextComplicationData
         assertEquals("NOW · Databas", now.title.read())
-        assertEquals("TR-412 · 10:20–12:10", now.text.read())
+        assertEquals("TR-412 · 10:20\u202F–\u200912:10", now.text.read())
         assertEquals("Databases, TR-412, 10:20 to 12:10", now.contentDescription.read())
 
         val later = data(ComplicationType.LONG_TEXT, at(monday, 17, 0)) as LongTextComplicationData
         assertEquals("Systems", later.title.read())
-        assertEquals("T2-103 · Wed 08:10–09:00", later.text.read())
+        assertEquals("T2-103 · Wed 08:10\u202F–\u200909:00", later.text.read())
         assertEquals("Systems, T2-103, Wed 08:10 to 09:00", later.contentDescription.read())
     }
 
@@ -134,7 +134,7 @@ class NextClassComplicationTest {
     fun `long text without a room is the range alone`() {
         val next = data(ComplicationType.LONG_TEXT, at(monday, 12, 30)) as LongTextComplicationData
         assertEquals("Artificial Intelligence", next.title.read())
-        assertEquals("14:20–16:20", next.text.read())
+        assertEquals("14:20\u202F–\u200916:20", next.text.read())
         assertEquals("Artificial Intelligence, 14:20 to 16:20", next.contentDescription.read())
     }
 
@@ -142,7 +142,7 @@ class NextClassComplicationTest {
     fun `an online class shows Online as a moved room`() {
         val online = WatchCourseChanges(mapOf("DB" to mapOf(monday to listOf(WatchClassChange(listOf("3", "4"), room = "Online")))))
         val long = data(ComplicationType.LONG_TEXT, at(monday, 11, 15), snapshot(changes = online)) as LongTextComplicationData
-        assertEquals("⇄ Online · 10:20–12:10", long.text.read())
+        assertEquals("⇄ Online · 10:20\u202F–\u200912:10", long.text.read())
         val short = data(ComplicationType.SHORT_TEXT, at(monday, 11, 15), snapshot(changes = online)) as ShortTextComplicationData
         assertEquals("Online", short.text.read())
     }
