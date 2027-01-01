@@ -120,7 +120,7 @@ class PushRegistrationServiceTest {
         return PushRegistrationService(
             context = context,
             identity = PushIdentity(prefs, context, credentials),
-            api = PushApiClient(backend.client, prefs, auth),
+            api = PushApiClient(backend.client, prefs, auth, registrationMark = RegistrationMark(context)),
             authTokenManager = auth,
             appPreferences = prefs,
             uiLanguage = UiLanguageMonitor(prefs),
@@ -342,7 +342,7 @@ class PushRegistrationServiceTest {
     }
 
     @Test
-    fun `a day later, after a sign-in, or once the backend lost the device, a start registers again`() = runTest {
+    fun `a day later, after a sign-in, or once it lapsed, a start registers again`() = runTest {
         startAgain(signedIn = true)
         val kept = context.getSharedPreferences("push_diagnostics", Context.MODE_PRIVATE)
         kept.edit().putLong("registered_at", System.currentTimeMillis() - RegistrationMark.VALID_MS).commit()
@@ -354,26 +354,33 @@ class PushRegistrationServiceTest {
         assertTrue(sent().second >= 3)
 
         val before = sent().second
-        RegistrationMark(context).noteAnswer(500)
-        startAgain()
-        assertEquals(before, sent().second)
-        RegistrationMark(context).noteAnswer(404)
+        RegistrationMark(context).lapse()
         startAgain()
         assertEquals(before + 1, sent().second)
     }
 
+    private suspend fun PushRegistrationService.retryAnHourLater() {
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
+        retryRegistrationIfDue { "fcm-1" }
+        awaitRegistrations()
+    }
+
+    /** The backend may have taken a change whose answer was lost, or hold no row of this device's. */
     @Test
-    fun `a process that stays up registers again once the backend lost the device, but not after a sign-out`() = runTest {
+    fun `a process that stays up registers again once a change of its preferences failed, but not after a sign-out`() = runTest {
         val service = startAgain(signedIn = true)
         val mark = RegistrationMark(context)
-        assertFalse(mark.hasLapsed())
-        mark.noteAnswer(404)
-        assertTrue(mark.hasLapsed())
-        ShadowSystemClock.advanceBy(Duration.ofHours(1))
-        service.retryRegistrationIfDue { "fcm-1" }
-        service.awaitRegistrations()
-        assertEquals(2 to 2, sent())
-        assertFalse(mark.hasLapsed())
+        service.retryAnHourLater()
+        assertEquals(1 to 1, sent())
+
+        for ((round, code) in listOf(404, 503).withIndex()) {
+            backend.answer(PREFERENCES, code)
+            assertTrue(runCatching { service.updateCloudSyncEnabled(true) }.isFailure)
+            assertTrue(mark.hasLapsed())
+            service.retryAnHourLater()
+            assertEquals(round + 2, sent().second)
+            assertFalse(mark.hasLapsed())
+        }
 
         mark.clear()
         assertFalse(mark.hasLapsed())
