@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.ui.component
 
+import org.ntust.app.tigerduck.ui.component.AssignmentRibbon.Tone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.R
@@ -71,28 +73,34 @@ class AssignmentRowStateTest {
         assertEquals(AssignmentRowState.IGNORED, state(assignment(due = at(-5), cutoff = at(-1)), ignored = true))
     }
 
+    /** iOS's `AssignmentRibbon`: amber for a late hand-in, red only for what was not handed in. */
     @Test
-    fun `each state's time has its color`() {
-        assertEquals(DueTimeTone.PRIMARY, AssignmentRowState.OPEN.dueTimeTone)
-        assertEquals(DueTimeTone.GREEN, AssignmentRowState.SUBMITTED.dueTimeTone)
-        assertEquals(DueTimeTone.ORANGE, AssignmentRowState.SUBMITTED_LATE.dueTimeTone)
-        assertEquals(DueTimeTone.RED, AssignmentRowState.OVERDUE.dueTimeTone)
-        assertEquals(DueTimeTone.RED_BOLD, AssignmentRowState.CLOSED.dueTimeTone)
-        assertEquals(DueTimeTone.GRAY, AssignmentRowState.IGNORED.dueTimeTone)
-        assertEquals(DueTimeTone.GRAY, AssignmentRowState.COURSE_IGNORED.dueTimeTone)
+    fun `each state has its ribbon, and a star once graded`() {
+        fun ribbon(state: AssignmentRowState, graded: Boolean = false) = AssignmentRibbon.of(state, graded)
+
+        assertNull(ribbon(AssignmentRowState.OPEN))
+        assertEquals(AssignmentRibbon(Tone.DONE, hasStar = true), ribbon(AssignmentRowState.OPEN, graded = true))
+        assertEquals(AssignmentRibbon(Tone.DONE), ribbon(AssignmentRowState.SUBMITTED))
+        assertEquals(AssignmentRibbon(Tone.LATE, hasStar = true), ribbon(AssignmentRowState.SUBMITTED_LATE, graded = true))
+        assertEquals(AssignmentRibbon(Tone.OVERDUE), ribbon(AssignmentRowState.OVERDUE))
+        assertEquals(AssignmentRibbon(Tone.OVERDUE), ribbon(AssignmentRowState.CLOSED))
+        for (ignored in listOf(AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED)) {
+            assertEquals(AssignmentRibbon(Tone.DONE, isStriped = true), ribbon(ignored))
+        }
     }
 
     @Test
     fun `a submitted assignment with a mark of its own reads green, not red (Sam's bug)`() {
         val submittedPastDue = assignment(due = at(-5), submitted = true, submittedAt = at(-6))
-        assertEquals(DueTimeTone.GREEN, state(submittedPastDue, ignored = true).dueTimeTone)
+        assertEquals(AssignmentRibbon(Tone.DONE), AssignmentRibbon.of(state(submittedPastDue, ignored = true), isGraded = false))
     }
 
     @Test
-    fun `only what the user set is marked by hand, and only an ignore grays the title`() {
-        val ignored = listOf(AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED)
-        assertEquals(ignored, AssignmentRowState.entries.filter { it.isSetByHand })
-        assertEquals(ignored, AssignmentRowState.entries.filter { it.isIgnored })
+    fun `only an ignore grays the title`() {
+        assertEquals(
+            listOf(AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED),
+            AssignmentRowState.entries.filter { it.isIgnored },
+        )
         assertTrue(AssignmentRowState.SUBMITTED.isSubmitted)
         assertTrue(AssignmentRowState.SUBMITTED_LATE.isSubmitted)
         assertFalse(AssignmentRowState.IGNORED.isSubmitted)
@@ -131,14 +139,6 @@ class AssignmentRowStateTest {
         assertEquals(DueLabel.At(at(-3)), DueLabel.of(handedIn, now))
         assertEquals(DueLabel.None, DueLabel.of(handedIn.copy(submittedAt = null), now))
         assertEquals(DueLabel.None, DueLabel.of(assignment(due = null, submittedAt = at(-3)), now))
-    }
-
-    @Test
-    fun `a time set by hand ends in a star`() {
-        assertEquals("12/21 23:59*", withHandMark("12/21 23:59", AssignmentRowState.IGNORED))
-        assertEquals("—*", withHandMark(NO_DUE_DATE, AssignmentRowState.COURSE_IGNORED))
-        assertEquals("12/21 23:59", withHandMark("12/21 23:59", AssignmentRowState.SUBMITTED))
-        assertEquals("—", withHandMark(NO_DUE_DATE, AssignmentRowState.OPEN))
     }
 
     @Test

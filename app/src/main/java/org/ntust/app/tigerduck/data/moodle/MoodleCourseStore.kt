@@ -95,7 +95,7 @@ class MoodleCourseStore(
         MoodleRefreshInterval.FORUMS_MS,
     )
     val materials = feed<MoodleCourseMaterials>("courses/$courseId/materials", MoodleRefreshInterval.MATERIALS_MS, org.ntust.app.tigerduck.network.moodle.MoodlePageTexts::cacheable)
-    val grades = feed<MoodleCourseGrades>("courses/$courseId/grades", MoodleRefreshInterval.GRADES_MS)
+    val grades = feed<MoodleCourseGrades>(gradesName(courseId), MoodleRefreshInterval.GRADES_MS)
     val members = feed<MoodleMemberList>("courses/$courseId/members", MoodleRefreshInterval.MEMBERS_MS)
     val summary = feed<MoodleCourseSummary>("courses/$courseId/summary", MoodleRefreshInterval.SUMMARY_MS)
 
@@ -704,6 +704,8 @@ class MoodleCourseStore(
             return idnumbers + idnumbers.map { it.drop(4) } + listOfNotNull(courseNo)
         }
 
+        internal fun gradesName(courseId: Int) = "courses/$courseId/grades"
+
         /**
          * The term Moodle course [courseId] is of, by its idnumbers' term prefix, such as "1151";
          * a course listed under more than one gets them all. Null with none known.
@@ -711,9 +713,7 @@ class MoodleCourseStore(
         fun term(courseId: Int, idMap: Map<String, Int>): String? =
             idMap.filterValues { it == courseId }.keys
                 .mapNotNull(org.ntust.app.tigerduck.network.MoodleCourseIds::semesterPrefix)
-                .toSortedSet()
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString("-")
+                .toSortedSet().takeIf { it.isNotEmpty() }?.joinToString("-")
 
         /** Every Moodle course of the term [courseId] belongs to, by the idnumbers' term prefix. */
         fun termCourseIds(courseId: Int, idMap: Map<String, Int>): List<Int> {

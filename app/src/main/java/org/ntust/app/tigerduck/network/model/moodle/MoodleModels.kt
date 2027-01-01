@@ -135,7 +135,10 @@ data class MoodleGradeItem(
     val isHidden: Boolean,
     /** The teacher's feedback as Markdown; empty without any. */
     val feedback: String,
+    /** 0 for an activity's own grade; an outcome it is also judged by has a number from 1000. */
+    val itemNumber: Int = 0,
 ) {
+    val isAssignmentGrade: Boolean get() = module == "assign" && itemNumber == 0
     val isCourseTotal: Boolean get() = type == "course"
     val isCategoryTotal: Boolean get() = type == "category"
     val isShown: Boolean get() = grade != null && !isHidden

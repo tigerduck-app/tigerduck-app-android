@@ -166,37 +166,39 @@ fun HomeScreen(
             },
             modifier = Modifier.padding(padding),
         ) { section ->
-            HomeSectionContent(
-                section = section,
-                allCourses = allCourses,
-                timeSlider = timeSlider,
-                quietDays = quietDays,
-                courseChanges = courseChanges,
-                upcomingAssignments = shown.list,
-                assignmentFilter = shown.filter,
-                showIgnoredTab = shown.ignoredTabShown,
-                ignoredAssignmentIds = ignoredAssignmentIds,
-                courseIgnoredIds = shown.courseIgnoredIds,
-                isLoggedIn = isLoggedIn,
-                isLoading = isLoading,
-                initialLoadComplete = initialLoadComplete,
-                hasUnfinishedAssignment = hasUnfinishedAssignment,
-                invertDirection = appState.invertSliderDirection,
-                // Composed only while browsing (HomePage draws an arranged
-                // section as its outline), so none of these checks for editing.
-                onCourseClick = { slot -> onOpenCourseDetail(slot.detailSelection) },
-                assignmentActions = rememberAssignmentActions(viewModel, onOpenAssignment),
-                onSelectFilter = { viewModel.setAssignmentFilter(it) },
-                // onSkipCourse = { course, date -> viewModel.toggleSkip(course, date) },
-                onOpenFeature = { feature ->
-                    // A stored layout may still hold a shortcut to a
-                    // feature that has not shipped (the first default
-                    // had four); it says so, as the More page does.
-                    if (feature.isImplemented) onOpenFeature(feature) else showComingSoon = true
-                },
-                onAddQuickFeature = { showAddSectionDialog = true },
-                onOpenSignInSettings = onOpenSignInSettings,
-            )
+            ProvideHomeGrades {
+                HomeSectionContent(
+                    section = section,
+                    allCourses = allCourses,
+                    timeSlider = timeSlider,
+                    quietDays = quietDays,
+                    courseChanges = courseChanges,
+                    upcomingAssignments = shown.list,
+                    assignmentFilter = shown.filter,
+                    showIgnoredTab = shown.ignoredTabShown,
+                    ignoredAssignmentIds = ignoredAssignmentIds,
+                    courseIgnoredIds = shown.courseIgnoredIds,
+                    isLoggedIn = isLoggedIn,
+                    isLoading = isLoading,
+                    initialLoadComplete = initialLoadComplete,
+                    hasUnfinishedAssignment = hasUnfinishedAssignment,
+                    invertDirection = appState.invertSliderDirection,
+                    // Composed only while browsing (HomePage draws an arranged
+                    // section as its outline), so none of these checks for editing.
+                    onCourseClick = { slot -> onOpenCourseDetail(slot.detailSelection) },
+                    assignmentActions = rememberAssignmentActions(viewModel, onOpenAssignment),
+                    onSelectFilter = { viewModel.setAssignmentFilter(it) },
+                    // onSkipCourse = { course, date -> viewModel.toggleSkip(course, date) },
+                    onOpenFeature = { feature ->
+                        // A stored layout may still hold a shortcut to a
+                        // feature that has not shipped (the first default
+                        // had four); it says so, as the More page does.
+                        if (feature.isImplemented) onOpenFeature(feature) else showComingSoon = true
+                    },
+                    onAddQuickFeature = { showAddSectionDialog = true },
+                    onOpenSignInSettings = onOpenSignInSettings,
+                )
+            }
         }
     }
 
