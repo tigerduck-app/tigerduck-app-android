@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.CoroutineScope
@@ -147,6 +149,24 @@ class PenPalsScreenTest {
         assertEquals(listOf(signIn), synced)
         val first = card("小華").fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
         assertEquals(listOf(string(R.string.pen_pal_end), string(R.string.desktop_settings_sidebar_move_down)), first)
+    }
+
+    @Test
+    fun `a card dragged past another stays there, and one held still leaves an order synced meanwhile`() {
+        showPage()
+        card("阿明").performTouchInput { down(center); advanceEventTime(1_000); moveBy(Offset(0f, height * 1.2f)); up() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(HUA, MING), order.stored.value.order?.value)
+        assertEquals(1, synced.size)
+
+        card("小華").performTouchInput { down(center); advanceEventTime(1_000); moveBy(Offset(0f, 1f)) }
+        composeRule.runOnIdle { order.set(listOf(MING, HUA), list.tables.value.people, signIn) }
+        card("小華").performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(MING, HUA), order.stored.value.order?.value)
+        assertEquals(1, synced.size)
+        assertEquals("the hold opens no page", emptyList<String>(), done)
     }
 
     @Test

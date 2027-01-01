@@ -80,7 +80,7 @@ internal fun PenPalCards(
     classOf: (ImportedPerson, Instant) -> PenPalClass?,
     actions: PenPalCardActions,
 ) {
-    // The order while a drag is under way; the page's own again once it ends.
+    // The order while a drag is under way, null until it moves a card; the page's own again once it ends.
     var dragged by remember { mutableStateOf<List<String>?>(null) }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
@@ -97,7 +97,7 @@ internal fun PenPalCards(
                 val lifted = draggingId == id
                 val held = Modifier.heldToMove(
                     id,
-                    onStart = { draggingId = id; offset = 0f; dragged = order },
+                    onStart = { draggingId = id; offset = 0f },
                     onDrag = { delta ->
                         offset += delta
                         val from = dragged ?: order
@@ -109,10 +109,12 @@ internal fun PenPalCards(
                         }
                     },
                     onEnd = {
+                        // Held and let go without a move, it says nothing of the order, which may have synced meanwhile.
                         dragged?.let(actions.reorder)
                         dragged = null
                         draggingId = null
                     },
+                    onCancel = { dragged = null; draggingId = null },
                 )
                 Box(
                     Modifier
@@ -161,17 +163,18 @@ private fun moveAction(label: Int, order: List<String>, id: String, step: Int, r
 }
 
 @Composable
-private fun Modifier.heldToMove(key: String, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit): Modifier {
+private fun Modifier.heldToMove(key: String, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit, onCancel: () -> Unit): Modifier {
     // The gesture outlives the composition it started in, and the list it moves changes under it.
     val start by rememberUpdatedState(onStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
+    val cancel by rememberUpdatedState(onCancel)
     return pointerInput(key) {
         detectDragGesturesAfterLongPress(
             onDragStart = { start() },
             onDrag = { change, by -> change.consume(); drag(by.y) },
             onDragEnd = { end() },
-            onDragCancel = { end() },
+            onDragCancel = { cancel() },
         )
     }
 }

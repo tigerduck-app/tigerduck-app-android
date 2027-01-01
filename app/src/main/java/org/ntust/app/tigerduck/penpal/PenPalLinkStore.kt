@@ -43,7 +43,8 @@ class PenPalLinkStore internal constructor(
 
     private val lock = Any()
 
-    // How many resets began, so a link read before one, which may be the old one, is dropped. Under [lock].
+    // Raised as a reset begins and as its link lands, so a link read before or during one, which may
+    // be the old one, is dropped. Under [lock].
     private var resets = 0
     private val running = SignInBound<Deferred<PenPalPairingFailure?>?>(null)
 
@@ -80,7 +81,7 @@ class PenPalLinkStore internal constructor(
             scope.async {
                 try {
                     val link = backend.resetLink(signIn)
-                    synchronized(lock) { take(link, signIn) }
+                    synchronized(lock) { resets++; take(link, signIn) }
                     null
                 } catch (e: CancellationException) {
                     throw e

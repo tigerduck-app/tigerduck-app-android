@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -96,6 +97,31 @@ class PenPalLinkStoreTest {
 
         old.complete(first)
         reading.join()
+
+        assertEquals(second, store.own.value)
+        assertEquals(2, backend.count("link"))
+    }
+
+    @Test
+    fun `a link read during a second reset is dropped too, the first one waited for`() = runBlocking {
+        val resets = List(2) { CompletableDeferred<OwnPenPalLink>() }
+        resets.forEach { backend.answer("reset-link") { it.await() } }
+        val old = CompletableDeferred<OwnPenPalLink>()
+        backend.answer("link") { old.await() }
+        backend.answer("link") { second }
+        val firstReset = launch(Dispatchers.Unconfined) { store.reset(signIn) }
+        val reading = launch { assertNull(store.read(signIn)) }
+        yield()
+
+        // The read goes on only at the next yield, when another reset is under way.
+        resets[0].complete(first)
+        val secondReset = launch(Dispatchers.Unconfined) { store.reset(signIn) }
+        while (backend.count("link") == 0) yield()
+        resets[1].complete(second)
+        secondReset.join()
+        old.complete(first)
+        reading.join()
+        firstReset.join()
 
         assertEquals(second, store.own.value)
         assertEquals(2, backend.count("link"))

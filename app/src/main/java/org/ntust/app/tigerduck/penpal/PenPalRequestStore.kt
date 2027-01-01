@@ -77,6 +77,9 @@ class PenPalRequestStore internal constructor(
     // Raised by each read and each change, so that a read that began before a change is dropped. Under [lock].
     private var turn = 0
 
+    /** How many reads are under way. Under [lock]. */
+    private var reading = 0
+
     /** The change under way for each student, by a mark of its own, so an account's late one ends no other's. Under [lock]. */
     private val changes = HashMap<String, Any>()
 
@@ -95,15 +98,18 @@ class PenPalRequestStore internal constructor(
     /**
      * Follows a read of the pen pal list, which left [people] and names the received requests that
      * wait; [ids] is null when the list had not changed. A read of the requests that failed is made
-     * up for then. One sent to a student who is among the pen pals now was accepted.
+     * up for then, and one under way, which may be older than the list, is read again. One sent to
+     * a student who is among the pen pals now was accepted.
      */
     suspend fun listed(people: List<ImportedPerson>, ids: List<String>?, signIn: SignIn) {
         val stale = signIn.ifCurrent {
             synchronized(lock) {
+                val overtaken = ids != null && reading > 0
+                if (overtaken) turn++
                 if (ids != null) keepWaiting(ids.toSet())
                 val requests = _state.value.requests
                 val penPals = people.filter { it.penPal != null }.mapNotNullTo(HashSet()) { it.studentId }
-                requests?.sent.orEmpty().any { it.student.studentId in penPals } ||
+                overtaken || requests?.sent.orEmpty().any { it.student.studentId in penPals } ||
                     keptIds() != requests?.waiting.orEmpty().mapTo(HashSet()) { it.id }
             }
         }
@@ -112,8 +118,9 @@ class PenPalRequestStore internal constructor(
 
     /** Whether the requests were read, or a newer read or change took this one's place. */
     suspend fun load(signIn: SignIn): Boolean {
-        if (!signIn.isCurrent || covers(signIn)) return false
-        val mine = synchronized(lock) { ++turn }
+        if (covers(signIn)) return false
+        // Asked with the count, so a read of a student who left ends no read of the next one's.
+        val mine = signIn.ifCurrent { synchronized(lock) { reading++; ++turn } } ?: return false
         val answer = try {
             backend.requests(signIn)
         } catch (e: CancellationException) {
@@ -121,6 +128,8 @@ class PenPalRequestStore internal constructor(
         } catch (e: Exception) {
             Log.w(TAG, "pen pal requests not read: ${e.logSummary()}")
             return synchronized(lock) { mine != turn }
+        } finally {
+            synchronized(lock) { reading-- }
         }
         signIn.ifCurrent { synchronized(lock) { if (mine == turn) showLocked(answer) } }
         return true

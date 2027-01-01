@@ -99,6 +99,22 @@ class PenPalRequestStoreTest {
         assertEquals(0, state.waiting)
     }
 
+    /** The list is the newer of the two: what the read carries may have been withdrawn since. */
+    @Test
+    fun `a list that lands during a read has the requests read again`() = test {
+        val late = CompletableDeferred<PenPalRequestLists>()
+        backend.answer("requests") { late.await() }
+        val reading = launch { store.load(signIn) }
+        answering(PenPalRequestLists(emptyList(), emptyList()))
+
+        store.listed(emptyList(), emptyList(), signIn)
+        late.complete(lists)
+        reading.join()
+
+        assertEquals(PenPalRequestLists(emptyList(), emptyList()), state.requests)
+        assertEquals(0, state.waiting)
+    }
+
     @Test
     fun `a read that failed is made up for after the next list, changed or not`() = test {
         backend.answer("requests") { throw IOException("offline") }
