@@ -234,6 +234,8 @@ private fun SyncStatusDotBody(
         dimmed = true
     }
 
+    val heldUntilMs = heldUntil()
+    val heldLabel = stringResource(R.string.refresh_too_often_message)
     val syncingLabel = stringResource(R.string.sync_status_syncing)
     val failedLabel = statusText(ServerStatus.FAILED)
     val color = statusColor(summary)
@@ -246,7 +248,7 @@ private fun SyncStatusDotBody(
                 .clip(CircleShape)
                 // The details open from the red dot alone; the empty slot takes no taps.
                 .then(if (showsRed) Modifier.clickable { showDetails = true } else Modifier)
-                .alpha(if (dimmed && showsRed) IDLE_ALPHA else 1f)
+                .alpha(if (dimmed && showsRed && heldUntilMs == null) IDLE_ALPHA else 1f)
                 // Always attach the semantics node so TalkBack sees an
                 // existing live-region whose contentDescription changes —
                 // node creation alone does not reliably announce. A hidden
@@ -254,11 +256,12 @@ private fun SyncStatusDotBody(
                 .semantics(mergeDescendants = true) {
                     liveRegion = LiveRegionMode.Polite
                     if (isLoading) contentDescription = syncingLabel
+                    else if (heldUntilMs != null) contentDescription = heldLabel
                     else if (failed) contentDescription = failedLabel
                 },
             contentAlignment = Alignment.Center,
         ) {
-            SyncStatusMark(isLoading = isLoading, failed = failed, color = color, pullProgress = pullProgress)
+            SyncStatusMark(isLoading = isLoading, failed = failed, color = color, pullProgress = pullProgress, heldUntilMs = heldUntilMs)
         }
 
         SyncStatusDetails(
@@ -270,6 +273,18 @@ private fun SyncStatusDotBody(
             note = note,
         )
     }
+}
+
+/** The end of the wait after a refresh one too many, null once it is over ([RefreshLimit]). */
+@Composable
+private fun heldUntil(limit: RefreshLimit = RefreshLimit.shared): Long? {
+    val until by limit.heldUntilMs.collectAsState()
+    LaunchedEffect(until) {
+        val end = until ?: return@LaunchedEffect
+        delay((limit.heldFraction(end) * RefreshLimit.WINDOW_MS).toLong())
+        limit.holdEnded(end)
+    }
+    return until
 }
 
 /**

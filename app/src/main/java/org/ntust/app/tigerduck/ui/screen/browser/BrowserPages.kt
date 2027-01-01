@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.util.replaceIosArg
 
 @Composable
@@ -64,7 +65,7 @@ internal fun BrowserErrorPage(error: BrowserError, actions: BrowserActions, modi
             message = stringResource(R.string.browser_error_message).replaceIosArg(1, host),
             modifier = modifier,
         ) {
-            Button(onClick = actions::retry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_retry)) }
+            Button(onClick = countedRefresh(actions::retry), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_retry)) }
             OutlinedButton(onClick = actions::openCurrentExternal, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.browser_open_external)) }
         }
         is BrowserError.BadCertificate -> StatusPage(

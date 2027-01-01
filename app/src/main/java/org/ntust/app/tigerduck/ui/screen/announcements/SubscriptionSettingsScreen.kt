@@ -66,6 +66,7 @@ import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.rememberAllowNotificationsAction
 
@@ -182,9 +183,7 @@ fun SubscriptionSettingsScreen(
                                 Column {
                                     Text(stringResource(R.string.bulletin_rules_load_failed))
                                     Spacer(Modifier.height(8.dp))
-                                    TextButton(onClick = viewModel::load) {
-                                        Text(stringResource(R.string.action_retry))
-                                    }
+                                    TextButton(onClick = countedRefresh(viewModel::load)) { Text(stringResource(R.string.action_retry)) }
                                 }
                             }
                         }

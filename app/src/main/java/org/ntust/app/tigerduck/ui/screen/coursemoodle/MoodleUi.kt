@@ -75,6 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 
 /**
  * A line between rows inside a card: the iOS separator tone. The theme's `outlineVariant` is the
@@ -168,7 +169,7 @@ internal fun MoodleFirstLoad(failure: Throwable?, onRetry: () -> Unit, modifier:
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
-                FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                FilledTonalButton(onClick = countedRefresh(onRetry)) { Text(stringResource(R.string.action_retry)) }
             }
         }
     }
@@ -202,7 +203,7 @@ internal fun MoodleRefreshFailure(failure: Throwable, onRetry: () -> Unit, modif
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+            TextButton(onClick = countedRefresh(onRetry)) { Text(stringResource(R.string.action_retry)) }
         }
     }
 }

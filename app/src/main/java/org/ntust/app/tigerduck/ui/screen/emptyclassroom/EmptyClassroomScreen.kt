@@ -40,6 +40,7 @@ import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.component.pageWebMenu
 import org.ntust.app.tigerduck.ui.component.statusText
 
@@ -183,7 +184,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.finderContent(
                 title = stringResource(R.string.empty_classroom_load_failed),
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
             ) {
-                FilledTonalButton(onClick = viewModel::retry) { Text(stringResource(R.string.action_retry)) }
+                FilledTonalButton(onClick = countedRefresh(viewModel::retry)) { Text(stringResource(R.string.action_retry)) }
             }
         }
         FinderContent.NoData -> item {

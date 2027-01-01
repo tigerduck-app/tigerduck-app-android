@@ -54,6 +54,7 @@ import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.component.statusText
 import org.ntust.app.tigerduck.ui.navigation.icon
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -216,7 +217,7 @@ internal fun LoadFailed(onRetry: () -> Unit, modifier: Modifier = Modifier) {
         message = null,
         modifier = modifier.padding(top = 32.dp),
         actionLabel = stringResource(R.string.action_retry),
-        onAction = onRetry,
+        onAction = countedRefresh(onRetry),
     )
 }
 

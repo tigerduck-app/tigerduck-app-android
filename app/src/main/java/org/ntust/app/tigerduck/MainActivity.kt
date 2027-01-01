@@ -61,6 +61,7 @@ import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.AppProcessingHost
 import org.ntust.app.tigerduck.ui.component.PinMismatchHost
+import org.ntust.app.tigerduck.ui.component.RefreshLimitNotice
 import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptController
 import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptHost
 import org.ntust.app.tigerduck.ui.firsttrigger.firstTriggerPromptMayShow
@@ -298,8 +299,7 @@ class MainActivityHost : AppCompatActivity() {
                             widgetStartRoute = widgetStartRoute.value,
                             onStartRouteConsumed = {
                                 widgetStartRoute.value = null
-                                // Clear the deep-link payload so a later onCreate (e.g. after
-                                // rotation) doesn't re-navigate to the route the user already consumed.
+                                // Cleared, so a later onCreate (after rotation) doesn't navigate there again.
                                 intent?.let {
                                     it.data = null
                                     it.removeExtra(StartRoute.EXTRA)
@@ -308,8 +308,7 @@ class MainActivityHost : AppCompatActivity() {
                             },
                         )
 
-                        // "Your build is too old", by a self-hosted backend or a 410 with no code. What is
-                        // inside waits for it, and for the wizard or the privacy page shown again.
+                        // "Your build is too old": what is inside waits for it, and for the wizard or the privacy page.
                         val tooOld = tooOldOutsideDemo(accountSession)
                         UpdatePrompts(tooOld, setupPageShowing = appState.showsSetupPage) {
                             // "An update is available": Update now, Later (7-day same-version cooldown)
@@ -319,6 +318,7 @@ class MainActivityHost : AppCompatActivity() {
                             PromptsAfterWhatsNew()
                         }
                         RootPrompts(tooOld)
+                        RefreshLimitNotice()
                     }
                 }
             }

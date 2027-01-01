@@ -66,6 +66,7 @@ import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.CourseSyllabus
 import org.ntust.app.tigerduck.network.CourseSyllabusBreakdown
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.cardDividerColor
 import org.ntust.app.tigerduck.ui.theme.courseColorPalette
@@ -165,7 +166,7 @@ fun CourseSyllabusScreen(
                 CourseSyllabusViewModel.State.Loading ->
                     CircularProgressIndicator(Modifier.padding(top = 60.dp))
                 CourseSyllabusViewModel.State.Failed ->
-                    TextButton(onClick = viewModel::load, modifier = Modifier.padding(top = 60.dp)) {
+                    TextButton(onClick = countedRefresh(viewModel::load), modifier = Modifier.padding(top = 60.dp)) {
                         Text(stringResource(R.string.action_retry))
                     }
                 is CourseSyllabusViewModel.State.Loaded ->
