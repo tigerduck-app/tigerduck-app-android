@@ -715,6 +715,41 @@ class EmptyClassroomViewModelTest {
     }
 
     @Test
+    fun `with a day over 12 hours old, the pages read anew stay when the next one fails`() {
+        val harness = Harness(time(14, 10, 5))
+        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
+        harness.model.appear()
+
+        harness.clockMs += 13 * 60 * 60_000L
+        harness.serve(Pages.page(rows = null, campus = ""))
+        harness.serve(firstPage)
+        repeat(4) { harness.serve(Pages.ERROR_PAGE) }
+        harness.model.refresh()
+
+        assertEquals(listOf("E1-306"), harness.rooms)
+        assertEquals(false, harness.state.usage?.isComplete)
+        assertNull(harness.state.syncedAtMs)
+    }
+
+    @Test
+    fun `a day picked while it is read ahead shows the pages that read has`() {
+        val harness = Harness(time(15, 10, 5), daysAhead = 1)
+        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
+        val gate = CompletableDeferred<Unit>()
+        harness.serve(Pages.page(rows = null, campus = ""))
+        harness.serve(firstPage)
+        harness.serve(secondPage, gate)
+        harness.model.appear()
+        assertEquals(listOf("IB-508"), harness.rooms)
+
+        harness.model.select(day(16))
+        assertEquals(listOf("E1-306"), harness.rooms)
+        gate.complete(Unit)
+        assertEquals(listOf("E1-306", "TR-617"), harness.rooms)
+        assertEquals(5, harness.requests)
+    }
+
+    @Test
     fun `the next weekdays are read once the day is, so each opens without a request`() {
         val harness = Harness(time(15, 10, 5), daysAhead = 2)
         repeat(3) { harness.serveDay(listOf(Pages.row("IB-50$it", ".............."))) }

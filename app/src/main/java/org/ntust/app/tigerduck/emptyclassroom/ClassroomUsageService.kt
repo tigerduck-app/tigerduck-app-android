@@ -3,6 +3,9 @@ package org.ntust.app.tigerduck.emptyclassroom
 import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -105,6 +108,9 @@ class ClassroomUsageService internal constructor(
 
     private val oneAtATime = Mutex()
 
+    /** The day being read and its pages so far, for a read that waits behind it to show too. */
+    private val reading = MutableStateFlow<Pair<Int, CampusUsage>?>(null)
+
     /** Whether [keptUsage] can answer yet; [loadKept] has it do so. */
     val hasLoadedKept: Boolean get() = kept != null
 
@@ -145,14 +151,40 @@ class ClassroomUsageService internal constructor(
         loadKept(ticket)
         val number = ClassroomUsageParser.dayNumber(day)
         if (!force) fresh(number, isToday)?.let { return it }
-        return oneAtATime.withLock {
-            // A sign-out while this read waited ends it before any request; a read that waited
-            // may also find the day the one before it read.
-            check(ticket)
-            if (!force) fresh(number, isToday)?.let { return@withLock it }
-            val usage = fetch(number, credentials, ticket, onPart)
-            KeptUsage(usage, nowMs()).also { keep(it, number, ticket) }
+        return coroutineScope {
+            val follow = launch { reading.collect { if (it?.first == number) onPart(it.second) } }
+            try {
+                oneAtATime.withLock {
+                    follow.cancel()
+                    readOnce(number, isToday, force, credentials, ticket, onPart)
+                }
+            } finally {
+                follow.cancel()
+            }
         }
+    }
+
+    private suspend fun readOnce(
+        number: Int,
+        isToday: Boolean,
+        force: Boolean,
+        credentials: Credentials,
+        ticket: SignIn,
+        onPart: (CampusUsage) -> Unit,
+    ): KeptUsage {
+        // A sign-out while this read waited ends it before any request; a read that waited
+        // may also find the day the one before it read.
+        check(ticket)
+        if (!force) fresh(number, isToday)?.let { return it }
+        val usage = try {
+            fetch(number, credentials, ticket) { part ->
+                reading.value = number to part
+                onPart(part)
+            }
+        } finally {
+            reading.value = null
+        }
+        return KeptUsage(usage, nowMs()).also { keep(it, number, ticket) }
     }
 
     private suspend fun keep(read: KeptUsage, day: Int, ticket: SignIn) {
@@ -235,6 +267,8 @@ class ClassroomUsageService internal constructor(
             }
             page = post(next.value, page, ticket = ticket)
         }
+        // A page no link led to leaves a gap.
+        if (rooms.firstKey() != 1 || rooms.lastKey() != rooms.size) throw ClassroomUsageError.Unreadable()
         return CampusUsage(rooms.values.flatten(), page.buildingNames)
     }
 

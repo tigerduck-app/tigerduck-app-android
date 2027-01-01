@@ -71,6 +71,8 @@ internal fun ReorderableRow(
     val density = LocalDensity.current
     val tick by rememberUpdatedState(haptic)
     val drag = remember(scroll, density) { RowDrag(scroll, scope, with(density) { padding.toPx() }, with(density) { gap.toPx() }) }
+    // Items that came or went under a drag end it: what it would leave is no order of these.
+    LaunchedEffect(ids.toSet()) { val _ = drag.letGo() }
     val order = drag.order?.takeIf { it.size == ids.size && it.containsAll(ids) } ?: ids
     val shown by rememberUpdatedState(order)
     val reorder by rememberUpdatedState(onReorder)
@@ -86,7 +88,7 @@ internal fun ReorderableRow(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (drag.id == null || event.changes.any { !it.changedToUp() }) continue
                         event.changes.forEach { it.consume() }
-                        drag.letGo()?.let(reorder)
+                        drag.letGo()?.takeIf { it.toSet() == shown.toSet() }?.let(reorder)
                     }
                 }
             }

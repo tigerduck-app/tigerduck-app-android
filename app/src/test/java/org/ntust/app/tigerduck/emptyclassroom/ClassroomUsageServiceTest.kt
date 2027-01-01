@@ -441,6 +441,17 @@ class ClassroomUsageServiceTest {
     }
 
     @Test
+    fun `a pager that skips a page gives no day`() = runTest {
+        val harness = Harness()
+        harness.serve(Pages.page(rows = null, campus = ""))
+        harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", "..............")), pager = Pages.pagerOn(1, 3)))
+        harness.serve(Pages.page(rows = listOf(Pages.row("TR-409", "..............")), pager = Pages.pagerOn(3, 1)))
+        repeat(2) { harness.serve(Pages.ERROR_PAGE) }
+
+        assertThrows<ClassroomUsageError.Unreadable> { harness.usage(wednesday) }
+    }
+
+    @Test
     fun `a pager that answers with a page already read gives no day`() = runTest {
         val harness = Harness()
         harness.serve(Pages.page(rows = null, campus = ""))
