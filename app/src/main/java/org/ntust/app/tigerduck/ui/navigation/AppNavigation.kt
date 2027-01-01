@@ -308,7 +308,7 @@ internal fun MainNavigation(
     // A tab the user picks: a course sheet under a page it opened closes, rather than coming back
     // over its page later.
     val goToTab: (String) -> Unit = { route ->
-        classTableViewModel.clearSelection()
+        courseSheet.close()
         navController.navigateToTab(route, firstTab = popUpToDest, tabTap)
     }
     // The same once the page on screen lets go of the user, a mail being written above all.
@@ -321,7 +321,7 @@ internal fun MainNavigation(
     // What a link closes over the pages on its way to another page.
     val linkOverlays =remember(classTableViewModel, ntustSignInViewModel, classTableImportViewModel) {
         LinkOverlays(
-            closeCourseSheet = classTableViewModel::clearSelection,
+            closeCourseSheet = { courseSheet.close() },
             closeTabMenu = { showClassTableSwitcher = false },
             closeSignInSheet = ntustSignInViewModel::closeForLink,
             closeImport = classTableImportViewModel::closeForLink,

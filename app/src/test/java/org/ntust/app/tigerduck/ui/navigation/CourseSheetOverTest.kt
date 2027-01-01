@@ -103,6 +103,7 @@ class CourseSheetOverTest {
     private lateinit var navController: NavHostController
     private lateinit var focusManager: FocusManager
     private lateinit var scope: CoroutineScope
+    private lateinit var shownSheet: CourseSheet
     private var place: CourseSheetPlace? = null
     private var course by mutableStateOf<String?>(null)
     private var direction = LayoutDirection.Ltr
@@ -146,6 +147,7 @@ class CourseSheetOverTest {
 
     @Composable
     private fun Pages(sheet: CourseSheet) {
+        shownSheet = sheet
         val tap = remember { TabTap() }
         Column {
             NavHost(
@@ -273,6 +275,14 @@ class CourseSheetOverTest {
 
         assertTrue("seen on the way: $edges", edges.count { it in 20f..380f } > 5)
         assertNull("covered whole, it is gone", leftOf(SHEET))
+    }
+
+    @Test
+    fun `closing it from elsewhere lets go of the course, under an opened page too`() {
+        showWithSheet()
+        composeRule.runOnIdle { navController.navigate(OPENED) }
+        composeRule.runOnIdle { shownSheet.close() }
+        composeRule.runOnIdle { assertNull(course) }
     }
 
     @Test

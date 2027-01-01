@@ -18,10 +18,11 @@ import org.ntust.app.tigerduck.ui.screen.score.ScoreScreen
 internal fun NavGraphBuilder.schoolAccountPages(courseSheet: CourseSheet, browserPreference: () -> String, onOpenSignInSettings: () -> Unit) {
     page(Screen.Score.route) { entry ->
         MarksGradesRead()
+        val courses = LocalScoreCourseSheet.current
         ScoreScreen(
             onOpenSignInSettings = onOpenSignInSettings,
             onOpenWebPage = schoolPageOpener(browserPreference),
-            courseSheet = LocalScoreCourseSheet.current,
+            onOpenCourse = { courses?.pick = it },
         )
         ScoreCourseSheetOn(courseSheet, entry)
     }

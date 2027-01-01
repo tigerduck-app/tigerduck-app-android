@@ -66,7 +66,7 @@ internal fun ScoreScreen(
     /** Opens a page on the school's site: the ⋮'s Open in Browser, for the transcript's. */
     onOpenWebPage: (String) -> Unit = {},
     /** Where a tapped course goes, for its sheet over the app. */
-    courseSheet: ScoreCourseSheet = remember { ScoreCourseSheet() },
+    onOpenCourse: (ScoreCourseSheet.Pick) -> Unit = {},
 ) {
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val syncedAtMs by viewModel.syncedAtMs.collectAsStateWithLifecycle()
@@ -83,9 +83,6 @@ internal fun ScoreScreen(
         }
     }
 
-    // The sheet's account has gone, and with it the grades it shows.
-    val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
-    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) courseSheet.pick = null }
 
     PageScaffold(
         title = stringResource(R.string.feature_score),
@@ -120,7 +117,7 @@ internal fun ScoreScreen(
                     viewModel = viewModel,
                     isRefreshing = isRefreshing,
                     onOpenSignInSettings = onOpenSignInSettings,
-                    onCourseTap = { courseSheet.pick = ScoreCourseSheet.Pick(it, viewModel) },
+                    onCourseTap = { onOpenCourse(ScoreCourseSheet.Pick(it, viewModel)) },
                 )
             }
         }

@@ -61,7 +61,7 @@ internal class CourseDetailSheetModels : ViewModel(), ViewModelStoreOwner {
 }
 
 /** The score page's course, whose sheet is the same one; see [CourseDetailSheetOver]. */
-internal val LocalScoreCourseSheet = staticCompositionLocalOf { ScoreCourseSheet() }
+internal val LocalScoreCourseSheet = staticCompositionLocalOf<ScoreCourseSheet?> { null }
 
 /**
  * [content], the whole app, with the selected course's sheet over it, on the page that shows it
@@ -73,7 +73,8 @@ internal fun CourseDetailSheetOver(navController: NavController, appState: AppSt
     val classTable: ClassTableViewModel = hiltViewModel()
     val models: CourseDetailSheetModels = viewModel()
     val selected by classTable.selectedCourse.collectAsStateWithLifecycle()
-    val score = remember { ScoreCourseSheet() }
+    val score: ScoreCourseSheet = hiltViewModel()
+    val moodleIds by classTable.moodleCourseIdMap.collectAsStateWithLifecycle()
     val graded = score.pick
     val isOpen = selected != null || graded != null
     LaunchedEffect(isOpen) { if (!isOpen) models.close() }
@@ -81,10 +82,13 @@ internal fun CourseDetailSheetOver(navController: NavController, appState: AppSt
         CourseSheetOver(
             navController = navController,
             course = graded?.course?.id ?: selected?.courseNo,
-            onClosed = { if (score.pick != null) score.pick = null else classTable.clearSelection() },
+            onClosed = {
+                score.pick = null
+                classTable.clearSelection()
+            },
             sheetContent = { place, openPage ->
                 CourseSheetNavigation(models, place) {
-                    if (graded != null) ScoreCourseSheetPage(graded, appState.browserPreference, openPage, place.scroll)
+                    if (graded != null) ScoreCourseSheetPage(graded, moodleIds, appState.browserPreference, openPage, place.scroll)
                     else ClassTableCourse(classTable, appState.browserPreference, place, openPage)
                 }
             },
@@ -96,7 +100,7 @@ internal fun CourseDetailSheetOver(navController: NavController, appState: AppSt
 /** Shows the sheet of the course picked on the score page, [entry]'s, while there is one. */
 @Composable
 internal fun AnimatedVisibilityScope.ScoreCourseSheetOn(sheet: CourseSheet, entry: NavBackStackEntry) =
-    CourseSheetPage(sheet, entry, picked = LocalScoreCourseSheet.current.pick != null)
+    CourseSheetPage(sheet, entry, picked = LocalScoreCourseSheet.current?.pick != null)
 
 /** Shows the selected course's [sheet] on [entry]'s page, while there is one. */
 @Composable

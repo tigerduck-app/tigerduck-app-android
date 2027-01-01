@@ -39,6 +39,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.io.File
 import java.lang.reflect.Type
@@ -144,7 +145,11 @@ class MoodleCourseRepository internal constructor(
     }
 
     /** The Moodle course of [courseNo] in [term], any term's; null for one not on Moodle. */
-    suspend fun courseIdOf(term: String, courseNo: String): Int? = idMap()[MoodleCourseIds.normalizedIdnumber(term + courseNo)]
+    suspend fun courseIdOf(term: String, courseNo: String): Int? {
+        val idnumber = MoodleCourseIds.normalizedIdnumber((AcademicTerm.parse(term)?.code ?: term) + courseNo)
+        // A map written before its keys were normalized still has Moodle's "114h".
+        return idMap().entries.firstOrNull { MoodleCourseIds.normalizedIdnumber(it.key) == idnumber }?.value
+    }
 
     /**
      * The store for Moodle course [courseId], built on first use; null when signed out. [courseNo]

@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,9 +36,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.NtustGradePoints
 import java.util.Locale
@@ -75,13 +74,26 @@ private fun GradeScaleGlyph() {
 internal fun GradeScaleTable() {
     val locale = LocalConfiguration.current.locales[0]
     val showsBars = LocalDensity.current.fontScale <= BARS_UP_TO_FONT_SCALE
+    val widths = Widths(letter = widthOf("A+", FontWeight.Bold), points = widthOf("4.3"), scores = widthOf("90–100"))
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        NtustGradePoints.bands.forEach { GradeScaleRow(it, showsBars, locale) }
+        NtustGradePoints.bands.forEach { GradeScaleRow(it, widths, showsBars, locale) }
     }
 }
 
+/** Each column's width: its longest text's, so the columns line up and none is cut at any text size. */
+private class Widths(val letter: Dp, val points: Dp, val scores: Dp)
+
 @Composable
-private fun GradeScaleRow(band: NtustGradePoints.Band, showsBars: Boolean, locale: Locale) {
+private fun widthOf(text: String, weight: FontWeight? = null): Dp {
+    val width = rememberTextMeasurer().measure(text, cellStyle().copy(fontWeight = weight)).size.width
+    return with(LocalDensity.current) { width.toDp() } + 2.dp
+}
+
+@Composable
+private fun cellStyle() = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+
+@Composable
+private fun GradeScaleRow(band: NtustGradePoints.Band, widths: Widths, showsBars: Boolean, locale: Locale) {
     val color = gradeColor(band.letter)
     val points = String.format(locale, "%.1f", band.points)
     val scores = band.scores.let { if (it.first == it.last) "${it.first}" else "${it.first}–${it.last}" }
@@ -90,23 +102,22 @@ private fun GradeScaleRow(band: NtustGradePoints.Band, showsBars: Boolean, local
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Cell(band.letter, 24.sp, color, FontWeight.Bold)
+        Cell(band.letter, widths.letter, color, FontWeight.Bold)
         if (showsBars) {
             Box(Modifier.width(BAR_WIDTH).height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth((band.points / NtustGradePoints.HIGHEST).toFloat()).clip(CircleShape).background(color))
             }
         }
-        Cell(points, 26.sp, MaterialTheme.colorScheme.onSurface)
-        Cell(scores, 56.sp, MaterialTheme.colorScheme.onSurfaceVariant)
+        Cell(points, widths.points, MaterialTheme.colorScheme.onSurface)
+        Cell(scores, widths.scores, MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** A column's text, as wide as that column's longest, so the columns line up. */
 @Composable
-private fun Cell(text: String, width: TextUnit, color: Color, weight: FontWeight? = null) = Text(
+private fun Cell(text: String, width: Dp, color: Color, weight: FontWeight? = null) = Text(
     text = text,
-    modifier = Modifier.width(with(LocalDensity.current) { width.toDp() }),
-    style = MaterialTheme.typography.bodyMedium.merge(LocalTextStyle.current.copy(fontFeatureSettings = "tnum", fontSize = 14.sp)),
+    modifier = Modifier.width(width),
+    style = cellStyle(),
     color = color,
     fontWeight = weight,
     maxLines = 1,

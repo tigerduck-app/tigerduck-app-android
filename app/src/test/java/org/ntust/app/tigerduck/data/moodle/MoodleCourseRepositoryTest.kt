@@ -77,7 +77,7 @@ class MoodleCourseRepositoryTest {
         session = session,
         liveApi = liveApi,
         demoApi = { Api(demoGrade) },
-        idMap = { mapOf("1151CS3005301" to 5) },
+        idMap = { mapOf("1151CS3005301" to 5, "114hGE1001701" to 7) },
         cachePort = { account, signIn -> cachedFor += account; cachedUnder += signIn; noCache },
         picturesDir = { null },
         downloads = null,
@@ -89,6 +89,15 @@ class MoodleCourseRepositoryTest {
         languageChanges = languageChanges,
         currentSignIn = { series.current },
     )
+
+    @Test
+    fun `a course of a past term is found however its term is spelled`() = runTest {
+        val repository = repository()
+        assertEquals(5, repository.courseIdOf("1151", "CS3005301"))
+        assertEquals("a transcript's five characters", 5, repository.courseIdOf("11501", "CS3005301"))
+        assertEquals("a map kept in Moodle's spelling", 7, repository.courseIdOf("114H", "GE1001701"))
+        assertNull(repository.courseIdOf("1142", "CS3005301"))
+    }
 
     @Test
     fun `a store's copies are kept under the sign-in it was built in, and the next one's under its own`() = runTest(UnconfinedTestDispatcher()) {

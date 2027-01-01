@@ -110,6 +110,10 @@ internal class CourseSheet {
     var pages: Rect? by mutableStateOf(null)
         internal set
 
+    /** Lets go of the course it shows, for a tab or a link that leaves its page. */
+    var close: () -> Unit = {}
+        internal set
+
     /** [covered]: how far a page opened over [entry]'s has come in, in percent. */
     class Page(val entry: NavBackStackEntry, val covered: State<Float>)
 }
@@ -169,6 +173,8 @@ internal fun CourseSheetOver(
     content: @Composable (CourseSheet) -> Unit,
 ) {
     val sheet = remember { CourseSheet() }
+    val latestOnClosed by rememberUpdatedState(onClosed)
+    remember(sheet) { sheet.close = { latestOnClosed() } }
     val page = sheet.page
     val onTop = page != null && navController.isOnTop(page.entry)
     val isUp = course != null && onTop
