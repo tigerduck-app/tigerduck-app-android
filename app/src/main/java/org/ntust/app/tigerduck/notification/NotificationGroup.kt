@@ -57,6 +57,7 @@ enum class NotificationGroup(
             NotificationChannels.BULLETINS,
             NotificationChannels.BULLETINS_SOUND,
             NotificationChannels.BULLETINS_SILENT,
+            NotificationChannels.COURSE_NEWS,
             NotificationChannels.SYSTEM,
         ),
         null,

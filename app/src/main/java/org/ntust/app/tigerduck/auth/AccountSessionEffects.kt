@@ -10,10 +10,12 @@ import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.SignOutPlans
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.browser.BrowserCleanup
 import org.ntust.app.tigerduck.browser.BrowserDataCleaner
 import org.ntust.app.tigerduck.data.MoodleColorStore
+import org.ntust.app.tigerduck.inbox.InboxRefresh
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.notification.AccountNotifications
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
@@ -47,7 +49,10 @@ class AccountSessionEffects internal constructor(
     private val browserClearingOwed: () -> Boolean,
     /** Forgets which courses take Moodle's color: the next student's courses are new to the app. */
     private val forgetMoodleColors: suspend () -> Unit = {},
+    /** Has the notifications page look for news after each refresh of the school's data. */
+    private val followInbox: () -> Unit = {},
 ) {
+    @OptIn(StartsAccountWork::class)
     @Inject
     constructor(
         @ApplicationContext context: Context,
@@ -58,6 +63,7 @@ class AccountSessionEffects internal constructor(
         browserData: BrowserDataCleaner,
         browserCleanup: BrowserCleanup,
         moodleColors: MoodleColorStore,
+        inbox: InboxRefresh,
     ) : this(
         context = context,
         events = sessions.events,
@@ -68,6 +74,7 @@ class AccountSessionEffects internal constructor(
         clearBrowser = browserData::clear,
         browserClearingOwed = browserCleanup::isPending,
         forgetMoodleColors = moodleColors::forgetAccount,
+        followInbox = { inbox.follow { sessions.school.current } },
     )
 
     /**
@@ -90,6 +97,7 @@ class AccountSessionEffects internal constructor(
                 is AccountEvent.StudentChanged -> Unit
             }
         }
+        followInbox()
         when {
             signOutCutShort -> scope.launch { onSignedOut(scope) }
             // One a process death cut short, or one whose deletions did not all report, goes again.

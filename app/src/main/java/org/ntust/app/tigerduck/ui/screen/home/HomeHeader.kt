@@ -31,7 +31,7 @@ internal fun HomeEditActions(onAdd: () -> Unit, onDone: () -> Unit) {
 }
 
 /**
- * Home's page: the greeting for a title, the sync dot and [menu] after it, and Add and Done in their
+ * Home's page: the greeting for a title, the sync dot, [inbox] and [menu] after it, and Add and Done in their
  * place while the sections are arranged; while [snowing], a snow bank behind [content]
  * ([HomeWithSnowBank]). Plain values in, so the page and its test both go through
  * this wiring and not a copy of it.
@@ -46,6 +46,8 @@ internal fun HomeShell(
     onDone: () -> Unit,
     snackbarHost: @Composable () -> Unit,
     menu: PageMenu? = null,
+    /** The notifications' bell, before [menu]. */
+    inbox: @Composable () -> Unit = {},
     snowing: Boolean = false,
     content: @Composable PageScope.(PaddingValues) -> Unit,
 ) {
@@ -61,7 +63,7 @@ internal fun HomeShell(
                 )
             }
         },
-        actions = { if (isEditing) HomeEditActions(onAdd = onAdd, onDone = onDone) },
+        actions = { if (isEditing) HomeEditActions(onAdd = onAdd, onDone = onDone) else inbox() },
         menu = menu.takeIf { !isEditing },
         snackbarHost = snackbarHost,
         content = { padding -> HomeWithSnowBank(snowing) { content(padding) } },

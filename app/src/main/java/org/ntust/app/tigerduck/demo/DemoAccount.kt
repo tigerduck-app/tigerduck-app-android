@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
 import org.ntust.app.tigerduck.penpal.PenPalGate
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.inbox.InboxStore
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
@@ -81,6 +82,7 @@ class DemoAccount @Inject constructor(
     private val penPals: dagger.Lazy<PenPalRefresh>,
     // Whether this build has pen pals at all ([PenPalGate.buildPairs]): F-Droid's has none.
     private val penPalGate: PenPalGate,
+    private val inbox: dagger.Lazy<InboxStore>,
 ) {
     private val isActive: Boolean get() = sessions.school.isDemo
 
@@ -222,6 +224,11 @@ class DemoAccount @Inject constructor(
         // its clear, which a write let through earlier lands before.
         fixture.bulletins?.let { bulletins -> bulletinCache.saveIf(bulletins, fetchedAt = null) { signIn.isCurrent } }
         fixture.calendar?.let { dataCache.saveCalendarEvents(it, signIn) }
+        fixture.moodle?.let { moodle ->
+            val names = fixture.courses.orEmpty().associate { it.courseNo to it.courseName }
+            val items = DemoInbox.items(moodle, fixture.assignments.orEmpty(), names, AppClock.nowMillis())
+            inbox.get().update(signIn) { it.showing(items) }
+        }
         writeFeatures(fixture, term, signIn)
         fixture.shownPenPal?.let { showPenPalAssignments(it, term, signIn) }
     }

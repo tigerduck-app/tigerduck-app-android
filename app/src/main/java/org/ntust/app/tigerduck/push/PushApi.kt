@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.push
 import okhttp3.Call
 import okhttp3.RequestBody
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.HTTP
 import retrofit2.http.Header
 import retrofit2.http.PATCH
@@ -40,6 +41,14 @@ internal interface PushApi {
         @Path("holidayId", encoded = true) holidayId: Int,
         @Body request: HolidayOverrideRequest,
     ): Call
+
+    /** `flags`, each true or false for the calling student. */
+    @GET("me/flags")
+    fun flags(@Header("Authorization") auth: String): Call
+
+    /** The forum discussions of the student's Moodle notifications, by their ids alone; see [MoodleReportRequests]. */
+    @POST("moodle/reports")
+    fun moodleReport(@Header("Authorization") auth: String, @Body report: Map<String, List<Map<String, Int>>>): Call
 
     @PATCH("devices/{deviceId}/preferences")
     fun devicePreferences(

@@ -82,6 +82,7 @@ data class MoodleAssignmentNode(
     val introattachments: List<MoodleAssignmentFileNode>? = null,
     /** 1 for a team assignment, where a group hands in one submission. */
     val teamsubmission: Int = 0,
+    val timemodified: Long? = null,
 )
 
 /** A file in a `mod_assign_get_assignments` answer, as Moodle's `external_files` lists it. */

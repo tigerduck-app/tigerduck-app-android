@@ -10,6 +10,7 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.evaluation.EvaluationMemory
+import org.ntust.app.tigerduck.inbox.InboxStore
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.sync.outbox.Outbox
@@ -38,6 +39,7 @@ class SchoolStores @Inject constructor(
     private val dataCache: dagger.Lazy<DataCache>,
     private val crashReports: dagger.Lazy<CrashReports>,
     private val courseEvaluations: dagger.Lazy<EvaluationMemory>,
+    private val inbox: dagger.Lazy<InboxStore>,
 ) {
     /**
      * Cleared at once, each a step of its own, before the account shows as signed out: the club
@@ -45,12 +47,12 @@ class SchoolStores @Inject constructor(
      * the account's class tables with the request out, the `pen_pals` document with its unsent mark,
      * the pen pals' assignments and the nicknames held in memory, and the crash reports not sent yet
      * (none on F-Droid), which the next start's owed sign-out clears before they start, and the
-     * course evaluation's last check and unsure courses.
+     * course evaluation's last check and unsure courses, and the notifications page's list.
      */
     val atOnce: List<AccountScoped>
         get() = listOf(bulletinReadStateStore.get(), prefs.get(), storedPasswordLatch.get(), clubSubscriptions.get(),
             clubActivities.get(), courseChanges.get(), penPalPreferences.get(), penPalRefresh.get(), crashReports.get(),
-            courseEvaluations.get())
+            courseEvaluations.get(), inbox.get())
 
     /**
      * Cleared after, one by one, on the application scope; the widgets are drawn again once they are

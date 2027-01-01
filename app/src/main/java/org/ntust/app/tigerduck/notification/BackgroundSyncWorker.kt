@@ -35,6 +35,7 @@ import org.ntust.app.tigerduck.sync.SyncMode
 import org.ntust.app.tigerduck.sync.Synchronizer
 import org.ntust.app.tigerduck.ui.RefreshPolicies
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.inbox.InboxRefresh
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.SemesterCatalog
@@ -70,11 +71,8 @@ class BackgroundSyncWorker @AssistedInject constructor(
     private val synchronizer: Synchronizer,
     /** Where the round's assignments go up: after this process's first pull in the app. */
     private val schoolUploads: SchoolUploads = SchoolUploads.atOnce(dataCache, pushApiClient),
+    private val inbox: InboxRefresh? = null,
 ) : CoroutineWorker(context, params) {
-
-    @Deprecated("Use prefs.lastSyncSource instead", level = DeprecationLevel.HIDDEN)
-    var lastSyncSource: SyncSource = SyncSource.NONE
-        private set
 
     @OptIn(StartsAccountWork::class)
     override suspend fun doWork(): Result {
@@ -150,7 +148,6 @@ class BackgroundSyncWorker @AssistedInject constructor(
             else -> syncAssignments()
         }
         if (!signIn.isCurrent) return Result.success()
-
         // Only after something was fetched: with nothing new in the cache
         // there is nothing for the Live Update, the widgets or the open
         // screens to pick up.
@@ -159,7 +156,7 @@ class BackgroundSyncWorker @AssistedInject constructor(
                 dataCache.notifyBackgroundSyncComplete()
             }
         }
-
+        inbox?.runInBackground(signIn)
         if (coursesOk && assignmentsOk) return Result.success()
         return resultForFailedSync(triggered, runAttemptCount, passwordRejected = storedPasswordLatch.postMustWait())
     }

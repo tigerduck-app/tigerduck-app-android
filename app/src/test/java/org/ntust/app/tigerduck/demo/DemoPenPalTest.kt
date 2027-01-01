@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalClub
@@ -115,6 +116,7 @@ class DemoPenPalTest {
         portalLinks = PortalLinksCache(context),
         penPals = { refresh },
         penPalGate = gate,
+        inbox = { quietInbox(context) },
     )
 
     @After

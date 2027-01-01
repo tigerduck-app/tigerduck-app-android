@@ -9,6 +9,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.AssignmentCourseOpening
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
+import org.ntust.app.tigerduck.ui.screen.inbox.MarksAssignmentRead
 
 /** An assignment's page opened from Home, the calendar or a reminder, whose course name opens the course's [sheet] over it. */
 internal fun NavGraphBuilder.assignmentPage(
@@ -21,6 +22,7 @@ internal fun NavGraphBuilder.assignmentPage(
         Screen.Assignment.route,
         arguments = listOf(navArgument(MoodleRoutes.ARG_ASSIGNMENT_ID) { type = NavType.StringType }),
     ) { entry ->
+        MarksAssignmentRead(entry.arguments?.getString(MoodleRoutes.ARG_ASSIGNMENT_ID))
         MoodleAssignmentScreen(
             browserPreference = browserPreference(),
             onBack = { navController.popBackStack() },

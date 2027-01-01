@@ -51,9 +51,11 @@ import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.ComingSoonDialog
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
+import org.ntust.app.tigerduck.ui.screen.home.snow.homeSnowing
+import org.ntust.app.tigerduck.ui.screen.inbox.HomeInboxButton
+import org.ntust.app.tigerduck.ui.screen.inbox.InboxLinksViewModel
 import org.ntust.app.tigerduck.ui.screen.signin.AutoSignInFailedBanner
 import org.ntust.app.tigerduck.ui.screen.signin.NtustSignInViewModel
-import org.ntust.app.tigerduck.ui.screen.home.snow.homeSnowing
 import org.ntust.app.tigerduck.ui.screen.signin.bannerRejection
 import java.util.Date
 
@@ -69,6 +71,8 @@ fun HomeScreen(
     onOpenCourseDetail: (CourseDetailSelection) -> Unit = {},
     /** A shipped feature's shortcut card tapped: its page, over Home, as iOS pushes it inside Home. */
     onOpenFeature: (AppFeature) -> Unit = {},
+    onOpenInbox: () -> Unit = {},
+    inbox: InboxLinksViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
     val sections by viewModel.sections.collectAsStateWithLifecycle()
@@ -138,11 +142,10 @@ fun HomeScreen(
     HomeShell(
         greeting = homeGreeting(termClockVersion, hiltViewModel()),
         snowing = homeSnowing(termClockVersion, hiltViewModel()),
-        isEditing = isEditing,
-        isLoading = isRefreshing,
+        isEditing = isEditing, isLoading = isRefreshing,
         syncedAtMs = schoolDataSyncedAtMs,
-        onAdd = { showAddSectionDialog = true },
-        onDone = editing::finish,
+        onAdd = { showAddSectionDialog = true }, onDone = editing::finish,
+        inbox = { HomeInboxButton(isLoggedIn, inbox, onOpenInbox) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         menu = rememberHomeMenu(onEdit = editing::start),
     ) { padding ->
@@ -151,7 +154,7 @@ fun HomeScreen(
             isEditing = isEditing,
             onStartEditing = editing::start,
             isRefreshing = isRefreshing,
-            onRefresh = { viewModel.refresh() },
+            onRefresh = { viewModel.refresh(); inbox.homePulled() },
             onMoveSection = viewModel::moveSections,
             onRemoveSection = viewModel::removeSection,
             onRemoveWidget = viewModel::removeWidget,
@@ -223,9 +226,7 @@ fun HomeScreen(
         )
     }
 
-    if (showComingSoon) {
-        ComingSoonDialog(onDismiss = { showComingSoon = false })
-    }
+    if (showComingSoon) ComingSoonDialog(onDismiss = { showComingSoon = false })
 
     if (syncConflicts.isNotEmpty()) {
         SyncConflictDialog(

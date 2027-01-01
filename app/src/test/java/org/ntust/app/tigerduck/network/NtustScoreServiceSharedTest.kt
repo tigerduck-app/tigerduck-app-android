@@ -141,7 +141,7 @@ class NtustScoreServiceSharedTest {
             download = { id, password ->
                 attempts++
                 // A cold session: the sign-in posts the password, and SSO takes it.
-                latch.postAutomatically(latch.generation, id, password, { IllegalStateException() }, { IllegalStateException() }) { posts++ }
+                latch.postAutomatically(latch.generation, id, checkNotNull(password), { IllegalStateException() }, { IllegalStateException() }) { posts++ }
                 throw SocketTimeoutException("DisplayAll timed out")
             },
             scope = shared(),

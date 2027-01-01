@@ -176,6 +176,9 @@ class DataCacheMoodleTest {
         file.writeText(file.readText().replace("\"v\":${DataCache.MOODLE_CACHE_SCHEMA}", "\"v\":0"))
 
         assertTrue(cache.loadAssignmentRecords().isEmpty())
+        assertEquals("a round that kept none is no missing one", null, cache.keptAssignmentRecords())
+        cache.saveAssignmentRecords(emptyList(), testSignIn())
+        assertEquals(emptyList<MoodleAssignmentRecord>(), cache.keptAssignmentRecords())
     }
 
     @Test

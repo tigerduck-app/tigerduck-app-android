@@ -115,6 +115,8 @@ Scopes:
 | prefs | `academic_calendar` | keys | |
 | prefs | `app_home` | keys | |
 | prefs | `bulletin_read_state` | school | `BulletinReadStateStore.kt` `clear` |
+| prefs | `inbox` | school | `InboxStore.kt` `forgetAccount` |
+| prefs | `inbox_settings` | keys | |
 | prefs | `cjk_centering` | keys | |
 | prefs | `club_activities` | school | `ClubActivities.kt` `clear` |
 | prefs | `club_directory` | keys | |
@@ -404,6 +406,7 @@ into `library_password_refusals` when it opens.
 | debug_moodle | `site` | device | |
 | debug_moodle | `token` | device | |
 | debug_outside_apps | `missing` | device | |
+| inbox_settings | `tellsNews` | device | |
 | moodle_files | `folder_salt` | device | |
 | push_diagnostics | `bulletin_push_enabled` | device | |
 | push_diagnostics | `has_token` | device | |
