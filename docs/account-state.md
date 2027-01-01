@@ -275,8 +275,9 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `pinMyselfInCourseMembers` | device | |
 | tigerduck_prefs | `pinTodayCoursesOnClassTable` | device | |
 | tigerduck_prefs | `plainTextFileDarkTheme` | device | |
+| tigerduck_prefs | `plainTextFileFontSize` | device | |
 | tigerduck_prefs | `plainTextFileShowsLineNumbers` | device | |
-| tigerduck_prefs | `plainTextFileTextZoom` | device | |
+| tigerduck_prefs | `plainTextFileShowsWhitespace` | device | |
 | tigerduck_prefs | `plainTextFileWrapsLines` | device | |
 | tigerduck_prefs | `previousDefaultTabsChecked` | device | |
 | tigerduck_prefs | `privacyPageVersion` | device | |
@@ -307,8 +308,9 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `syncedCategories` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `coursesTakenHlc` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `textFileDarkTheme` | device | |
+| tigerduck_prefs | `textFileFontSize` | device | |
 | tigerduck_prefs | `textFileShowsLineNumbers` | device | |
-| tigerduck_prefs | `textFileTextZoom` | device | |
+| tigerduck_prefs | `textFileShowsWhitespace` | device | |
 | tigerduck_prefs | `textFileWrapsLines` | device | |
 | tigerduck_prefs | `themeMode` | device | |
 | tigerduck_prefs | `useEnglishClassroomAbbreviation` | device | |

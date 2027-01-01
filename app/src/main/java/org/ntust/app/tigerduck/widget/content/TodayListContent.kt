@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.widget.content
 
-import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,6 +31,8 @@ import androidx.glance.unit.ColorProvider
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.parseHm
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 import org.ntust.app.tigerduck.widget.CourseBlock
 import org.ntust.app.tigerduck.widget.LocalWidgetScale
@@ -43,7 +44,6 @@ import org.ntust.app.tigerduck.widget.WidgetState
 import org.ntust.app.tigerduck.widget.scaled
 import org.ntust.app.tigerduck.widget.widgetChangeInk
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /**
  * The Today widget's rows: one per block, so a course meeting in periods 3–4
@@ -168,18 +168,15 @@ private fun TodayHeader(state: WidgetState, colors: WidgetColors, large: Boolean
         )
         state.today?.let { day ->
             Text(
-                text = dayLabel(day, context.resources.configuration.locales[0]),
+                text = DateText.day(day),
                 style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 12.sp.scaled),
                 maxLines = 1,
-                modifier = GlanceModifier.padding(start = 6.dp.scaled),
+                modifier = GlanceModifier.padding(start = 6.dp.scaled)
+                    .semantics { contentDescription = SpokenDates.shortDate(day, day, context.resources.configuration.locales[0]) },
             )
         }
     }
 }
-
-/** [day] as a widget heads it, its month and day in [locale]'s own order: "Nov 21", "11月21日". */
-internal fun dayLabel(day: LocalDate, locale: java.util.Locale): String =
-    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale).format(day)
 
 /** `weekday_*_short`, Monday first. */
 internal val WEEKDAY_SHORT = listOf(

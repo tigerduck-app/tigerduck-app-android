@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -354,11 +355,7 @@ private fun ImportConfirmDialog(model: ClassTableImportModel, code: ClassTableSh
             code = code,
             joinList = { android.icu.text.ListFormatter.getInstance().format(it) },
             formatCount = { NumberFormat.getIntegerInstance().format(it) },
-            formatTime = { instant ->
-                val date = Date.from(instant)
-                android.text.format.DateFormat.getDateFormat(context).format(date) + " " +
-                    android.text.format.DateFormat.getTimeFormat(context).format(date)
-            },
+            formatTime = DateText::fullDateTime,
         )
     }
     TigerDuckDialog(

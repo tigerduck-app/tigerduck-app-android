@@ -2,13 +2,14 @@ package org.ntust.app.tigerduck.wear.ui
 
 import android.content.Context
 import androidx.annotation.StringRes
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.wear.R
 
 /** [minuteOfDay] as a clock reads it, "08:10". */
 internal fun clockText(minuteOfDay: Int): String = "%02d:%02d".format(minuteOfDay / 60, minuteOfDay % 60)
 
 /** A class's times as a range, "10:20–12:10", as iOS `TimeRange.text`. */
-internal fun rangeText(startMinute: Int, endMinute: Int): String = "${clockText(startMinute)}–${clockText(endMinute)}"
+internal fun rangeText(startMinute: Int, endMinute: Int): String = TimeRange.text(clockText(startMinute), clockText(endMinute))
 
 /**
  * The range in words, "10:20 to 12:10", as iOS `TimeRange.spoken`: a screen reader does not

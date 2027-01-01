@@ -45,7 +45,7 @@ class PenPalAssignmentScreenTest {
 
         composeRule.onNodeWithText("作業三：二元搜尋樹 & 堆積").assertIsDisplayed()
         composeRule.onNodeWithText(dueLabel).assertIsDisplayed()
-        composeRule.onNodeWithText("12/11 22:40").assertIsDisplayed()
+        composeRule.onNodeWithText("December 11, 2026 22:40").assertIsDisplayed()
         composeRule.onNodeWithText("遲交每日扣 10 分。", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("<b>a < b</b> &amp;", substring = true).assertIsDisplayed()
     }
@@ -71,11 +71,5 @@ class PenPalAssignmentScreenTest {
 
         assertEquals(1, closed)
         composeRule.onNodeWithText("內文").assertDoesNotExist()
-    }
-
-    @Test
-    fun `the due time is written as on the iPhone, with seconds only when there are any`() {
-        assertEquals("12/11 22:40", penPalDueText(due))
-        assertEquals("12/11 22:40:45", penPalDueText(due.plusSeconds(45)))
     }
 }

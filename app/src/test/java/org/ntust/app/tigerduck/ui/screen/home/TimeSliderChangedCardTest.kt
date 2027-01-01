@@ -85,7 +85,7 @@ class TimeSliderChangedCardTest {
 
         assertTrue(shows(cancelled))
         assertEquals(TextDecoration.LineThrough, decorationOf("Compilers"))
-        assertEquals(TextDecoration.LineThrough, decorationOf("09:10 - 12:10"))
+        assertEquals(TextDecoration.LineThrough, decorationOf("09:10\u202F–\u200912:10"))
     }
 
     @Test
@@ -107,7 +107,7 @@ class TimeSliderChangedCardTest {
         )
         composeRule.waitForIdle()
 
-        assertTrue(shows("09:40 - 12:10"))
+        assertTrue(shows("09:40\u202F–\u200912:10"))
         assertTrue(shows("TR-313", substring = true))
         assertTrue(!shows("T4-501", substring = true))
     }

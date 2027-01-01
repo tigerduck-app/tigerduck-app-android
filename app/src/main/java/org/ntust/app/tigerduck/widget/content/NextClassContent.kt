@@ -438,7 +438,7 @@ private fun OngoingMiniCard(block: CourseBlock, state: WidgetState, colors: Widg
     MetaLine(
         parts = listOf(
             MetaPart(
-                if (startTime.isNotEmpty() && endTime.isNotEmpty()) "$startTime–$endTime" else "",
+                if (startTime.isNotEmpty() && endTime.isNotEmpty()) timeRange(block) else "",
                 changed = block.timeChanged,
             ),
             roomPart(block),

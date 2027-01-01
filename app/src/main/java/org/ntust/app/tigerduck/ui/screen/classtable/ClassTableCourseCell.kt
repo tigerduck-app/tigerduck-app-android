@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.CourseName
@@ -307,11 +308,8 @@ internal fun blockBottomLine(change: ClassSlot?, roomHint: String?, showsRooms: 
  * block whose inner meeting moved while its own ends held shows both ends, as neither end alone moved.
  */
 internal fun changedTimeText(meeting: ClassSlot): String? = when {
-    meeting.originalStart != null && meeting.originalEnd != null -> "${hm(meeting.start)}–${hm(meeting.end)}"
-    meeting.originalStart != null -> hm(meeting.start)
-    meeting.originalEnd != null -> "–${hm(meeting.end)}"
-    meeting.innerTimesChanged -> "${hm(meeting.start)}–${hm(meeting.end)}"
-    else -> null
+    meeting.innerTimesChanged && meeting.originalStart == null && meeting.originalEnd == null -> TimeRange.text(hm(meeting.start), hm(meeting.end))
+    else -> TimeRange.partial(meeting.originalStart?.let { hm(meeting.start) }, meeting.originalEnd?.let { hm(meeting.end) })
 }
 
 /**
@@ -319,7 +317,7 @@ internal fun changedTimeText(meeting: ClassSlot): String? = when {
  * cancellation and its note, or the new time, then the notes.
  */
 internal fun spokenChanges(meeting: ClassSlot, cancelled: String, locale: java.util.Locale): String {
-    val time = "${hm(meeting.start)} - ${hm(meeting.end)}".takeIf { meeting.hasChangedTime }
+    val time = TimeRange.text(hm(meeting.start), hm(meeting.end)).takeIf { meeting.hasChangedTime }
     val parts = if (meeting.isCancelled) listOfNotNull(cancelled, meeting.cancelledNote(locale)) else listOfNotNull(time)
     return (parts + meeting.notes.mapNotNull { it.note(locale) }).joinToString("") { ". $it" }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
 import kotlin.math.roundToInt
+import org.ntust.app.tigerduck.shared.time.TimeRange
 
 /** "Make it your size": the app's and the widgets' display and text size, each on its own slider. */
 internal fun displaySizePage() = WhatsNewPage.Feature(
@@ -149,7 +150,7 @@ private fun Preview() {
     ) {
         MockText(stringResource(R.string.widget_next_class), size = 9.sp, weight = FontWeight.SemiBold, color = colors.primary, scales = true)
         MockText(stringResource(R.string.settings_font_size_preview_course_name), size = 12.sp, weight = FontWeight.SemiBold, scales = true)
-        MockText("08:10–09:00", size = 9.sp, color = colors.onSurfaceVariant, scales = true)
+        MockText(TimeRange.text("08:10", "09:00"), size = 9.sp, color = colors.onSurfaceVariant, scales = true)
         HorizontalDivider(Modifier.padding(vertical = 2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             MockText(stringResource(R.string.settings_font_size_preview_course_name_alt_1), Modifier.weight(1f), size = 11.sp, scales = true)

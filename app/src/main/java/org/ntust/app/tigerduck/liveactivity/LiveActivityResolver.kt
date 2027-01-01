@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.liveactivity
 
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.AppLink
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.shared.timeline.ClassTimeline
@@ -220,8 +221,8 @@ class LiveActivityResolver {
     private fun formatTimeRange(start: Date, end: Date): String {
         val startTime = start.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalTime()
         val endTime = end.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalTime()
-        return "%02d:%02d–%02d:%02d".format(
-            startTime.hour, startTime.minute, endTime.hour, endTime.minute,
+        return TimeRange.text(
+            "%02d:%02d".format(startTime.hour, startTime.minute), "%02d:%02d".format(endTime.hour, endTime.minute),
         )
     }
 }

@@ -15,6 +15,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import java.time.Instant
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -31,6 +33,8 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
+import org.ntust.app.tigerduck.ui.component.SpokenDates
+import org.ntust.app.tigerduck.ui.component.spokenDue
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -160,7 +164,7 @@ class MoodleAssignmentScreenTest {
         val early = string(R.string.assignment_detail_submitted_early).format(AssignmentPageStatus.durationText(100_740L))
         composeRule.onNodeWithText(early).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.assignment_detail_submitted_at)).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(MoodleDates.dayTime(1_788_900_000L)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(SpokenDates.fullDateTime(Instant.ofEpochSecond(1_788_900_000L), Locale.getDefault())).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("hw2.pdf").performScrollTo().assertIsDisplayed()
         markdownNode("See the attached report.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.assignment_detail_comments)).performScrollTo().assertIsDisplayed()
@@ -190,7 +194,7 @@ class MoodleAssignmentScreenTest {
         composeRule.onNodeWithText("85").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("/ 100").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.assignment_detail_graded_at)).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(MoodleDates.dayTime(1_789_100_000L)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(SpokenDates.fullDateTime(Instant.ofEpochSecond(1_789_100_000L), Locale.getDefault())).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.assignment_detail_feedback)).performScrollTo().assertIsDisplayed()
         markdownNode("Case 7 misses the").performScrollTo().assertIsDisplayed()
     }
@@ -212,7 +216,7 @@ class MoodleAssignmentScreenTest {
 
         composeRule.onNodeWithText(string(R.string.assignment_detail_not_submitted)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.assignment_detail_draft)).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(MoodleDates.dayTime(1_788_800_000L)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(SpokenDates.fullDateTime(Instant.ofEpochSecond(1_788_800_000L), Locale.getDefault())).performScrollTo().assertIsDisplayed()
         markdownNode("Half done").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.assignment_detail_submitted_at)).assertDoesNotExist()
     }
@@ -310,7 +314,7 @@ class MoodleAssignmentScreenTest {
 
         composeRule.onNodeWithText("HW 2: Linked lists").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.assignment_status_submitted)).assertIsDisplayed()
-        composeRule.onNodeWithText(MoodleDates.minute(1_789_000_740L)).assertIsDisplayed()
+        composeRule.onNodeWithText(spokenDue(Date(1_789_000_740L * 1000))).assertIsDisplayed()
     }
 
     @Test

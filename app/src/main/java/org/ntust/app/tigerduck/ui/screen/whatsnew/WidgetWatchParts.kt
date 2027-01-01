@@ -42,11 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.ui.theme.courseColorPalette
 import org.ntust.app.tigerduck.widget.WidgetTheme
-import org.ntust.app.tigerduck.widget.content.dayLabel
 import org.ntust.app.tigerduck.widget.content.widgetTile
 import java.time.LocalDate
 
@@ -90,7 +91,7 @@ internal fun WidgetsDemoTodayWidget(classmate: () -> Float, modifier: Modifier) 
                 stringResource(R.string.widget_today_weekday_title, stringResource(R.string.weekday_wed_short)),
                 size = 10.sp, weight = FontWeight.Bold, color = colors.onSurface,
             )
-            MockText(dayLabel(widgetDay, locale), Modifier.padding(start = 5.dp), size = 8.sp, weight = FontWeight.Normal, color = colors.onSurfaceVariant)
+            MockText(DateText.day(widgetDay), Modifier.padding(start = 5.dp), size = 8.sp, weight = FontWeight.Normal, color = colors.onSurfaceVariant)
         }
         Box {
             WidgetRows(ownClasses, Modifier.graphicsLayer { alpha = 1f - classmate() })
@@ -209,7 +210,7 @@ internal fun WidgetsDemoWatchFace(clock: State<Float>) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(color.copy(alpha = 0.22f).compositeOver(Color.Black)).padding(5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            MockText("${stringResource(R.string.watch_now)} · 10:20–12:10", size = 6.sp, weight = FontWeight.Normal, color = Color.White.copy(alpha = 0.8f))
+            MockText("${stringResource(R.string.watch_now)} · ${TimeRange.text("10:20", "12:10")}", size = 6.sp, weight = FontWeight.Normal, color = Color.White.copy(alpha = 0.8f))
             MockText(course.name.resolve(), size = 8.sp, color = Color.White)
             MockText(course.room, size = 8.sp, weight = FontWeight.Bold, color = color)
             Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {

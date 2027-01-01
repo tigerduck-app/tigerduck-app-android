@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.ui.component.CurrentClassCardWidth
 import org.ntust.app.tigerduck.ui.component.CourseCardWidth
 import org.ntust.app.tigerduck.ui.component.CourseCardGap
@@ -469,13 +470,12 @@ fun ClassTableScreen(
                                 val timeRange = remember(card) {
                                     val meeting = card.meeting
                                     if (meeting != null) {
-                                        "%02d:%02d-%02d:%02d".format(
-                                            meeting.start.hour, meeting.start.minute, meeting.end.hour, meeting.end.minute,
-                                        )
+                                        // A LocalTime on the minute writes itself HH:mm.
+                                        TimeRange.text(meeting.start.toString(), meeting.end.toString())
                                     } else if (!block.isNullOrEmpty()) {
                                         val first = AppConstants.PeriodTimes.mapping[block.first()]
                                         val last = AppConstants.PeriodTimes.mapping[block.last()]
-                                        if (first != null && last != null) "${first.first}-${last.second}" else null
+                                        if (first != null && last != null) TimeRange.text(first.first, last.second) else null
                                     } else null
                                 }
                                 CourseCard(

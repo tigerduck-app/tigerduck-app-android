@@ -56,7 +56,7 @@ class CourseDetailChangesTest {
                     course = course,
                     title = "Compilers",
                     classroom = "T4-501",
-                    timeRange = "09:10 - 12:10",
+                    timeRange = "09:10\u202F–\u200912:10",
                     assignments = emptyList(),
                     onRename = null,
                     onOpenInMoodle = null,
@@ -84,7 +84,7 @@ class CourseDetailChangesTest {
         val afternoon = shown(listOf("7", "8"))
         show(afternoon, emptyList())
         composeRule.onNodeWithText(text(R.string.course_card_cancelled)).assertExists()
-        composeRule.onNodeWithText("09:10 - 12:10").assertDoesNotExist()
+        composeRule.onNodeWithText("09:10\u202F–\u200912:10").assertDoesNotExist()
     }
 
     @Test

@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.emptyclassroom
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.Holiday
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -33,7 +34,7 @@ object EmptyClassroomSchedule {
 
     /** "08:10–09:00". */
     fun timeRangeText(period: Int): String =
-        timeRange(period)?.let { "${it.first}–${it.second}" }.orEmpty()
+        timeRange(period)?.let { TimeRange.text(it.first, it.second) }.orEmpty()
 
     fun periodIndex(periodId: String): Int? = periodIds.indexOf(periodId).takeIf { it >= 0 }
 

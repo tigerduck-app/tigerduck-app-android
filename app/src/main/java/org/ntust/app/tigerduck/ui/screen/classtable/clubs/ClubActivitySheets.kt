@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubActivityKind
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.ui.component.ColorPickerLabels
 import org.ntust.app.tigerduck.ui.component.ColorPickerSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheet
@@ -56,8 +57,9 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.ui.theme.courseColorPalette
 import org.ntust.app.tigerduck.ui.theme.courseColorPaletteDark
 
-/** `19:00 - 21:00`, as the iPhone's `ClassTimeline.timeRange`. */
-internal fun clubTimeRange(start: Int, end: Int): String = "%02d:%02d - %02d:%02d".format(start / 60, start % 60, end / 60, end % 60)
+/** `19:00 – 21:00`. */
+internal fun clubTimeRange(start: Int, end: Int): String =
+    TimeRange.text("%02d:%02d".format(start / 60, start % 60), "%02d:%02d".format(end / 60, end % 60))
 
 /** The activity's name, time and location, as the picker's row and the block's spoken label give them. */
 internal val ClubOccurrence.details: List<String>

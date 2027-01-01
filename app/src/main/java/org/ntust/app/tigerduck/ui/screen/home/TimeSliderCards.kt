@@ -32,7 +32,10 @@ import androidx.core.os.LocaleListCompat
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.courseChangeInk
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.util.Calendar
@@ -139,7 +142,7 @@ internal fun TimeSliderCardSurface(
                 FitOrStack(
                     modifier = Modifier.fillMaxWidth(),
                     first = { time(ink) },
-                    second = { Text(label, style = MaterialTheme.typography.labelSmall, color = ink.meta) },
+                    second = { Text(label, Modifier.spokenAs(spokenDateLabel(date)), style = MaterialTheme.typography.labelSmall, color = ink.meta) },
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -151,7 +154,7 @@ internal fun TimeSliderCardSurface(
 /** The date label a card shows beside its time: none for today's. */
 internal fun shownDateLabel(date: Date): String? = if (isToday(date)) null else formatDateLabel(date)
 
-private fun isToday(date: Date): Boolean {
+internal fun isToday(date: Date): Boolean {
     val cal = Calendar.getInstance(AppConstants.TAIPEI_TZ)
     return AppClock.calendar().let {
         val today = it.get(Calendar.DAY_OF_YEAR)
@@ -163,11 +166,12 @@ private fun isToday(date: Date): Boolean {
 internal fun appLocale(): Locale =
     LocaleListCompat.getAdjustedDefault()[0] ?: Locale.getDefault()
 
-private fun dateLabelFmt() =
-    java.time.format.DateTimeFormatter.ofPattern("M/d (EEEEE)", appLocale())
+/** What TalkBack says for [formatDateLabel]. */
+internal fun spokenDateLabel(date: Date): String =
+    SpokenDates.day(date.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalDate(), appLocale())
 
 internal fun formatDateLabel(date: Date): String =
-    dateLabelFmt().format(date.toInstant().atZone(AppConstants.TAIPEI_ZONE))
+    DateText.dayWeekday(date.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalDate(), appLocale())
 
 /**
  * Lays children out in a single row, splitting available width equally and

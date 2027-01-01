@@ -7,6 +7,10 @@ import androidx.webkit.WebViewCompat
 import org.ntust.app.tigerduck.browser.BrowserLinksProfile
 import org.ntust.app.tigerduck.browser.BrowserSignIns
 import org.ntust.app.tigerduck.browser.DownloadCookies
+import org.ntust.app.tigerduck.browser.sites.BrowserSchoolSites
+import org.ntust.app.tigerduck.browser.sites.SchoolSiteCookies
+import org.ntust.app.tigerduck.browser.sites.SchoolSiteLanguage
+import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 
 /**
  * What a browser may use of the app's, by how it was opened. One the app opens itself
@@ -33,6 +37,20 @@ internal class BrowserOpening(private val riskProfile: String?, val links: Boole
 
     /** The sign-ins the browser runs: [app]'s in the app's own profile, none in any other. */
     fun signIns(app: BrowserSignIns): BrowserSignIns = if (signsIn) app else BrowserSignIns.NONE
+
+    /**
+     * What opens [target] in the app's language, once the cookies the school's sites are opened with
+     * are ready: none of a session that ended ([SchoolSiteCookies.forgetEndedSessions]), and their
+     * language ([SchoolSiteLanguage]), English wherever the school's own content is. [target] itself,
+     * and no cookie touched, in any profile but the app's own.
+     */
+    suspend fun readied(target: String, appLanguage: String): String {
+        if (!signsIn) return target
+        SchoolSiteCookies.forgetEndedSessions()
+        val english = AppLanguageManager.isCourseApiEnglish(appLanguage)
+        SchoolSiteLanguage.browser.apply(english)
+        return BrowserSchoolSites.inLanguage(target, english)
+    }
 
     /** [web]'s cookies: its profile's ([ofProfile]) in a named one, the app's own only in the app's. */
     fun cookieManager(web: WebView, ofProfile: (WebView) -> CookieManager = PROFILE_COOKIES): CookieManager =

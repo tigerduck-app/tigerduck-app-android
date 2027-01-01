@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.browser
 
 import android.os.SystemClock
 import org.ntust.app.tigerduck.browser.sites.BrowserSchoolSites
+import org.ntust.app.tigerduck.browser.sites.SchoolSiteLanguage
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -121,9 +122,11 @@ class SchoolBrowserSignIn(
             null
         } ?: return false
         if (generation() != before || !usable()) return false
-        (session.cookies + session.sso).forEach { writeCookie("https://${it.domain}/", it.forBrowser()) }
+        // The language is the app's to say ([SchoolSiteLanguage]), not what the site answered a sign-in in.
+        val cookies = session.cookies.filter { it.name !in SchoolSiteLanguage.NAMES }
+        (cookies + session.sso).forEach { writeCookie("https://${it.domain}/", it.forBrowser()) }
         flush()
-        if (session.signedIn) synchronized(this) { handed[host] = before to session.cookies }
+        if (session.signedIn) synchronized(this) { handed[host] = before to cookies }
         return true
     }
 
