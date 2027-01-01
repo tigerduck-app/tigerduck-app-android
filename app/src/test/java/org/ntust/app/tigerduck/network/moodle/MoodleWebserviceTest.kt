@@ -544,4 +544,18 @@ class MoodleWebserviceTest {
         }
         assertTrue("read $served", served <= 128 * 1024L)
     }
+
+    @Test
+    fun `what loads ahead goes with the stored token alone, and a refused one starts no sign-in`() = runTest {
+        val webservice = MoodleWebservice({ answering(ok("""{"errorcode":"invalidtoken"}""")) }, tokens)
+        val asked = mutableListOf<String>()
+
+        val failure = runCatching {
+            withContext(StoredTokenOnly) { webservice.withToken { asked += it; webservice.call("f", it) } }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleWebserviceError.InvalidToken)
+        assertEquals(1, asked.size)
+        assertEquals(emptyList<String?>(), renewed)
+    }
 }

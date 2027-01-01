@@ -212,7 +212,7 @@ class MoodleCourseRepository internal constructor(
 
     /** What [MoodleAhead] loads with; null when signed out and for the demo account. */
     internal suspend fun aheadSource(): AheadSource? = lock.withLock {
-        val account = account()?.takeIf { signedIn() && !session.isDemo } ?: return@withLock null
+        val account = account()?.takeIf { signedIn() && apiLocked() === liveApi } ?: return@withLock null
         AheadSource(contextLocked(account), liveApi, idMap(), ownCourses.enrolledIds(), withContext(Dispatchers.IO) { downloadsDir(account) })
     }
 
@@ -247,7 +247,7 @@ class MoodleCourseRepository internal constructor(
     internal suspend fun gradeReports(): Map<Int, AssignmentGrades.Report> {
         val context = lock.withLock { if (signedIn()) account()?.let(::contextLocked) else null } ?: return emptyMap()
         val reports = idMap().values.distinct().mapNotNull { courseId ->
-            context.cache.load<MoodleCourseGrades>(MoodleCourseGrades::class.java, MoodleCourseStore.gradesName(courseId))
+            context.cache.load<MoodleCourseGrades>(MoodleCourseGrades::class.java, MoodleCopyNames.grades(courseId))
                 ?.let { (grades, fetchedAtMs) -> courseId to AssignmentGrades.Report(grades, fetchedAtMs) }
         }
         return if (context.isCurrent()) reports.toMap() else emptyMap()

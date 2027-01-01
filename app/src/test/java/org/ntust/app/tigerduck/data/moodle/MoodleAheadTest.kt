@@ -120,7 +120,7 @@ class MoodleAheadTest {
 
     private inner class Api : MoodleCourseApi {
         var beforeAnswer: suspend () -> Unit = {}
-        override suspend fun functions() = setOf(MoodleCourseApi.GRADE_ITEMS_FUNCTION)
+        override suspend fun functions() = setOf(MoodleCourseApi.GRADE_ITEMS_FUNCTION, MoodleCourseApi.COURSES_FUNCTION)
         override suspend fun forums(courseIds: List<Int>): List<MoodleForum> = error("not allowed")
         override suspend fun discussions(forumId: Int, page: Int): List<MoodleDiscussion> = error("not asked")
         override suspend fun members(courseId: Int): MoodleMemberList = error("not allowed")

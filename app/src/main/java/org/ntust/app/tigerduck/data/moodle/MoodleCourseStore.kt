@@ -91,13 +91,13 @@ class MoodleCourseStore(
      * after, does not replace it.
      */
     val forums = feed<MoodleTermForums>(
-        forumsName(courseId, term),
+        MoodleCopyNames.forums(courseId, term),
         MoodleRefreshInterval.FORUMS_MS,
     )
-    val materials = feed<MoodleCourseMaterials>(materialsName(courseId), MoodleRefreshInterval.MATERIALS_MS, org.ntust.app.tigerduck.network.moodle.MoodlePageTexts::cacheable)
-    val grades = feed<MoodleCourseGrades>(gradesName(courseId), MoodleRefreshInterval.GRADES_MS)
-    val members = feed<MoodleMemberList>(membersName(courseId), MoodleRefreshInterval.MEMBERS_MS)
-    val summary = feed<MoodleCourseSummary>(summaryName(courseId), MoodleRefreshInterval.SUMMARY_MS)
+    val materials = feed<MoodleCourseMaterials>(MoodleCopyNames.materials(courseId), MoodleRefreshInterval.MATERIALS_MS, org.ntust.app.tigerduck.network.moodle.MoodlePageTexts::cacheable)
+    val grades = feed<MoodleCourseGrades>(MoodleCopyNames.grades(courseId), MoodleRefreshInterval.GRADES_MS)
+    val members = feed<MoodleMemberList>(MoodleCopyNames.members(courseId), MoodleRefreshInterval.MEMBERS_MS)
+    val summary = feed<MoodleCourseSummary>(MoodleCopyNames.summary(courseId), MoodleRefreshInterval.SUMMARY_MS)
 
     private inline fun <reified T : Any> feed(name: String, ttlMs: Long, noinline kept: (T) -> T? = { it }) =
         MoodleFeed<T>(name, object : TypeToken<T>() {}.type, ttlMs, context, scope, kept)
@@ -703,12 +703,6 @@ class MoodleCourseStore(
             val idnumbers = idMap.filterValues { it == courseId }.keys.toList()
             return idnumbers + idnumbers.map { it.drop(4) } + listOfNotNull(courseNo)
         }
-
-        internal fun gradesName(courseId: Int) = "courses/$courseId/grades"
-        internal fun materialsName(courseId: Int) = "courses/$courseId/materials"
-        internal fun membersName(courseId: Int) = "courses/$courseId/members"
-        internal fun summaryName(courseId: Int) = "courses/$courseId/summary"
-        internal fun forumsName(courseId: Int, term: String?) = term?.let { "terms/$it/forums" } ?: "courses/$courseId/forums"
 
         /**
          * The term Moodle course [courseId] is of, by its idnumbers' term prefix, such as "1151";

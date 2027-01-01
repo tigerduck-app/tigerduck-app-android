@@ -136,13 +136,13 @@ internal fun moodleCopiesAhead(source: AheadSource, currentTerm: String, gradedA
         load: suspend MoodleCourseStore.() -> MoodleFeed<*>,
     ) = AheadCopies(name, days?.let { it * MoodleAheadRound.DAY_MS }, courses, cacheName, isKept, newsAtMs) { source.load(it, load) }
     return listOf(
-        copies("members", 14, current, MoodleCourseStore::membersName) { refreshMembers(); members },
+        copies("members", 14, current, MoodleCopyNames::members) { refreshMembers(); members },
         // One copy for the whole term.
-        copies("forums", 7, current.take(1), { MoodleCourseStore.forumsName(it, MoodleCourseStore.term(it, source.idMap)) }) { refreshForums(); forums },
-        copies("materials", 7, current, MoodleCourseStore::materialsName, isKept = source::hasDownloads) { refreshMaterials(); materials },
-        copies("grades", 7, current, MoodleCourseStore::gradesName, newsAtMs = gradedAtMs) { refreshGrades(); grades },
-        copies("summary", 30, current, MoodleCourseStore::summaryName) { refreshSummary(); summary },
-        copies("past_members", null, past, MoodleCourseStore::membersName) { refreshMembers(); members },
+        copies("forums", 7, current.take(1), { MoodleCopyNames.forums(it, MoodleCourseStore.term(it, source.idMap)) }) { refreshForums(); forums },
+        copies("materials", 7, current, MoodleCopyNames::materials, isKept = source::hasDownloads) { refreshMaterials(); materials },
+        copies("grades", 7, current, MoodleCopyNames::grades, newsAtMs = gradedAtMs) { refreshGrades(); grades },
+        copies("summary", 30, current, MoodleCopyNames::summary) { refreshSummary(); summary },
+        copies("past_members", null, past, MoodleCopyNames::members) { refreshMembers(); members },
     )
 }
 
