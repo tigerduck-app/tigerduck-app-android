@@ -176,6 +176,81 @@
             ]
         },
         {
+            "uniqueId": "androidx.appfunctions:appfunctions",
+            "artifactVersion": "1.0.0",
+            "name": "androidx.appfunctions:appfunctions",
+            "description": "Provides the core functionality to use AppFunctions.",
+            "website": "https://developer.android.com/jetpack/androidx/releases/appfunctions#1.0.0",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "https://cs.android.com/androidx/platform/frameworks/support"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "androidx.appsearch:appsearch",
+            "artifactVersion": "1.1.0",
+            "name": "AppSearch",
+            "description": "AndroidX AppSearch - App Indexing",
+            "website": "https://developer.android.com/jetpack/androidx/releases/appsearch#1.1.0",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "https://cs.android.com/androidx/platform/frameworks/support"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "androidx.appsearch:appsearch-platform-storage",
+            "artifactVersion": "1.1.0",
+            "name": "AppSearch Platform Storage",
+            "description": "An implementation of AppSearchSession which uses the AppSearch service on Android S+",
+            "website": "https://developer.android.com/jetpack/androidx/releases/appsearch#1.1.0",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "https://cs.android.com/androidx/platform/frameworks/support"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "androidx.arch.core:core-common",
             "artifactVersion": "2.2.0",
             "name": "Android Arch-Common",
@@ -3687,6 +3762,31 @@
             ],
             "licenses": [
                 "PCSDKToS"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "com.google.auto.service:auto-service-annotations",
+            "artifactVersion": "1.0-rc6",
+            "name": "AutoService",
+            "description": "Provider-configuration files for ServiceLoader.",
+            "website": "https://github.com/google/auto/tree/master/service",
+            "developers": [
+                
+            ],
+            "organization": {
+                "name": "Google LLC",
+                "url": "http://www.google.com"
+            },
+            "scm": {
+                "connection": "scm:git:git://github.com/google/auto.git",
+                "developerConnection": "scm:git:ssh://git@github.com/google/auto.git",
+                "url": "http://github.com/google/auto"
+            },
+            "licenses": [
+                "Apache-2.0"
             ],
             "funding": [
                 
