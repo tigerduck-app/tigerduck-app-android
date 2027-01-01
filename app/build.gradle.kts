@@ -56,7 +56,7 @@ android {
     namespace = "org.ntust.app.tigerduck"
     compileSdk {
         version = release(37) {
-            minorApiLevel = 1
+            minorApiLevel = 2
         }
     }
 
@@ -86,6 +86,11 @@ android {
             keyPassword = System.getenv("KEY_PASSWORD")
         }
     }
+
+    // The NDK whose strip takes the debug information out of the libraries' native code: libVLC's
+    // libc++_shared.so for 64-bit ARM comes with 8 MB of it. The release workflows name the one their
+    // runner has; without one a build goes on, and packages them as they came.
+    providers.gradleProperty("stripWithNdk").orNull?.let { ndkVersion = it }
 
     buildTypes {
         debug {
@@ -166,6 +171,21 @@ android {
             // four on sixteen took 52-65 s, against 103-123 s for one. Each JVM
             // builds the Robolectric sandboxes its own classes need.
             all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4) }
+            // The pull request gate runs both flavors' suites side by side, and all but a few of their
+            // tests are the same ones of src/test: with -PhalfOfCommonTests=0 and =1 each leg runs its
+            // own half of those. A test that speaks of a flavor, and what either suite alone has, runs
+            // in both. Without the property everything runs.
+            providers.gradleProperty("halfOfCommonTests").orNull?.toInt()?.let { half ->
+                val common = file("src/test/java")
+                all {
+                    it.exclude { element ->
+                        val test = element.path.substringBefore('$').removeSuffix(".class")
+                        val source = common.resolve("$test.kt")
+                        !element.isDirectory && !test.endsWith("Export") && Math.floorMod(test.hashCode(), 2) != half &&
+                            source.isFile && !source.readText().contains(Regex("fdroid|flavor", RegexOption.IGNORE_CASE))
+                    }
+                }
+            }
             // ReleaseLogRulesTest reads the R8 rules, which are no input of the
             // test task otherwise: a change to them alone would leave it UP-TO-DATE.
             all { it.inputs.file("proguard-rules.pro") }
