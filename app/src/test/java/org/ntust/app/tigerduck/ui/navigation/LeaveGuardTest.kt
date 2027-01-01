@@ -110,11 +110,12 @@ class HeldMoveTest {
     }
 
     @Test
-    fun `while a send is out, the move is not made, held or asked about`() {
+    fun `while a send is out, the move waits for it without a question`() {
         assertEquals(false, ask(cannotLeave = true))
-        held.release(close)
         assertEquals(0, moves)
-        assertEquals(1, closes)
+        held.release(close)
+        assertEquals(1, moves)
+        assertEquals(0, closes)
     }
 
     @Test

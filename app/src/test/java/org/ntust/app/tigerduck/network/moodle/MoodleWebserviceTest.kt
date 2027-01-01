@@ -4,6 +4,7 @@ import kotlinx.coroutines.cancelAndJoin
 import okio.buffer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -543,5 +544,59 @@ class MoodleWebserviceTest {
             kotlinx.coroutines.runBlocking { MoodleWebservice({ client }, Tokens("t1")).download(fileRequest) { it?.startsWith("image/") == true } }
         }
         assertTrue("read $served", served <= 128 * 1024L)
+    }
+
+    @Test
+    fun `what loads ahead goes with the stored token alone, and a refused one starts no sign-in`() = runTest {
+        val tokens = Tokens("dead")
+        val webservice = MoodleWebservice({ answering(ok("""{"errorcode":"invalidtoken"}""")) }, tokens)
+        val asked = mutableListOf<String>()
+
+        val failure = runCatching {
+            withContext(StoredTokenOnly()) { webservice.withToken { asked += it; webservice.call("f", it) } }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleWebserviceError.InvalidToken)
+        assertEquals(1, asked.size)
+        assertEquals(emptyList<String?>(), tokens.renewed)
+    }
+
+    @Test
+    fun `what loads ahead sends no further request once a page asks Moodle`() = runTest {
+        val traffic = MoodleTraffic { 0 }
+        val webservice = MoodleWebservice({ answering(ok("{}")) }, Tokens("good"), traffic = traffic)
+
+        val failure = runCatching {
+            withContext(StoredTokenOnly()) {
+                webservice.withToken {
+                    webservice.call("f", it)
+                    traffic.track { webservice.call("g", it) }
+                }
+            }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleNotNow)
+    }
+
+    @Test
+    fun `what loads ahead sends no further request once it may not`() = runTest {
+        var inFront = true
+        val webservice = MoodleWebservice({ answering(ok("{}")) }, Tokens("good"))
+        var answers = 0
+
+        val failure = runCatching {
+            withContext(StoredTokenOnly { inFront }) {
+                webservice.withToken {
+                    webservice.call("f", it)
+                    answers++
+                    inFront = false
+                    webservice.call("g", it)
+                    answers++
+                }
+            }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleNotNow)
+        assertEquals(1, answers)
     }
 }

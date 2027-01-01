@@ -246,11 +246,22 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
+    fun `an undo once the hold has ended takes nothing back and says so`() {
+        val vm = heldVm()
+        vm.send()
+        main.dispatcher.scheduler.advanceTimeBy(SchoolMailComposeViewModel.SEND_HOLD_MS * 2)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertFalse(vm.undoSend())
+        assertEquals(1, repo.sent.size)
+    }
+
+    @Test
     fun `undo during the hold sends nothing and leaves the mail in the editor`() {
         val vm = heldVm()
         vm.send()
 
-        vm.undoSend()
+        assertTrue(vm.undoSend())
         main.dispatcher.scheduler.advanceTimeBy(SchoolMailComposeViewModel.SEND_HOLD_MS * 2)
         main.dispatcher.scheduler.runCurrent()
 

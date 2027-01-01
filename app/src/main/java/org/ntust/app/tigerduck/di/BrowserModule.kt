@@ -9,6 +9,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -55,6 +57,8 @@ object BrowserModule {
         tls: PinnedTls,
     ): BrowserDownloads = BrowserDownloads(
         scope = scope,
+        // One already gone counts as deleted.
+        deleteFile = { uri -> withContext(Dispatchers.IO) { val _ = context.contentResolver.delete(uri, null, null) } },
         transfer = MediaStoreDownloadTransfer(
             context = context,
             allowlist = { allowlist.allowlist.value },

@@ -53,7 +53,9 @@ import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SpokenDates
+import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalFailureDialog
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.title
@@ -84,7 +86,11 @@ fun PenPalRequestsScreen(
         onStopOrDispose {}
     }
     ClosesAtSignOut(viewModel.signedIn, onBack)
-    PageScaffold(title = stringResource(R.string.pen_pal_requests_title), onBack = onBack) { padding ->
+    PageScaffold(
+        title = stringResource(R.string.pen_pal_requests_title),
+        onBack = onBack,
+        syncDot = { SyncStatusDot(servers = listOf(ServerKind.BACKEND), isLoading = refreshing) },
+    ) { padding ->
         TigerPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = viewModel::refresh,

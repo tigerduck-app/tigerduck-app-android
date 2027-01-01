@@ -129,7 +129,7 @@ fun SchoolMailComposeScreen(
         // In place of what an earlier Undo said, at once rather than after it.
         snackbar.currentSnackbarData?.dismiss()
         val answer = snackbar.showSnackbar(sendingHold, actionLabel = undoSend, duration = SnackbarDuration.Indefinite)
-        if (answer == SnackbarResult.ActionPerformed) viewModel.undoSend()
+        if (answer == SnackbarResult.ActionPerformed) { if (viewModel.undoSend()) heldMove.drop() }
     }
     LaunchedEffect(state.undone) {
         if (!state.undone) return@LaunchedEffect

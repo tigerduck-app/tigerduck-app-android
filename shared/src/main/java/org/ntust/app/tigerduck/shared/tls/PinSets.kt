@@ -78,7 +78,7 @@ object BuiltInPins {
                 // SSL.com TLS ECC Root CA 2022
                 "G/ANXI8TwJTdF+AFBM8IiIUPEv0Gf6H5LA/b9guG4yE=",
             ),
-            expiresAt = Instant.parse("2027-05-04T00:00:00Z"),
+            expiresAt = Instant.parse("2027-09-19T00:00:00Z"),
         ),
         // clubs.ntust.edu.tw alone, which serves a Let's Encrypt chain the ntust set's TWCA pins
         // refuse: ISRG's four roots, X1, X2, Root YR and Root YE. Let's Encrypt changes its

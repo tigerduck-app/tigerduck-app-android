@@ -5,26 +5,30 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,6 +82,7 @@ class InAppBrowserScreenTest {
             calls += listOfNotNull("dialog", dialog.message, "$confirmed", value).joinToString(" ")
         }
         override fun openDownload(download: BrowserDownload) { calls += "open ${download.fileName}" }
+        override fun deleteDownload(download: BrowserDownload) { calls += "delete ${download.fileName}" }
         override fun endFind() { calls += "endFind" }
         override fun setFindMode(mode: FindMode) { calls += "findMode $mode" }
     }
@@ -716,6 +721,34 @@ class InAppBrowserScreenTest {
         composeRule.onNodeWithText(string(R.string.browser_download_open)).performClick()
 
         assertEquals(listOf("open week3.pdf"), calls)
+    }
+
+    @Test
+    fun `a finished download held in the list offers to delete it, and one that failed does not`() {
+        val done = BrowserDownload(1, "week3.pdf", "application/pdf", bytes = 2048, total = 2048, state = BrowserDownload.State.DONE)
+        val failed = BrowserDownload(2, "week4.pdf", "application/pdf", state = BrowserDownload.State.FAILED)
+        composeRule.setContent { BrowserDownloadsPage(listOf(done, failed), actions, onBack = null) }
+
+        composeRule.onNodeWithText("week4.pdf").performTouchInput { longClick() }
+        composeRule.onNodeWithText(string(R.string.action_delete)).assertDoesNotExist()
+        composeRule.onNodeWithText("week3.pdf").performTouchInput { longClick() }
+        composeRule.onNodeWithText(string(R.string.action_delete)).performClick()
+
+        assertEquals(listOf("delete week3.pdf"), calls)
+        composeRule.onNodeWithText(string(R.string.action_delete)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a held download's menu stays with its file as the one above it goes`() {
+        val files = (1L..3L).map { BrowserDownload(it, "week$it.pdf", "application/pdf", state = BrowserDownload.State.DONE) }
+        var shownFiles by mutableStateOf(files)
+        composeRule.setContent { BrowserDownloadsPage(shownFiles, actions, onBack = null) }
+
+        composeRule.onNodeWithText("week2.pdf").performTouchInput { longClick() }
+        shownFiles = files.drop(1)
+        composeRule.onNodeWithText(string(R.string.action_delete)).performClick()
+
+        assertEquals(listOf("delete week2.pdf"), calls)
     }
 
     @Test
