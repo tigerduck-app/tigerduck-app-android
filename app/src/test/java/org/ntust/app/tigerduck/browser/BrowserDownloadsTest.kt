@@ -159,6 +159,62 @@ class BrowserDownloadsTest {
         assertEquals(emptyList<BrowserDownload>(), downloads.items.value)
     }
 
+    /** The ids of the finished downloads that show their card. */
+    private fun BrowserDownloads.finishedCards() =
+        items.value.filter { it.showsCard && it.state != BrowserDownload.State.RUNNING }.map { it.id }
+
+    @Test
+    fun `the last download to finish shows its card, and closing it brings up no older one`() = runTest {
+        val slow = CompletableDeferred<Uri>()
+        val downloads = BrowserDownloads(this) { plan, _ -> if (plan.fileName == "slow.pdf") slow.await() else Uri.parse("content://downloads/1") }
+        val first = checkNotNull(downloads.start(save.copy(fileName = "slow.pdf")))
+        downloads.start(save)
+        advanceUntilIdle()
+        val last = checkNotNull(downloads.start(save))
+        assertEquals("a running one shows its card", listOf(last, first), downloads.items.value.filter { it.showsCard && it.state == BrowserDownload.State.RUNNING }.map { it.id })
+        advanceUntilIdle()
+        assertEquals(listOf(last), downloads.finishedCards())
+
+        downloads.closeCard(last)
+        assertEquals(emptyList<Long>(), downloads.finishedCards())
+        assertEquals("the list keeps them all", 3, downloads.items.value.size)
+
+        // Started first, finished last: news again.
+        slow.complete(Uri.parse("content://downloads/2"))
+        advanceUntilIdle()
+        assertEquals(listOf(first), downloads.finishedCards())
+    }
+
+    @Test
+    fun `a deleted download takes its card with it and brings up no older one`() = runTest {
+        val downloads = BrowserDownloads(this) { _, _ -> Uri.parse("content://downloads/1") }
+        downloads.start(save)
+        advanceUntilIdle()
+        val last = checkNotNull(downloads.start(save))
+        advanceUntilIdle()
+
+        downloads.delete(last)
+        advanceUntilIdle()
+
+        assertEquals(1, downloads.items.value.size)
+        assertEquals(emptyList<Long>(), downloads.finishedCards())
+    }
+
+    @Test
+    fun `a cancelled download's card, once closed, stays closed as its fetch ends`() = runTest {
+        val never = CompletableDeferred<Uri>()
+        val downloads = BrowserDownloads(this) { _, _ -> never.await() }
+        val id = checkNotNull(downloads.start(save))
+        runCurrent()
+
+        downloads.cancel(id)
+        assertEquals(listOf(id), downloads.finishedCards())
+        downloads.closeCard(id)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Long>(), downloads.finishedCards())
+    }
+
     @Test
     fun `a failed download says so and a cancelled one stops`() = runTest {
         val never = CompletableDeferred<Uri>()

@@ -653,14 +653,11 @@ internal fun BrowserPageDialog(dialog: PageDialog, actions: BrowserActions) {
     )
 }
 
-/** Cards over the page for the downloads running now and the last one done. */
+/** Cards over the page for the downloads running now and the last one to finish, until closed ([BrowserDownload.showsCard]). */
 @Composable
 internal fun DownloadCards(downloads: List<BrowserDownload>, actions: BrowserActions, modifier: Modifier = Modifier) {
-    var dismissed by remember { mutableStateOf(setOf<Long>()) }
-    val shown = downloads.filter { it.id !in dismissed }.let { list ->
-        list.filter { it.state == BrowserDownload.State.RUNNING } +
-            list.filter { it.state != BrowserDownload.State.RUNNING }.take(1)
-    }.take(3)
+    val (running, finished) = downloads.filter { it.showsCard }.partition { it.state == BrowserDownload.State.RUNNING }
+    val shown = (running + finished).take(3)
     if (shown.isEmpty()) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { download ->
@@ -680,11 +677,11 @@ internal fun DownloadCards(downloads: List<BrowserDownload>, actions: BrowserAct
                             TextButton(onClick = { actions.openDownload(download) }) {
                                 Text(stringResource(R.string.browser_download_open), color = MaterialTheme.colorScheme.inversePrimary)
                             }
-                            IconButton(onClick = { dismissed = dismissed + download.id }) {
+                            IconButton(onClick = { actions.closeDownloadCard(download.id) }) {
                                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
                             }
                         }
-                        else -> IconButton(onClick = { dismissed = dismissed + download.id }) {
+                        else -> IconButton(onClick = { actions.closeDownloadCard(download.id) }) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
                         }
                     }

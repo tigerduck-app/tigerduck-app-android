@@ -98,6 +98,8 @@ open class BrowserActions {
     open fun print() {}
     open fun copyCertificate(text: String) {}
     open fun cancelDownload(id: Long) {}
+    /** A finished download's card closed for good; the download stays in the list. */
+    open fun closeDownloadCard(id: Long) {}
     open fun openDownload(download: BrowserDownload) {}
     open fun deleteDownload(download: BrowserDownload) {}
     open fun retry() {}

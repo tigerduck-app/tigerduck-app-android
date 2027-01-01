@@ -81,6 +81,7 @@ class InAppBrowserScreenTest {
         override fun answerDialog(dialog: PageDialog, confirmed: Boolean, value: String?) {
             calls += listOfNotNull("dialog", dialog.message, "$confirmed", value).joinToString(" ")
         }
+        override fun closeDownloadCard(id: Long) { calls += "closeCard $id" }
         override fun openDownload(download: BrowserDownload) { calls += "open ${download.fileName}" }
         override fun deleteDownload(download: BrowserDownload) { calls += "delete ${download.fileName}" }
         override fun endFind() { calls += "endFind" }
@@ -724,6 +725,17 @@ class InAppBrowserScreenTest {
     }
 
     @Test
+    fun `a finished download's card closes through the browser's downloads, and a closed one is not shown`() {
+        val older = BrowserDownload(1, "week3.pdf", "application/pdf", state = BrowserDownload.State.DONE, showsCard = false)
+        val newest = BrowserDownload(2, "week4.pdf", "application/pdf", state = BrowserDownload.State.DONE)
+        show(loaded(), downloads = listOf(newest, older))
+
+        composeRule.onNodeWithText("week3.pdf").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        assertEquals(listOf("closeCard 2"), calls)
+    }
+
     @Test
     fun `a page let in at the student's risk is not called secure by the bar, collapsed or not, nor by the menu`() {
         val state = loaded().apply { atRisk = true }
@@ -748,6 +760,7 @@ class InAppBrowserScreenTest {
         assertEquals(PageConnection.PLAIN, loaded().apply { url = "http://example.com/" }.connection)
     }
 
+    @Test
     fun `a finished download held in the list offers to delete it, and one that failed does not`() {
         val done = BrowserDownload(1, "week3.pdf", "application/pdf", bytes = 2048, total = 2048, state = BrowserDownload.State.DONE)
         val failed = BrowserDownload(2, "week4.pdf", "application/pdf", state = BrowserDownload.State.FAILED)
