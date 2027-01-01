@@ -55,12 +55,15 @@ private class AccentMarkBrush(val gradient: AccentGradient, val bounds: Rect) : 
  * (4.5:1, WCAG's bar for text), otherwise lifted toward white until it does, its hue kept.
  * A dark accent, such as the iPhone's own Indigo preset, would otherwise all but vanish.
  */
-internal fun readableOnBlack(color: Color): Color {
-    if (contrast(color, Color.Black) >= 4.5f) return color
+internal fun readableOnBlack(color: Color): Color = readableOnDark(color, Color.Black)
+
+/** [readableOnBlack] for another dark, opaque [background]. */
+internal fun readableOnDark(color: Color, background: Color): Color {
+    if (contrast(color, background) >= 4.5f) return color
     var lift = 0.05f
     while (lift < 1f) {
         val lifted = lerp(color, Color.White, lift)
-        if (contrast(lifted, Color.Black) >= 4.5f) return lifted
+        if (contrast(lifted, background) >= 4.5f) return lifted
         lift += 0.05f
     }
     return Color.White

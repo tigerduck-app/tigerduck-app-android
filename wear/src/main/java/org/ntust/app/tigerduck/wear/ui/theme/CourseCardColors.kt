@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.wear.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import org.ntust.app.tigerduck.shared.Pastel
 import org.ntust.app.tigerduck.shared.WearProtocol
 import org.ntust.app.tigerduck.wear.ui.ChangeInkOnDark
@@ -34,7 +35,7 @@ data class CourseCardColors(
     val text: Color,
     /** Times, and Now & Next's caption ("Next"). */
     val secondaryText: Color,
-    /** The course's own color where it reads: the rooms, the Today list's mark of the class going on. */
+    /** The course's own color, lifted until it reads on [fill]: the rooms, the Today list's mark of the class going on. */
     val emphasis: Color,
     /** What the school changed of the class: the phone's ink for the fill, the light one on a pastel. */
     val changeInk: Color,
@@ -55,7 +56,7 @@ fun courseCardColors(style: WatchCardStyle, courseColor: Color, tintAlpha: Float
             fill = courseColor.copy(alpha = tintAlpha),
             text = Color.Unspecified,
             secondaryText = Color.Unspecified,
-            emphasis = courseColor,
+            emphasis = readableOnDark(courseColor, courseColor.copy(alpha = tintAlpha).compositeOver(Color.Black)),
             changeInk = ChangeInkOnDark,
             progress = Color.Unspecified,
             progressTrack = Color.Unspecified,
