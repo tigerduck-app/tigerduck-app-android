@@ -43,6 +43,7 @@ class MoodleEmphasisTest {
         check("<p>x<i>\"y\"</i>z</p>", "x *\"y\"* z", "i:\"y\"")
         check("<p><span><b>注意：</b></span><span>請</span></p>", "**注意：** 請", "b:注意：")
         check("<p><b>[1]</b>見</p>", "**\\[1\\]** 見", "b:\\[1\\]")
+        check("<p><i>a</i><b>（b）</b></p>", "*a* **（b）**", "i:a", "b:（b）")
     }
 
     @Test

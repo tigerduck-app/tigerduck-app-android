@@ -57,7 +57,7 @@ internal object MarkdownEmphasis {
                 val end = (at until marks.length).firstOrNull { !isHeld(marks[it]) || opens(marks[it]) != opens } ?: marks.length
                 val before = marks.getOrNull(at - 1)
                 val after = marks.getOrNull(end)
-                if (opens && before != null && after != null && needsSpace(after, before)) append(' ')
+                if (opens && before != null && !isHeld(before) && after != null && needsSpace(after, before)) append(' ')
                 for (i in at until end) append(markOf(marks[i]).marker)
                 if (!opens && before != null && after != null && (isHeld(after) || needsSpace(before, after))) append(' ')
                 at = end

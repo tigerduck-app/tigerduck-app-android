@@ -54,17 +54,18 @@ internal object BulletinBodyRenderer {
         val out = StringBuilder()
         var at = 0
         for (literal in LITERAL.findAll(line)) {
-            out.append(bold(line.substring(at, literal.range.first))).append(literal.value)
+            out.append(bold(line, at, literal.range.first)).append(literal.value)
             at = literal.range.last + 1
         }
-        return out.append(bold(line.substring(at))).toString()
+        return out.append(bold(line, at, line.length)).toString()
     }
 
-    // Spaced wherever the iPhone spaces it, and wherever else the mark needs it to show.
-    private fun bold(text: String): String = BOLD.replace(text) { match ->
+    // [line] from [start] to [end], its bold spaced wherever the iPhone spaces it, and wherever
+    // else the mark needs it to show, by what stands beside it in the whole line: a link may.
+    private fun bold(line: String, start: Int, end: Int): String = BOLD.replace(line.substring(start, end)) { match ->
         val inner = match.groupValues[1]
-        val before = text.getOrNull(match.range.first - 1)
-        val after = text.getOrNull(match.range.last + 1)
+        val before = line.getOrNull(start + match.range.first - 1)
+        val after = line.getOrNull(start + match.range.last + 1)
         val spaceBefore = before != null && before in OPENING_BRACKETS || MarkdownEmphasis.needsSpace(inner.first(), before)
         val spaceAfter = after != null && !after.isWhitespace() && (after in STOPS || after in CLOSING_BRACKETS || inner.last() in STOPS) ||
             MarkdownEmphasis.needsSpace(inner.last(), after)
