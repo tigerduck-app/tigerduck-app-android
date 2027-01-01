@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -49,11 +50,12 @@ internal fun <K : Any> rememberArrived(ids: List<K>, list: Any? = null, isNew: (
 
 /**
  * A lazy list's row: it fades in where it [isNew], and moves aside for one that is, [anyNew].
- * Without either it changes at once, as a filter does. The phone's own animation scale applies.
+ * Without either it changes at once, as a filter does. Its place is followed even then, or the list
+ * would not know where it moves from. The phone's own animation scale applies.
  */
 internal fun LazyItemScope.arriving(isNew: Boolean, anyNew: Boolean): Modifier = Modifier.animateItem(
     fadeInSpec = if (isNew) tween(FADE_MS) else null,
-    placementSpec = if (anyNew) tween(MOVE_MS) else null,
+    placementSpec = if (anyNew) tween(MOVE_MS) else snap(),
     fadeOutSpec = null,
 )
 

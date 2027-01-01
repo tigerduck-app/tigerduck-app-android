@@ -11,7 +11,7 @@ import org.junit.Test
 class PersonAvatarTest {
     @Test
     fun `a chinese name gives its last two characters, another its first and last words' letters`() {
-        val names = mapOf("王小明" to "小明", "歐陽小明" to "小明", "林 美" to "林美", "陳" to "陳", "Amy Lin" to "AL", "amy mei-ling lin" to "AL", "Prince" to "P", "王小明 Ming" to "小明", "𠮷田" to "𠮷田")
+        val names = mapOf("王小明" to "小明", "歐陽小明" to "小明", "林 美" to "林美", "陳" to "陳", "Amy Lin" to "AL", "amy mei-ling lin" to "AL", "Prince" to "P", "王小明 Ming" to "小明", "𠮷田" to "𠮷田", "A\u0301nh Nguye\u0302\u0303n" to "\u00C1N", "\u00C1nh Nguy\u1EC5n" to "\u00C1N")
         for ((name, initials) in names) assertEquals(name, initials, PersonInitials.of(name, short = false))
         val short = mapOf("王小明" to "王", "Amy Lin" to "A", "𠮷田" to "𠮷")
         for ((name, initials) in short) assertEquals(name, initials, PersonInitials.of(name, short = true))
