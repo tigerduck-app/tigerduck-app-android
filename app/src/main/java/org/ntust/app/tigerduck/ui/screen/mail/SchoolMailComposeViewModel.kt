@@ -50,16 +50,11 @@ import javax.inject.Inject
 /**
  * Plain-text compose (spec §6.4, §8.4). A failed send keeps every field; there is no outbox.
  *
- * Nothing here survives process death. Persisting draft state across it is deceptively easy to
- * get wrong -- a blank restore above a persistence cap, restored edits silently losing `dirty`,
- * and prefill re-running on an ordinary Activity recreation and wiping picked files are all
- * failure modes a partial attempt reintroduces. Losing typed text to a process death while the
- * picker is open is accordingly an accepted, ledgered trade-off.
- *
- * A mail confirmed for sending is the one exception (tigerduck-app#555): from the confirmation until
- * it has gone out or been taken back it is kept on the phone ([HeldSendStore]), and after the
- * system ends the app it opens here again for review ([reopen]), never sent on its own. A mail half
- * written as an update becomes required, which ends the app, is kept alike ([KeptForUpdate], #611).
+ * Nothing of the form is put in saved state, which a long mail does not fit: a composer the system
+ * rebuilds opens as if afresh. A mail confirmed for sending (tigerduck-app#555) is kept on the phone
+ * ([HeldSendStore]) from the confirmation until it has gone out or been taken back, and after the
+ * system ends the app it opens here again for review ([reopen]), never sent on its own. One half
+ * written is kept alike while the app is off the screen or an update is required ([KeptWhileAway], #611).
  */
 @OptIn(StartsAccountWork::class)
 @HiltViewModel
@@ -97,7 +92,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      * read the mail still lets go of it ([onCleared]).
      */
     @Volatile private var heldId: String? = null
-    private val forUpdate = KeptForUpdate(io)
+    private val whileAway = KeptWhileAway(io)
 
     /** The sign-in this mail was opened under. Its student gone, or the mailbox another's or the demo's, nothing of it is written any more. */
     private val openedUnder: SignIn = account.currentSignIn
@@ -224,7 +219,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             }
         }
         loadContacts()
-        viewModelScope.launch { forUpdate.follow(::writtenForUpdate) }
+        viewModelScope.launch { whileAway.follow(::written) }
     }
 
     /**
@@ -561,28 +556,28 @@ class SchoolMailComposeViewModel @Inject constructor(
         heldSend = answer
         val id = heldId ?: UUID.randomUUID().toString()
         heldId = id
-        forUpdate.sendBegins()
+        whileAway.sendBegins()
         _state.update { it.copy(sending = true, holding = true, undone = false, lostAttachments = emptyList()) }
         viewModelScope.launch {
             // Kept first, so the hold never runs with the mail on screen alone; still sent if it cannot be.
-            forUpdate.writing { keep(id, s, confirmedUnder) }
+            whileAway.writing { keep(id, s, confirmedUnder) }
             val goes = withTimeoutOrNull(holdMs) { answer.await() } ?: true
             heldSend = null
             if (!goes || !confirmedUnder.isCurrent || RequestStop.isStopped) {
-                if (!goes || account.hasLeft(confirmedUnder)) forUpdate.writing { heldSends.forget(id) } // else kept: the student is here
+                if (!goes || account.hasLeft(confirmedUnder)) whileAway.writing { heldSends.forget(id) } // else kept: the student is here
                 _state.update { it.copy(sending = false, holding = false, undone = !goes) }
                 return@launch
             }
             // From here the mail may reach the server: after a restart it says it may have gone out.
-            val mark = forUpdate.writing { heldSends.markSending(id) }
+            val mark = whileAway.writing { heldSends.markSending(id) }
             // Asked again after that write: the mail is the confirming student's alone, kept while they are here.
             if (!confirmedUnder.isCurrent || RequestStop.isStopped) {
-                forUpdate.writing { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else mark?.let { heldSends.unmarkSending(id, it) } }
+                whileAway.writing { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else mark?.let { heldSends.unmarkSending(id, it) } }
                 _state.update { it.copy(sending = false, holding = false) }
                 return@launch
             }
             // Unmarked, it is not kept at all, rather than offered again as unsent.
-            if (mark == null) forUpdate.writing { heldSends.forget(id) }
+            if (mark == null) whileAway.writing { heldSends.forget(id) }
             _state.update { it.copy(holding = false) }
             ship(s, confirmedUnder, mark)
         }
@@ -602,18 +597,18 @@ class SchoolMailComposeViewModel @Inject constructor(
     }
 
     /**
-     * What to keep once requests are stopped and a send or a load under way has ended; null for a
-     * form left as it opened. One that may have gone out says so again, and stays kept.
+     * What to keep once the mail is out of reach and a send or a load under way has ended; null for a
+     * form left as it opened. One that may have gone out says so again, and stays kept, as one reopened does.
      */
-    private suspend fun writtenForUpdate(): KeptForUpdate.Mail? {
+    private suspend fun written(): KeptWhileAway.Mail? {
         val s = _state.first { !it.sending && !it.loading && !it.picking }
-        if (!s.dirty || s.done || !RequestStop.isStopped) return null
+        if (!s.dirty || s.done || !whileAway.isAway || !stillTheirs) return null
         val id = heldId ?: UUID.randomUUID().toString().also { heldId = it }
         val signIn = account.currentSignIn
         val mayHaveGone = (s.error as? ComposeError.SendFailed)?.error is MailError.SendUnconfirmed
-        return KeptForUpdate.Mail(
+        return KeptWhileAway.Mail(
             keep = { if (!_state.value.done && keep(id, s, signIn) && mayHaveGone) heldSends.markSending(id) },
-            letGo = { if (!mayHaveGone) heldSends.forget(id) },
+            letGo = { if (!mayHaveGone && id != reopening) heldSends.forget(id) },
         )
     }
 
@@ -624,7 +619,7 @@ class SchoolMailComposeViewModel @Inject constructor(
     private suspend fun dropHeld() {
         val id = heldId ?: return
         heldId = null
-        withContext(NonCancellable) { forUpdate.writing { heldSends.delete(id) } }
+        withContext(NonCancellable) { whileAway.writing { heldSends.delete(id) } }
     }
 
     /**
@@ -634,14 +629,19 @@ class SchoolMailComposeViewModel @Inject constructor(
     fun undoSend(): Boolean = heldSend?.complete(false) == true
 
     /**
-     * Ends the hold and sends at once: the screen is leaving the foreground, to another app, the
-     * recent apps or the screen turning off, where Undo is out of reach. Held on, the mail would be
-     * lost with the screen if the app were then closed; sent now, it goes as a send without a hold
-     * would have.
+     * Ends the hold and sends at once: the screen is leaving the foreground ([left]), where Undo is out of reach.
      */
     fun sendHeldNow() {
         heldSend?.complete(true)
     }
+
+    /** The screen left the foreground, where the system may end the app; until it [cameBack] the mail is kept. */
+    fun left() {
+        sendHeldNow()
+        whileAway.left()
+    }
+
+    fun cameBack() = whileAway.cameBack()
 
     fun acknowledgeUndone() = _state.update { it.copy(undone = false) }
 
@@ -654,7 +654,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             // have gone out stays kept as sending, to say so after a restart. Before the form can
             // be sent again: a retry keeps the mail under the same id. Stopped requests keep it, unsent.
             if (error !is MailError.SendUnconfirmed) heldId?.let { id ->
-                forUpdate.writing { if (mark != null && RequestStop.isStopped) heldSends.unmarkSending(id, mark) else heldSends.forget(id) }
+                whileAway.writing { if (mark != null && RequestStop.isStopped) heldSends.unmarkSending(id, mark) else heldSends.forget(id) }
             }
             ComposeError.SendFailed(error)
         }) { attachments ->

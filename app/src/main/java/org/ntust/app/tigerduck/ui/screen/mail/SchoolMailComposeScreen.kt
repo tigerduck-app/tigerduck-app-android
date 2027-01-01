@@ -136,12 +136,12 @@ fun SchoolMailComposeScreen(
         snackbar.showSnackbar(sendUndone)
         viewModel.acknowledgeUndone()
     }
-    // Undo is out of reach once the screen leaves the foreground, for another app, the recent apps
-    // or the screen turning off, and the app may be closed from there: the held mail goes at once.
-    // Not for a dark-mode or font-size change, which rebuilds the activity with the screen still on it.
+    // Off the foreground Undo is out of reach and the app may be closed: a held mail goes at once, one
+    // being written is kept. Not for a dark-mode or font-size change: the rebuilt activity still shows it.
     val activity = LocalActivity.current
     LifecycleStartEffect(viewModel) {
-        onStopOrDispose { if (activity?.isChangingConfigurations != true) viewModel.sendHeldNow() }
+        viewModel.cameBack()
+        onStopOrDispose { if (activity?.isChangingConfigurations != true) viewModel.left() }
     }
 
     // While sending, back (and the nav-up icon, which shares this) does nothing: popping the

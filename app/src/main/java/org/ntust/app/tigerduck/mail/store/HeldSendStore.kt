@@ -11,7 +11,8 @@ import java.util.UUID
 /**
  * The mail the compose screen holds for Undo or is sending (tigerduck-app#555), kept on the phone
  * from the moment the send is confirmed until it has gone out or been taken back, so that the
- * system ending the app in between does not lose it. One directory per mail under [root], in the
+ * system ending the app in between does not lose it. So is one being written while the app is off the
+ * screen, until it is back on it. One directory per mail under [root], in the
  * app's own storage, which no backup copies: the record, and a copy of each file picked on the
  * phone, whose picker grant may not outlive the process. A file carried over from a mail on the
  * server is kept by its place there, and downloaded at the send as before.
