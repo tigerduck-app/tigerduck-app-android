@@ -125,8 +125,11 @@ class PenPalRequestStore internal constructor(
         if (covers(signIn)) return false
         // Asked with the count, so a read of a student who left ends no read of the next one's.
         val mine = signIn.ifCurrent { synchronized(lock) { reading++; ++turn } } ?: return false
-        val answer = try {
-            backend.requests(signIn)
+        // Under way until its answer is shown, so a list that lands any time before has it read again.
+        try {
+            val answer = backend.requests(signIn)
+            signIn.ifCurrent { synchronized(lock) { if (mine == turn) { showLocked(answer); noteReceived(answer.received, signIn) } } }
+            return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -135,8 +138,6 @@ class PenPalRequestStore internal constructor(
         } finally {
             synchronized(lock) { reading-- }
         }
-        signIn.ifCurrent { synchronized(lock) { if (mine == turn) { showLocked(answer); noteReceived(answer.received, signIn) } } }
-        return true
     }
 
     /** Shows [requests] as read: the demo's, which nothing reads. */

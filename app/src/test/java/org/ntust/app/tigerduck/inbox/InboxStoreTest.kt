@@ -178,6 +178,11 @@ class InboxStoreTest {
         assertEquals(listOf("penPalRequest/a" to true), store.document.value.items.map { it.key to it.isRead })
         assertEquals("kept over a restart", store.document.value, InboxStore(prefs, notices).document.value)
 
+        news.keepRequests(listOf("a"), signIn)
+        assertEquals(listOf("penPalRequest/a"), keys)
+        news.keepRequests(emptyList(), signIn)
+        assertEquals("gone with the list alone, its own read failed", emptyList<String>(), keys)
+        news.noteRequests(listOf(request("d")), signIn)
         news.noteRequests(emptyList(), signIn)
         assertEquals(emptyList<String>(), keys)
     }

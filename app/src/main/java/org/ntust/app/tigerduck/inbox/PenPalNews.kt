@@ -16,11 +16,16 @@ class PenPalNews @Inject constructor(private val store: InboxStore) {
         val waiting = received.filterNot { it.withdrawn }
         val ids = waiting.mapTo(HashSet()) { it.id }
         store.update(signIn) { document ->
-            document.without { item -> (item.content as? InboxContent.PenPalRequest)?.let { it.id !in ids } == true }
-                .taking(waiting, InboxSource.PEN_PAL_REQUESTS, AppClock.nowMillis(), { it.id }, firstIsNews = true) { request, _ -> item(request) }
+            document.withoutRequestsBut(ids).taking(waiting, InboxSource.PEN_PAL_REQUESTS, AppClock.nowMillis(), { it.id }, firstIsNews = true) { request, _ -> item(request) }
                 .copy(untold = document.untold)
         }
     }
+
+    /** Drops the requests that wait no more, as the pen pal list names those in [ids]: the read of the requests after it may fail. */
+    fun keepRequests(ids: List<String>, signIn: SignIn) = store.update(signIn) { it.withoutRequestsBut(ids.toSet()) }
+
+    private fun InboxDocument.withoutRequestsBut(ids: Set<String>) =
+        without { item -> (item.content as? InboxContent.PenPalRequest)?.let { it.id !in ids } == true }
 
     /** Lists the pairings another student's step made, and drops those of pen pals no longer among [people]. */
     fun notePenPals(people: List<ImportedPerson>, signIn: SignIn) {

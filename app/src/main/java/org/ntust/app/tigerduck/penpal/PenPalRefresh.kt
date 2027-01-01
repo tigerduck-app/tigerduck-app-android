@@ -84,7 +84,11 @@ class PenPalRefresh internal constructor(
     ) : this(
         store, { withContext(io) { preferences.get() } }, backend, gate, documents::requestSync, AppClock::instant, scope, lookups,
         { widgets.get().followReplaced(it) }, dataCache::currentSemesterCode,
-        { people, ids, signIn -> news.notePenPals(people, signIn); requests.listed(people, ids, signIn) },
+        { people, ids, signIn ->
+            news.notePenPals(people, signIn)
+            if (ids != null) news.keepRequests(ids, signIn)
+            requests.listed(people, ids, signIn)
+        },
     )
 
     /** A pen pal's assignments as last read, with the version their answer named; "" for the demo's. */
