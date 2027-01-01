@@ -267,8 +267,8 @@ internal fun SwipeableAssignmentRow(
                 // the single element TalkBack focuses.
                 modifier = Modifier.semantics { customActions = menuActions },
                 course = course,
-                isIgnored = isIgnored,
-                isCourseIgnored = isCourseIgnored,
+                isIgnored = isIgnored, isCourseIgnored = isCourseIgnored,
+                isGraded = LocalHomeGrades.current.isGraded(assignment), shownGrade = LocalHomeGrades.current.shownGrade(assignment),
                 onClick = { latestActions.open(latestAssignment) },
                 onLongClick = { menuOpen = true },
             )

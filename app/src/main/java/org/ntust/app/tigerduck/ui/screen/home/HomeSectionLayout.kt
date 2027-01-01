@@ -37,6 +37,15 @@ object HomeSectionLayout {
     /** A TalkBack move's layout, and where the item landed: [position], counted from 1, of [count]. */
     data class Step(val sections: List<HomeSection>, val position: Int, val count: Int)
 
+    /**
+     * The sections Home lists: all of them while it [isEditing], so that each can be moved and
+     * removed. Browsed, it leaves out the time slider when that has nothing to show
+     * ([timeSliderHasContent]): a "today" surface, it would scrub a day with no classes.
+     */
+    fun shown(sections: List<HomeSection>, isEditing: Boolean, timeSliderHasContent: () -> Boolean): List<HomeSection> =
+        if (isEditing || timeSliderHasContent()) sections
+        else sections.filterNot { it.type == HomeSection.HomeSectionType.TODAY_COURSES }
+
     fun remove(sections: List<HomeSection>, sectionId: String): List<HomeSection> =
         sections.filter { it.id != sectionId }.renumbered()
 

@@ -393,7 +393,7 @@ class MoodleService @Inject constructor(
                 moodleUrl = "${MoodleSite.origin}/mod/assign/view.php?id=${a.cmid}",
                 cutoffDate = a.cutoffdate?.takeIf { it > 0 && !takesNoSubmission }?.let { Date(it * 1000) },
                 submittedAt = submittedAt,
-                semester = semester,
+                semester = semester, publishedAt = a.publishedAt,
                 extensionDueDate = extensionDueDate(a.id, status != null, status?.lastattempt, cachedExtensions),
                 takesNoSubmission = takesNoSubmission,
             )

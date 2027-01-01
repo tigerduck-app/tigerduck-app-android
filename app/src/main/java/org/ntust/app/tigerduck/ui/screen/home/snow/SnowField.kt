@@ -197,9 +197,9 @@ internal class SnowField(private val random: Random = Random.Default) {
 
     companion object {
         val depths = arrayOf(
-            SnowDepth(flakesPerPhoneWidthPerSecond = 6f, dpPerSecond = 26f),
-            SnowDepth(flakesPerPhoneWidthPerSecond = 4f, dpPerSecond = 44f),
-            SnowDepth(flakesPerPhoneWidthPerSecond = 1.25f, dpPerSecond = 78f),
+            SnowDepth(flakesPerPhoneWidthPerSecond = 3f, dpPerSecond = 26f),
+            SnowDepth(flakesPerPhoneWidthPerSecond = 2f, dpPerSecond = 44f),
+            SnowDepth(flakesPerPhoneWidthPerSecond = 0.6f, dpPerSecond = 78f),
         )
 
         /** How long the air takes to pull a flake most of the way to its terminal velocity. */

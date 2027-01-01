@@ -106,6 +106,7 @@ class HomeEditPageTest {
     private var refreshes = 0
     private val movedWidgets = mutableListOf<String>()
     private val editing = mutableStateOf(false)
+    private var inTerm = true
     // A flow, as HomeViewModel's: a move reaches the page a little after the drag that made it.
     private val sections = MutableStateFlow(emptyList<HomeSection>())
     private lateinit var listState: LazyListState
@@ -113,6 +114,31 @@ class HomeEditPageTest {
 
     /** The classes the time slider shows; with none, a stand-in takes its place, since the real one ticks. */
     private var courses = emptyList<Course>()
+
+    /** Out of term Home hides its time slider, which has to be there to be moved or removed (#1063). */
+    @Test
+    fun `editing lists the time slider a break hides, in view from the first section`() {
+        inTerm = false
+        show(listOf(today) + (1..8).map(::custom), isEditing = false)
+        fun shownKeys() = listState.layoutInfo.visibleItemsInfo.map { it.key }
+        composeRule.runOnIdle { listState.requestScrollToItem(1) }
+        composeRule.runOnIdle { assertEquals("custom-1", shownKeys().first()) }
+
+        composeRule.runOnIdle { editing.value = true }
+        composeRule.runOnIdle { assertEquals(listOf("header", today.id), shownKeys().take(2)) }
+
+        composeRule.runOnIdle { editing.value = false }
+        composeRule.runOnIdle { assertTrue(today.id !in shownKeys()) }
+    }
+
+    @Test
+    fun `editing further down keeps its place`() {
+        inTerm = false
+        show(listOf(today) + (1..8).map(::custom), isEditing = false)
+        composeRule.runOnIdle { listState.requestScrollToItem(3) }
+        composeRule.runOnIdle { editing.value = true }
+        composeRule.runOnIdle { assertEquals("custom-3", listState.layoutInfo.visibleItemsInfo.first { it.index == listState.firstVisibleItemIndex }.key) }
+    }
 
     private fun show(sections: List<HomeSection>, isEditing: Boolean) {
         this.sections.value = sections
@@ -124,7 +150,7 @@ class HomeEditPageTest {
             val shown by this.sections.collectAsState()
             TigerDuckAppTheme(darkTheme = false) {
                 HomePage(
-                    sections = shown,
+                    sections = HomeSectionLayout.shown(shown, editing.value) { inTerm },
                     isEditing = editing.value,
                     onStartEditing = { editing.value = true },
                     isRefreshing = false,
