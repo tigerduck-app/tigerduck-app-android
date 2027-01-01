@@ -150,10 +150,15 @@ object ClassTableSelection {
      * The today carousel's courses: [coursesOn] for [today], or none on a
      * quiet day, which hides the carousel as a day without classes does. The
      * timetable is filled weeks before 開學, and no class meets on a holiday
-     * the user has not opted back into.
+     * the user has not opted back into. By the times the school changed them
+     * to: a class moved to the evening comes after the afternoon's (#1060).
      */
-    fun todayCourses(courses: List<Course>, today: LocalDate, quietDays: QuietDays): List<Course> =
-        if (today in quietDays) emptyList() else coursesOn(courses, today.dayOfWeek.value)
+    fun todayCourses(courses: List<Course>, today: LocalDate, quietDays: QuietDays, changes: CourseChanges = CourseChanges.EMPTY): List<Course> {
+        if (today in quietDays) return emptyList()
+        val listed = coursesOn(courses, today.dayOfWeek.value)
+        if (listed.none { changes.changes(it.courseNo, today).isNotEmpty() }) return listed
+        return listed.sortedBy { course -> ClassTimeline.meetings(listOf(course), today, changes).firstOrNull()?.start ?: LocalTime.MAX }
+    }
 
     /**
      * `09:10 – 12:00` for the tapped day, spanning the course's first to last

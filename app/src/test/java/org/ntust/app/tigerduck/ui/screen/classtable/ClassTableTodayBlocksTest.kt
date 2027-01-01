@@ -296,4 +296,22 @@ class ClassTableTodayBlocksTest {
         assertEquals(listOf(c), ClassTableSelection.todayCourses(listOf(c), day, QuietDays(calendar, setOf(1))))
         assertEquals("CC900:234", ongoing(listOf(c), "11:19", none))
     }
+
+    /** #1060: a moved class takes its place by the time it now starts; a cancelled one keeps its own. */
+    @Test
+    fun `the strip is ordered by the times the school changed`() {
+        val quiet = QuietDays(AcademicCalendar(revision = 1L, terms = emptyList(), holidays = emptyList()), emptySet())
+        val moved = course("AA1", listOf("3", "4"))
+        val afternoon = course("BB1", listOf("7"))
+        val evening = CourseChangeFixture.changes(
+            CourseChangeFixture.row(1, "start", periods = listOf("3", "4"), values = mapOf("start" to "18:25"), courseNo = "AA1"),
+            CourseChangeFixture.row(2, "end", periods = listOf("3", "4"), values = mapOf("end" to "20:10"), courseNo = "AA1"),
+        )
+        val cancelled = CourseChangeFixture.row(3, "cancelled", periods = listOf("3", "4"), courseNo = "AA1")
+        fun order(changes: CourseChanges) = ClassTableSelection.todayCourses(listOf(afternoon, moved), day, quiet, changes).map { it.courseNo }
+
+        assertEquals(listOf("AA1", "BB1"), order(none))
+        assertEquals(listOf("BB1", "AA1"), order(evening))
+        assertEquals(listOf("AA1", "BB1"), order(CourseChangeFixture.changes(cancelled)))
+    }
 }

@@ -174,11 +174,11 @@ fun ClassTableScreen(
     // some other term, so it has to key these too — otherwise the strip stays
     // empty until something unrelated moves `courses`.
     val liveSemesterCourses by viewModel.liveSemesterCourses.collectAsStateWithLifecycle()
-    val todayCourses = remember(courses, liveSemesterCourses, currentMinute) {
-        viewModel.todayCourses
-    }
     // Keyed too, so a new feed redraws the strip without waiting for the minute.
     val courseChanges by viewModel.courseChanges.collectAsStateWithLifecycle()
+    val todayCourses = remember(courses, liveSemesterCourses, currentMinute, courseChanges) {
+        viewModel.todayCourses
+    }
     val ongoingCourses = remember(courses, liveSemesterCourses, currentMinute, courseChanges) {
         viewModel.ongoingCourses
     }

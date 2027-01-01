@@ -823,7 +823,7 @@ class ClassTableViewModel @Inject constructor(
         get() = ClassTableSelection.todayCourses(
             liveCourses,
             AppClock.localDateTime().toLocalDate(),
-            academicCalendar.quietDays(),
+            academicCalendar.quietDays(), courseChangeStore.current(),
         )
 
     /**
