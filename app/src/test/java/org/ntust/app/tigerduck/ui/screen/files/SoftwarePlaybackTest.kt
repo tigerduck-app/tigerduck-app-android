@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -85,6 +86,32 @@ class SoftwarePlaybackTest {
             assertEquals(missing, asked.last())
         }
         assertTrue(SoftwarePlayback.loads { })
+    }
+
+    @Test
+    fun `a decoder that comes while the app runs is found, and then not loaded again`() {
+        var there = false
+        var tries = 0
+        val libraries = SoftwarePlayback.Libraries { tries++; if (!there) throw UnsatisfiedLinkError(it) }
+        assertFalse(libraries.loaded)
+
+        there = true
+        assertTrue(libraries.loaded)
+        val afterLoading = tries
+        assertTrue(libraries.loaded)
+        assertEquals(afterLoading, tries)
+    }
+
+    @Test
+    fun `a decoder Play can bring is offered on ARM only, and none where there is no store`() {
+        val store = FakeDecoderInstaller()
+
+        // None loads on the JVM: what is left is the store's.
+        assertTrue(SoftwarePlayback.reachable(store, arrayOf("arm64-v8a", "armeabi-v7a", "armeabi")))
+        assertTrue(SoftwarePlayback.reachable(store, arrayOf("armeabi-v7a", "armeabi")))
+        // An x86 emulator names ARM too, which it translates; the app runs as x86 there.
+        assertFalse(SoftwarePlayback.reachable(store, arrayOf("x86_64", "arm64-v8a")))
+        assertFalse(SoftwarePlayback.reachable(DecoderInstaller.None, arrayOf("arm64-v8a")))
     }
 
     @Test

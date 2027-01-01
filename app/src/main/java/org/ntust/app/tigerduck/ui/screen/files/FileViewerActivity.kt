@@ -17,6 +17,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.AppScale
+import org.ntust.app.tigerduck.files.DecoderModule
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.AppState
@@ -36,6 +37,7 @@ class FileViewerActivity : AppCompatActivity() {
 
     @Inject lateinit var appState: AppState
     @Inject lateinit var preferences: AppPreferences
+    @Inject lateinit var decoderModule: DecoderModule
 
     private var appScale = AppScale.DEFAULT
     private var attachedConfiguration: Configuration? = null
@@ -91,6 +93,7 @@ class FileViewerActivity : AppCompatActivity() {
                         start(FileViewer.leavingIntent(uri, type, name))
                         finish()
                     },
+                    decoderInstaller = decoderModule,
                 )
             }
         }

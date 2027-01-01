@@ -102,17 +102,22 @@ private fun DownloadRow(download: BrowserDownload, actions: BrowserActions) {
     }
 }
 
+/** How far a download is, of its [total] once that is known. */
+@Composable
+internal fun downloadProgress(bytes: Long, total: Long?): String {
+    val context = LocalContext.current
+    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
+    val amount = if (total != null && total > 0) "${size(bytes)} / ${size(total)}" else size(bytes)
+    return stringResource(R.string.browser_download_progress).replaceIosArg(1, amount)
+}
+
 /** A download's state line: progress while it runs, its size once done. */
 @Composable
 internal fun downloadStatus(download: BrowserDownload): String {
     val context = LocalContext.current
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
     return when (download.state) {
-        BrowserDownload.State.RUNNING -> {
-            val total = download.total
-            val amount = if (total != null && total > 0) "${size(download.bytes)} / ${size(total)}" else size(download.bytes)
-            stringResource(R.string.browser_download_progress).replaceIosArg(1, amount)
-        }
+        BrowserDownload.State.RUNNING -> downloadProgress(download.bytes, download.total)
         BrowserDownload.State.DONE -> stringResource(R.string.browser_download_done).replaceIosArg(1, size(download.bytes))
         BrowserDownload.State.FAILED -> stringResource(R.string.browser_download_failed)
         BrowserDownload.State.CANCELLED -> stringResource(R.string.browser_download_canceled)

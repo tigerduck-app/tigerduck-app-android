@@ -64,6 +64,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.ntust.app.tigerduck.files.TextPreview
 import org.ntust.app.tigerduck.files.TextPreviews
 import org.ntust.app.tigerduck.ui.openLink
@@ -128,27 +129,36 @@ private class Resume(at: Long, playing: Boolean, var speed: Float = 1f) {
 /**
  * A video or a sound, in Media3's player with its own controls; a sound, which has no picture,
  * keeps them up under a note. Paused when the screen goes to the background, and released when it
- * closes. A file the phone's decoders do not play goes on with software ones ([SoftwarePlayback]).
+ * closes. A file the phone's decoders do not play goes on with software ones ([SoftwarePlayback]),
+ * fetched by [installer] where the app came without them.
  */
 @Composable
-internal fun MediaViewer(uri: Uri, audio: Boolean, onFailed: (ViewerFailure) -> Unit) {
+internal fun MediaViewer(uri: Uri, audio: Boolean, installer: DecoderInstaller, onOpenElsewhere: () -> Unit, onFailed: (ViewerFailure) -> Unit) {
     val resume = rememberSaveable(uri, saver = Resume.Saver) { Resume(0L, true) }
     var software by rememberSaveable(uri) { mutableStateOf(false) }
     // What the phone's decoders failed on, which says more of the file than libVLC does.
     var refusal by remember(uri) { mutableStateOf<ViewerFailure?>(null) }
     var decoders by remember(uri) { mutableStateOf(DecodersInUse()) }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.weight(1f)) {
-            if (software) {
-                SoftwareMedia(uri, audio, resume) { onFailed(refusal ?: it) }
-            } else {
-                PhoneMedia(uri, audio, resume, { decoders = it(decoders) }, onFailed) { failure ->
-                    refusal = failure
-                    software = true
-                }
+    if (software) {
+        NeedsDecoder(installer, onOpenElsewhere) {
+            MediaGround(uri, DecodersInUse.LIBVLC) { SoftwareMedia(uri, audio, resume) { onFailed(refusal ?: it) } }
+        }
+    } else {
+        MediaGround(uri, decoders) {
+            PhoneMedia(uri, audio, resume, { decoders = it(decoders) }, { SoftwarePlayback.reachable(installer) }, onFailed) { failure ->
+                refusal = failure
+                software = true
             }
         }
-        if (DecodersInUse.shownFor(uri)) DecoderLine(if (software) DecodersInUse.LIBVLC else decoders)
+    }
+}
+
+/** The black page a player is on, with the [decoders] under a developer's sample. */
+@Composable
+private fun MediaGround(uri: Uri, decoders: DecodersInUse, player: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.weight(1f)) { player() }
+        if (DecodersInUse.shownFor(uri)) DecoderLine(decoders)
     }
 }
 
@@ -166,6 +176,7 @@ private fun PhoneMedia(
     audio: Boolean,
     resume: Resume,
     onDecoders: ((DecodersInUse) -> DecodersInUse) -> Unit,
+    hasSoftware: () -> Boolean,
     onFailed: (ViewerFailure) -> Unit,
     onSoftware: (ViewerFailure?) -> Unit,
 ) {
@@ -191,12 +202,12 @@ private fun PhoneMedia(
         val failure = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 lastTrack = chosenTrack(tracks) ?: lastTrack
-                if (SoftwarePlayback.takesOver(tracks) && SoftwarePlayback.available) toSoftware(null)
+                if (SoftwarePlayback.takesOver(tracks) && hasSoftware()) toSoftware(null)
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 val said = ViewerFailure(error, track = player.videoFormat ?: player.audioFormat ?: lastTrack)
-                if (SoftwarePlayback.takesOver(error) && SoftwarePlayback.available) toSoftware(said) else onFailed(said)
+                if (SoftwarePlayback.takesOver(error) && hasSoftware()) toSoftware(said) else onFailed(said)
             }
         }
         player.addListener(failure)

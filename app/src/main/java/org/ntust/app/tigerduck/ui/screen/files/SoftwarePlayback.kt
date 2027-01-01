@@ -1,11 +1,13 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
+import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import org.ntust.app.tigerduck.files.DecoderInstaller
 
 /**
  * When the file viewer plays a file with decoders of its own, libVLC's (#544). As in VLC, the
@@ -32,10 +34,28 @@ internal object SoftwarePlayback {
     private val READING = 2000..2999
 
     /**
-     * Whether libVLC is there for this phone: it is left out of the app for x86. Asked before
-     * anything of libVLC's is touched, which ends the app's process when it cannot load itself.
+     * Whether libVLC is there for this phone: it is left out of the app for x86, and Google Play's
+     * bundle has it in a module of its own ([DecoderDownload]). Asked before anything of libVLC's is
+     * touched, which ends the app's process when it cannot load itself, looking where this does. A
+     * yes stays; a no is asked again, as the module may come while the app runs.
      */
-    val available: Boolean by lazy { loads(System::loadLibrary) }
+    val available: Boolean get() = libraries.loaded
+
+    private val libraries = Libraries(System::loadLibrary)
+
+    class Libraries(private val load: (String) -> Unit) {
+        @Volatile
+        private var yes = false
+
+        val loaded: Boolean get() = yes || loads(load).also { yes = it }
+    }
+
+    /** Whether a file the phone does not play has software to turn to: here, or from [installer]. Loads nothing where [installer] is to be asked. */
+    fun reachable(installer: DecoderInstaller, abis: Array<String> = Build.SUPPORTED_ABIS): Boolean =
+        (installer.canInstall && abis.firstOrNull() in ARM) || available
+
+    /** The processors libVLC ships for; the phone's own comes first in its list. */
+    private val ARM = setOf("arm64-v8a", "armeabi-v7a")
 
     fun loads(load: (String) -> Unit): Boolean = try {
         listOf("c++_shared", "vlc", "vlcjni").forEach(load)
