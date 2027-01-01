@@ -471,7 +471,7 @@ class BrowserDownloadsTest {
             client = client,
             save = { _, _, _, _ -> Uri.parse("content://downloads/1") },
         )
-        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer)
+        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer = transfer)
         downloads.start(save)
         inFlight.await(5, java.util.concurrent.TimeUnit.SECONDS)
 
@@ -517,7 +517,7 @@ class BrowserDownloadsTest {
                 Uri.parse("content://downloads/1")
             },
         )
-        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer)
+        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer = transfer)
         downloads.start(save)
         assertTrue(reading.await(5, java.util.concurrent.TimeUnit.SECONDS))
 
@@ -592,7 +592,7 @@ class BrowserDownloadsTest {
             },
             io = pool,
         )
-        val downloads = BrowserDownloads(CoroutineScope(Dispatchers.IO), transfer)
+        val downloads = BrowserDownloads(CoroutineScope(Dispatchers.IO), transfer = transfer)
         val id = downloads.start(save)!!
         try {
             assertTrue(reading.await(5, TimeUnit.SECONDS))
