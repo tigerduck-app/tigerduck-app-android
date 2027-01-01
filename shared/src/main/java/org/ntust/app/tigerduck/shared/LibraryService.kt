@@ -273,7 +273,7 @@ class LibraryService(
     private fun loginAnswer(status: Int, body: String): LibraryLoginData {
         val parsed = runCatching { gson.fromJson(body, LibraryLoginResponse::class.java) }.getOrNull()
         val message = serverErrorMessage(status, parsed?.error)
-        if (status in 400..499) throw LibraryServiceError.LoginFailed(message)
+        if (status in 400..499 && status != 429) throw LibraryServiceError.LoginFailed(message) // 429 says nothing of the password
         if (status !in 200..299 || parsed == null) throw LibraryServiceError.LoginUnavailable(message)
         if (parsed.error?.code?.let { it != 0 } == true) throw LibraryServiceError.LoginFailed(message)
         return parsed.data ?: throw LibraryServiceError.LoginFailed(message)

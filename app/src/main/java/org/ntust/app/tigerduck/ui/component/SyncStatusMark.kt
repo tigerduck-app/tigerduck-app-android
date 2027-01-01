@@ -165,7 +165,8 @@ internal fun pullReveal(progress: Float): Float = if (progress < PULL_RING_MIN) 
 
 /** What is left of the wait after a refresh one too many, running out counterclockwise, a second at a time. */
 @Composable
-private fun WaitRing(untilMs: Long?, limit: RefreshLimit = RefreshLimit.shared) {
+private fun WaitRing(untilMs: Long?) {
+    val limit = LocalRefreshLimit.current ?: return
     // The wait as it was, while the ring fades out.
     val until = remember { untilMs } ?: return
     val left by produceState(limit.heldFraction(until), until) {

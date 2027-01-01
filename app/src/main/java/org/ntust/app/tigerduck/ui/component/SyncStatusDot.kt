@@ -277,7 +277,8 @@ private fun SyncStatusDotBody(
 
 /** The end of the wait after a refresh one too many, null once it is over ([RefreshLimit]). */
 @Composable
-private fun heldUntil(limit: RefreshLimit = RefreshLimit.shared): Long? {
+private fun heldUntil(): Long? {
+    val limit = LocalRefreshLimit.current ?: return null
     val until by limit.heldUntilMs.collectAsState()
     LaunchedEffect(until) {
         val end = until ?: return@LaunchedEffect

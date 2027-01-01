@@ -28,6 +28,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -348,7 +349,7 @@ class PushRegistrationServiceTest {
         startAgain()
         assertEquals(2 to 2, sent())
 
-        startAgain().onSignedIn()
+        startAgain().run { onSignedIn(); awaitRegistrations() }
         startAgain()
         assertTrue(sent().second >= 3)
 
@@ -359,6 +360,23 @@ class PushRegistrationServiceTest {
         RegistrationMark(context).noteAnswer(404)
         startAgain()
         assertEquals(before + 1, sent().second)
+    }
+
+    @Test
+    fun `a process that stays up registers again once the backend lost the device, but not after a sign-out`() = runTest {
+        val service = startAgain(signedIn = true)
+        val mark = RegistrationMark(context)
+        assertFalse(mark.hasLapsed())
+        mark.noteAnswer(404)
+        assertTrue(mark.hasLapsed())
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
+        service.retryRegistrationIfDue { "fcm-1" }
+        service.awaitRegistrations()
+        assertEquals(2 to 2, sent())
+        assertFalse(mark.hasLapsed())
+
+        mark.clear()
+        assertFalse(mark.hasLapsed())
     }
 
     @Test

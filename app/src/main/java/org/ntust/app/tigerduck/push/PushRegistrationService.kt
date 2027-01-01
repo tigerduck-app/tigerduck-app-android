@@ -288,7 +288,7 @@ class PushRegistrationService @Inject constructor(
     private suspend fun registrationRetryDue(): Boolean = mutex.withLock {
         isRegistrationRetryDue(
             hasCompletedOnboarding = appPreferences.hasCompletedOnboarding,
-            registrationOwed = registrationOwed && !isUnregistering,
+            registrationOwed = (registrationOwed || mark.hasLapsed()) && !isUnregistering,
             registrationPending = debounceJob?.isActive == true,
             consecutiveFailures = consecutiveRegistrationFailures,
             millisSinceLastAttempt = SystemClock.elapsedRealtime() - lastRegistrationAttemptAt,

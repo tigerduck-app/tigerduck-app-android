@@ -14,7 +14,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,11 +24,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +39,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,6 +87,9 @@ internal class RefreshLimit(private val nowMs: () -> Long = SystemClock::elapsed
         _heldUntilMs.compareAndSet(untilMs, null)
     }
 
+    /** Whether the next refresh would be refused; asking tells the user nothing. */
+    val isSpent: Boolean get() = leftMs() != null
+
     private fun leftMs(): Long? {
         val now = nowMs()
         while (starts.isNotEmpty() && now - starts.first() >= WINDOW_MS) starts.removeFirst()
@@ -95,8 +105,26 @@ internal class RefreshLimit(private val nowMs: () -> Long = SystemClock::elapsed
     }
 }
 
+/** The limit refreshes here are counted by, provided by [RefreshLimited]; null where nothing limits them. */
+internal val LocalRefreshLimit = staticCompositionLocalOf<RefreshLimit?> { null }
+
+/** [content], a whole window of the app, whose refreshes by hand count toward the app's limit and say so when one is too many. */
+@Composable
+internal fun RefreshLimited(modifier: Modifier = Modifier.fillMaxSize(), content: @Composable BoxScope.() -> Unit) {
+    CompositionLocalProvider(LocalRefreshLimit provides RefreshLimit.shared) {
+        Box(modifier) {
+            content()
+            RefreshLimitNotice(RefreshLimit.shared)
+        }
+    }
+}
+
 /** [refresh], for a Retry button: counted as a refresh by hand, and not run once it is one too many. */
-internal fun countedRefresh(refresh: () -> Unit): () -> Unit = { if (RefreshLimit.shared.start()) refresh() }
+@Composable
+internal fun countedRefresh(refresh: () -> Unit): () -> Unit {
+    val limit = LocalRefreshLimit.current
+    return { if (limit?.start() != false) refresh() }
+}
 
 private const val BUZZES = 3
 private const val BUZZ_GAP_MS = 90L
@@ -104,18 +132,23 @@ private const val NOTICE_MS = 2_500L
 
 /** What a refused refresh says, at the top of the screen over any page, for a moment. */
 @Composable
-internal fun BoxScope.RefreshLimitNotice(limit: RefreshLimit = RefreshLimit.shared) {
+private fun BoxScope.RefreshLimitNotice(limit: RefreshLimit) {
     val context = LocalContext.current
     var shows by remember { mutableStateOf(false) }
-    LaunchedEffect(limit) {
-        limit.refusals.drop(1).collectLatest {
-            shows = true
-            repeat(BUZZES) {
-                Haptics.perform(context, HapticScenario.PullToRefresh)
-                delay(BUZZ_GAP_MS)
-            }
-            delay(NOTICE_MS)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(limit, lifecycle) {
+        // In front alone: the app's own window stays under the browser's, which has one of these too.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             shows = false
+            limit.refusals.drop(1).collectLatest {
+                shows = true
+                repeat(BUZZES) {
+                    Haptics.perform(context, HapticScenario.PullToRefresh)
+                    delay(BUZZ_GAP_MS)
+                }
+                delay(NOTICE_MS)
+                shows = false
+            }
         }
     }
     AnimatedVisibility(

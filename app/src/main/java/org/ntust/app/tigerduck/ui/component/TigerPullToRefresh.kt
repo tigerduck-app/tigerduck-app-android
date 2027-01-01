@@ -142,7 +142,8 @@ fun TigerPullToRefresh(
     // nothing from the composition: latestIsRefreshing and latestOnRefresh are still read through
     // their remembered State on every call, exactly as they were when this was an anonymous
     // object, and the threshold haptic keeps the Context here where it belongs.
-    val connection = remember(appBar, searchReveal) {
+    val limit = LocalRefreshLimit.current
+    val connection = remember(appBar, searchReveal, limit) {
         PullChromeConnection(
             dragY = dragY,
             fingerDown = fingerDown,
@@ -151,9 +152,8 @@ fun TigerPullToRefresh(
             releaseHandledByFling = releaseHandledByFling,
             thresholdPx = thresholdPx,
             maxPx = maxPx,
-            appBar = appBar,
-            searchReveal = searchReveal,
-            scope = scope,
+            appBar = appBar, searchReveal = searchReveal,
+            scope = scope, limit = limit,
             isRefreshing = { latestIsRefreshing },
             onRefresh = { latestOnRefresh() },
             onThresholdHaptic = { Haptics.perform(context, HapticScenario.PullToRefresh) },

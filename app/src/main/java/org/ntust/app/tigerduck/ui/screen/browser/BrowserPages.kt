@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.RefreshLimited
 import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.util.replaceIosArg
 
@@ -59,14 +61,16 @@ private fun StatusPage(icon: ImageVector, title: String, message: String, modifi
 internal fun BrowserErrorPage(error: BrowserError, actions: BrowserActions, modifier: Modifier = Modifier) {
     val host = error.host.orEmpty()
     when (error) {
-        is BrowserError.Unreachable -> StatusPage(
-            icon = Icons.Filled.ErrorOutline,
-            title = stringResource(R.string.browser_error_title),
-            message = stringResource(R.string.browser_error_message).replaceIosArg(1, host),
-            modifier = modifier,
-        ) {
-            Button(onClick = countedRefresh(actions::retry), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_retry)) }
-            OutlinedButton(onClick = actions::openCurrentExternal, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.browser_open_external)) }
+        is BrowserError.Unreachable -> RefreshLimited(modifier) {
+            StatusPage(
+                icon = Icons.Filled.ErrorOutline,
+                title = stringResource(R.string.browser_error_title),
+                message = stringResource(R.string.browser_error_message).replaceIosArg(1, host),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Button(onClick = countedRefresh(actions::retry), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_retry)) }
+                OutlinedButton(onClick = actions::openCurrentExternal, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.browser_open_external)) }
+            }
         }
         is BrowserError.BadCertificate -> StatusPage(
             icon = Icons.Filled.GppBad,

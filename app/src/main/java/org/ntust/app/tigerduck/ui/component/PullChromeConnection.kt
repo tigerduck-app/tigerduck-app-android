@@ -47,7 +47,7 @@ internal class PullChromeConnection(
     private val isRefreshing: () -> Boolean,
     private val onRefresh: () -> Unit,
     private val onThresholdHaptic: () -> Unit,
-    private val limit: RefreshLimit = RefreshLimit.shared,
+    private val limit: RefreshLimit?,
 ) : NestedScrollConnection {
     var crossedThreshold = false
 
@@ -150,7 +150,7 @@ internal class PullChromeConnection(
                 if (!crossedThreshold && newY >= thresholdPx) {
                     crossedThreshold = true
                     if (refusedGesture != gesture.intValue) {
-                        if (limit.refuses()) refusedGesture = gesture.intValue else onThresholdHaptic()
+                        if (limit?.refuses() == true) refusedGesture = gesture.intValue else onThresholdHaptic()
                     }
                 } else if (crossedThreshold && newY < thresholdPx) {
                     crossedThreshold = false
@@ -164,7 +164,8 @@ internal class PullChromeConnection(
     /** A pull let go past the threshold. */
     private fun release() {
         val refreshing = isRefreshing()
-        if (!refreshing && !limit.start()) return
+        // A retry it would hurry is a request too, so none once the refreshes are used up.
+        if (if (refreshing) limit?.isSpent == true else limit?.start() == false) return
         RetryWaits.hurry() // Refreshing or not, a retry waiting runs now (#882).
         if (!refreshing) onRefresh()
     }
