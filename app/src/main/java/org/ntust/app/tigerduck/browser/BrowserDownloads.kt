@@ -191,6 +191,10 @@ class BrowserDownloads(
     /** Takes download [id]'s card away for the rest of the run, as the student closed it or opened the file. */
     fun closeCard(id: Long) = change(id) { it.copy(showsCard = false) }
 
+    /** Takes every finished download's card away, as the browser closes, so the next page opens without one. */
+    fun closeFinishedCards() =
+        state.update { list -> list.map { it.copy(showsCard = it.state == BrowserDownload.State.RUNNING) } }
+
     /** Deletes a finished download's file, and then its row; the row stays when the file could not be. */
     fun delete(id: Long) {
         val uri = state.value.firstOrNull { it.id == id }?.uri ?: return

@@ -186,6 +186,22 @@ class BrowserDownloadsTest {
     }
 
     @Test
+    fun `closing the browser closes the finished cards, and not a running download's`() = runTest {
+        val never = CompletableDeferred<Uri>()
+        var first = true
+        val downloads = BrowserDownloads(this) { _, _ -> if (first) Uri.parse("content://downloads/1").also { first = false } else never.await() }
+        downloads.start(save)
+        advanceUntilIdle()
+        val running = downloads.start(save)
+        advanceUntilIdle()
+
+        downloads.closeFinishedCards()
+        assertEquals(listOf(running), downloads.items.value.filter { it.showsCard }.map { it.id })
+        running?.let(downloads::cancel)
+        advanceUntilIdle()
+    }
+
+    @Test
     fun `a deleted download takes its card with it and brings up no older one`() = runTest {
         val downloads = BrowserDownloads(this) { _, _ -> Uri.parse("content://downloads/1") }
         downloads.start(save)

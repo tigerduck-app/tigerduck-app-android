@@ -375,8 +375,8 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::signInFlow.isInitialized) signInFlow.cancel()
-        pendingUpload?.deliver?.invoke(null)
-        pendingUpload = null
+        pendingUpload.also { pendingUpload = null }?.deliver?.invoke(null)
+        if (isFinishing) downloads.closeFinishedCards()
         dialogs.cancelAll()
         if (::webView.isInitialized) {
             (webView.parent as? ViewGroup)?.removeView(webView)
