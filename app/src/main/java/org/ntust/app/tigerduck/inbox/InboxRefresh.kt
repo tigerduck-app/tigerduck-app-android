@@ -200,7 +200,7 @@ class InboxRefresh @Inject constructor(
         val written = moodleService.storeAssignments(merged, answer) ?: return
         uploads.assignments(written, answer.signIn) { Log.w(TAG, "uploadAssignments failed (non-fatal): ${it.logSummary()}") }
         // The reminders, the Live Update and the other pages follow the cache, as after every round.
-        reminders.rescheduleFromCache(dataCache, prefs)
+        reminders.rescheduleFromCache(dataCache, prefs, signIn)
         liveActivity.refresh()
         dataCache.notifyBackgroundSyncComplete()
     }

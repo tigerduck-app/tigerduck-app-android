@@ -23,8 +23,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -86,13 +89,20 @@ internal fun InboxButton(hasUnread: Boolean, onClick: () -> Unit) {
 /** The page around this shows announcement [discussionId], opened from anywhere: its item is read. */
 @Composable
 internal fun MarksAnnouncementRead(discussionId: Int, links: InboxLinksViewModel = hiltViewModel()) {
-    LaunchedEffect(discussionId) { links.keepRead { it.content == InboxContent.Announcement(discussionId) } }
+    KeepsRead(discussionId, links) { it.content == InboxContent.Announcement(discussionId) }
 }
 
 /** The page around this shows assignment [id], its grade included. */
 @Composable
 internal fun MarksAssignmentRead(id: String?, links: InboxLinksViewModel = hiltViewModel()) {
-    LaunchedEffect(id) { if (id != null) links.keepRead { it.assignmentId?.toString() == id } }
+    if (id != null) KeepsRead(id, links) { it.assignmentId?.toString() == id }
+}
+
+/** Only while the page is in front: what comes while the app is away was not seen, and is told. */
+@Composable
+private fun KeepsRead(key: Any, links: InboxLinksViewModel, matches: (InboxItem) -> Boolean) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(key, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { links.keepRead(matches) } }
 }
 
 /** The page around this shows the grades, as it opens and as it is left. */
