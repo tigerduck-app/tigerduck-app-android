@@ -156,8 +156,10 @@ class SchoolBrowserSignInTest {
     @Test
     fun `a sign-in leaves the language the browser was given`() = runTest {
         answer = { BrowserSiteSession(session + listOf("_culture", "ntustLan").map { session.first().newBuilder().name(it).build() }, signedIn = true) }
-        signIn().signInWithoutLink(PAGE, byHand = false)
+        val school = signIn()
+        school.signInWithoutLink(PAGE, byHand = false)
         assertEquals(listOf(SITE_COOKIE), written.map { it.second.substringBefore('=') })
+        assertTrue("signed in, whatever the language", school.hasSession(PAGE, "$SITE_COOKIE=site-made-up; _culture=en-US"))
     }
 
     @Test
