@@ -562,6 +562,23 @@ class MoodleWebserviceTest {
     }
 
     @Test
+    fun `what loads ahead sends no further request once a page asks Moodle`() = runTest {
+        val traffic = MoodleTraffic { 0 }
+        val webservice = MoodleWebservice({ answering(ok("{}")) }, Tokens("good"), traffic = traffic)
+
+        val failure = runCatching {
+            withContext(StoredTokenOnly()) {
+                webservice.withToken {
+                    webservice.call("f", it)
+                    traffic.track { webservice.call("g", it) }
+                }
+            }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleNotNow)
+    }
+
+    @Test
     fun `what loads ahead sends no further request once it may not`() = runTest {
         var inFront = true
         val webservice = MoodleWebservice({ answering(ok("{}")) }, Tokens("good"))

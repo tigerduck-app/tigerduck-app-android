@@ -17,6 +17,9 @@ internal class MoodleTraffic(private val nowMs: () -> Long = SystemClock::elapse
     /** As [track], for what nobody waits for: with anything else running, [request] is not sent at all. */
     suspend fun <T> trackBehind(request: suspend () -> T): T = track(behind = true, request)
 
+    /** Refuses a further request of what [trackBehind] runs, once anything else has begun. */
+    fun orStopBehind() = synchronized(this) { if (running > 0) throw MoodleNotNow() }
+
     private suspend fun <T> track(behind: Boolean, request: suspend () -> T): T {
         synchronized(this) {
             if (behind && running > 0) throw MoodleNotNow()
@@ -61,8 +64,9 @@ internal class StoredTokenOnly(
     /** Asked before each request: whether it may still go, as while the app is in front. */
     private val mayAsk: () -> Boolean = { true },
 ) : AbstractCoroutineContextElement(Key) {
-    fun orStop() {
+    fun orStop(traffic: MoodleTraffic) {
         if (!mayAsk()) throw MoodleNotNow()
+        traffic.orStopBehind()
     }
 
     companion object Key : CoroutineContext.Key<StoredTokenOnly>

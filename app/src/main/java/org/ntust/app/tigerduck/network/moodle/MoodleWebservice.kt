@@ -129,7 +129,7 @@ class MoodleWebservice internal constructor(
         params: List<Pair<String, String>> = emptyList(),
     ): JsonElement = withContext(Dispatchers.IO) {
         signIn().orStop()
-        currentCoroutineContext()[StoredTokenOnly]?.orStop()
+        currentCoroutineContext()[StoredTokenOnly]?.orStop(traffic)
         val body = execute(client(), request(function, token, params))
         try {
             JsonParser.parseString(body)
