@@ -138,7 +138,7 @@ private fun AppIconScene(t: () -> Float) {
     }
 }
 
-/** The App icon page: every icon, three to a row in Settings' order, the pick ringed as [picked] (0 to 1) moves it to Christmas. */
+/** The App icon page as it came: its first icons, three to a row in Settings' order, the pick ringed as [picked] (0 to 1) moves it to Christmas. */
 @Composable
 private fun IconPicker(picked: () -> Float, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
@@ -153,7 +153,7 @@ private fun IconPicker(picked: () -> Float, modifier: Modifier) {
             MockText(stringResource(R.string.settings_app_icon), size = 12.sp, weight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surface).padding(vertical = 4.dp)) {
-            AppIcon.entries.chunked(PICKER_COLUMNS).forEach { row ->
+            PickerIcons.chunked(PICKER_COLUMNS).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                     row.forEach { icon ->
                         val ring = {
@@ -174,6 +174,7 @@ private fun IconPicker(picked: () -> Float, modifier: Modifier) {
 }
 
 private const val PICKER_COLUMNS = 3
+private val PickerIcons = listOf(AppIcon.DEFAULT, AppIcon.TIGER_DUCK, AppIcon.NAIHU, AppIcon.TIGER_DUCK_CHRISTMAS)
 
 /** One icon on the App icon page, its name under it; ringed in its own shape, with a check, as far as [ring] says. */
 @Composable

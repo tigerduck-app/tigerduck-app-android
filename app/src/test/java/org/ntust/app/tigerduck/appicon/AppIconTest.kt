@@ -20,19 +20,24 @@ class AppIconTest {
 
     @Test
     fun `the choices are the iPhone's, in its order, each kept under the iPhone's name`() {
-        assertEquals(
-            listOf(null, "TigerDuck", "Naihu", "TigerDuckChristmas"),
-            AppIcon.entries.map { it.stored },
-        )
-        assertEquals(
-            listOf(
-                R.string.settings_app_icon_default,
-                R.string.app_icon_name_tigerduck,
-                R.string.app_icon_name_naihu,
-                R.string.app_icon_name_tigerduck_christmas,
-            ),
-            AppIcon.entries.map { it.title },
-        )
+        assertEquals(listOf(null, "TigerDuck", "Naihu", "TigerDuckChristmas"), AppIcon.entries.take(4).map { it.stored })
+        assertEquals("each once", 69, AppIcon.entries.distinctBy { it.stored }.size)
+        assertEquals("each with its own name", 69, AppIcon.entries.distinctBy { context.getString(it.title) }.size)
+        assertEquals("each with its own art", 69, AppIcon.entries.distinctBy { it.icon }.size)
+        assertEquals(listOf(AppIcon.DEFAULT, AppIcon.TIGER_DUCK, AppIcon.TIGER_DUCK_CHRISTMAS), AppIcon.main)
+        assertEquals(AppIcon.NAIHU, AppIcon.others.first())
+        assertEquals(66, AppIcon.others.size)
+    }
+
+    private fun resourceName(id: Int) = context.resources.getResourceEntryName(id)
+
+    @Test
+    fun `each of the iPhone's later icons has the title and the art of its own name`() {
+        AppIcon.entries.drop(4).forEach { icon ->
+            val name = icon.stored!!.lowercase()
+            assertEquals(name, resourceName(icon.title).removePrefix("app_icon_name_").replace("_", ""))
+            assertEquals(name, resourceName(icon.icon).removePrefix("ic_launcher_").replace("_", ""))
+        }
     }
 
     @Test
