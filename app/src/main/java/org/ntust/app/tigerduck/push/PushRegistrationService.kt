@@ -714,8 +714,7 @@ class PushRegistrationService @Inject constructor(
     /** PATCH the backend, and persist the opt-out locally only once the
      *  backend has accepted it — a rejected change must not survive
      *  anywhere, not just in the in-memory switch
-     *  (`SettingsViewModel.setServerPushOn` already reverts that half; this
-     *  is the other half). Returns `true` on full success (backend + local),
+     *  ([ServerPushSwitch] goes back to the kept one). Returns `true` on full success (backend + local),
      *  `false` if the call failed, in which case the pref is left exactly
      *  where it was. `lastError` is surfaced via the diagnostic for the
      *  status card either way. See [applyOptOutIfAccepted] for the
@@ -724,9 +723,10 @@ class PushRegistrationService @Inject constructor(
      *  this is the actual boundary to the network call, so it is guarded
      *  here too rather than trusted to stay unreachable from the UI alone —
      *  the signed-in branch below has no FCM token dependency to fall back
-     *  on the way [performRegister] does. To its end once asked, past a screen
-     *  that has gone: the backend can take the PATCH after the caller left. */
-    suspend fun updateServerPushOptOut(optOut: Boolean): Boolean = withContext(NonCancellable) { sendServerPushOptOut(optOut) }
+     *  on the way [performRegister] does. Through [serverPush], the switch the pages show. */
+    suspend fun updateServerPushOptOut(optOut: Boolean): Boolean = serverPush.change(on = !optOut) { sendServerPushOptOut(optOut) }
+
+    val serverPush = ServerPushSwitch { !isServerPushOptedOut() }
 
     private suspend fun sendServerPushOptOut(optOut: Boolean): Boolean {
         if (BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true)) return false

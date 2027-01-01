@@ -124,8 +124,8 @@ fun CloudSyncSettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // The server-push opt-out PATCH can be rejected by the backend; setServerPushOn
-    // reverts the switch itself in that case, and this just surfaces why.
+    // The server-push opt-out PATCH can be rejected by the backend; the switch
+    // goes back by itself in that case, and this just surfaces why.
     val serverPushFailedMessage = stringResource(R.string.settings_server_push_update_failed)
     LaunchedEffect(Unit) {
         viewModel.serverPushUpdateFailed.collect {

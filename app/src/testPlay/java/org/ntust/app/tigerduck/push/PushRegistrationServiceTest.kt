@@ -590,6 +590,46 @@ class PushRegistrationServiceTest {
         assertTrue(service.isServerPushOptedOut())
     }
 
+    /** Each page builds its own flows, as its view model does. */
+    @Test
+    fun `a page opened while a server push change is out shows it under way, then how it went`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val first = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+        first.cancel()
+
+        val on = service.serverPush.isOn(backgroundScope)
+        val changing = service.serverPush.isChanging(backgroundScope)
+        assertEquals(false, on.value)
+        assertTrue("no tap meanwhile", changing.value)
+        held.release(200)
+        first.join()
+        runCurrent()
+
+        assertEquals(false, on.value)
+        assertEquals(false, changing.value)
+    }
+
+    @Test
+    fun `a page opened while a server push change is out goes back to the kept choice once it is refused`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val first = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+        first.cancel()
+        val on = service.serverPush.isOn(backgroundScope)
+        var failures = 0
+        backgroundScope.launch { service.serverPush.failures.collect { failures++ } }
+        runCurrent()
+        held.release(400)
+        first.join()
+        runCurrent()
+
+        assertTrue(on.value)
+        assertEquals(1, failures)
+    }
+
     // The sign-out's unregister
 
     private fun departing() = DepartingSession(
