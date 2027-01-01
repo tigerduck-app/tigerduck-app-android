@@ -9,6 +9,8 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -22,6 +24,7 @@ import org.ntust.app.tigerduck.ui.component.NO_DUE_DATE
 import org.ntust.app.tigerduck.ui.component.SkippedByTalkBack
 import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
+import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
 import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -29,7 +32,9 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 @Composable
 internal fun CourseDetailAssignmentRow(assignment: Assignment, onClick: () -> Unit) {
     val dueDate = assignment.studentDueDate
-    val now = AppClock.instant()
+    // Read again as the clock moves: a sheet open across a new year has its dates' years change.
+    val clockVersion by rememberAppClockVersion()
+    val now = remember(clockVersion) { AppClock.instant() }
     val due = dueDate?.let { DateText.dateTime(it.toInstant(), now) }
     val spokenDue = dueDate?.let { SpokenDates.dateTime(it.toInstant(), now, LocalConfiguration.current.locales[0]) }
     TigerDuckListItem(
