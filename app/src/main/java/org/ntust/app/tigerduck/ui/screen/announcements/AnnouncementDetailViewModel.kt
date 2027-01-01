@@ -70,7 +70,6 @@ class AnnouncementDetailViewModel @Inject constructor(
         data class Failed(
             val summary: BulletinSummary?,
             val taxonomy: TaxonomyResponse?,
-            val message: String,
         ) : State
 
         /**
@@ -242,7 +241,6 @@ class AnnouncementDetailViewModel @Inject constructor(
                         else -> State.Failed(
                             summary = repository.summary(bulletinId),
                             taxonomy = repository.taxonomy(),
-                            message = e.message ?: "error",
                         )
                     }
                 }

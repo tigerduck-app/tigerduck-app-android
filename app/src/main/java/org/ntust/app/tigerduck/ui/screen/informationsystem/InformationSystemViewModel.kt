@@ -202,7 +202,7 @@ class InformationSystemViewModel @Inject constructor(
             } catch (e: Exception) {
                 // No network leaves what's on screen, as the check above does. That is the demo
                 // account's case too: DemoModeInterceptor refuses as the radio being off would.
-                val after = if (e.isOffline) shown else LoadState.Failed(e.message ?: context.getString(R.string.information_system_load_failed))
+                val after = if (e.isOffline) shown else LoadState.Failed(context.getString(R.string.information_system_load_failed))
                 publish { it.copy(loadState = after) }
             }
             if (isCurrent(signIn, studentId, useEnglish)) forgetIfNothingLoaded()

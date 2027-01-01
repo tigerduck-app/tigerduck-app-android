@@ -178,7 +178,7 @@ fun SubscriptionSettingsScreen(
                             }
                         }
 
-                        is SubscriptionSettingsViewModel.LoadState.Failed -> {
+                        SubscriptionSettingsViewModel.LoadState.Failed -> {
                             item {
                                 Column {
                                     Text(stringResource(R.string.bulletin_rules_load_failed))
@@ -244,7 +244,7 @@ fun SubscriptionSettingsScreen(
                         }
                     },
                 ) {
-                    Text(it.message)
+                    Text(stringResource(if (it.offline) R.string.error_network_unavailable else R.string.bulletin_save_failed_title))
                 }
             }
         }

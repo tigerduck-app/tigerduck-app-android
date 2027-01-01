@@ -51,6 +51,15 @@ class SignInErrorMessageTest {
     }
 
     @Test
+    fun `a failure's own text, which may name a host, is never shown`() {
+        assertEquals(
+            "Unable to connect. Please check your network connection.",
+            context.signInErrorMessage(java.net.UnknownHostException("Unable to resolve host \"school.example\"")),
+        )
+        assertEquals("Login failed", context.signInErrorMessage(IllegalStateException("GET https://school.example failed")))
+    }
+
+    @Test
     fun `no connection still says so`() {
         assertEquals(
             "Unable to connect. Please check your network connection.",
