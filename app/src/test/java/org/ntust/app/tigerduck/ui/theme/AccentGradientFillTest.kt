@@ -12,6 +12,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import org.junit.After
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,6 +71,7 @@ class AccentGradientFillTest {
                 accentGradient = gradient(0xFF3B30, 0x007AFF),
             ) {
                 CalendarGrid(
+                    today = TaipeiClock.today(),
                     monthDate = LocalDate.of(2026, 10, 1).toDate(),
                     selectedDate = LocalDate.of(2026, 10, 14).toDate(),
                     eventsByDay = emptyMap(),
@@ -129,6 +131,7 @@ class AccentGradientFillTest {
                 accentGradient = gradient(0xFFEB3B, 0x000000),
             ) {
                 CalendarGrid(
+                    today = TaipeiClock.today(),
                     monthDate = LocalDate.of(2026, 10, 1).toDate(),
                     selectedDate = LocalDate.of(2026, 10, 14).toDate(),
                     eventsByDay = emptyMap(),

@@ -163,6 +163,7 @@ private class MonthTurns(
 internal fun MonthCalendar(
     displayedMonth: Date,
     selectedDate: Date,
+    today: LocalDate,
     eventsByDay: Map<LocalDate, List<CalendarEvent>>,
     onDateSelected: (Date) -> Unit,
     onMonthChanged: (Date) -> Unit,
@@ -217,6 +218,7 @@ internal fun MonthCalendar(
             CalendarGrid(
                 monthDate = MonthPages.monthAt(page),
                 selectedDate = selectedDate,
+                today = today,
                 eventsByDay = eventsByDay,
                 onDateSelected = onDateSelected,
             )

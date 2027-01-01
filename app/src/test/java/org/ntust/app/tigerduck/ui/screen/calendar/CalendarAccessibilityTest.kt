@@ -13,11 +13,15 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.data.model.EventSource
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.clock.ClockOverride
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -52,6 +56,7 @@ class CalendarAccessibilityTest {
     private fun showGrid(selected: LocalDate) = composeRule.setContent {
         TigerDuckAppTheme(darkTheme = false) {
             CalendarGrid(
+                today = TaipeiClock.today(),
                 monthDate = LocalDate.of(2026, 10, 1).toDate(),
                 selectedDate = selected.toDate(),
                 eventsByDay = mapOf(day to events),
@@ -88,5 +93,25 @@ class CalendarAccessibilityTest {
             TigerDuckAppTheme(darkTheme = false) { CalendarDayHeading(date = day, today = day) }
         }
         composeRule.onNodeWithText("Today Wednesday, October 14").assert(isHeading())
+    }
+
+    private fun setClock(at: LocalDate) =
+        AppClock.setOverride(ClockOverride(at.toDate().time, frozen = true, savedAtRealMillis = 0L))
+
+    @After
+    fun resetClock() = AppClock.setOverride(null)
+
+    @Test
+    fun `the heading stops saying today once the day turns with the page open`() {
+        setClock(day)
+        composeRule.setContent {
+            TigerDuckAppTheme(darkTheme = false) { CalendarDayHeading(date = day, today = rememberToday().value) }
+        }
+        composeRule.onNodeWithText("Today Wednesday, October 14").assertExists()
+
+        composeRule.runOnIdle { setClock(day.plusDays(1)) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Today", substring = true).assertDoesNotExist()
     }
 }
