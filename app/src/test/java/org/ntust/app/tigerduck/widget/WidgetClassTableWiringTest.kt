@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.datastore.preferences.core.preferencesOf
 import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -135,10 +134,14 @@ class WidgetClassTableWiringTest {
         assertFalse(WidgetClassTable.takesChoice(null, app.packageName))
     }
 
-    /** The person [layout]'s widget asks the loader for when its state says it is set to "ming". */
+    /** The person [layout]'s widget asks the loader for first when it is set to "ming". */
     @OptIn(ExperimentalGlanceApi::class)
     private fun personAskedFor(layout: WidgetLayout): String? = runBlocking {
         val asked = CompletableDeferred<String?>()
+        shadowOf(AppWidgetManager.getInstance(app))
+            .addBoundWidget(31, AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) })
+        val id = GlanceAppWidgetManager(app).getGlanceIdBy(31)
+        updateAppWidgetState(app, id) { it[WidgetClassTable.PersonKey] = "ming" }
         val widget = object : BaseClassTableWidget(
             layout,
             SizeMode.Single,
@@ -152,7 +155,7 @@ class WidgetClassTableWiringTest {
         // itself, the recomposer changed the widget's tree while the session copied it on another
         // thread, a ConcurrentModificationException in RemoteViewsRoot.copy (#954).
         val drawing = launch(Dispatchers.Default.limitedParallelism(1)) {
-            widget.runComposition(app, state = preferencesOf(WidgetClassTable.PersonKey to "ming")).collect {}
+            widget.runComposition(app, id).collect {}
         }
         try {
             withTimeout(10_000) { asked.await() }
