@@ -255,18 +255,33 @@ DEFAULT_BASELINE = os.path.join(HERE, "baseline.json")
 
 KOTLIN_STRING = r'(?:"""(?:(?!""").)*"*"""|"(?:\\.|[^"\\\n])*")'
 REGEX_PATTERN = re.compile(
-    r"\b(?:Regex|Pattern\.compile)\(\s*(" + KOTLIN_STRING + r"(?:\s*\+\s*" + KOTLIN_STRING + r")*)"
-    r"|(" + KOTLIN_STRING + r")\s*\.toRegex\(", re.DOTALL)
+    r"\b(?:Regex|Pattern\.compile)\s*\(\s*(?:pattern\s*=\s*)?(" + KOTLIN_STRING + r"(?:\s*\+\s*" + KOTLIN_STRING + r")*)"
+    r"|(" + KOTLIN_STRING + r")\s*\.toRegex\s*\(", re.DOTALL)
+LITERAL_MODE = re.compile(r"\b(?:RegexOption|Pattern)\.LITERAL\b")
 # What holds a brace by right, and a character class, where a brace is a plain character.
 BRACED = re.compile(
     r"\\Q.*?(?:\\E|$)|\\[pPxN]\{[^}]*\}|\\.|\$\{[^}]*\}"
     r"|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\])*\]|\{\d+(?:,\d*)?\}", re.DOTALL)
 
 
+def call_arguments(kept, opening):
+    """What stands between the parenthesis at opening and its own closing one, strings aside."""
+    rest = re.sub(KOTLIN_STRING, lambda s: " " * len(s.group()), kept[opening:], flags=re.DOTALL)
+    depth = 0
+    for i, c in enumerate(rest):
+        depth += (c == "(") - (c == ")")
+        if depth == 0:
+            return rest[:i]
+    return rest
+
+
 def regex_braces(kept):
     """The patterns in kept, comments blanked and strings not, that hold a bare brace."""
     count = 0
     for match in REGEX_PATTERN.finditer(kept):
+        opening = kept.index("(", match.start()) if match.group(1) else match.end() - 1
+        if LITERAL_MODE.search(call_arguments(kept, opening)):
+            continue
         pattern = ""
         for literal in re.findall(KOTLIN_STRING, match.group(1) or match.group(2), re.DOTALL):
             raw = literal.startswith('"""')

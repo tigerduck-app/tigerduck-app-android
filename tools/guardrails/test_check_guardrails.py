@@ -842,8 +842,10 @@ class GuardrailsTest(unittest.TestCase):
             val b = Regex("\\\\{x}")
             val c = """a{""".toRegex()
             val d = Pattern.compile("a" + "}")
+            val e = Regex ("}")
+            val f = Regex(pattern = "}")
         ''')
-        self.assertEqual(cg.scan(self.root)[(APP + "A.kt", "regex-brace", "")], 4)
+        self.assertEqual(cg.scan(self.root)[(APP + "A.kt", "regex-brace", "")], 6)
 
     def test_a_brace_with_a_place_in_a_pattern_passes(self):
         self.write(APP + "A.kt", '''
@@ -852,6 +854,9 @@ class GuardrailsTest(unittest.TestCase):
             val b = Regex("\\\\d{3,4}\\\\}")
             val c = Regex("a${b}c")
             val d = "}".trim()
+            val e = Regex("(}", RegexOption.LITERAL)
+            val f = Pattern.compile("}", Pattern.LITERAL)
+            val g = "}".toRegex(RegexOption.LITERAL)
         ''')
         self.assertNotIn((APP + "A.kt", "regex-brace", ""), cg.scan(self.root))
 
