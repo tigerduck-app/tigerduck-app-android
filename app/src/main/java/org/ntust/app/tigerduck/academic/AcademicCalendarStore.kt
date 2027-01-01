@@ -97,6 +97,9 @@ class AcademicCalendarStore @Inject constructor(
     /** The days no class meets on, as the calendar and opt-ins now stand. */
     fun quietDays(): QuietDays = QuietDays(current(), optedInHolidayIds)
 
+    /** [quietDays] of a class table of term [semester]: every day outside that term is one. */
+    fun quietDays(semester: String): QuietDays = QuietDays(current().ofTerm(semester), optedInHolidayIds)
+
     /**
      * Re-fetch, cheaply.
      *

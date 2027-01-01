@@ -67,37 +67,6 @@ class CalendarDaysTest {
         assertEquals(emptyList<EventSource>(), dotSources(emptyList()))
     }
 
-    // --- the date over the day's events ---------------------------------------------------------
-
-    @Test
-    fun `the header is the date in the locale's month-day form, marked when it is today`() {
-        val today = LocalDate.of(2026, 10, 14)
-        assertEquals("10月14日 (今日)", dayTitle(today, today, Locale.TAIWAN, " (今日)"))
-        assertEquals("10月15日", dayTitle(today.plusDays(1), today, Locale.TAIWAN, " (今日)"))
-        assertEquals("Oct 14 (Today)", dayTitle(today, today, Locale.US, " (Today)"))
-    }
-
-    @Test
-    fun `the space before the suffix survives the resource losing it`() {
-        val today = LocalDate.of(2026, 10, 14)
-        // aapt trims the leading space of " (Today)", so the resource reads "(Today)".
-        assertEquals("Oct 14 (Today)", dayTitle(today, today, Locale.US, "(Today)"))
-        // Japanese brackets are full-width and take no space before them, as on the iPhone.
-        assertEquals("10月14日（今日）", dayTitle(today, today, Locale.JAPAN, "（今日）"))
-    }
-
-    @Test
-    fun `exactly one space before the suffix, before and after the generator keeps edge spaces`() {
-        val today = LocalDate.of(2026, 10, 14)
-        // Today's resource has lost its leading space; once app-translation#21 ships it keeps it.
-        listOf("(Today)", " (Today)").forEach { suffix ->
-            assertEquals("'$suffix'", "Oct 14 (Today)", dayTitle(today, today, Locale.US, suffix))
-        }
-        listOf("(今日)", " (今日)").forEach { suffix ->
-            assertEquals("'$suffix'", "10月14日 (今日)", dayTitle(today, today, Locale.TAIWAN, suffix))
-        }
-    }
-
     // --- what TalkBack reads for a day cell ----------------------------------------------------
 
     @Test

@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,18 +36,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 // iOS-matched semantic colors so a row's state reads the same on both
@@ -195,13 +194,16 @@ private class RowTime(val lines: List<String>, val spoken: String, val color: Co
 @Composable
 private fun rowTime(assignment: Assignment, state: AssignmentRowState, now: Date): RowTime {
     val label = DueLabel.of(assignment, now)
-    val lines = when (label) {
-        is DueLabel.Upcoming -> listOf(formatRelative(label.relative), formatAbsolute(label.at))
-        is DueLabel.At -> listOf(formatAbsolute(label.at))
-        DueLabel.None -> listOf(NO_DUE_DATE)
+    val at = when (label) {
+        is DueLabel.Upcoming -> label.at.toInstant()
+        is DueLabel.At -> label.at.toInstant()
+        DueLabel.None -> null
     }
+    val left = if (label is DueLabel.Upcoming) listOf(formatRelative(label.relative)) else emptyList()
+    val lines = left + (at?.let { DateText.dateTime(it, now.toInstant()) } ?: NO_DUE_DATE)
     val tone = state.dueTimeTone
-    val times = if (label == DueLabel.None) emptyList() else lines
+    val locale = LocalConfiguration.current.locales[0]
+    val times = left + listOfNotNull(at?.let { SpokenDates.dateTime(it, now.toInstant(), locale) })
     return RowTime(
         lines = lines.map { withHandMark(it, state) },
         spoken = (times + state.spokenWords(assignment, now).map { stringResource(it) }).joinToString(", "),
@@ -306,10 +308,6 @@ internal const val NO_DUE_DATE = "—"
 internal fun SkippedByTalkBack(hidden: Boolean, content: @Composable () -> Unit) {
     Box(if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { content() }
 }
-
-/** `M/d HH:mm` in Taipei, the seconds dropped rather than rounded, as iOS's `absoluteTimeString`. */
-internal fun formatAbsolute(date: Date): String =
-    SimpleDateFormat("M/d HH:mm", Locale.getDefault()).apply { timeZone = AppConstants.TAIPEI_TZ }.format(date)
 
 private const val RELATIVE_SECOND_MS = 1_000L
 private const val RELATIVE_MINUTE_MS = 60 * RELATIVE_SECOND_MS

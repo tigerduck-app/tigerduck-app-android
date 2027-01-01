@@ -1,23 +1,21 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import org.ntust.app.tigerduck.shared.clock.AppClock
-import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-/** Today's mail shows HH:mm, older mail M/d (spec §6.2) — Taipei time like the rest of the app. */
+/** A mail's date, empty for one with none: a list's on its row, in full on its page and in a reply's quote. */
 object MailDateFormat {
-    private val ZONE: ZoneId = TaipeiClock.zone
-    private val TIME = DateTimeFormatter.ofPattern("HH:mm")
-    private val DAY = DateTimeFormatter.ofPattern("M/d")
-    private val FULL = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
+    fun short(instant: Instant?, now: Instant = AppClock.instant()): String = instant?.let { DateText.listDate(it, now) }.orEmpty()
 
-    fun short(instant: Instant?, now: Instant = AppClock.instant()): String {
-        if (instant == null) return ""
-        val date = instant.atZone(ZONE)
-        return if (date.toLocalDate() == now.atZone(ZONE).toLocalDate()) TIME.format(date) else DAY.format(date)
-    }
+    fun full(instant: Instant?): String = instant?.let(DateText::fullDateTime).orEmpty()
 
-    fun full(instant: Instant?): String = instant?.atZone(ZONE)?.let(FULL::format).orEmpty()
+    /** What TalkBack says for [short]. */
+    fun spokenShort(instant: Instant?, locale: Locale, now: Instant = AppClock.instant()): String =
+        instant?.let { SpokenDates.listDate(it, now, locale) }.orEmpty()
+
+    /** What TalkBack says for [full]. */
+    fun spokenFull(instant: Instant?, locale: Locale): String = instant?.let { SpokenDates.fullDateTime(it, locale) }.orEmpty()
 }

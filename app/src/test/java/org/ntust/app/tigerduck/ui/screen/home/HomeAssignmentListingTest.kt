@@ -26,7 +26,7 @@ import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.component.AssignmentItem
 import org.ntust.app.tigerduck.ui.component.LocalAssignmentRowClock
-import org.ntust.app.tigerduck.ui.component.formatAbsolute
+import org.ntust.app.tigerduck.ui.component.spokenDue
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.VisualPreset
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
@@ -96,7 +96,7 @@ class HomeAssignmentListingTest {
     private fun spokenTime(id: String) = rows().first { "Homework $id" in it }.last()
 
     private fun overdue(dueIn: Long) =
-        "${formatAbsolute(Date(opened + dueIn))}, ${composeRule.activity.getString(R.string.assignment_status_overdue)}"
+        "${spokenDue(Date(opened + dueIn), Instant.ofEpochMilli(opened))}, ${composeRule.activity.getString(R.string.assignment_status_overdue)}"
 
     @Test
     fun `a row whose due time passes turns past due and moves among the past ones in the same frame`() {

@@ -14,11 +14,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -78,7 +80,7 @@ class CalendarMonthSwipeTest {
 
     private val pager get() = composeRule.onNodeWithTag(MONTH_PAGER_TAG)
     private fun title(year: Int, month: Int) =
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.calendar_month_year, year, month))
+        composeRule.onNodeWithText(SpokenDates.month(YearMonth.of(year, month), Locale.getDefault()))
     private fun arrow(id: Int) = composeRule.onNodeWithContentDescription(composeRule.activity.getString(id))
 
     /** Past the wait before a month is said, and any turn still moving. */

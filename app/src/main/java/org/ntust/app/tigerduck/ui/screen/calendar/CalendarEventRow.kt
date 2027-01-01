@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,10 +30,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CalendarEvent
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.STACKED_ROW_FONT_SCALE
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 /**
  * One row of the calendar's day list. With [onOpen], a deadline whose assignment's page would
@@ -100,11 +98,6 @@ private fun EventRowTrailing(
     onNotifyOnHolidayChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val timeFmt = remember {
-        SimpleDateFormat("HH:mm", Locale.TAIWAN).apply {
-            timeZone = org.ntust.app.tigerduck.AppConstants.TAIPEI_TZ
-        }
-    }
     if (notifyOnHoliday != null && onNotifyOnHolidayChange != null) {
         // Where a timed row has its time: a holiday is a whole day, so it
         // has none to show.
@@ -129,7 +122,7 @@ private fun EventRowTrailing(
         // A whole day has no time worth showing: "00:00" read as a
         // midnight deadline.
         Text(
-            timeFmt.format(event.date),
+            DateText.time(event.date.toInstant()),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             modifier = modifier,

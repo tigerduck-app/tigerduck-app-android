@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.widget
 
 import org.ntust.app.tigerduck.AppConstants
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.CourseChange
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
@@ -84,12 +85,7 @@ data class CourseBlock(
      * after a dash; null when the school left it. As iOS `WeekGridView.changedTime`.
      */
     val changedTimeLabel: String?
-        get() = when {
-            changedStart != null && changedEnd != null -> "$changedStart–$changedEnd"
-            changedStart != null -> changedStart
-            changedEnd != null -> "–$changedEnd"
-            else -> null
-        }
+        get() = TimeRange.partial(changedStart, changedEnd)
 
     /** How far through the block [minuteOfDay] is, 0 to 1. */
     fun progress(minuteOfDay: Int): Float {

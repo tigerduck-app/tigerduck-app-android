@@ -171,7 +171,7 @@ class LiveActivityNotifierSuperXTest {
     private fun inClass(endsInMs: Long?) = LiveActivitySnapshot(
         scenario = LiveActivityScenario.IN_CLASS,
         title = "Operating Systems",
-        subtitle = "10:20–12:10",
+        subtitle = "10:20\u202F–\u200912:10",
         locationText = "TR-614",
         instructor = null,
         countdownTarget = endsInMs?.let { Date(AppClock.nowMillis() + it) },

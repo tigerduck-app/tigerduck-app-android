@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.blockClassroom
@@ -175,7 +176,7 @@ fun CurrentClassCard(
         ((currentMinute - blockStartMinute).toFloat() /
                 (blockEndMinute - blockStartMinute)).coerceIn(0f, 1f)
     } else 0f
-    val timeRange = "${formatHm(blockStartMinute)} - ${formatHm(blockEndMinute)}"
+    val timeRange = TimeRange.text(formatHm(blockStartMinute), formatHm(blockEndMinute))
 
     Card(
         onClick = onClick,

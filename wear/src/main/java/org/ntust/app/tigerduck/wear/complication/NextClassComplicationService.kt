@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import org.ntust.app.tigerduck.shared.NextClassResult
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.wear.MainActivity
 import org.ntust.app.tigerduck.wear.R
 import org.ntust.app.tigerduck.wear.data.SchedulePersistenceHolder
@@ -48,7 +49,7 @@ class NextClassComplicationService : SuspendingTimelineComplicationDataSourceSer
             ).setTitle(PlainComplicationText.Builder("14:30").build()).build()
 
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
-                text = PlainComplicationText.Builder("T2-103 · 14:30–15:20").build(),
+                text = PlainComplicationText.Builder("T2-103 · ${TimeRange.text("14:30", "15:20")}").build(),
                 contentDescription = description,
             ).setTitle(PlainComplicationText.Builder("CN").build()).build()
 

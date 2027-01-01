@@ -98,7 +98,7 @@ class AssignmentItemPairedTimesTest {
         show(homework(future))
 
         val course = bounds(calculus.courseName)
-        val date = bounds(formatAbsolute(future))
+        val date = bounds(drawnDue(future))
         val left = bounds(relative())
         assertTrue("the date is not beside the course: $date, course $course", date.left >= course.right)
         assertEquals("the date is not on the course line", course.bottom, date.bottom, 0.5f)
@@ -112,7 +112,7 @@ class AssignmentItemPairedTimesTest {
         val spoken = composeRule.onAllNodesWithText(homework(future).title).onFirst().fetchSemanticsNode()
             .config[SemanticsProperties.Text].map { it.text }
         assertEquals(
-            listOf(homework(future).title, calculus.courseName, "${relative()}, ${formatAbsolute(future)}"),
+            listOf(homework(future).title, calculus.courseName, "${relative()}, ${spokenDue(future)}"),
             spoken,
         )
     }
@@ -123,7 +123,7 @@ class AssignmentItemPairedTimesTest {
 
         val title = bounds(homework(past).title)
         val course = bounds(calculus.courseName)
-        val date = bounds(formatAbsolute(past))
+        val date = bounds(drawnDue(past))
         assertTrue("the date is not beside the title: $date, title $title", date.left >= title.right)
         assertTrue("the date is not beside the course: $date, course $course", date.left >= course.right)
         assertTrue("the date is not between the title's top and the course's bottom", date.top > title.top && date.bottom < course.bottom)

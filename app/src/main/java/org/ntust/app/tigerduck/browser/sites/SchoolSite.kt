@@ -9,8 +9,8 @@ interface SchoolSite {
     val logoutRules: List<SiteLogoutRule>
     val logoutSelectors: List<String>
 
-    /** The encoded path, lowercased, of the page whose sign-in link goes through SSO ([signInLink]); null for none. */
-    val signInLinkPage: String? get() = null
+    /** The encoded paths, lowercased, of the pages whose sign-in link goes through SSO ([signInLink]). */
+    val signInLinkPages: Set<String> get() = emptySet()
     fun signInLink(page: HttpUrl): String? = null
 
     /** The site's own sign-in forms, by the exact encoded path of the page each is on. */
@@ -18,6 +18,12 @@ interface SchoolSite {
 
     /** Whether the site opens without its own cookies each time, to sign in anew through SSO. */
     val signsInAnew: Boolean get() = false
+
+    /** Whether the site keeps its language in its own [SchoolSiteLanguage.CULTURE] cookie. */
+    val hasCultureCookie: Boolean get() = false
+
+    /** What opens [page] in English or Chinese, for a site that keeps its language in its server session; null for [page] itself. */
+    fun inLanguage(page: HttpUrl, english: Boolean): String? = null
 
     fun isLogout(url: String): Boolean {
         val parsed = url.toHttpUrlOrNull() ?: return false

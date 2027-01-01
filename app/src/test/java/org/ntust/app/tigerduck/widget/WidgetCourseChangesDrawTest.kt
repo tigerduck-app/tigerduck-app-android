@@ -218,7 +218,7 @@ class WidgetCourseChangesDrawTest {
         val texts = texts(widget(WidgetLayout.NextClass, state("12:00")))
 
         texts.named("Moved")
-        assertEquals(ink, texts.named("13:40–14:10").currentTextColor)
+        assertEquals(ink, texts.named("13:40\u202F–\u200914:10").currentTextColor)
         assertEquals(ink, texts.named("⇄ T9-909").currentTextColor)
     }
 
@@ -226,7 +226,7 @@ class WidgetCourseChangesDrawTest {
     fun `the Next class widget marks the changed time of a class in session in ink`() {
         val texts = texts(widget(WidgetLayout.NextClass, state("13:45")))
 
-        assertEquals(ink, texts.named("13:40–14:10").currentTextColor)
+        assertEquals(ink, texts.named("13:40\u202F–\u200914:10").currentTextColor)
         assertEquals(ink, texts.named("⇄ T9-909").currentTextColor)
     }
 

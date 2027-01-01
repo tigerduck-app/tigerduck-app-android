@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.calendar
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,10 +41,12 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CalendarEvent
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.ui.component.SpokenDates
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -73,7 +74,7 @@ internal object MonthPages {
 
 /** What TalkBack says of [month]: its name and year in [locale]'s own form ("December 2026", "2026年12月"). */
 internal fun monthAnnouncement(month: Date, locale: Locale): String =
-    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "yMMMM"), locale).format(month.taipeiDate())
+    SpokenDates.month(YearMonth.from(month.taipeiDate()), locale)
 
 /** How long a month waits to be said after the grid rests, so a turn started meanwhile can call it off. */
 internal const val MONTH_ANNOUNCEMENT_DELAY_MS = 100L
@@ -230,9 +231,9 @@ private fun MonthNav(month: LocalDate, onPrevious: () -> Unit, onNext: () -> Uni
             Icon(Icons.Filled.ChevronLeft, stringResource(R.string.calendar_previous_month))
         }
         Text(
-            text = stringResource(R.string.calendar_month_year, month.year, month.monthValue),
+            text = DateText.month(YearMonth.from(month)),
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).spokenAs(SpokenDates.month(YearMonth.from(month), LocalConfiguration.current.locales[0])),
             textAlign = TextAlign.Center
         )
         IconButton(onClick = onNext) {

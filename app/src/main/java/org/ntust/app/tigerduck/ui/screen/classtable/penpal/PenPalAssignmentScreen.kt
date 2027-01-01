@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -23,17 +24,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
-import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.network.decodeHtmlEntities
 import org.ntust.app.tigerduck.penpal.PenPalAssignment
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.SpokenDates
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** A pen pal's assignment's page, which the course sheet opens over the class table (coursePages). */
 object PenPalAssignmentRoutes {
@@ -121,7 +122,8 @@ internal fun PenPalAssignmentPage(assignment: PenPalAssignment?, onBack: () -> U
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = penPalDueText(due),
+                        text = DateText.fullDateTime(due),
+                        modifier = Modifier.spokenAs(SpokenDates.fullDateTime(due, LocalConfiguration.current.locales[0])),
                         style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -139,10 +141,4 @@ internal fun PenPalAssignmentPage(assignment: PenPalAssignment?, onBack: () -> U
             }
         }
     }
-}
-
-/** When it is due, as the iPhone writes it (`absoluteTimeString`): `M/d HH:mm`, with the seconds when there are any, in Taipei time. */
-internal fun penPalDueText(due: Instant): String {
-    val pattern = if (due.atZone(AppConstants.TAIPEI_ZONE).second == 0) "M/d HH:mm" else "M/d HH:mm:ss"
-    return DateTimeFormatter.ofPattern(pattern, Locale.ROOT).withZone(AppConstants.TAIPEI_ZONE).format(due)
 }

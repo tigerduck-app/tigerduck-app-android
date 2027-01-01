@@ -7,7 +7,7 @@ import org.junit.Test
 class LiveUpdateDetailsTest {
 
     private fun snapshot(
-        subtitle: String = "09:10–10:00",
+        subtitle: String = "09:10\u202F–\u200910:00",
         locationText: String? = "TR-412",
         instructor: String? = "Debug Menu",
     ) = LiveActivitySnapshot(
@@ -25,7 +25,7 @@ class LiveUpdateDetailsTest {
     @Test
     fun `room, instructor and time each get a line, in that order`() {
         assertEquals(
-            listOf("TR-412", "Debug Menu", "09:10–10:00"),
+            listOf("TR-412", "Debug Menu", "09:10\u202F–\u200910:00"),
             LiveUpdateDetails.lines(snapshot()),
         )
     }
@@ -41,7 +41,7 @@ class LiveUpdateDetailsTest {
     @Test
     fun `missing fields are left out rather than shown blank`() {
         assertEquals(
-            listOf("09:10–10:00"),
+            listOf("09:10\u202F–\u200910:00"),
             LiveUpdateDetails.lines(snapshot(locationText = null, instructor = null)),
         )
         assertEquals(

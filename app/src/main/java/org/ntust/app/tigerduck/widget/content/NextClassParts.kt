@@ -25,6 +25,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.parseHm
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableThisWeek
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 import org.ntust.app.tigerduck.widget.CourseBlock
@@ -182,7 +183,7 @@ internal fun NoMoreClassesCard(colors: WidgetColors) {
 
 /** [block]'s start and end, "13:20–14:10"; its start alone where its end is unknown. */
 internal fun timeRange(block: CourseBlock): String =
-    if (block.endTime.isEmpty()) block.startTime else "${block.startTime}–${block.endTime}"
+    if (block.endTime.isEmpty()) block.startTime else TimeRange.text(block.startTime, block.endTime)
 
 /** [timeRange] as TalkBack reads it, "13:20 to 14:10". */
 internal fun spokenRange(context: Context, block: CourseBlock): String =

@@ -146,12 +146,10 @@ fun MoodleForumScreen(
             if (current == null || forum == null || pages == null) {
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
-                val members by current.members.state.collectAsStateWithLifecycle()
                 DiscussionList(
                     pages = pages,
                     onOpen = { onOpenRoute(MoodleRoutes.discussion(current.courseId, forum.id, it.id)) },
-                    showsFooter = true,
-                    members = members.value?.members.orEmpty(),
+                    showsFooter = true, members = current.members.state.collectAsStateWithLifecycle().value.value?.members.orEmpty(),
                 )
             }
         }
@@ -413,8 +411,8 @@ private fun PostHeader(store: MoodleCourseStore, post: org.ntust.app.tigerduck.n
     LaunchedEffect(member?.pictureUrl) { member?.let { store.loadPicture(it) } }
     val name = post.authorName?.let(MoodlePersonName::displayName)?.takeIf { it.isNotEmpty() }
     val unreadLabel = stringResource(R.string.bulletin_unread_dot_label)
-    val date = post.created?.let { remember(it) { MoodleDates.postDate(it, System.currentTimeMillis()) } }
-    val spoken = listOfNotNull(name, unreadLabel.takeIf { isUnread }, post.created?.let(MoodleDates::dateTime))
+    val date = post.created?.let { remember(it) { MoodleDates.postDate(it) } }
+    val spoken = listOfNotNull(name, unreadLabel.takeIf { isUnread }, post.created?.let { MoodleDates.spoken(it) })
         .joinToString(", ")
     Row(
         verticalAlignment = Alignment.CenterVertically,

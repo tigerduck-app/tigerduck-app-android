@@ -243,7 +243,7 @@ private fun FileRow(node: ArchiveNode.File, enabled: Boolean, onClick: () -> Uni
     val context = LocalContext.current
     val item = node.item
     val details = MoodleFileLine.of(
-        date = item.modified?.let { MoodleDates.date(it / 1000, System.currentTimeMillis()) },
+        date = item.modified?.let { MoodleDates.date(it / 1000) },
         size = item.size?.let { Formatter.formatShortFileSize(context, it) },
         fileName = node.name,
     )

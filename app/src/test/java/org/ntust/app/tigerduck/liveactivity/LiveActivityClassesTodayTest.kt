@@ -69,9 +69,9 @@ class LiveActivityClassesTodayTest {
     fun `the four moments on the timetable's end`() {
         assertEquals(
             listOf(
-                "IN_CLASS | class-CC900-2 | 09:10–12:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.7166666666666667",
-                "IN_CLASS | class-CC900-2 | 09:10–12:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.7222222222222222",
-                "IN_CLASS | class-CC900-2 | 09:10–12:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.9944444444444445",
+                "IN_CLASS | class-CC900-2 | 09:10\u202F–\u200912:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.7166666666666667",
+                "IN_CLASS | class-CC900-2 | 09:10\u202F–\u200912:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.7222222222222222",
+                "IN_CLASS | class-CC900-2 | 09:10\u202F–\u200912:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.9944444444444445",
                 "none",
             ),
             moments.map { shown(it) },
@@ -91,8 +91,8 @@ class LiveActivityClassesTodayTest {
     fun `the four moments on the changed end at 11_45`() {
         assertEquals(
             listOf(
-                "IN_CLASS | class-CC900-2 | 09:10–11:45 | T4-501 | target=2026-11-05T03:45:00Z | progress=0.832258064516129",
-                "IN_CLASS | class-CC900-2 | 09:10–11:45 | T4-501 | target=2026-11-05T03:45:00Z | progress=0.8387096774193549",
+                "IN_CLASS | class-CC900-2 | 09:10\u202F–\u200911:45 | T4-501 | target=2026-11-05T03:45:00Z | progress=0.832258064516129",
+                "IN_CLASS | class-CC900-2 | 09:10\u202F–\u200911:45 | T4-501 | target=2026-11-05T03:45:00Z | progress=0.8387096774193549",
                 "none",
                 "none",
             ),
@@ -113,11 +113,11 @@ class LiveActivityClassesTodayTest {
     fun `the next class shows only inside the lead time, and one starting this minute is going on`() {
         assertEquals("none", shown("14:09"))
         assertEquals(
-            "CLASS_PREPARING | prep-CC900-7 | 14:20–16:20 | T4-501 | target=2026-11-05T06:20:00Z | progress=null",
+            "CLASS_PREPARING | prep-CC900-7 | 14:20\u202F–\u200916:20 | T4-501 | target=2026-11-05T06:20:00Z | progress=null",
             shown("14:10"),
         )
         assertEquals(
-            "IN_CLASS | class-CC900-7 | 14:20–16:20 | T4-501 | target=2026-11-05T08:20:00Z | progress=0.0",
+            "IN_CLASS | class-CC900-7 | 14:20\u202F–\u200916:20 | T4-501 | target=2026-11-05T08:20:00Z | progress=0.0",
             shown("14:20"),
         )
     }
@@ -134,7 +134,7 @@ class LiveActivityClassesTodayTest {
             ahead("07:00", courses = both, skippedDates = skipped),
         )
         assertEquals(
-            "IN_CLASS | class-CC901-3 | 10:20–11:10 |  | target=2026-11-05T03:10:00Z | progress=0.0",
+            "IN_CLASS | class-CC901-3 | 10:20\u202F–\u200911:10 |  | target=2026-11-05T03:10:00Z | progress=0.0",
             shown("10:20", courses = both, skippedDates = skipped).replace("null", ""),
         )
     }
@@ -148,7 +148,7 @@ class LiveActivityClassesTodayTest {
 
         assertEquals("none", shown("10:00", cancelledMorning))
         assertEquals(
-            "CLASS_PREPARING | prep-CC900-7 | 14:00–16:20 | T4-501 | target=2026-11-05T06:00:00Z | progress=null",
+            "CLASS_PREPARING | prep-CC900-7 | 14:00\u202F–\u200916:20 | T4-501 | target=2026-11-05T06:00:00Z | progress=null",
             shown("13:50", cancelledMorning),
         )
         assertEquals(
@@ -170,7 +170,7 @@ class LiveActivityClassesTodayTest {
             ahead("07:00", split),
         )
         assertEquals(
-            "IN_CLASS | class-CC900-4 | 11:20–12:10 | TR-313 | target=2026-11-05T04:10:00Z | progress=0.4",
+            "IN_CLASS | class-CC900-4 | 11:20\u202F–\u200912:10 | TR-313 | target=2026-11-05T04:10:00Z | progress=0.4",
             shown("11:40", split),
         )
     }
@@ -199,7 +199,7 @@ class LiveActivityClassesTodayTest {
         assertEquals("none", shown("11:30", courses = unknownOnly))
         assertEquals(listOf("4 2026-11-05T03:20:00Z..2026-11-05T04:10:00Z T4-501"), ahead("07:00", courses = mixed))
         assertEquals(
-            "IN_CLASS | class-CC900-4 | 11:20–12:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.0",
+            "IN_CLASS | class-CC900-4 | 11:20\u202F–\u200912:10 | T4-501 | target=2026-11-05T04:10:00Z | progress=0.0",
             shown("11:20", courses = mixed),
         )
     }

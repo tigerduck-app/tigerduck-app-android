@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
@@ -51,10 +53,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
@@ -64,11 +62,19 @@ import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.PersonAvatar
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /**
  * A line between rows inside a card: the iOS separator tone. The theme's `outlineVariant` is the
@@ -303,35 +309,28 @@ internal fun rememberMoodleMarkdown(html: String): String? =
         value = withContext(Dispatchers.Default) { MoodleHtmlText.markdown(html) }
     }.value
 
-/** Dates as Moodle's screens write them, in Taipei time whatever the device's zone. */
+/** Moodle's times, in seconds, as [DateText] draws them and TalkBack says them ([SpokenDates]); and an assignment's due time as its page heads it. */
 internal object MoodleDates {
-    private fun format(pattern: String) =
-        SimpleDateFormat(pattern, Locale.ROOT).apply { timeZone = AppConstants.TAIPEI_TZ }
+    /** A list's: the time today, else the day. */
+    fun listDate(epochSeconds: Long, now: Instant = AppClock.instant()): String = DateText.listDate(Instant.ofEpochSecond(epochSeconds), now)
 
-    private fun calendar(ms: Long) = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { timeInMillis = ms }
+    /** A file's day. */
+    fun date(epochSeconds: Long, now: Instant = AppClock.instant()): String =
+        DateText.shortDate(taipeiDay(Instant.ofEpochSecond(epochSeconds)), taipeiDay(now))
 
-    /** A list's date: the time today, `M/d` this year, `yyyy/MM/dd` before. */
-    fun listDate(epochSeconds: Long, nowMs: Long): String {
-        val ms = epochSeconds * 1000
-        val date = calendar(ms)
-        val now = calendar(nowMs)
-        val sameYear = date.get(Calendar.YEAR) == now.get(Calendar.YEAR)
-        return when {
-            sameYear && date.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) -> format("HH:mm").format(Date(ms))
-            sameYear -> format("M/d").format(Date(ms))
-            else -> format("yyyy/MM/dd").format(Date(ms))
-        }
-    }
+    /** A reply's day and time, the year only in another one. */
+    fun postDate(epochSeconds: Long, now: Instant = AppClock.instant()): String = DateText.dateTime(Instant.ofEpochSecond(epochSeconds), now)
 
-    /** `yyyy/MM/dd HH:mm`, for the masthead of a post. */
-    fun dateTime(epochSeconds: Long): String = format("yyyy/MM/dd HH:mm").format(Date(epochSeconds * 1000))
+    /** A page's own time, always with its year. */
+    fun dateTime(epochSeconds: Long): String = DateText.fullDateTime(Instant.ofEpochSecond(epochSeconds))
 
-    /** `M/d HH:mm`, as the course detail writes an assignment's due time; never seconds. */
-    fun minute(epochSeconds: Long): String = format("M/d HH:mm").format(Date(epochSeconds * 1000))
+    /** What TalkBack says for any of them. */
+    @Composable
+    @ReadOnlyComposable
+    fun spoken(epochSeconds: Long): String =
+        SpokenDates.fullDateTime(Instant.ofEpochSecond(epochSeconds), LocalConfiguration.current.locales[0])
 
-    /** "Thu, Oct 15 at 20:03" in the device's language: the weekday, month, day and time, for the page's times. */
-    fun dayTime(epochSeconds: Long, locale: Locale = Locale.getDefault()): String =
-        localized(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMdEEEHHmm"), locale).format(Date(epochSeconds * 1000))
+    private fun taipeiDay(at: Instant) = at.atZone(AppConstants.TAIPEI_ZONE).toLocalDate()
 
     /** "Tue 23:59": the weekday and time, for the due time's headline. */
     fun weekdayTime(epochSeconds: Long, locale: Locale = Locale.getDefault()): String =
@@ -341,18 +340,9 @@ internal object MoodleDates {
     fun month(epochSeconds: Long, locale: Locale = Locale.getDefault()): String =
         localized("MMM", locale).format(Date(epochSeconds * 1000))
 
-    fun dayOfMonth(epochSeconds: Long): Int = calendar(epochSeconds * 1000).get(Calendar.DAY_OF_MONTH)
+    fun dayOfMonth(epochSeconds: Long): Int =
+        Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { timeInMillis = epochSeconds * 1000 }.get(Calendar.DAY_OF_MONTH)
 
     private fun localized(pattern: String, locale: Locale) =
         SimpleDateFormat(pattern, locale).apply { timeZone = AppConstants.TAIPEI_TZ }
-    /** A file's date: `M/d` this year, `yyyy/MM/dd` before. */
-    fun date(epochSeconds: Long, nowMs: Long): String =
-        format(if (sameYear(epochSeconds, nowMs)) "M/d" else "yyyy/MM/dd").format(Date(epochSeconds * 1000))
-
-    /** A reply's date: `M/d HH:mm` this year, `yyyy/MM/dd HH:mm` before. */
-    fun postDate(epochSeconds: Long, nowMs: Long): String =
-        format(if (sameYear(epochSeconds, nowMs)) "M/d HH:mm" else "yyyy/MM/dd HH:mm").format(Date(epochSeconds * 1000))
-
-    private fun sameYear(epochSeconds: Long, nowMs: Long): Boolean =
-        calendar(epochSeconds * 1000).get(Calendar.YEAR) == calendar(nowMs).get(Calendar.YEAR)
 }

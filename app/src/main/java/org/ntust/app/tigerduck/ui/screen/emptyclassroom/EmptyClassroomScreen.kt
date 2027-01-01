@@ -114,7 +114,7 @@ fun EmptyClassroomScreen(
         RoomDaySheet(
             room = room,
             place = placeText,
-            day = dateText(state.selectedDay, finderLocale()),
+            day = state.selectedDay,
             period = state.selectedPeriod,
             ended = state.endedPeriods,
             nowPeriod = state.currentPeriod,

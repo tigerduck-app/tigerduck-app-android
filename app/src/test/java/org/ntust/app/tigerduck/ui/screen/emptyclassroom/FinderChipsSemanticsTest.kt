@@ -35,11 +35,11 @@ class FinderChipsSemanticsTest {
             TigerDuckAppTheme(darkTheme = false) { PeriodChipRow(selected = 2, current = 2, ended = 2, onSelect = {}) }
         }
 
-        val chip = composeRule.onNodeWithContentDescription("Period 3, 10:20–11:10, Now").fetchSemanticsNode()
+        val chip = composeRule.onNodeWithContentDescription("Period 3, 10:20\u202F–\u200911:10, Now").fetchSemanticsNode()
 
         assertEquals(true, chip.config.getOrNull(SemanticsProperties.Selected))
         assertNull(chip.config.getOrNull(SemanticsProperties.StateDescription))
-        val other = composeRule.onNodeWithContentDescription("Period 4, 11:20–12:10").fetchSemanticsNode()
+        val other = composeRule.onNodeWithContentDescription("Period 4, 11:20\u202F–\u200912:10").fetchSemanticsNode()
         assertEquals(false, other.config.getOrNull(SemanticsProperties.Selected))
     }
 
@@ -64,7 +64,7 @@ class FinderChipsSemanticsTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("第 3 節，10:20–11:10，現在").assertExists()
+        composeRule.onNodeWithContentDescription("第 3 節，10:20\u202F–\u200911:10，現在").assertExists()
         composeRule.onNodeWithContentDescription("研揚大樓，1 間空教室").assertExists()
     }
 

@@ -5,6 +5,8 @@ object CourseSelectionSite : SchoolSite {
     override val logoutRules = listOf(SiteLogoutRule("/Account/LogOff"))
     override val logoutSelectors = logoutRules.flatMap { it.selectors(hosts) }
 
+    override val hasCultureCookie = true
+
     /**
      * Its sign-in cookies last an hour, and past the app's end; its server session, made only as it
      * signs in, has a cookie that does not. With the first alone every page goes to its logout,

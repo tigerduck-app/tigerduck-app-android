@@ -509,7 +509,7 @@ private fun MessageHeader(summary: MailSummary, mailDomain: String, selfAddress:
                 }
             }
         }
-        Text(MailDateFormat.full(summary.sentAt ?: summary.receivedAt), style = MaterialTheme.typography.labelSmall, color = cs.outline)
+        MailDateText(summary.sentAt ?: summary.receivedAt, cs.outline, inFull = true)
         // Each field has its own line and opens on its own, so a long Cc list never pushes the To
         // line or the message off the screen. An empty field gets no line at all.
         val to = MailRecipient.from(summary.to, selfAddress)

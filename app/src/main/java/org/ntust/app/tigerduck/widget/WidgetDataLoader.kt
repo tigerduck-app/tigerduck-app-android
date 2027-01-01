@@ -61,7 +61,7 @@ object WidgetDataLoader {
         val isLoggedIn = entry.authService().authState.value
         val person = WidgetClassTable.personOf(personId, entry.importedClassTables())
         val semester = entry.dataCache().currentSemesterCode()
-        val table = widgetTable(person, semester, courses, isLoggedIn, entry.academicCalendar().quietDays())
+        val table = widgetTable(person, semester, courses, isLoggedIn, entry.academicCalendar().quietDays(semester))
         val now = AppClock.localDateTime()
         val state = state(
             courses = table.courses,
