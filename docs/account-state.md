@@ -117,6 +117,7 @@ Scopes:
 | prefs | `bulletin_read_state` | school | `BulletinReadStateStore.kt` `clear` |
 | prefs | `inbox` | school | `InboxStore.kt` `forgetAccount` |
 | prefs | `inbox_settings` | keys | |
+| prefs | `empty_classroom` | keys | |
 | prefs | `home_settings` | keys | |
 | prefs | `cjk_centering` | keys | |
 | prefs | `club_activities` | school | `ClubActivities.kt` `clear` |
@@ -418,6 +419,7 @@ into `library_password_refusals` when it opens.
 | debug_moodle | `token` | device | |
 | debug_outside_apps | `missing` | device | |
 | inbox_settings | `tellsNews` | device | |
+| empty_classroom | `buildingOrder` | device | |
 | home_settings | `showsAssignmentScores` | device | |
 | moodle_files | `folder_salt` | device | |
 | push_diagnostics | `bulletin_push_enabled` | device | |
@@ -503,7 +505,7 @@ owed. Schema 9 (4.2.0) sets it once on an install with a switch off, as what one
 
 `registered_content` and `registered_at` are the last registration that landed, as a digest, and when
 (`RegistrationMark`): one that would say the same within a day is skipped. Both go at a sign-in and a
-sign-out; `registered_at` alone when the backend answers a request about the device 401 or 404.
+sign-out; `registered_at` alone when a change of the device's preferences fails.
 `reported_build` is the last build a registration of this device carried and the backend
 took, a report of the version alone included (`VersionReport`); while it is not this build,
 each start tries to report it, which goes only with a backend session. A sign-in carries the
@@ -552,6 +554,7 @@ Under `cacheDir/TigerDuckCache/`, `filesDir/TigerDuckData/` and, for the downloa
 | cache | `marked_completed_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle/` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
+| cache | `classroom_usage.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_course_ids.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_enrolled_course_ids.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_files/` | school | `DataCache.kt` `clearAllUserData` |

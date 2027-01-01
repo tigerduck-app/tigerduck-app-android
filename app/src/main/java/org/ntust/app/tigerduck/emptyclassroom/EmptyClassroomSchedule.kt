@@ -1,8 +1,6 @@
 package org.ntust.app.tigerduck.emptyclassroom
 
 import org.ntust.app.tigerduck.AppConstants
-import org.ntust.app.tigerduck.academic.AcademicCalendar
-import org.ntust.app.tigerduck.academic.Holiday
 import org.ntust.app.tigerduck.shared.time.TimeRange
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -58,47 +56,31 @@ object EmptyClassroomSchedule {
     }
 
     /**
-     * The day and period the finder opens on: the current period, or the next one during a
-     * break; after the last period, and on a day without classes, the first period of the next
-     * teaching day within [horizon] days.
+     * The day and period the finder opens on: the current period, or the next one during a break;
+     * after the last period and at a weekend, the first period of the next weekday within [horizon]
+     * days.
      */
-    fun opening(now: LocalDateTime, horizon: Int, isTeachingDay: (LocalDate) -> Boolean): Pair<LocalDate, Int> {
+    fun opening(now: LocalDateTime, horizon: Int): Pair<LocalDate, Int> {
         val today = now.toLocalDate()
         val upcoming = upcomingPeriod(now)
-        if (isTeachingDay(today) && upcoming != null) return today to upcoming
-        nextTeachingDay(today, horizon, isTeachingDay)?.let { return it to 0 }
+        if (!isWeekend(today) && upcoming != null) return today to upcoming
+        nextWeekday(today, horizon)?.let { return it to 0 }
         return today to (upcoming ?: 0)
     }
 
-    fun nextTeachingDay(after: LocalDate, horizon: Int, isTeachingDay: (LocalDate) -> Boolean): LocalDate? =
-        (1..horizon).asSequence().map { after.plusDays(it.toLong()) }.firstOrNull(isTeachingDay)
-
-    fun isWeekend(day: LocalDate): Boolean =
-        day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY
+    fun nextWeekday(after: LocalDate, horizon: Int): LocalDate? =
+        (1..horizon).asSequence().map { after.plusDays(it.toLong()) }.firstOrNull { !isWeekend(it) }
 
     /**
-     * Why a day has no rooms to show, or null for a teaching day. The booking system projects
-     * the weekly timetable onto every date, holidays and the weeks between terms included, so
-     * those days would show rooms taken by classes that do not meet (tigerduck-app#478); on a
-     * weekend it shows nothing at all.
+     * The booking system shows no rooms at a weekend, and the weekly timetable on every other day,
+     * holidays and breaks included: a room it shows free is free then, and one it shows taken may be
+     * free too (tigerduck-app#478).
      */
-    fun dayOff(day: LocalDate, calendar: AcademicCalendar): DayOff? {
-        if (isWeekend(day)) return DayOff.Weekend
-        calendar.holidaysOn(day).firstOrNull()?.let { return DayOff.HolidayOff(it) }
-        return if (calendar.isInSession(day)) null else DayOff.OutOfTerm
-    }
-
-    fun isTeachingDay(day: LocalDate, calendar: AcademicCalendar): Boolean = dayOff(day, calendar) == null
+    fun isWeekend(day: LocalDate): Boolean =
+        day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY
 
     private fun minutes(time: String): Int {
         val (hours, minutes) = time.split(":").map(String::toInt)
         return hours * 60 + minutes
     }
-}
-
-/** A day the finder shows no rooms for. */
-sealed interface DayOff {
-    data object Weekend : DayOff
-    data object OutOfTerm : DayOff
-    data class HolidayOff(val holiday: Holiday) : DayOff
 }

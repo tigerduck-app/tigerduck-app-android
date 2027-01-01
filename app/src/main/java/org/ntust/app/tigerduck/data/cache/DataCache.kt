@@ -54,6 +54,8 @@ class DataCache @Inject constructor(
 
     private val cacheDir: File = File(context.cacheDir, "TigerDuckCache").also { it.mkdirs() }
 
+    val classroomUsageFile: File = File(cacheDir, "classroom_usage.json") // ClassroomUsageFiles reads and writes it.
+
     // User-generated state that has no remote source — stored in filesDir so the OS never evicts it.
     private val userDataDir: File = File(context.filesDir, "TigerDuckData").also { it.mkdirs() }
     private val cacheMutex = Mutex()
@@ -1562,12 +1564,10 @@ class DataCache @Inject constructor(
                     listOf(
                         "courses.json",
                         "assignments.json",
-                        "calendar_events.json",
-                        "course_lookups.json",
+                        "calendar_events.json", "course_lookups.json",
                         "moodle_course_ids.json",
                         "moodle_enrolled_course_ids.json",
-                        "closed_assignments.json",
-                        ASSIGNMENT_RECORDS_FILE,
+                        "closed_assignments.json", ASSIGNMENT_RECORDS_FILE, "classroom_usage.json",
                     ).forEach { name ->
                         val _ = runCatching { File(cacheDir, name).delete() }
                     }

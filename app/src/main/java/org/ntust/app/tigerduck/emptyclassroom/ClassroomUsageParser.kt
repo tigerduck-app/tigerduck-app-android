@@ -31,7 +31,12 @@ data class RoomUsage(val room: String, val slots: List<RoomSlotUse>) {
 }
 
 /** The main campus's rooms on one date, with the building names the site gives each code. */
-data class CampusUsage(val rooms: List<RoomUsage>, val buildingNames: Map<String, String>)
+data class CampusUsage(
+    val rooms: List<RoomUsage>,
+    val buildingNames: Map<String, String>,
+    /** False while the day is still being read: [rooms] are its first pages then, in the site's order, by code. */
+    val isComplete: Boolean = true,
+)
 
 /**
  * Reads cour01's room-use page, an ASP.NET WebForms page: the form state each postback sends

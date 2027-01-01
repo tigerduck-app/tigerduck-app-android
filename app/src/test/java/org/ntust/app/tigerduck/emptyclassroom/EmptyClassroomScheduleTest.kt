@@ -2,11 +2,7 @@ package org.ntust.app.tigerduck.emptyclassroom
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.ntust.app.tigerduck.academic.AcademicCalendar
-import org.ntust.app.tigerduck.academic.Holiday
-import org.ntust.app.tigerduck.academic.SemesterTerm
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -18,16 +14,9 @@ class EmptyClassroomScheduleTest {
     private fun time(month: Int, day: Int, hour: Int, minute: Int = 0) = LocalDateTime.of(2026, month, day, hour, minute)
     private fun day(month: Int, day: Int) = LocalDate.of(2026, month, day)
 
-    /** 2026-10-26, a Monday, is a holiday; the term runs to 2027-01-15. */
-    private val calendar = AcademicCalendar(
-        revision = 1,
-        terms = listOf(SemesterTerm("1151", LocalDate.of(2026, 9, 14), LocalDate.of(2027, 1, 15))),
-        holidays = listOf(Holiday(1, "假日", "Holiday", day(10, 26), day(10, 26))),
-    )
-
     private fun opens(now: LocalDateTime, onDay: LocalDate, period: Int) = assertEquals(
         onDay to period,
-        EmptyClassroomSchedule.opening(now, 13) { EmptyClassroomSchedule.isTeachingDay(it, calendar) },
+        EmptyClassroomSchedule.opening(now, 13),
     )
 
     @Test
@@ -52,15 +41,15 @@ class EmptyClassroomScheduleTest {
     }
 
     @Test
-    fun `a holiday is passed over like a weekend`() {
-        opens(time(10, 23, 22, 30), day(10, 27), 0)
-        opens(time(10, 26, 10), day(10, 27), 0)
+    fun `a holiday and a break are weekdays like any other, as the site has rooms for them`() {
+        opens(time(10, 26, 10, 30), day(10, 26), 2)
+        assertEquals(LocalDate.of(2027, 1, 18), EmptyClassroomSchedule.nextWeekday(LocalDate.of(2027, 1, 15), 13))
     }
 
     @Test
-    fun `with no teaching day ahead it stays on today`() {
-        assertEquals(day(10, 17) to 2, EmptyClassroomSchedule.opening(time(10, 17, 10), 13) { false })
-        assertNull(EmptyClassroomSchedule.nextTeachingDay(day(10, 17), 13) { false })
+    fun `with no weekday within the days ahead it stays on today`() {
+        assertEquals(day(10, 17) to 2, EmptyClassroomSchedule.opening(time(10, 17, 10), 1))
+        assertNull(EmptyClassroomSchedule.nextWeekday(day(10, 17), 1))
     }
 
     @Test
@@ -76,28 +65,4 @@ class EmptyClassroomScheduleTest {
         assertNull(EmptyClassroomSchedule.periodIndex("Z"))
     }
 
-    @Test
-    fun `a weekday in the term without a holiday is a teaching day, and every other day says why not`() {
-        assertNull(EmptyClassroomSchedule.dayOff(day(10, 14), calendar))
-        assertEquals(DayOff.Weekend, EmptyClassroomSchedule.dayOff(day(10, 17), calendar))
-        assertEquals(DayOff.Weekend, EmptyClassroomSchedule.dayOff(day(10, 18), calendar))
-        assertEquals("Holiday", (EmptyClassroomSchedule.dayOff(day(10, 26), calendar) as DayOff.HolidayOff).holiday.nameEn)
-        // The site projects the weekly timetable onto the weeks between terms (tigerduck-app#478).
-        assertEquals(DayOff.OutOfTerm, EmptyClassroomSchedule.dayOff(LocalDate.of(2027, 1, 20), calendar))
-        assertEquals(DayOff.OutOfTerm, EmptyClassroomSchedule.dayOff(day(9, 11), calendar))
-        // An unknown calendar fails open, as the rest of the app's does.
-        assertNull(EmptyClassroomSchedule.dayOff(LocalDate.of(2027, 1, 20), AcademicCalendar.EMPTY))
-    }
-
-    @Test
-    fun `the next teaching day skips the break after the term`() {
-        val winter = calendar.copy(
-            terms = calendar.terms + SemesterTerm("1152", LocalDate.of(2027, 2, 22), LocalDate.of(2027, 6, 18)),
-        )
-        assertNull(EmptyClassroomSchedule.nextTeachingDay(LocalDate.of(2027, 1, 15), 13) { EmptyClassroomSchedule.isTeachingDay(it, winter) })
-        assertEquals(
-            LocalDate.of(2027, 2, 22),
-            EmptyClassroomSchedule.nextTeachingDay(LocalDate.of(2027, 2, 19), 13) { EmptyClassroomSchedule.isTeachingDay(it, winter) },
-        )
-    }
 }

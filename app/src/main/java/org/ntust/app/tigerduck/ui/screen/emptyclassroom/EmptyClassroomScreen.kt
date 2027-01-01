@@ -17,19 +17,22 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.LocalActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.emptyclassroom.BuildingDirectory
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.emptyclassroom.EmptyClassroomSchedule
 import org.ntust.app.tigerduck.emptyclassroom.RoomPlace
@@ -135,7 +138,7 @@ private fun RoomSiteSyncDot(state: FinderState) {
         label = stringResource(R.string.feature_empty_classroom),
         icon = Icons.Filled.Business,
         text = statusText(state.siteStatus),
-        isLoading = state.isRefreshing || state.isReloading || state.content == FinderContent.Loading,
+        isLoading = state.isReading,
         syncedAtMs = state.syncedAtMs,
     )
 }
@@ -166,7 +169,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.finderContent(
     item {
         Box(Modifier.fillMaxWidth().height(4.dp).padding(horizontal = 16.dp)) {
             androidx.compose.animation.AnimatedVisibility(
-                visible = state.isReloading,
+                visible = state.isReading && !state.isRefreshing && state.content != FinderContent.Loading,
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
@@ -179,32 +182,29 @@ private fun androidx.compose.foundation.lazy.LazyListScope.finderContent(
             ClassroomSkeleton(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp))
         }
         is FinderContent.Failed -> item {
-            ClassroomStateCard(
-                icon = if (content.offline) Icons.Filled.CloudOff else Icons.Filled.WarningAmber,
-                title = stringResource(R.string.empty_classroom_load_failed),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
-            ) {
-                FilledTonalButton(onClick = countedRefresh(viewModel::retry)) { Text(stringResource(R.string.action_retry)) }
-            }
+            LoadFailedCard(content.offline, viewModel, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp))
         }
         FinderContent.NoData -> item {
-            DayOffCard(stringResource(R.string.empty_classroom_no_data), state, viewModel)
-        }
-        is FinderContent.HolidayOff -> item {
-            DayOffCard(content.holiday.name(finderLocale().toLanguageTag()), state, viewModel)
+            ClassroomStateCard(
+                icon = Icons.Filled.EventBusy,
+                title = stringResource(R.string.empty_classroom_no_data),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+            ) {
+                state.nextWeekday?.let { NextWeekdayButton(it, viewModel::select) }
+            }
         }
         is FinderContent.Rooms -> rooms(state, content, viewModel, onRoom)
     }
 }
 
 @Composable
-private fun DayOffCard(title: String, state: FinderState, viewModel: EmptyClassroomViewModel) {
+private fun LoadFailedCard(offline: Boolean, viewModel: EmptyClassroomViewModel, modifier: Modifier) {
     ClassroomStateCard(
-        icon = Icons.Filled.EventBusy,
-        title = title,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+        icon = if (offline) Icons.Filled.CloudOff else Icons.Filled.WarningAmber,
+        title = stringResource(R.string.empty_classroom_load_failed),
+        modifier = modifier,
     ) {
-        state.nextTeachingDay?.let { NextTeachingDayButton(it, viewModel::select) }
+        FilledTonalButton(onClick = countedRefresh(viewModel::retry)) { Text(stringResource(R.string.action_retry)) }
     }
 }
 
@@ -216,19 +216,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rooms(
 ) {
     val period = state.selectedPeriod
     val suggestion = RoomSuggestion.make(content.usage.rooms, period, state.classes)
-    val directory = BuildingDirectory.of(content.usage.rooms, period)
-    if (suggestion != null) {
+    val directory = state.directory ?: return
+    val isComplete = content.usage.isComplete
+    // Of the pages read so far it may not be the best yet, so it only holds its place until all are.
+    if (suggestion != null && (isComplete || state.isReading)) {
         item(key = "suggestion") {
             SuggestionSection(
                 suggestion = suggestion,
                 ended = state.endedPeriods,
-                onRoom = onRoom,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+                onRoom = { if (isComplete) onRoom(it) },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).then(if (isComplete) Modifier else Modifier.blankedOut()),
             )
         }
     }
-    val shown = directory.defaultBuilding(state.pickedBuilding, suggestion?.candidates?.firstOrNull()?.place?.building)
-        ?: return
+    val shown = state.shownBuilding(directory) ?: return
     item(key = "buildings") {
         Box(Modifier.padding(top = 28.dp)) {
             BuildingSection(
@@ -238,13 +239,25 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rooms(
                 period = period,
                 ended = state.endedPeriods,
                 onPick = viewModel::pick,
+                onReorder = viewModel::reorder,
                 onNextPeriod = if (period + 1 < EmptyClassroomSchedule.periodIds.size) {
                     { viewModel.select(period + 1) }
                 } else {
                     null
                 },
                 onRoom = onRoom,
+                unread = { modifier ->
+                    if (state.isReading) ClassroomSkeleton(modifier) else LoadFailedCard(state.isOffline, viewModel, modifier)
+                },
             )
         }
     }
+}
+
+/** As large as it is, but a plain card: no text of it shows or is read out. */
+@Composable
+private fun Modifier.blankedOut(): Modifier {
+    val card = MaterialTheme.colorScheme.surface
+    return clearAndSetSemantics {}
+        .drawWithContent { drawRoundRect(card, cornerRadius = CornerRadius(12.dp.toPx())) }
 }

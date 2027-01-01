@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.emptyclassroom.BuildingDirectory
+import org.ntust.app.tigerduck.emptyclassroom.CampusUsage
 import org.ntust.app.tigerduck.emptyclassroom.RoomSlotUse
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
@@ -47,7 +48,7 @@ class FinderChipsSemanticsTest {
     @Config(qualifiers = "+zh-rTW")
     fun `in Chinese a chip's parts are joined with the full-width comma`() {
         val free = List(14) { RoomSlotUse.Free }
-        val directory = BuildingDirectory.of(listOf(RoomUsage("TR-209", free)), period = 2)
+        val directory = BuildingDirectory.of(CampusUsage(listOf(RoomUsage("TR-209", free)), emptyMap()), period = 2)
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) {
                 PeriodChipRow(selected = 2, current = 2, ended = 2, onSelect = {})
@@ -58,8 +59,10 @@ class FinderChipsSemanticsTest {
                     period = 2,
                     ended = 0,
                     onPick = {},
+                    onReorder = {},
                     onNextPeriod = null,
                     onRoom = {},
+                    unread = {},
                 )
             }
         }
@@ -80,7 +83,7 @@ class FinderChipsSemanticsTest {
     @Test
     fun `the chosen building chip reads as selected, with its name and free-room count`() {
         val free = List(14) { RoomSlotUse.Free }
-        val directory = BuildingDirectory.of(listOf(RoomUsage("TR-209", free), RoomUsage("IB-508", free)), period = 2)
+        val directory = BuildingDirectory.of(CampusUsage(listOf(RoomUsage("TR-209", free), RoomUsage("IB-508", free)), emptyMap()), period = 2)
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) {
                 BuildingSection(
@@ -90,8 +93,10 @@ class FinderChipsSemanticsTest {
                     period = 2,
                     ended = 0,
                     onPick = {},
+                    onReorder = {},
                     onNextPeriod = null,
                     onRoom = {},
+                    unread = {},
                 )
             }
         }
