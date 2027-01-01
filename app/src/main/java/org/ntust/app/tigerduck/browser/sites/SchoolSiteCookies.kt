@@ -29,9 +29,7 @@ object SchoolSiteCookies {
         }
         var left = drop.size
         drop.forEach { cookie ->
-            val domain = if (cookie.hostOnly) "" else "; Domain=${cookie.domain}"
-            val flags = (if (cookie.secure) "; Secure" else "") + (if (cookie.httpOnly) "; HttpOnly" else "")
-            manager.setCookie(opening, "${cookie.name}=; Max-Age=0; Path=${cookie.path}$domain$flags") {
+            manager.setCookie(opening, deletion(cookie)) {
                 if (--left == 0) {
                     manager.flush()
                     sessionCleared()
@@ -39,5 +37,12 @@ object SchoolSiteCookies {
                 }
             }
         }
+    }
+
+    /** The `Set-Cookie` line that deletes [cookie]: one with its own path, domain and flags. */
+    internal fun deletion(cookie: Cookie): String {
+        val domain = if (cookie.hostOnly) "" else "; Domain=${cookie.domain}"
+        val flags = (if (cookie.secure) "; Secure" else "") + (if (cookie.httpOnly) "; HttpOnly" else "")
+        return "${cookie.name}=; Max-Age=0; Path=${cookie.path}$domain$flags"
     }
 }

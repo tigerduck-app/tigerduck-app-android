@@ -36,7 +36,7 @@ object BrowserSignInHosts {
     private val passwordSites = BrowserSchoolSites.all.filter { site -> site.signInForms.values.any { it.password != null } }
 
     /** The sites whose sign-in link goes through SSO. */
-    private val signInLinkSites = BrowserSchoolSites.all.filter { it.signInLinkPage != null }
+    private val signInLinkSites = BrowserSchoolSites.all.filter { it.signInLinkPages.isNotEmpty() }
 
     val hosts: Set<String> get() = (services + BrowserLaunchPolicy.ssoHosts + (passwordSites + signInLinkSites).flatMap { it.hosts })
         .map(::pinHostName)

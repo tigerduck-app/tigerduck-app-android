@@ -322,7 +322,7 @@ class InAppBrowserActivity : AppCompatActivity() {
     /** Loads [target], or the page put back from [pendingPage], once no sign-out's clearing is owed. */
     private fun startPage(target: String) {
         lifecycleScope.launch {
-            if (opening.signsIn) SchoolSiteCookies.forgetEndedSessions()
+            val page = opening.readied(target, appState.appLanguage)
             // Nothing loads, nor is put back, while a sign-out clears the departing student's session.
             BrowserSession.clearing.first { !it }
             if (!BrowserSession.usable || BrowserCleanup.of(this@InAppBrowserActivity).isPending()) {
@@ -337,7 +337,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             val saved = pendingPage
             pendingPage = null
             val restored = saved != null && saved.session == session && webView.restoreState(saved.webState) != null
-            if (!restored) open(target)
+            if (!restored) open(page)
         }
     }
 
