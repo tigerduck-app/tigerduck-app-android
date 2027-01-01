@@ -98,8 +98,8 @@ files, as `TigerDuck-mapping.txt` and `TigerDuck-Wear-mapping.txt`, and fail
 without one. A `preflight` job checks the secrets, the Releaser App token and
 the GPG key while they build; `publish` starts only once all three legs and
 the preflight have passed, so nothing is uploaded to Play, tagged or published
-unless every file was built. Each leg gives Gradle 5 GB and the Kotlin daemon
-6 GB, as `ci.yaml`'s legs do: built in one Gradle run on one runner, 2.4.0's
+unless every file was built. Each leg gives Gradle 6 GB and the Kotlin daemon
+3 GB, as `ci.yaml`'s legs do: built in one Gradle run on one runner, 2.4.0's
 release ran the Kotlin compiler out of memory.
 
 It also runs on its own, built and signed but uploading nothing, on a pull

@@ -105,17 +105,17 @@ jobs:
           TASKS: ${{ matrix.tasks }}
         # $TASKS is unquoted on purpose: it is a space-separated task list.
         # gradle.properties sizes the build for a laptop: a 2 GB heap, which
-        # the Kotlin daemon copies. A runner has 16 GB, so the build gets 5 GB
-        # and the Kotlin daemon 6 GB: with 3 GB the two test legs' Kotlin
-        # compiles took twice as long, most likely collecting garbage.
+        # the Kotlin daemon copies. A runner has 16 GB; with 6 GB for the
+        # build and 3 GB for the Kotlin daemon the release legs measured about
+        # half a minute faster. 6 GB for the Kotlin daemon made no difference.
         # No --no-daemon: JVM settings unlike the
         # launcher's make Gradle fork a single-use daemon anyway, a second JVM
         # start. Not --parallel: it did not shorten the gate, and it runs a
         # leg's test tasks side by side.
         run: >-
           ./gradlew
-          -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
-          -Pkotlin.daemon.jvmargs=-Xmx6g
+          -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8"
+          -Pkotlin.daemon.jvmargs=-Xmx3g
           $TASKS
 
       # The log names a failing test and its exception's type only. The XML reports hold the
