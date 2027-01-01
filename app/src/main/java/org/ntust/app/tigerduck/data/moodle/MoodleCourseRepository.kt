@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.data.moodle
 
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
-import org.ntust.app.tigerduck.inbox.InboxItem
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -226,17 +225,17 @@ class MoodleCourseRepository internal constructor(
 
     private val _gradesVersion = MutableStateFlow(0)
 
-    /** Moves as a course's grades are fetched, and as the account signs out: [assignmentGrades] reads anew. */
+    /** Moves as a course's grades are fetched, and as the account signs out: [gradeReports] reads anew. */
     val gradesVersion: StateFlow<Int> = _gradesVersion.asStateFlow()
 
-    /** What the phone holds of the account's assignment grades, with the notifications page's [news]; asks Moodle nothing. */
-    internal suspend fun assignmentGrades(news: List<InboxItem>): AssignmentGrades {
-        val context = lock.withLock { if (signedIn()) account()?.let(::contextLocked) else null } ?: return AssignmentGrades()
+    /** The grades the phone holds of the account's courses, by Moodle course; asks Moodle nothing. */
+    internal suspend fun gradeReports(): Map<Int, AssignmentGrades.Report> {
+        val context = lock.withLock { if (signedIn()) account()?.let(::contextLocked) else null } ?: return emptyMap()
         val reports = idMap().values.distinct().mapNotNull { courseId ->
             context.cache.load<MoodleCourseGrades>(MoodleCourseGrades::class.java, MoodleCourseStore.gradesName(courseId))
                 ?.let { (grades, fetchedAtMs) -> courseId to AssignmentGrades.Report(grades, fetchedAtMs) }
         }
-        return if (context.isCurrent()) AssignmentGrades.from(reports.toMap(), news) else AssignmentGrades()
+        return if (context.isCurrent()) reports.toMap() else emptyMap()
     }
 
     /**

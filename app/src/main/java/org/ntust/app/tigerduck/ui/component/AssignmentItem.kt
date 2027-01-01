@@ -3,7 +3,6 @@ package org.ntust.app.tigerduck.ui.component
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -169,7 +168,12 @@ private fun RowCourseLine(assignment: Assignment, course: Course?, stacked: Bool
  * past; [at], when it was or is, or a dash; and the [score] with its color. TalkBack reads [spoken]
  * as iOS's VoiceOver does: the times without the dash, the state in words ([spokenWords]), the score.
  */
-private class RowTime(val left: String?, val at: String, val score: String?, val scoreColor: Color, val spoken: String)
+private class RowTime(val left: String?, val at: String, val score: String?, val scoreColor: Color, val spoken: String) {
+    val hasLongScore: Boolean get() = (score?.length ?: 0) > LONGEST_SCORE_BESIDE_DATE
+}
+
+/** As "92.5 / 100" and a little more. */
+private const val LONGEST_SCORE_BESIDE_DATE = 12
 
 @Composable
 private fun rowTime(assignment: Assignment, state: AssignmentRowState, now: Date, isGraded: Boolean, grade: MoodleGradeItem?): RowTime {
@@ -212,14 +216,14 @@ private fun TimeText(text: String, color: Color, maxLines: Int = 1) =
     Text(text, style = MaterialTheme.typography.labelSmall, color = color, maxLines = maxLines, softWrap = maxLines > 1)
 
 @Composable
-private fun ScoreText(time: RowTime) {
+private fun ScoreText(time: RowTime, maxLines: Int = 1) {
     val score = time.score ?: return
     Text(
         text = score,
         modifier = Modifier.border(1.dp, time.scoreColor, CircleShape).padding(horizontal = 6.dp),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
         color = time.scoreColor,
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -232,7 +236,7 @@ private fun StackedTimes(time: RowTime) {
     Column(Modifier.speaking(time), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         time.left?.let { TimeText(it, MaterialTheme.colorScheme.onSurface, Int.MAX_VALUE) }
         TimeText(time.at, secondaryTextColor(), Int.MAX_VALUE)
-        ScoreText(time)
+        ScoreText(time, Int.MAX_VALUE)
     }
 }
 
@@ -258,10 +262,13 @@ private fun LineTimes(
         courseLine(Modifier.weight(1f).alignByBaseline())
         Spacer(Modifier.width(8.dp))
         Row(Modifier.alignByBaseline().speaking(time), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // A scale's word can be long: the course's name keeps the most of the line.
-            Box(Modifier.alignByBaseline().widthIn(max = 120.dp)) { ScoreText(time) }
+            if (!time.hasLongScore) Box(Modifier.alignByBaseline()) { ScoreText(time) }
             Box(Modifier.alignByBaseline()) { TimeText(time.at, secondaryTextColor()) }
         }
+    }
+    // A scale's words would leave the course's name no room: they take a line of their own.
+    if (time.hasLongScore) {
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp).clearAndSetSemantics {}, contentAlignment = Alignment.CenterEnd) { ScoreText(time, maxLines = 2) }
     }
 }
 

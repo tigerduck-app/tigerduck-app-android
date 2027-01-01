@@ -84,7 +84,8 @@ internal fun KeepPlaceEffect(order: List<String>, isEditing: Boolean, isDragging
         when {
             order == before -> Unit
             isDragging() -> listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-            isEditing && order.indexOf(before.firstOrNull()) > 0 && listState.firstVisibleKey == before.first() ->
+            // More sections, not the same ones in another order: that is a move.
+            isEditing && order.size > before.size && order.indexOf(before.firstOrNull()) > 0 && listState.firstVisibleKey == before.first() ->
                 listState.requestScrollToItem(0)
         }
     }

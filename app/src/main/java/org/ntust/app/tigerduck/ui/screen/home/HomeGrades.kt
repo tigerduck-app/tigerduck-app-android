@@ -14,11 +14,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.moodle.AssignmentGrades
@@ -55,9 +57,14 @@ class HomeGradesViewModel @Inject constructor(
     inbox: InboxStore,
     val scores: AssignmentScoresSwitch,
 ) : ViewModel() {
-    internal val grades: StateFlow<HomeGrades> = combine(repository.gradesVersion, inbox.document, scores.isOn) { _, news, showsScores ->
-        HomeGrades(repository.assignmentGrades(news.items), showsScores)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeGrades())
+    // The courses' grades are read from the phone once per change to them, not per notification read.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val reports = repository.gradesVersion.mapLatest { repository.gradeReports() }
+
+    // Nothing is kept once Home is left: another account may be signed in by the time it is back.
+    internal val grades: StateFlow<HomeGrades> = combine(reports, inbox.document, scores.isOn) { reports, news, showsScores ->
+        HomeGrades(AssignmentGrades.from(reports, news.items), showsScores)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), HomeGrades())
 }
 
 /** What the rows under [ProvideHomeGrades] show of their grades; none outside it. */
