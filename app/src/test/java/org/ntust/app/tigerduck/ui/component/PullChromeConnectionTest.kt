@@ -55,6 +55,8 @@ class PullChromeConnectionTest {
         var refreshing = false
         var refreshCalls = 0
         var hapticCalls = 0
+        var nowMs = 0L
+        val limit = RefreshLimit { nowMs }
 
         val connection = PullChromeConnection(
             dragY = dragY,
@@ -70,6 +72,7 @@ class PullChromeConnectionTest {
             isRefreshing = { refreshing },
             onRefresh = { refreshCalls++ },
             onThresholdHaptic = { hapticCalls++ },
+            limit = limit,
         )
 
         /** A finger lifts and comes down again: what the composable's pointer handler reports. */
@@ -420,5 +423,43 @@ class PullChromeConnectionTest {
         rig.pull(120f)
         advanceUntilIdle()
         assertEquals(2, rig.hapticCalls)
+    }
+
+    /** A pull past the threshold, let go. */
+    private fun TestScope.pullAndRelease(rig: Rig) {
+        rig.newTouch()
+        rig.pull(150f)
+        runCurrent()
+        val release = async(frames()) { rig.connection.onPreFling(Velocity.Zero) }
+        advanceUntilIdle()
+        assertTrue(release.isCompleted)
+    }
+
+    /** #1050: the sixth refresh within 30 seconds is refused as it is pulled, once, and starts nothing. */
+    @Test
+    fun `a pull one too many starts nothing, until the first is thirty seconds old`() = runTest {
+        val rig = Rig(this)
+        repeat(5) { pullAndRelease(rig) }
+        assertEquals(5 to 5, rig.refreshCalls to rig.hapticCalls)
+
+        rig.nowMs = 29_999
+        pullAndRelease(rig)
+        assertEquals("no refresh, nor the usual tick", 5 to 5, rig.refreshCalls to rig.hapticCalls)
+        assertEquals(1, rig.limit.refusals.value)
+
+        rig.nowMs = 30_000
+        pullAndRelease(rig)
+        assertEquals(6, rig.refreshCalls)
+    }
+
+    @Test
+    fun `pulls while the page refreshes do not count`() = runTest {
+        val rig = Rig(this)
+        rig.refreshing = true
+        repeat(8) { pullAndRelease(rig) }
+        rig.refreshing = false
+        pullAndRelease(rig)
+        assertEquals(1, rig.refreshCalls)
+        assertEquals(0, rig.limit.refusals.value)
     }
 }

@@ -43,6 +43,7 @@ import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.component.pageWebMenu
 import org.ntust.app.tigerduck.ui.component.statusText
 
@@ -203,7 +204,7 @@ private fun LoadFailedCard(offline: Boolean, viewModel: EmptyClassroomViewModel,
         title = stringResource(R.string.empty_classroom_load_failed),
         modifier = modifier,
     ) {
-        FilledTonalButton(onClick = viewModel::retry) { Text(stringResource(R.string.action_retry)) }
+        FilledTonalButton(onClick = countedRefresh(viewModel::retry)) { Text(stringResource(R.string.action_retry)) }
     }
 }
 

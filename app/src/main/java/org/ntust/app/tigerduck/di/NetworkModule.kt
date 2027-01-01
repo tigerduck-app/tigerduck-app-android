@@ -17,6 +17,8 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.ApiVersionInterceptor
 import org.ntust.app.tigerduck.network.AppStateHeaderInterceptor
+import org.ntust.app.tigerduck.network.SchoolHostHolds
+import org.ntust.app.tigerduck.network.leavesBusySchoolHostsAlone
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.push.DepartingUnregisterWorker
@@ -67,6 +69,7 @@ object NetworkModule {
             .addInterceptor(demoMode)
             .addInterceptor(AppStateHeaderInterceptor(prefs))
             .addInterceptor(ApiVersionInterceptor(prefs))
+            .leavesBusySchoolHostsAlone()
             .build()
 
     /**
@@ -89,12 +92,13 @@ object NetworkModule {
     )
 
     /**
-     * The library client's own interceptors: the demo-mode kill switch, and in a debug build the
+     * The library client's own interceptors: the demo-mode kill switch, the wait
+     * after a 429, and in a debug build the
      * server failure simulator's Library row, which fails the library's sign-in and code the way
      * the other rows fail theirs.
      */
     internal fun libraryInterceptors(demoMode: Interceptor, debug: Boolean): List<Interceptor> =
-        listOfNotNull(demoMode, if (debug) ServerFailureInterceptor(ServerKind.LIBRARY) else null)
+        listOfNotNull(demoMode, SchoolHostHolds.shared.interceptor, if (debug) ServerFailureInterceptor(ServerKind.LIBRARY) else null)
 
     /** The school's: mail and library sessions are handed out by name, from [AccountSessions]. */
     @Provides

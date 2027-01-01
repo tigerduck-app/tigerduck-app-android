@@ -30,6 +30,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.ApiVersionGate
+import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
@@ -76,6 +77,8 @@ class PushRegistrationService @Inject constructor(
     @param:ApplicationScope private val scope: CoroutineScope,
     private val departingUnregister: DepartingDeviceUnregister,
     private val permissionReport: NotificationPermissionReport,
+    /** What the backend was last told of this device, and when; a registration that would repeat it is skipped (#1051). */
+    private val mark: RegistrationMark = RegistrationMark(context),
 ) {
     private val mutex = Mutex()
     private var fcmToken: String? = null
@@ -220,6 +223,7 @@ class PushRegistrationService @Inject constructor(
 
     /** A sign-in starts the backoff over, as iOS's `registerAgain` does. */
     suspend fun onSignedIn() {
+        mark.clear()
         mutex.withLock {
             startStreakOver()
             requestRegistration()
@@ -284,7 +288,7 @@ class PushRegistrationService @Inject constructor(
     private suspend fun registrationRetryDue(): Boolean = mutex.withLock {
         isRegistrationRetryDue(
             hasCompletedOnboarding = appPreferences.hasCompletedOnboarding,
-            registrationOwed = registrationOwed && !isUnregistering,
+            registrationOwed = (registrationOwed || mark.hasLapsed()) && !isUnregistering,
             registrationPending = debounceJob?.isActive == true,
             consecutiveFailures = consecutiveRegistrationFailures,
             millisSinceLastAttempt = SystemClock.elapsedRealtime() - lastRegistrationAttemptAt,
@@ -342,6 +346,7 @@ class PushRegistrationService @Inject constructor(
             scope.launch { updateDiagnostic { it.copy(isRegistered = false, lastError = null) } }
             return
         }
+        mark.clear()
         val deviceId = identity.uuid()
         scope.launch {
             // Latch isUnregistering in the same critical section that cancels
@@ -487,7 +492,7 @@ class PushRegistrationService @Inject constructor(
             if (pass != null && pass.landed && pass.withAccount) {
                 accountPassesEnded++
                 lastAccountPass = pass
-                if (pass.cloudSyncEnabled) takenOnOwed?.let { takenOnOwed = null; if (it.isCurrent) takenOn.tryEmit(it) }
+                if (pass.syncOn) takenOnOwed?.let { takenOnOwed = null; if (it.isCurrent) takenOn.tryEmit(it) }
             }
             // The switch flipped while this pass was out: register again with
             // it as it is now, whatever else was asked meanwhile.
@@ -537,6 +542,29 @@ class PushRegistrationService @Inject constructor(
             recordRegistrationAttempt(landed = false, countsAsFailure = false)
             return RegistrationPass(landed = false)
         }
+        val signedIn = authTokenManager.isLoggedIn
+        val syncOn = appPreferences.cloudSyncEnabled
+        val content = registrationContent(token, signedIn, syncOn)
+        // Said already today: nothing goes out. An account whose session is gone signs in, and says it anew.
+        val saidToday = content != null && _diagnostic.value.lastError == null && mark.covers(content)
+        if (saidToday && (signedIn || !authTokenManager.signInIfSignedOut())) {
+            updateDiagnostic { it.copy(hasFcmToken = true, isRegistered = signedIn) }
+            recordRegistrationAttempt(landed = true)
+            return RegistrationPass(landed = true, withAccount = signedIn, syncOn = signedIn && syncOn)
+        }
+        return sendRegistration(token, signIn, syncOn) { withAccount ->
+            // What changed since [content] was read makes the next start's differ, and that one is sent.
+            if (content != null && withAccount == signedIn) signIn.ifCurrent { mark.keep(content) }
+        }
+    }
+
+    /** Both registrations of [registerWith]; [landed] hears of a pass the backend took whole. */
+    private suspend fun sendRegistration(
+        token: String,
+        signIn: SignIn,
+        syncOn: Boolean,
+        landed: (withAccount: Boolean) -> Unit,
+    ): RegistrationPass {
         // Announce the hardware first, every time, signed in or not. The two
         // registrations answer different questions — "which device is this"
         // and "whose account is on it" — and only the device one puts a row in
@@ -559,15 +587,16 @@ class PushRegistrationService @Inject constructor(
                 )
             }
             recordRegistrationAttempt(landed = announceError == null)
+            if (announceError == null) landed(false)
             return RegistrationPass(landed = announceError == null)
         }
-        val cloudSyncEnabled = appPreferences.cloudSyncEnabled
         return runCatching {
             val request = requests.registerRequest(token, currentLocaleTag())
-            permissionReport.registering(request.copy(cloudSyncEnabled = cloudSyncEnabled), signIn) { r, s -> devicePushWrites.withLock { api.register(r.withPushSwitches(prefs), s) } }
+            permissionReport.registering(request.copy(cloudSyncEnabled = syncOn), signIn) { r, s -> devicePushWrites.withLock { api.register(r.withPushSwitches(prefs), s) } }
         }.fold(
             onSuccess = {
                 versionReport.recordLanded() // It carried this build's version.
+                if (announceError == null) landed(true)
                 updateDiagnostic {
                     it.copy(
                         hasFcmToken = true,
@@ -583,11 +612,17 @@ class PushRegistrationService @Inject constructor(
                 updateDiagnostic { it.copy(lastError = e.diagnosticText()) }
                 false
             },
-        ).let { landed ->
-            recordRegistrationAttempt(landed = landed)
-            RegistrationPass(landed, withAccount = true, cloudSyncEnabled = cloudSyncEnabled)
+        ).let { took ->
+            recordRegistrationAttempt(landed = took)
+            RegistrationPass(took, withAccount = true, syncOn = syncOn)
         }
     }
+
+    /** What a registration with [token] would say now, for [mark]; null while the device's secret cannot be read. */
+    private fun registrationContent(token: String, signedIn: Boolean, syncOn: Boolean): String? = runCatching {
+        val request = requests.registerRequest(token, currentLocaleTag()).copy(cloudSyncEnabled = syncOn).withPushSwitches(prefs)
+        RegistrationMark.content(resolveAnnouncementEndpoint(appPreferences).url, signedIn, !isServerPushOptedOut(), request)
+    }.getOrNull()
 
     /**
      * Records one pass through the registration path for the retry's backoff:
@@ -620,6 +655,7 @@ class PushRegistrationService @Inject constructor(
      * about success once it stops.
      */
     suspend fun syncNow(): Boolean {
+        mark.clear()
         val ok = performRegister()
         if (!ok) {
             // No "not signed in" case: signed out is a supported outcome now
@@ -791,11 +827,12 @@ class PushRegistrationService @Inject constructor(
                 if (switchPatches.isLatest(request)) {
                     takenOnOwed = signIn.takeIf { enabled && refusal != null }
                     // One that carried it on already ended while the PATCH was out.
-                    if (takenOnOwed != null && accountPassesEnded != passesBefore && lastAccountPass?.cloudSyncEnabled == true) {
+                    if (takenOnOwed != null && accountPassesEnded != passesBefore && lastAccountPass?.syncOn == true) {
                         takenOnOwed = null
                         takenOn.tryEmit(signIn)
                     }
                 }
+                if (refusal != null) mark.clear() // The registration below carries the switch on.
                 if (enabled && _diagnostic.value.lastError != null) {
                     startStreakOver()
                     requestRegistration()
@@ -909,40 +946,3 @@ internal fun isRegistrationRetryDue(
     if (!hasCompletedOnboarding || !registrationOwed || registrationPending) return false
     return millisSinceLastAttempt >= registrationRetryBackoffMillis(consecutiveFailures)
 }
-
-/**
- * One pass through the registration path: whether it [landed], and whether it
- * went [withAccount], registering the signed-in account, with the TigerSync
- * switch as [cloudSyncEnabled], as well as announcing the device.
- */
-internal data class RegistrationPass(
-    val landed: Boolean,
-    val withAccount: Boolean = false,
-    val cloudSyncEnabled: Boolean = false,
-)
-
-/**
- * Whether this pass already did what a registration asked for while it ran
- * would do, so that none follows it: it landed, [sentToken] is still the
- * token held, and it registered the account with the TigerSync switch as it
- * is now if one is signed in now. A pass made signed out lands with the
- * device announced alone.
- */
-internal fun RegistrationPass.covers(
-    sentToken: String?,
-    tokenNow: String?,
-    signedInNow: Boolean,
-    cloudSyncNow: Boolean,
-): Boolean = landed && sentToken == tokenNow &&
-    (if (withAccount) cloudSyncEnabled == cloudSyncNow else !signedInNow)
-
-/**
- * Whether this pass, ended, left the server holding a TigerSync switch other
- * than the one this phone has now ([cloudSyncNow]): it registered the account
- * with the switch as it read it when it was sent, and the switch was flipped
- * while it was out. Its request may have reached the server after the
- * switch's own PATCH and undone it, so the registration goes again with the
- * switch as it is now (tigerduck-app-android#200).
- */
-internal fun RegistrationPass.leftSwitchBehind(cloudSyncNow: Boolean): Boolean =
-    landed && withAccount && cloudSyncEnabled != cloudSyncNow

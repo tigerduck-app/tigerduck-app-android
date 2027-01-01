@@ -28,6 +28,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -312,6 +313,70 @@ class PushRegistrationServiceTest {
         service.awaitRegistrations()
 
         assertEquals(1, backend.received(REGISTER).size)
+    }
+
+    private suspend fun TestScope.startAgain(token: String = "fcm-1", signedIn: Boolean = false) = service(signedIn = signedIn).also {
+        it.update(token)
+        it.awaitRegistrations()
+    }
+
+    private fun sent() = backend.received("POST /devices/anonymous").size to backend.received(REGISTER).size
+
+    /** #1051: the hourly background work starts the process too. */
+    @Test
+    fun `a start within a day of a registration that landed sends nothing, unless what it says changed`() = runTest {
+        startAgain(signedIn = true)
+        assertEquals(1 to 1, sent())
+
+        assertTrue("reads as registered", startAgain().diagnostic.value.isRegistered)
+        assertEquals(1 to 1, sent())
+
+        startAgain(token = "fcm-2")
+        assertEquals(2 to 2, sent())
+        prefs.cloudSyncEnabled = !prefs.cloudSyncEnabled
+        startAgain(token = "fcm-2")
+        assertEquals(3 to 3, sent())
+        permission = "denied"
+        startAgain(token = "fcm-2")
+        assertEquals(4 to 4, sent())
+    }
+
+    @Test
+    fun `a day later, after a sign-in, or once the backend lost the device, a start registers again`() = runTest {
+        startAgain(signedIn = true)
+        val kept = context.getSharedPreferences("push_diagnostics", Context.MODE_PRIVATE)
+        kept.edit().putLong("registered_at", System.currentTimeMillis() - RegistrationMark.VALID_MS).commit()
+        startAgain()
+        assertEquals(2 to 2, sent())
+
+        startAgain().run { onSignedIn(); awaitRegistrations() }
+        startAgain()
+        assertTrue(sent().second >= 3)
+
+        val before = sent().second
+        RegistrationMark(context).noteAnswer(500)
+        startAgain()
+        assertEquals(before, sent().second)
+        RegistrationMark(context).noteAnswer(404)
+        startAgain()
+        assertEquals(before + 1, sent().second)
+    }
+
+    @Test
+    fun `a process that stays up registers again once the backend lost the device, but not after a sign-out`() = runTest {
+        val service = startAgain(signedIn = true)
+        val mark = RegistrationMark(context)
+        assertFalse(mark.hasLapsed())
+        mark.noteAnswer(404)
+        assertTrue(mark.hasLapsed())
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
+        service.retryRegistrationIfDue { "fcm-1" }
+        service.awaitRegistrations()
+        assertEquals(2 to 2, sent())
+        assertFalse(mark.hasLapsed())
+
+        mark.clear()
+        assertFalse(mark.hasLapsed())
     }
 
     @Test

@@ -124,6 +124,7 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.component.listTopAnchor
 import org.ntust.app.tigerduck.ui.component.readToggleIcon
 import org.ntust.app.tigerduck.ui.component.rememberAppBarState
@@ -328,7 +329,7 @@ fun SchoolMailScreen(
                                         title = stringResource(R.string.school_mail_load_failed_title),
                                         message = stringResource(failed.error.messageRes()),
                                         actionLabel = stringResource(R.string.action_retry),
-                                        onAction = viewModel::refresh,
+                                        onAction = countedRefresh(viewModel::refresh),
                                     )
                                 }
                             }

@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.navigation.AskBeforeLeaving
 import org.ntust.app.tigerduck.ui.navigation.HeldMove
 import org.ntust.app.tigerduck.ui.navigation.LeaveGuard
@@ -316,7 +317,7 @@ private fun ComposeErrorDialog(error: ComposeError, onDismiss: () -> Unit) {
 private fun LoadErrorBanner(error: MailError, onRetry: () -> Unit) {
     Column {
         Text(stringResource(error.messageRes()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = onRetry, contentPadding = PaddingValues(0.dp)) {
+        TextButton(onClick = countedRefresh(onRetry), contentPadding = PaddingValues(0.dp)) {
             Text(stringResource(R.string.action_retry))
         }
     }

@@ -182,7 +182,7 @@ class RegistrationRetryTest {
 
     @Test
     fun `a pass that registered the current token and account covers a request made while it ran`() {
-        val registered = RegistrationPass(landed = true, withAccount = true, cloudSyncEnabled = true)
+        val registered = RegistrationPass(landed = true, withAccount = true, syncOn = true)
 
         assertTrue(registered.covers(sentToken = "fcm-1", tokenNow = "fcm-1", signedInNow = true, cloudSyncNow = true))
         assertFalse(
@@ -191,14 +191,14 @@ class RegistrationRetryTest {
         )
         assertFalse(
             "a failed pass is followed at once, not after the backoff",
-            RegistrationPass(landed = false, withAccount = true, cloudSyncEnabled = true)
+            RegistrationPass(landed = false, withAccount = true, syncOn = true)
                 .covers(sentToken = "fcm-1", tokenNow = "fcm-1", signedInNow = true, cloudSyncNow = true),
         )
     }
 
     @Test
     fun `a pass that registered TigerSync as off does not cover turning it on`() {
-        val sentOff = RegistrationPass(landed = true, withAccount = true, cloudSyncEnabled = false)
+        val sentOff = RegistrationPass(landed = true, withAccount = true, syncOn = false)
 
         assertFalse(
             "turning TigerSync on during the pass must reach the server, whose PATCH may have found no row",
@@ -211,13 +211,13 @@ class RegistrationRetryTest {
 
     @Test
     fun `a registration that sent the switch before it was flipped goes again`() {
-        val sentOn = RegistrationPass(landed = true, withAccount = true, cloudSyncEnabled = true)
+        val sentOn = RegistrationPass(landed = true, withAccount = true, syncOn = true)
 
         assertTrue("turned off while it was out: it may have turned sync back on", sentOn.leftSwitchBehind(cloudSyncNow = false))
         assertFalse(sentOn.leftSwitchBehind(cloudSyncNow = true))
         assertTrue(
             "turned on while it was out",
-            RegistrationPass(landed = true, withAccount = true, cloudSyncEnabled = false).leftSwitchBehind(cloudSyncNow = true),
+            RegistrationPass(landed = true, withAccount = true, syncOn = false).leftSwitchBehind(cloudSyncNow = true),
         )
     }
 
@@ -226,7 +226,7 @@ class RegistrationRetryTest {
         assertFalse("announced the device alone", RegistrationPass(landed = true).leftSwitchBehind(cloudSyncNow = true))
         assertFalse(
             "never reached the server",
-            RegistrationPass(landed = false, withAccount = true, cloudSyncEnabled = true).leftSwitchBehind(cloudSyncNow = false),
+            RegistrationPass(landed = false, withAccount = true, syncOn = true).leftSwitchBehind(cloudSyncNow = false),
         )
     }
 

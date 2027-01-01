@@ -135,6 +135,18 @@ class EvaluationMemoryTest {
         assertTrue(EvaluationReminder.isDue(pending, start, start - 60_000))
     }
 
+    /** #1061: a pull every half hour at most, as iOS's, but at once while the dot may be out of date. */
+    @Test
+    fun `a pull reads past a fresh result, but not twice in 30 minutes unless the red dot shows`() {
+        val done = EvaluationCheck.of(list(true), start)
+        val halfHour = EvaluationReminder.ATTEMPT_INTERVAL_MS
+        assertFalse(EvaluationReminder.isDue(done, start, start + halfHour - 1, manual = true))
+        assertTrue(EvaluationReminder.isDue(done, start, start + halfHour, manual = true))
+        val open = EvaluationCheck.of(list(false), start)
+        assertTrue(open!!.showsDot(start + 1))
+        assertTrue(EvaluationReminder.isDue(open, start, start + 1, manual = true))
+    }
+
     @Test
     fun `a read that began before the stored one is dropped, unless the stored one is ahead of the clock`() {
         memory.record(list(true), start, signIn, nowMs = start)

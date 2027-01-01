@@ -69,6 +69,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
 import org.ntust.app.tigerduck.network.model.moodle.MoodleForum
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -293,12 +294,7 @@ private fun Thread(
 
 @Composable
 private fun RepliesPlaceholder(failure: Throwable?, hasReplies: Boolean, onRetry: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
         if (failure != null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -307,7 +303,7 @@ private fun RepliesPlaceholder(failure: Throwable?, hasReplies: Boolean, onRetry
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                     textAlign = TextAlign.Center,
                 )
-                OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                OutlinedButton(onClick = countedRefresh(onRetry)) { Text(stringResource(R.string.action_retry)) }
             }
         } else if (hasReplies) {
             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
