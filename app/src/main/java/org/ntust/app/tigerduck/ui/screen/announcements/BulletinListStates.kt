@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import org.ntust.app.tigerduck.R
@@ -80,14 +81,29 @@ private fun parseInstant(raw: String): Instant =
 /**
  * A changed filter's or search's list starts at its top. Only a change: the list coming back into
  * the composition, as after a bulletin or a recreated activity, keeps the place it restores.
+ *
+ * After the process was killed the page comes back before its bulletins, and its saved departments
+ * and categories only once their lists load ([AnnouncementsViewModel]). Neither is a change: the
+ * place waits for the list it was in, unless the student moves the list first.
  */
 @Composable
 internal fun ScrollToTopOnFilter(state: AnnouncementsViewModel.State, listState: LazyListState, appBar: AppBarState) {
-    val filter = listOf(state.unreadOnly, state.selectedOrgs.sorted(), state.selectedTags.sorted(), state.searchText).toString()
-    var shownFilter by rememberSaveable { mutableStateOf(filter) }
-    LaunchedEffect(filter) {
-        if (filter == shownFilter) return@LaunchedEffect
-        shownFilter = filter
+    val typed = listOf(state.unreadOnly, state.searchText).toString()
+    // Unknown until the lists load: an empty selection before then is nobody's choice.
+    val chips = state.taxonomy?.let { listOf(state.selectedOrgs.sorted(), state.selectedTags.sorted()).toString() }
+    var shownTyped by rememberSaveable { mutableStateOf(typed) }
+    var shownChips by rememberSaveable { mutableStateOf(chips) }
+    // Read before the empty list is laid out, which forgets it.
+    var place by remember {
+        val saved = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        mutableStateOf(saved.takeIf { state.displayed.isEmpty() && it != TOP })
+    }
+    LaunchedEffect(typed, chips) {
+        val changed = typed != shownTyped || (chips != null && shownChips != null && chips != shownChips)
+        shownTyped = typed
+        if (chips != null) shownChips = chips
+        if (!changed) return@LaunchedEffect
+        place = null
         // The bar first, then the jump. `scrollToItem` does not dispatch a single nested-scroll
         // delta, so a bar left part way up by the scroll that preceded the filter tap would stay
         // there over a list now at its very top -- a band of bare `contentPadding` where the
@@ -95,4 +111,15 @@ internal fun ScrollToTopOnFilter(state: AnnouncementsViewModel.State, listState:
         appBar.snapToRest()
         listState.scrollToItem(0)
     }
+    val listIsBack = state.displayed.isNotEmpty() && (chips != null || shownChips == null || shownChips == NO_CHIPS)
+    LaunchedEffect(listIsBack) {
+        val (index, offset) = place?.takeIf { listIsBack } ?: return@LaunchedEffect
+        place = null
+        if (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset == TOP) listState.scrollToItem(index, offset)
+    }
 }
+
+private val TOP = 0 to 0
+
+/** No department and no category selected. */
+private val NO_CHIPS = listOf(emptyList<String>(), emptyList<String>()).toString()
