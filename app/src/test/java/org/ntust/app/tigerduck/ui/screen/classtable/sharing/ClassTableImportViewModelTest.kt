@@ -33,15 +33,13 @@ import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
 import org.ntust.app.tigerduck.penpal.ListedPenPal
-import org.ntust.app.tigerduck.penpal.PairedPenPal
 import org.ntust.app.tigerduck.penpal.PenPalCodeState
 import org.ntust.app.tigerduck.penpal.PenPalCodeState.Status
+import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.listed
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel.Step
 import org.ntust.app.tigerduck.penpal.PenPalRequests
-import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.listed
 import org.ntust.app.tigerduck.penpal.PenPalStudent
-import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAnswer
 import org.ntust.app.tigerduck.util.bare
@@ -63,7 +61,6 @@ class ClassTableImportViewModelTest {
     private val context = RuntimeEnvironment.getApplication()
     private val backend = FakePenPalBackend()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    private val named = mutableListOf<Pair<String, String>>()
     private lateinit var sessions: AccountSessions
     private lateinit var imports: ClassTableImportViewModel
 
@@ -79,11 +76,7 @@ class ClassTableImportViewModelTest {
         sessions = testSessions(context)
         sessions.school.signedInFrom(MutableStateFlow(true))
         val requests = PenPalRequests(
-            {
-                PenPalRequestModel(
-                    backend, blocked = { null }, refresh = {}, naming = { id, nickname, _ -> named += id to nickname }, scope = scope,
-                )
-            },
+            { PenPalRequestModel(backend, blocked = { null }, refresh = {}, scope = scope) },
             scope,
         )
         imports = ClassTableImportViewModel(
@@ -211,17 +204,17 @@ class ClassTableImportViewModelTest {
         assertEquals(1, backend.count("withdraw $CODE"))
     }
 
+    /** Its dialogs are gone then, and the pen pals page opens ([ClassTableImportViewModel.pairingEnded]). */
     @Test
-    fun `Done on the nickname names the pen pal and ends the dialogs`() {
+    fun `a request that paired is let go once, with nothing taken back`() {
         val request = waiting()
         looking(Status.PAIRED, penPal = listed())
         runBlocking { request.poll() }
-        assertEquals(Step.Paired(PairedPenPal(MING, OWNER)), request.step.value)
+        assertEquals(Step.Paired, request.step.value)
 
-        imports.answerPairing(request, PenPalAnswer.Name("小明"))
-
+        assertTrue(imports.pairingEnded(request))
         assertNull(imports.pairing.value)
-        assertEquals(listOf(MING to "小明"), named)
+        assertFalse("the step told once", imports.pairingEnded(request))
         assertEquals(0, backend.count("withdraw $CODE"))
     }
 

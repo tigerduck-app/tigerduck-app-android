@@ -17,21 +17,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -39,8 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -51,56 +59,49 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
-import org.ntust.app.tigerduck.data.sharing.ClassTableShare
-import org.ntust.app.tigerduck.penpal.PenPalCodeModel
-import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
-import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.penpal.PenPalLinkModel
+import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.ui.component.CenteredTitleRow
-import org.ntust.app.tigerduck.ui.component.CopyLinkButton
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
 import org.ntust.app.tigerduck.ui.component.DetentSheetValue
+import org.ntust.app.tigerduck.ui.component.PageDefaults
+import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import java.time.Duration
-import java.time.Instant
-import java.util.Locale
 
-/** The code's side, as the share sheet's and iOS's (PenPalCodeSheet.swift:9). */
+/** The code's side, as the share sheet's. */
 private val CODE_SIDE = 260.dp
 
-/** The header's icon buttons, a whole touch target each. */
+/** The sheet's icon buttons, a whole touch target each. */
 private val HEADER_BUTTON_SIZE = 48.dp
 
-/**
- * How often a pairing is read while the app is in the foreground: the code's state on its sheet
- * and a requester's wait, as iOS polls both (PenPalCodeSheet.swift:53-58, PenPalPrompts.swift:156-161).
- */
-internal const val POLL_MILLIS = 2_000L
+/** How long after a read that may pass by itself failed the next one goes, as on the iPhone. */
+internal const val RETRY_MILLIS = 5_000L
 
-/** Why the sheet closes: Done or an answer, the scanner, or TigerSync's page, which opens after it. */
+/** How long the save button shows that the picture was saved. */
+private const val SAVED_MILLIS = 2_000L
+
+/** Why the sheet closes: Close or an answer, the scanner, or TigerSync's page, which opens after it. */
 private enum class Leaving { DONE, SCAN, SETTINGS }
 
 /**
- * The pairing code of [model], as iOS's sheet shows it (PenPalCodeSheet.swift): the QR code at
- * level H with the launcher's [icon] in its center, its owner's name and student ID, and the time
- * left until the backend ends it. Its header holds the scanner at the start, which [onScan] opens
- * once the sheet has closed, and Copy link beside Done at the end. The code's state is read every
- * 2 s while the app is in the foreground; going to the background stops the reads and keeps the
- * code, which only the sheet's dismissal ([onDismiss]) takes back.
- *
- * The prompts stand over it. [onAnswer] says whether an answer closes the sheet; Go to settings
- * opens TigerSync's page ([onOpenSyncSettings]) once it has, whose way back opens the sheet again.
+ * The student's own pairing link, as iOS's page shows it (PenPalCodeView.swift): the QR code at
+ * level H with the launcher's [icon] in its center over its owner's name and student ID. The
+ * scanner is at the header's start, which [onScan] opens once the sheet has closed, and Close at
+ * its end; under the code are the link to copy or share, and the picture to save ([onSave], which
+ * answers whether it was saved). A read that failed for a reason that may pass is told in the
+ * code's place and made again; any other closes the sheet once dismissed, and TigerSync off offers
+ * its page ([onOpenSyncSettings]), whose way back opens the sheet again.
  */
 @Composable
 internal fun PenPalCodeSheet(
-    model: PenPalCodeModel,
+    model: PenPalLinkModel,
     icon: AppIcon,
-    onAnswer: (PenPalAnswer) -> Boolean,
     onDismiss: () -> Unit,
     onScan: () -> Unit,
     onOpenSyncSettings: () -> Unit,
-    clock: () -> Instant = AppClock::instant,
+    onSave: suspend (link: String, owner: PenPalStudent?) -> Boolean,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val sheetState = rememberDetentSheetState()
@@ -130,12 +131,12 @@ internal fun PenPalCodeSheet(
             try {
                 sheetState.hide()
             } finally {
-                // Caught on its way down and pulled back up: a later Done only closes it.
+                // Caught on its way down and pulled back up: a later Close only closes it.
                 if (!sheetState.isClosed) leaving = null
             }
         }
     }
-    PollsWhileStarted(model)
+    ReadsWhileStarted(model)
     DetentSheet(
         // Not for a sheet gone meanwhile, as a link closes it: it never comes to rest closed.
         onDismissed = { left(leaving) },
@@ -149,36 +150,39 @@ internal fun PenPalCodeSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
-            CodeHeader(link = state.code?.link, onScan = { leave(Leaving.SCAN) }, onDone = { leave(Leaving.DONE) })
+            CodeHeader(onScan = { leave(Leaving.SCAN) }, onClose = { leave(Leaving.DONE) })
             Spacer(Modifier.height(16.dp))
-            CodeBody(state, icon, clock)
+            CodeBody(state, icon)
+            Spacer(Modifier.height(20.dp))
+            CodeActions(state, onSave)
         }
-        val answer by rememberUpdatedState(onAnswer)
-        PenPalPrompts(state.prompt, busy = state.isAnswering) { picked ->
-            if (answer(picked)) leave(if (picked == PenPalAnswer.OpenSyncSettings) Leaving.SETTINGS else Leaving.DONE)
+        PenPalPrompts(state.failure?.takeUnless { it.mayPassByItself }?.let(PenPalPrompt::Failed), busy = false) { answer ->
+            leave(if (answer == PenPalAnswer.OpenSyncSettings) Leaving.SETTINGS else Leaving.DONE)
         }
     }
 }
 
 /**
- * Reads [model]'s code every [PenPalCodeModel.pollDelayMillis] while the activity is in the
- * foreground, by the activity's lifecycle, read here, outside the sheet's own window.
+ * Reads [model]'s link each time the activity comes to the foreground, by the activity's lifecycle,
+ * read here, outside the sheet's own window; again every [RETRY_MILLIS] while there is none to
+ * show for a reason that may pass.
  */
 @Composable
-private fun PollsWhileStarted(model: PenPalCodeModel) {
+private fun ReadsWhileStarted(model: PenPalLinkModel) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(model, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                model.poll()
-                delay(model.pollDelayMillis)
+            model.load()
+            while (model.state.value.let { it.link == null && it.failure?.mayPassByItself == true }) {
+                delay(RETRY_MILLIS)
+                model.load()
             }
         }
     }
 }
 
 /**
- * Keeps a close the student starts, by Back, a tap outside or a swipe let go, as Done's is kept,
+ * Keeps a close the student starts, by Back, a tap outside or a swipe let go, as Close's is kept,
  * so a rotation during its hide still closes the sheet; one pulled back up before it closed is let
  * go again.
  */
@@ -201,40 +205,39 @@ private fun KeepsGestureClose(sheetState: DetentSheetState, leaving: () -> Leavi
     }
 }
 
-/** The scanner at the start, the title, then Copy link beside Done at the end, as the share sheet's. */
+/** The scanner at the start, the title, and Close at the end. */
 @Composable
-private fun CodeHeader(link: String?, onScan: () -> Unit, onDone: () -> Unit) {
+private fun CodeHeader(onScan: () -> Unit, onClose: () -> Unit) {
     CenteredTitleRow(
-        title = stringResource(R.string.class_table_share),
+        title = stringResource(R.string.pen_pal_my_code),
         start = {
             IconButton(onClick = onScan, modifier = Modifier.size(HEADER_BUTTON_SIZE)) {
-                Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.action_scan))
+                Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.a11y_pen_pal_scan_code))
             }
         },
     ) {
-        // The code is a secret for its 10 minutes.
-        CopyLinkButton(link = link?.let(ClassTableShare::link), secret = true)
-        TextButton(onClick = onDone) { Text(stringResource(R.string.action_done)) }
+        IconButton(onClick = onClose, modifier = Modifier.size(HEADER_BUTTON_SIZE)) {
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
+        }
     }
 }
 
-/** The code, or no answer while there is none, its owner, and the time it has left. */
+/** The code, or why there is none yet, and its owner. */
 @Composable
-private fun CodeBody(state: PenPalCodeModel.State, icon: AppIcon, clock: () -> Instant) {
-    val link = state.code?.link
-    val code = remember(link) { link?.let(PenPalQrCode::bitmap) }
-    val failure = state.failureInPlaceOfCode
+private fun CodeBody(state: PenPalLinkModel.State, icon: AppIcon) {
+    val code = remember(state.link) { state.link?.let(PenPalQrCode::bitmap) }
+    val failure = state.failure?.takeIf { it.mayPassByItself }
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(
             modifier = Modifier
                 .widthIn(max = CODE_SIDE)
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(20.dp))
                 // White in dark mode too: a scanner wants dark modules on light.
                 .background(Color.White),
             contentAlignment = Alignment.Center,
@@ -251,50 +254,88 @@ private fun CodeBody(state: PenPalCodeModel.State, icon: AppIcon, clock: () -> I
                 else -> CircularProgressIndicator()
             }
         }
-        state.owner?.let { owner ->
-            Text(
-                text = owner.label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-        }
-        state.code?.let { CodeTimeLeft(it.expiresAt, clock) }
+        state.owner?.let { CodeOwner(it) }
     }
 }
 
-/** The time left until [expiresAt], `m:ss`, read again each second (iOS PenPalCodeTime). */
 @Composable
-private fun CodeTimeLeft(expiresAt: Instant, clock: () -> Instant) {
-    var now by remember { mutableStateOf(clock()) }
-    LaunchedEffect(expiresAt) {
-        while (true) {
-            now = clock()
-            delay(1_000)
+private fun CodeOwner(owner: PenPalStudent) {
+    Column(Modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+        owner.name?.let {
+            Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.semantics(mergeDescendants = true) {},
-    ) {
-        Icon(
-            Icons.Outlined.Schedule,
-            contentDescription = stringResource(R.string.a11y_pen_pal_code_time),
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.size(6.dp))
         Text(
-            text = timeLeft(expiresAt, now),
-            style = MaterialTheme.typography.bodyLarge,
+            owner.studentId,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
         )
     }
 }
 
-/** `m:ss` until [expiresAt], whole seconds rounded up, never below 0:00. */
-internal fun timeLeft(expiresAt: Instant, now: Instant): String {
-    val millis = Duration.between(now, expiresAt).toMillis().coerceAtLeast(0)
-    val seconds = (millis + 999) / 1_000
-    return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
+/** The link's menu at the start, and the picture to save at the end. */
+@Composable
+private fun CodeActions(state: PenPalLinkModel.State, onSave: suspend (String, PenPalStudent?) -> Boolean) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var sharing by remember { mutableStateOf(false) }
+    var saved by remember { mutableIntStateOf(0) }
+    var showsSaved by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    val link = state.link
+    LaunchedEffect(saved) {
+        if (saved == 0) return@LaunchedEffect
+        showsSaved = true
+        delay(SAVED_MILLIS)
+        showsSaved = false
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Box {
+            IconButton(onClick = { sharing = true }, enabled = link != null, modifier = Modifier.size(HEADER_BUTTON_SIZE)) {
+                Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.pen_pal_link_share))
+            }
+            DropdownMenu(expanded = sharing, onDismissRequest = { sharing = false }, shape = PageDefaults.MenuShape) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.pen_pal_link_copy)) },
+                    leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
+                    onClick = { sharing = false; link?.let { copyPenPalLink(context, it) } },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.pen_pal_link_share)) },
+                    leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                    onClick = { sharing = false; link?.let { sharePenPalLink(context, it) } },
+                )
+            }
+        }
+        val savedText = stringResource(R.string.pen_pal_code_saved)
+        IconButton(
+            onClick = {
+                if (link == null) return@IconButton
+                scope.launch {
+                    if (onSave(link, state.owner)) {
+                        saved++
+                        // The checkmark is invisible to TalkBack.
+                        @Suppress("DEPRECATION")
+                        view.announceForAccessibility(savedText)
+                    } else {
+                        saveFailed = true
+                    }
+                }
+            },
+            enabled = link != null,
+            modifier = Modifier.size(HEADER_BUTTON_SIZE),
+        ) {
+            Icon(
+                if (showsSaved) Icons.Filled.Check else Icons.Filled.Download,
+                contentDescription = if (showsSaved) savedText else stringResource(R.string.a11y_pen_pal_code_save),
+            )
+        }
+    }
+    if (saveFailed) {
+        TigerDuckDialog(
+            onDismissRequest = { saveFailed = false },
+            title = stringResource(R.string.pen_pal_code_save_failed),
+            confirmText = stringResource(R.string.action_got_it),
+        )
+    }
 }

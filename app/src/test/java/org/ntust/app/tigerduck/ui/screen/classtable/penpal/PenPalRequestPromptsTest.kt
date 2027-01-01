@@ -15,12 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
-import org.ntust.app.tigerduck.penpal.PairedPenPal
 import org.ntust.app.tigerduck.penpal.PenPalCodeState
 import org.ntust.app.tigerduck.penpal.PenPalCodeState.Status
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
@@ -88,10 +88,11 @@ class PenPalRequestPromptsTest {
 
     @Test
     fun `each step of the request is its dialog`() {
-        val paired = PairedPenPal("0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f", OWNER)
         assertEquals(PenPalPrompt.Confirm(OWNER), Step.Confirm(OWNER).prompt)
         assertEquals(PenPalPrompt.Waiting(OWNER), Step.Waiting(OWNER).prompt)
-        assertEquals(PenPalPrompt.Paired(paired), Step.Paired(paired).prompt)
+        // Ended: its page of the pen pals opens.
+        assertNull(Step.Sent.prompt)
+        assertNull(Step.Paired.prompt)
         assertEquals(
             PenPalPrompt.Failed(PenPalPairingFailure.FDROID),
             Step.Failed(PenPalPairingFailure.FDROID).prompt,
@@ -136,7 +137,7 @@ class PenPalRequestPromptsTest {
     /** A request at its wait, the code's owner asked. */
     private fun waiting(): PenPalRequestModel {
         val request = PenPalRequestModel(
-            backend, blocked = { null }, refresh = {}, naming = { _, _, _ -> },
+            backend, blocked = { null }, refresh = {},
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
         backend.answer("look $CODE") { PenPalCodeState(Status.WAITING, Instant.EPOCH, OWNER, null) }

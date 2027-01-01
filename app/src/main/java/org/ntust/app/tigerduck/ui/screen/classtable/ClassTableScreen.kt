@@ -74,7 +74,7 @@ import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
-import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PersonRemovalPrompts
+import org.ntust.app.tigerduck.ui.screen.penpals.PersonRemovalPrompts
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRenameDialog
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubSheetsHost
@@ -520,11 +520,11 @@ fun ClassTableScreen(
                         onPick = { viewModel.setSemester(it) }
                     )
                     Spacer(Modifier.weight(1f))
-                    // "B11315000 · 20 credits", or the nickname and a pen pal's mark on someone else's.
+                    // "B11315000 · 20 credits", or the nickname and a pen pal's pause on someone else's.
                     ClassTableOwnerLabel(
                         owner = owner,
                         credits = shownCourses.fold(0f) { acc, c -> acc + c.credits },
-                        mark = shownPerson?.listMark(ownSyncOff = false),
+                        paused = shownPerson?.isPaused(ownSyncOff = false) == true,
                         tables = importedTables,
                         userName = ownName ?: stringResource(R.string.common_not_signed_in),
                         onImport = onRequestImport,

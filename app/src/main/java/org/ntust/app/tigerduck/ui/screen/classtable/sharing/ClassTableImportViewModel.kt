@@ -143,22 +143,23 @@ class ClassTableImportViewModel @Inject constructor(
     /**
      * What [answer] does to [request], the pairing whose dialog it came from (iOS
      * penPalRequestPrompts, PenPalPrompts.swift:142-155): false, and nothing, once a newer one has
-     * taken its place. The invite and the nickname run on the application's scope, so a dialog
-     * closing calls neither off; each starts at once, so a step's change is seen before this returns.
+     * taken its place. The invite runs on the application's scope, so a dialog closing does not call it off; it starts
+     * at once, so a step's change is seen before this returns.
      */
     internal fun answerPairing(request: PenPalRequestModel, answer: PenPalAnswer): Boolean {
         if (request !== _pairing.value) return false
         when (answer) {
             PenPalAnswer.Invite -> requests.scope.launch(start = CoroutineStart.UNDISPATCHED) { request.invite() }
-            is PenPalAnswer.Name -> {
-                requests.scope.launch(start = CoroutineStart.UNDISPATCHED) { request.name(answer.nickname) }
-                _pairing.value = null
-            }
             // Go to settings leaves too: TigerSync's page opens in the dialog's place.
             PenPalAnswer.Cancel, is PenPalAnswer.Dismissed, PenPalAnswer.OpenSyncSettings -> endPairing()
-            // The code owner's answers.
-            PenPalAnswer.Accept, PenPalAnswer.Refuse -> Unit
         }
+        return true
+    }
+
+    /** [request] is done with, sent or paired: whether its page opens, which a newer request's place forbids. */
+    internal fun pairingEnded(request: PenPalRequestModel): Boolean {
+        if (request !== _pairing.value) return false
+        endPairing()
         return true
     }
 

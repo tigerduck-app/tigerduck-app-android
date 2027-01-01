@@ -52,7 +52,7 @@ class PenPalShownAssignmentsTest {
         ),
     )
 
-    private val all = PenPalAllows(liveClassTable = true, clubs = true, assignments = true)
+    private val all = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = true)
 
     private fun record(allowsMe: PenPalAllows = all, paused: Boolean = false, assignments: String = "7") =
         PenPalRecord("Lin", Instant.EPOCH, allowsMe, all, paused = paused, listed = PenPalVersions("3", "5", assignments))
@@ -91,7 +91,7 @@ class PenPalShownAssignmentsTest {
     fun `nothing shows while the pen pal is paused, frozen, keeps their assignments or was refused`() {
         val keeping = listOf(
             record(paused = true),
-            record(allowsMe = all.copy(liveClassTable = false)),
+            record(allowsMe = all.copy(latestClassTable = false, pastClassTables = false)),
             record(allowsMe = all.copy(assignments = false)),
             record(assignments = PenPalVersions.REFUSED),
             record().copy(listed = null),

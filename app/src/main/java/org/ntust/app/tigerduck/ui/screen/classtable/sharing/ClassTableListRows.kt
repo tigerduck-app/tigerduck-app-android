@@ -2,7 +2,6 @@ package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
-import org.ntust.app.tigerduck.penpal.PenPalMark
 
 /**
  * The Class tables list's rows, top to bottom: each placement's header with its people under it,
@@ -23,8 +22,8 @@ internal object ClassTableListRows {
         override val key: String get() = "user"
     }
 
-    /** Someone in the list, with a pen pal's [mark] ([ImportedPerson.listMark]). */
-    data class Person(val person: ImportedPerson, val mark: PenPalMark? = null) : Row {
+    /** Someone in the list, a pen pal [paused] or not ([ImportedPerson.isPaused]). */
+    data class Person(val person: ImportedPerson, val paused: Boolean = false) : Row {
         override val key: String get() = person.id
 
         /** A pen pal's row opens their page. */
@@ -35,7 +34,7 @@ internal object ClassTableListRows {
     fun of(people: List<ImportedPerson>, ownSyncPausesPenPals: Boolean = false): List<Row> = Placement.entries.flatMap { placement ->
         listOf(Header(placement)) +
             (if (placement == Placement.ROTATION) listOf(User) else emptyList()) +
-            people.filter { it.placement == placement }.map { Person(it, it.listMark(ownSyncPausesPenPals)) }
+            people.filter { it.placement == placement }.map { Person(it, it.isPaused(ownSyncPausesPenPals)) }
     }
 
     /**
