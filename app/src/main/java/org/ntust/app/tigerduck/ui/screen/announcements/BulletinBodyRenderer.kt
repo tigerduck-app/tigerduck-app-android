@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.announcements
 
 import org.ntust.app.tigerduck.network.model.BulletinDetail
+import org.ntust.app.tigerduck.util.MarkdownEmphasis
 
 /**
  * What the bulletin detail renders as its body. Ports the iPhone's `BulletinBodyRenderer.swift`
@@ -59,10 +60,16 @@ internal object BulletinBodyRenderer {
         return out.append(bold(line.substring(at))).toString()
     }
 
-    private fun bold(text: String): String = text
-        .replace(BOLD_BEFORE_PUNCTUATION, "**$1** $2")
-        .replace(BOLD_ENDING_IN_PUNCTUATION, "**$1** $2")
-        .replace(BOLD_AFTER_OPENING_BRACKET, "$1 **$2**")
+    // Spaced wherever the iPhone spaces it, and wherever else the mark needs it to show.
+    private fun bold(text: String): String = BOLD.replace(text) { match ->
+        val inner = match.groupValues[1]
+        val before = text.getOrNull(match.range.first - 1)
+        val after = text.getOrNull(match.range.last + 1)
+        val spaceBefore = before != null && before in OPENING_BRACKETS || MarkdownEmphasis.needsSpace(inner.first(), before)
+        val spaceAfter = after != null && !after.isWhitespace() && (after in STOPS || after in CLOSING_BRACKETS || inner.last() in STOPS) ||
+            MarkdownEmphasis.needsSpace(inner.last(), after)
+        (if (spaceBefore) " " else "") + match.value + (if (spaceAfter) " " else "")
+    }
 
     private val LIST_MARKER = Regex("""^([ \t]*)[*+][ \t]+""")
     private val FENCE = Regex("""^[ \t]{0,3}(`{3,}|~{3,})""")
@@ -70,7 +77,9 @@ internal object BulletinBodyRenderer {
     private val LITERAL = Regex(
         """(`+)[\s\S]*?(?<!`)\1(?!`)|\]\((?:[^()\\]|\\.|\([^()]*\))*\)|<https?://[^>]*>|https?://[^\s、。，．：；！？「」『』（）]+""",
     )
-    private val BOLD_BEFORE_PUNCTUATION = Regex("""\*\*([^*\n]+)\*\*([、。，．：；！？」』）])""")
-    private val BOLD_ENDING_IN_PUNCTUATION = Regex("""\*\*([^*\n]*?[、。，．：；！？])\*\*(\S)""")
-    private val BOLD_AFTER_OPENING_BRACKET = Regex("""([「『（])\*\*([^*\n]+)\*\*""")
+    // Spaces just inside mean the two marks are not a pair: one closes, the other opens the next.
+    private val BOLD = Regex("""\*\*(?!\s)([^*\n]+)(?<!\s)\*\*""")
+    private const val STOPS = "、。，．：；！？"
+    private const val OPENING_BRACKETS = "「『（"
+    private const val CLOSING_BRACKETS = "」』）"
 }
