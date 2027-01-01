@@ -505,7 +505,7 @@ owed. Schema 9 (4.2.0) sets it once on an install with a switch off, as what one
 
 `registered_content` and `registered_at` are the last registration that landed, as a digest, and when
 (`RegistrationMark`): one that would say the same within a day is skipped. Both go at a sign-in and a
-sign-out; `registered_at` alone when the backend answers a request about the device 401 or 404.
+sign-out; `registered_at` alone when a change of the device's preferences fails.
 `reported_build` is the last build a registration of this device carried and the backend
 took, a report of the version alone included (`VersionReport`); while it is not this build,
 each start tries to report it, which goes only with a backend session. A sign-in carries the

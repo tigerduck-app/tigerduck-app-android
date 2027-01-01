@@ -15,9 +15,9 @@ import javax.inject.Singleton
  * that would say the same again within [VALID_MS] is skipped, so a phone nobody uses tells the
  * backend once a day that it is still there. The digest covers the backend's address, whether an
  * account is signed in, the push token and every field sent, so any change goes out at once. A
- * sign-in and a sign-out [clear] it. A device request the backend answers 401 or 404 makes it lapse
- * at once, as the backend may hold no row of this device's: a process that stays up registers again
- * too then ([hasLapsed]).
+ * sign-in and a sign-out [clear] it. A change of the device's preferences that fails makes it [lapse]
+ * at once, as the backend may then hold another value than it says, or no row of this device's: a
+ * process that stays up registers again too then ([hasLapsed]).
  */
 @Singleton
 class RegistrationMark internal constructor(private val prefs: SharedPreferences, private val nowMs: () -> Long) {
@@ -35,19 +35,15 @@ class RegistrationMark internal constructor(private val prefs: SharedPreferences
 
     fun clear() = prefs.edit().remove("registered_content").remove("registered_at").apply()
 
-    /** Whether the device was registered and is due again: a day has gone by, or the backend lost it. */
+    /** Whether the device was registered and is due again: a day has gone by, or it was made to [lapse]. */
     fun hasLapsed(): Boolean =
         prefs.contains("registered_content") && nowMs() - prefs.getLong("registered_at", 0) !in 0 until VALID_MS
 
-    /** Makes it lapse when [status] says the backend does not know the device, or not under this session. */
-    fun noteAnswer(status: Int) {
-        if (status == UNAUTHORIZED || status == NOT_FOUND) prefs.edit().remove("registered_at").apply()
-    }
+    /** Makes the registration due again, as what the backend holds may not be what it said. */
+    fun lapse() = prefs.edit().remove("registered_at").apply()
 
     companion object {
         const val VALID_MS = 24 * 60 * 60 * 1000L
-        private const val UNAUTHORIZED = 401
-        private const val NOT_FOUND = 404
 
         /** The digest of a registration of [request] at [backend]. Its token and secret are not kept as they are. */
         internal fun content(backend: String, withAccount: Boolean, serverPush: Boolean, request: DeviceRegisterRequest): String =

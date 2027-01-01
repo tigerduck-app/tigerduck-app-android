@@ -219,17 +219,20 @@ class PushApiClient @Inject constructor(
         if (preferencesPatchBlockedOnFdroid(payload)) {
             throw PushApiException("updateDevicePreferences refused: fdroid cannot change sync or push preferences")
         }
-        val service = api.at(baseUrl)
-        service.devicePreferences(authHeader(signIn), deviceId, payload).execute().use { response ->
-            val text = response.body.string()
-            if (!response.isSuccessful) {
-                registrationMark?.noteAnswer(response.code) // No row of this device's: the next start registers it (#1051).
-                throw PushApiException("updateDevicePreferences failed: HTTP ${response.code} $text")
-            }
-            if (text.isBlank()) throw PushApiException("updateDevicePreferences: empty body")
-            gson.fromJson(text, DevicePreferencesResponse::class.java)
-                ?: throw PushApiException("updateDevicePreferences: empty body")
+        val call = api.at(baseUrl).devicePreferences(authHeader(signIn), deviceId, payload)
+        val (answer, text) = try {
+            call.execute().use { it to it.body.string() }
+        } catch (e: java.io.IOException) {
+            registrationMark?.lapse() // The backend may have taken it (#1051).
+            throw e
         }
+        if (!answer.isSuccessful) {
+            registrationMark?.lapse()
+            throw PushApiException("updateDevicePreferences failed: HTTP ${answer.code} $text")
+        }
+        if (text.isBlank()) throw PushApiException("updateDevicePreferences: empty body")
+        gson.fromJson(text, DevicePreferencesResponse::class.java)
+            ?: throw PushApiException("updateDevicePreferences: empty body")
     }
 
     suspend fun updateCredentials(
