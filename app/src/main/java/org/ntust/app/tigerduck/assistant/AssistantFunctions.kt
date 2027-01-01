@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.AppLink
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.AuthService
+import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.pendingIntent
@@ -40,6 +42,7 @@ import javax.inject.Inject
 abstract class AssistantFunctions : AppFunctionService() {
     @Inject internal lateinit var dataCache: DataCache
     @Inject internal lateinit var authService: AuthService
+    @Inject internal lateinit var session: AccountSession
     @Inject internal lateinit var courseChanges: CourseChangeStore
     @Inject internal lateinit var academicCalendar: AcademicCalendarStore
 
@@ -74,11 +77,13 @@ abstract class AssistantFunctions : AppFunctionService() {
     @AppFunctionDeclaration(isDescribedByKDoc = true)
     fun openLibraryPass(): PendingIntent = AppLink.Library.pendingIntent(this)
 
+    @OptIn(StartsAccountWork::class)
     private suspend fun answers(): ClassAnswers {
+        val signIn = session.current
         val semester = dataCache.currentSemesterCode()
         val courses = dataCache.loadCourses(semester)
-        // After the read, so a class table read while its student signed out is not handed out.
-        if (!authService.authState.value) throw AppFunctionPermissionRequiredException("The student is not signed in to TigerDuck.")
+        // After the read, so a class table read while its student signed out is not handed out, nor to the next one.
+        if (!signIn.isCurrent || !authService.authState.value) throw AppFunctionPermissionRequiredException("The student is not signed in to TigerDuck.")
         return ClassAnswers(courses, courseChanges.current(), academicCalendar.quietDays(semester))
     }
 }
