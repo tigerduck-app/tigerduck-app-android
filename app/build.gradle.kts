@@ -73,9 +73,9 @@ android {
         // to surface a logcat warning when the built-in pins are within 30
         // days of expiry; past it a set falls back to system CA trust unless
         // a TigerSync document extends it.
-        // 2027-05-04T00:00:00Z = 1809388800000L epoch ms (the library set);
+        // 2027-07-21T00:00:00Z = 1816128000000L epoch ms (the clubs set);
         // BuiltInPinsTest fails when it stops matching the table.
-        buildConfigField("long", "PIN_EXPIRY_EPOCH", "1809388800000L")
+        buildConfigField("long", "PIN_EXPIRY_EPOCH", "1816128000000L")
     }
 
     signingConfigs {
@@ -86,6 +86,11 @@ android {
             keyPassword = System.getenv("KEY_PASSWORD")
         }
     }
+
+    // The NDK whose strip takes the debug information out of the libraries' native code: libVLC's
+    // libc++_shared.so for 64-bit ARM comes with 8 MB of it. The release workflows name the one their
+    // runner has; without one a build goes on, and packages them as they came.
+    providers.gradleProperty("stripWithNdk").orNull?.let { ndkVersion = it }
 
     buildTypes {
         debug {

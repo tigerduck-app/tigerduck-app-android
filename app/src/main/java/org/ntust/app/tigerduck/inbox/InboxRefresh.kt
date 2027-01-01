@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.moodle.MoodleAhead
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.demo.asksTheSchool
@@ -66,16 +67,18 @@ class InboxRefresh @Inject constructor(
     private val backend: PushApiClient,
     private val reminders: AssignmentNotificationScheduler,
     private val liveActivity: LiveActivityManager,
+    private val ahead: MoodleAhead,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     private val notingGrades = Mutex()
 
-    /** [run] on the application scope, then the backend's report. */
+    /** [run] on the application scope, then the backend's report, then what course pages can have ready. */
     fun start(signIn: SignIn, pulled: Boolean = false) {
         if (!signIn.asksTheSchool) return
         scope.launch {
             run(signIn, pulled)
             report(signIn)
+            ahead.start(signIn)
         }
     }
 

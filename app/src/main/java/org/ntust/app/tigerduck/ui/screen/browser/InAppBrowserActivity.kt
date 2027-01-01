@@ -833,6 +833,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         override fun copyCertificate(text: String) = copyText(getString(R.string.browser_certificate_title), text, R.string.browser_copied)
         override fun cancelDownload(id: Long) = downloads.cancel(id)
+        override fun deleteDownload(download: BrowserDownload) = downloads.delete(download.id)
         override fun openDownload(download: BrowserDownload) {
             val uri = download.uri ?: return
             val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, download.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -840,9 +841,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             val opened = FileViewer.open(this@InAppBrowserActivity, uri, download.mimeType, download.fileName) {
                 runCatching { startActivity(view) }.isSuccess
             }
-            if (!opened) {
-                Toast.makeText(this@InAppBrowserActivity, R.string.browser_download_no_app, Toast.LENGTH_SHORT).show()
-            }
+            if (!opened) Toast.makeText(this@InAppBrowserActivity, R.string.browser_download_no_app, Toast.LENGTH_SHORT).show()
         }
         override fun retry() {
             val url = loads.loadingUrl ?: state.url ?: return

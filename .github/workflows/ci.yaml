@@ -112,10 +112,12 @@ jobs:
         # launcher's make Gradle fork a single-use daemon anyway, a second JVM
         # start. Not --parallel: it did not shorten the gate, and it runs a
         # leg's test tasks side by side.
+        # The runner's newest NDK strips the release builds' native libraries, as for a release.
         run: >-
           ./gradlew
           -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8"
           -Pkotlin.daemon.jvmargs=-Xmx3g
+          -PstripWithNdk="$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)"
           $TASKS
 
       # The log names a failing test and its exception's type only. The XML reports hold the

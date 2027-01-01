@@ -57,6 +57,9 @@ data class ShownClassTable(
      */
     val exportsPicture: Boolean get() = drawnCourses.isNotEmpty()
 
+    /** False for a pen pal who shares only clubs: no term and no credits are theirs to show. */
+    val hasTerms: Boolean get() = person == null || semesters.isNotEmpty()
+
     /**
      * Whether the page says the term has no courses. Someone else's says so whenever it is empty.
      * The user's own only once its first load has [settled] and while no fetch [isLoading]:

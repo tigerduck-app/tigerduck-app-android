@@ -141,6 +141,25 @@ class BrowserDownloadsTest {
     }
 
     @Test
+    fun `deleting a download deletes its file and its row, which stays when the file could not go`() = runTest {
+        val deleted = mutableListOf<Uri>()
+        var refuses = true
+        val file = Uri.parse("content://downloads/1")
+        val downloads = BrowserDownloads(this, deleteFile = { if (refuses) throw SecurityException("no") else deleted += it }) { _, _ -> file }
+        val id = checkNotNull(downloads.start(save))
+        advanceUntilIdle()
+
+        downloads.delete(id)
+        advanceUntilIdle()
+        assertEquals(1, downloads.items.value.size)
+        refuses = false
+        downloads.delete(id)
+        advanceUntilIdle()
+        assertEquals(listOf(file), deleted)
+        assertEquals(emptyList<BrowserDownload>(), downloads.items.value)
+    }
+
+    @Test
     fun `a failed download says so and a cancelled one stops`() = runTest {
         val never = CompletableDeferred<Uri>()
         val downloads = BrowserDownloads(this) { plan, _ -> if (plan.fileName == "bad.pdf") throw IOException("x") else never.await() }
@@ -452,7 +471,7 @@ class BrowserDownloadsTest {
             client = client,
             save = { _, _, _, _ -> Uri.parse("content://downloads/1") },
         )
-        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer)
+        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer = transfer)
         downloads.start(save)
         inFlight.await(5, java.util.concurrent.TimeUnit.SECONDS)
 
@@ -498,7 +517,7 @@ class BrowserDownloadsTest {
                 Uri.parse("content://downloads/1")
             },
         )
-        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer)
+        val downloads = BrowserDownloads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), transfer = transfer)
         downloads.start(save)
         assertTrue(reading.await(5, java.util.concurrent.TimeUnit.SECONDS))
 
@@ -573,7 +592,7 @@ class BrowserDownloadsTest {
             },
             io = pool,
         )
-        val downloads = BrowserDownloads(CoroutineScope(Dispatchers.IO), transfer)
+        val downloads = BrowserDownloads(CoroutineScope(Dispatchers.IO), transfer = transfer)
         val id = downloads.start(save)!!
         try {
             assertTrue(reading.await(5, TimeUnit.SECONDS))

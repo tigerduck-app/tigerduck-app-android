@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.data.moodle
 
+import com.google.gson.JsonElement
+import java.lang.reflect.Type
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -14,14 +18,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.network.moodle.MoodleSignIn
 import org.ntust.app.tigerduck.shared.account.SignIn
-import java.lang.reflect.Type
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 
 /** Where a course's Moodle data is cached. [org.ntust.app.tigerduck.data.cache.DataCache] in the app. */
 interface MoodleCachePort {
     suspend fun <T> load(type: Type, name: String): Pair<T, Long>?
     suspend fun save(value: Any, fetchedAtMs: Long, name: String)
+
+    /** As [save], but a copy fetched at [sinceMs] or later stays. */
+    suspend fun saveUnlessNewer(value: Any, fetchedAtMs: Long, name: String, sinceMs: Long) {
+        val kept = load<JsonElement>(JsonElement::class.java, name)?.second
+        if (kept == null || kept < sinceMs) save(value, fetchedAtMs, name)
+    }
 }
 
 /** Where a course's Moodle data is cached, and whether the sign-in it is fetched under still holds. */

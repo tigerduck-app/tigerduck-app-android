@@ -28,10 +28,13 @@ internal class MoodleReportRequests(
 
     private fun header(signIn: SignIn): String = heldHeader(signIn) ?: throw NotSignedInException()
 
-    /** Whether the backend takes [signIn]'s reports; an answer without the flag is off. */
-    suspend fun areOn(signIn: SignIn): Boolean = withContext(Dispatchers.IO) {
+    /** Whether the backend takes [signIn]'s reports. */
+    suspend fun areOn(signIn: SignIn): Boolean = isOn("moodle_reports", signIn)
+
+    /** Whether the backend has [flag] on for [signIn]; an answer without it is off. */
+    suspend fun isOn(flag: String, signIn: SignIn): Boolean = withContext(Dispatchers.IO) {
         val flags = JsonParser.parseString(answer("flags", api.at(baseUrl()).flags(header(signIn)))).asJsonObject["flags"]
-        flags?.takeIf { it.isJsonObject }?.asJsonObject?.get("moodle_reports")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+        flags?.takeIf { it.isJsonObject }?.asJsonObject?.get(flag)?.takeIf { it.isJsonPrimitive }?.asBoolean == true
     }
 
     suspend fun send(discussions: List<MoodleNotification.Subject.Discussion>, signIn: SignIn) {

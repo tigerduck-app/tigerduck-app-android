@@ -138,6 +138,8 @@ fun interface DownloadTransfer {
  */
 class BrowserDownloads(
     private val scope: CoroutineScope,
+    /** Deletes a saved file; it throws when it could not. */
+    private val deleteFile: suspend (Uri) -> Unit = {},
     private val transfer: DownloadTransfer,
 ) {
     private val ids = AtomicLong()
@@ -182,6 +184,21 @@ class BrowserDownloads(
         // Registered until it has stopped, which its finally says: a clearing waits for it till then.
         synchronized(jobs) { jobs[id] }?.cancel()
         change(id) { if (it.state == BrowserDownload.State.RUNNING) it.copy(state = BrowserDownload.State.CANCELLED) else it }
+    }
+
+    /** Deletes a finished download's file, and then its row; the row stays when the file could not be. */
+    fun delete(id: Long) {
+        val uri = state.value.firstOrNull { it.id == id }?.uri ?: return
+        scope.launch {
+            try {
+                deleteFile(uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            state.update { list -> list.filterNot { it.id == id } }
+        }
     }
 
     /** Stops every running download, waits for each to end, and forgets the list. */

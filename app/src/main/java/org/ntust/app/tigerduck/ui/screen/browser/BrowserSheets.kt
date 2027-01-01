@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
@@ -66,7 +65,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -125,7 +123,6 @@ import org.ntust.app.tigerduck.browser.BrowserDownload
 import org.ntust.app.tigerduck.browser.UploadSource
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheetMotion
-import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.util.PageZoom
@@ -524,60 +521,6 @@ internal fun InfoRow(icon: ImageVector, title: String, detail: String?) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-    }
-}
-
-/** This run's downloads. */
-@Composable
-internal fun BrowserDownloadsPage(downloads: List<BrowserDownload>, actions: BrowserActions, onBack: (() -> Unit)?) {
-    Column(Modifier.fillMaxWidth()) {
-        PageTitle(stringResource(R.string.browser_downloads), onBack, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        if (downloads.isEmpty()) EmptyStateView(Icons.Outlined.FileDownload, stringResource(R.string.browser_downloads_empty), message = null)
-        downloads.forEach { DownloadRow(it, actions) }
-    }
-}
-
-@Composable
-private fun DownloadRow(download: BrowserDownload, actions: BrowserActions) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(download.fileName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (download.state == BrowserDownload.State.RUNNING) {
-                val total = download.total
-                if (total != null && total > 0) {
-                    LinearProgressIndicator(progress = { (download.bytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
-            Text(downloadStatus(download), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        when (download.state) {
-            BrowserDownload.State.RUNNING -> IconButton(onClick = { actions.cancelDownload(download.id) }) {
-                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.browser_download_cancel))
-            }
-            BrowserDownload.State.DONE -> TextButton(onClick = { actions.openDownload(download) }) { Text(stringResource(R.string.browser_download_open)) }
-            else -> Unit
-        }
-    }
-}
-
-/** A download's state line: progress while it runs, its size once done. */
-@Composable
-internal fun downloadStatus(download: BrowserDownload): String {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
-    return when (download.state) {
-        BrowserDownload.State.RUNNING -> {
-            val total = download.total
-            val amount = if (total != null && total > 0) "${size(download.bytes)} / ${size(total)}" else size(download.bytes)
-            stringResource(R.string.browser_download_progress).replaceIosArg(1, amount)
-        }
-        BrowserDownload.State.DONE -> stringResource(R.string.browser_download_done).replaceIosArg(1, size(download.bytes))
-        BrowserDownload.State.FAILED -> stringResource(R.string.browser_download_failed)
-        BrowserDownload.State.CANCELLED -> stringResource(R.string.browser_download_canceled)
     }
 }
 

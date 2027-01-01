@@ -49,13 +49,14 @@ import org.ntust.app.tigerduck.util.formatCredits
  * rather than left as a stray separator when there is none. On a [paused] pen pal's class table, that
  * takes the credits' place, as on the iPhone (ClassTableSemesterBar.swift): a class table the
  * backend serves no more is not the owner's current one, so its credits would add up to nothing.
+ * Null [credits] are left out.
  * Plain text until someone's class table is drawn, then the class table switcher's menu: the tab's
  * long press reaches no class table under More or with TalkBack, so this does.
  */
 @Composable
 internal fun ClassTableOwnerLabel(
     owner: String?,
-    credits: Float,
+    credits: Float?,
     paused: Boolean,
     tables: ImportedClassTables,
     userName: String,
@@ -66,7 +67,7 @@ internal fun ClassTableOwnerLabel(
     val spoken = listOfNotNull(
         name,
         if (paused) stringResource(R.string.a11y_pen_pal_paused)
-        else stringResource(R.string.class_table_total_credits_value, credits.formatCredits()),
+        else credits?.let { stringResource(R.string.class_table_total_credits_value, it.formatCredits()) },
     ).joinToString(" · ")
     if (!tables.hasPeople) {
         OwnerText(name, paused, MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY), spoken)
