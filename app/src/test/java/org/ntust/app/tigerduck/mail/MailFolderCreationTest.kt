@@ -80,10 +80,10 @@ class MailFolderCreationTest {
     fun `saving a draft creates the drafts folder, and replacing one reuses it`() = runTest {
         server.folders.remove("草稿匣")
         val repo = TestSetup(backgroundScope).signedIn()
-        repo.saveDraft(repo.draft("draft 1"), replacingUid = null)
+        repo.saveDraft(repo.draft("draft 1"), replacingUid = null, uidValidity = null)
         assertEquals(listOf("草稿匣"), server.createAttempts)
         val first = server.folders.getValue("草稿匣").single().summary.uid
-        repo.saveDraft(repo.draft("draft 2"), replacingUid = first)
+        repo.saveDraft(repo.draft("draft 2"), replacingUid = first, uidValidity = null)
         assertEquals(listOf("draft 2"), server.subjects("草稿匣"))
         assertEquals("the folder is created once, not per operation", listOf("草稿匣"), server.createAttempts)
     }
@@ -96,7 +96,7 @@ class MailFolderCreationTest {
         repo.loadPage("INBOX", null)
         assertNull("the account starts without one", repo.folders().nameOf(SpecialFolder.TRASH))
         assertFalse("deleting must mean 'move to trash' again", repo.deletesPermanently("INBOX"))
-        repo.delete("INBOX", uid)
+        repo.delete("INBOX", uid, uidValidity = null)
         assertEquals(listOf("a"), server.subjects("回收筒"))
         assertTrue(server.subjects("INBOX").isEmpty())
         assertEquals(listOf("回收筒"), server.createAttempts)
@@ -129,7 +129,7 @@ class MailFolderCreationTest {
         server.folders["回收筒"] = mutableListOf()
         server.refuseCreate += "回收筒"
         assertFalse(repo.deletesPermanently("INBOX"))
-        repo.delete("INBOX", uid)
+        repo.delete("INBOX", uid, uidValidity = null)
         assertEquals(listOf("a"), server.subjects("回收筒"))
     }
 
@@ -157,11 +157,11 @@ class MailFolderCreationTest {
         repo.send(repo.outgoing("s"), answered = null)
         assertEquals("the copy is filed, not dropped", listOf("s"), server.subjects("寄件備份匣"))
 
-        repo.saveDraft(repo.draft("d"), replacingUid = null)
+        repo.saveDraft(repo.draft("d"), replacingUid = null, uidValidity = null)
         assertEquals("the draft is kept, not refused", listOf("d"), server.subjects("草稿匣"))
 
         assertFalse("deleting still means 'move to trash' here", repo.deletesPermanently("INBOX"))
-        repo.delete("INBOX", uid)
+        repo.delete("INBOX", uid, uidValidity = null)
         assertEquals(listOf("a"), server.subjects("回收筒"))
 
         assertEquals(setOf("寄件備份匣", "草稿匣", "回收筒"), server.createAttempts.toSet())
@@ -175,9 +175,9 @@ class MailFolderCreationTest {
         val uid = server.deliver("a")
         val repo = TestSetup(backgroundScope).signedIn()
         repo.loadPage("INBOX", null)
-        repo.saveDraft(repo.draft("d"), replacingUid = null)
+        repo.saveDraft(repo.draft("d"), replacingUid = null, uidValidity = null)
         repo.send(repo.outgoing("s"), answered = null)
-        repo.delete("INBOX", uid)
+        repo.delete("INBOX", uid, uidValidity = null)
         assertEquals(setOf("草稿匣", "寄件備份匣", "回收筒"), server.createAttempts.toSet())
         assertFalse("the junk folder is the server classifier's, never ours", server.folders.containsKey("廣告信匣"))
         assertEquals(setOf("INBOX", "草稿匣", "寄件備份匣", "回收筒"), server.folders.keys)
@@ -203,7 +203,7 @@ class MailFolderCreationTest {
     fun `removing a draft never creates a drafts folder that could hold no draft to remove`() = runTest {
         server.folders.remove("草稿匣")
         val repo = TestSetup(backgroundScope).signedIn()
-        repo.discardDraft(42) // must not throw
+        repo.discardDraft(42, uidValidity = null) // must not throw
         assertEquals(emptyList<String>(), server.createAttempts)
     }
 
@@ -211,9 +211,9 @@ class MailFolderCreationTest {
     fun `the demo mailbox creates nothing and opens no connection`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn("B10000099", "demo")
         repo.send(repo.outgoing("s"), answered = null)
-        repo.saveDraft(repo.draft("d"), replacingUid = null)
-        repo.delete("INBOX", 1001)
-        repo.discardDraft(1002)
+        repo.saveDraft(repo.draft("d"), replacingUid = null, uidValidity = null)
+        repo.delete("INBOX", 1001, uidValidity = null)
+        repo.discardDraft(1002, uidValidity = null)
         assertEquals(emptyList<String>(), server.createAttempts)
         assertEquals(0, server.opens)
     }
@@ -241,7 +241,7 @@ class MailFolderCreationTest {
         server.folders.remove("草稿匣")
         server.refuseCreate += "草稿匣"
         val repo = TestSetup(backgroundScope).signedIn()
-        val result = runCatching { repo.saveDraft(repo.draft("d"), replacingUid = null) }
+        val result = runCatching { repo.saveDraft(repo.draft("d"), replacingUid = null, uidValidity = null) }
         assertTrue(result.exceptionOrNull() is MailError.Protocol)
         assertFalse(server.folders.containsKey("草稿匣"))
     }
@@ -260,7 +260,7 @@ class MailFolderCreationTest {
         repo.loadPage("INBOX", null)
         assertTrue("the user must be asked the permanent-delete question", repo.deletesPermanently("INBOX"))
         assertTrue("nothing is deleted until that is answered", server.subjects("INBOX").isNotEmpty())
-        repo.delete("INBOX", uid)
+        repo.delete("INBOX", uid, uidValidity = null)
         assertTrue(server.subjects("INBOX").isEmpty())
         assertFalse(server.folders.containsKey("回收筒"))
     }
@@ -287,7 +287,7 @@ class MailFolderCreationTest {
 
         val asked = runCatching { repo.deletesPermanently("INBOX") }
         assertTrue("a blip must not answer the permanent-delete question", asked.exceptionOrNull() is MailError.ServerBusy)
-        val deleted = runCatching { repo.delete("INBOX", uid) }
+        val deleted = runCatching { repo.delete("INBOX", uid, uidValidity = null) }
         assertTrue(deleted.exceptionOrNull() is MailError.ServerBusy)
         assertEquals("nothing was created and nothing was destroyed", emptyList<String>(), server.createAttempts)
         assertEquals(listOf("a"), server.subjects("INBOX"))

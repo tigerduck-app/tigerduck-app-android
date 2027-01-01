@@ -274,6 +274,9 @@ class SchoolMailMessageViewModel @Inject constructor(
 
     private fun update(transform: (UiState) -> UiState) = _state.update(transform)
 
+    /** The UIDVALIDITY the open mail's body was read under, with which [uid] names this mail and no other; null while it is not known. */
+    private val readUnder: Long? get() = (_state.value.content as? Content.Ready)?.body?.uidValidity
+
     /**
      * A no-op once the mail is already [Content.Ready]: `LaunchedEffect(Unit) { load() }` reruns
      * whenever the screen re-enters composition (returning from Reply, or an activity/config
@@ -593,7 +596,7 @@ class SchoolMailMessageViewModel @Inject constructor(
         val file = File(slot, MailFileNames.safe(attachment.fileName))
         var committed = false
         try {
-            file.outputStream().use { out -> repository.writeAttachment(folder, uid, attachment.partId, out) }
+            file.outputStream().use { out -> repository.writeAttachment(folder, uid, attachment.partId, out, readUnder) }
             committed = true
         } finally {
             cache.releaseAttachmentSlot(slot)
@@ -623,7 +626,7 @@ class SchoolMailMessageViewModel @Inject constructor(
                 withContext(io) {
                     val out = open() ?: throw MailError.Protocol("no output stream")
                     opened = true
-                    out.use { repository.writeAttachment(folder, uid, attachment.partId, it) }
+                    out.use { repository.writeAttachment(folder, uid, attachment.partId, it, readUnder) }
                     // Set right here, inside the io block, immediately after the stream closes
                     // successfully -- not after withContext(io) returns. A cancellation landing
                     // in the gap between that return and the next line would otherwise skip
@@ -714,7 +717,7 @@ class SchoolMailMessageViewModel @Inject constructor(
      * ([SchoolMailRepository.changes]), and the list fetches the fresh page as it is shown again.
      */
     fun moveTo(target: String) = act {
-        repository.move(folder, uid, target)
+        repository.move(folder, uid, target, readUnder)
         update { it.copy(closed = true) }
     }
 
@@ -735,7 +738,7 @@ class SchoolMailMessageViewModel @Inject constructor(
         val signIn = if (destroys) askedUnder ?: return else reader.signIn().also { askedUnder = it }
         deleting = act {
             val asks = !destroys && repository.deletesPermanently(folder) { signIn.isCurrent }
-            if (!asks) repository.delete(folder, uid) { signIn.isCurrent }
+            if (!asks) repository.delete(folder, uid, readUnder) { signIn.isCurrent }
             update { if (asks) it.copy(confirmDeleteForever = true) else it.copy(closed = true) }
         }
     }
