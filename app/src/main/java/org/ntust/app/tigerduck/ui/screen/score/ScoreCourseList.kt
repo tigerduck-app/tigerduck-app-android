@@ -57,6 +57,7 @@ import org.ntust.app.tigerduck.data.model.CreditType
 import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.GpaTrendPoint
 import org.ntust.app.tigerduck.data.model.ManualGrade
+import org.ntust.app.tigerduck.ui.component.gradeColor
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.formatCredits
 
@@ -275,18 +276,7 @@ internal fun gradeDescriptor(course: CourseGrade): Pair<String, Color> = when (c
     GradeStatus.GRADED -> course.grade to gradeColor(course.grade)
     GradeStatus.UNKNOWN -> (course.grade.ifEmpty { "—" }) to Color(0xFF95A5A6)
 }
-private fun gradeColor(grade: String): Color {
-    val upper = grade.uppercase()
-    return when {
-        upper.startsWith("A") -> Color(0xFF2ECC71)
-        upper.startsWith("B") -> Color(0xFF3498DB)
-        upper.startsWith("C") -> Color(0xFFF1C40F)
-        upper.startsWith("D") || upper.startsWith("E") || upper.startsWith("F") ->
-            Color(0xFFFF6B6B)
 
-        else -> Color(0xFF95A5A6)
-    }
-}
 @Composable
 internal fun creditTypeLabel(type: CreditType): String? = when (type) {
     CreditType.EDUCATION_PROGRAM -> stringResource(R.string.score_credit_type_education_program)

@@ -2,6 +2,10 @@ package org.ntust.app.tigerduck.ui.screen.score
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -28,7 +32,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "en-rUS")
-class ScoreCourseDetailDialogTest {
+class ScoreCourseDetailTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -49,7 +53,9 @@ class ScoreCourseDetailDialogTest {
 
     private fun show(course: CourseGrade = calculus, lookupRoster: suspend (CourseGrade) -> Course?) {
         composeRule.setContent {
-            CourseDetailDialog(course = course, lookupRoster = lookupRoster, onPickGrade = { picks += it }, onDismiss = {})
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ScoreCourseDetail(course = course, lookupRoster = lookupRoster, onPickGrade = { picks += it })
+            }
         }
     }
 

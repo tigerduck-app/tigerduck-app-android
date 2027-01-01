@@ -8,15 +8,9 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 import android.content.Context
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -45,7 +38,6 @@ import org.ntust.app.tigerduck.shared.timeline.CourseChangeRow
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.sortedByDueDate
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.ui.component.SheetContentScroll
 import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.courseChangeWords
 import org.ntust.app.tigerduck.ui.component.spokenAs
@@ -129,38 +121,22 @@ internal fun CourseDetailSheetPage(
             .getOrNull()?.hasContent(teachingLabels) == true
     }
 
-    val sheetScroll = remember(scrollState) { SheetContentScroll(scrollState) }
-    // Centred and held to a readable width on a tablet or in landscape.
-    ExpandableCardHost { host ->
-        Box(
-            modifier = Modifier.fillMaxSize().then(host).then(sheetScroll.modifier).verticalScroll(scrollState),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 4.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                CourseDetailContent(
-                    course = course, title = title, isWithdrawn = isWithdrawn,
-                    classroom = classroom, timeRange = timeRange,
-                    finalGrade = if (readOnly) null else finalGradeText(viewModel, course.courseNo, term, isWithdrawn),
-                    assignments = assignments,
-                    onRename = if (canRename) ({ renaming = true }) else null,
-                    onOpenSyllabus = if (syllabusShown) ({ onOpenRoute(CourseSyllabusRoutes.syllabus(term, course.courseNo)) }) else null,
-                    onOpenInMoodle = moodleCourseId?.takeIf { showsMoodle }?.let { id -> { openCourseInMoodle(context, id) } },
-                    onOpenAssignment = { PenPalAssignmentRoutes.forRow(it, shown.person?.id, moodleCourseId)?.let(onOpenRoute) },
-                    meeting = meeting,
-                    changeRows = changeRows,
-                )
-                val current = store
-                if (showsMoodle && moodleCourseId != null && current != null && current.courseId == moodleCourseId) {
-                    MoodleCourseSection(current, browserPreference, onOpenRoute)
-                }
-            }
+    CourseSheetColumn(scrollState) {
+        CourseDetailContent(
+            course = course, title = title, isWithdrawn = isWithdrawn,
+            classroom = classroom, timeRange = timeRange,
+            finalGrade = if (readOnly) null else finalGradeText(viewModel, course.courseNo, term, isWithdrawn),
+            assignments = assignments,
+            onRename = if (canRename) ({ renaming = true }) else null,
+            onOpenSyllabus = if (syllabusShown) ({ onOpenRoute(CourseSyllabusRoutes.syllabus(term, course.courseNo)) }) else null,
+            onOpenInMoodle = moodleCourseId?.takeIf { showsMoodle }?.let { id -> { openCourseInMoodle(context, id) } },
+            onOpenAssignment = { PenPalAssignmentRoutes.forRow(it, shown.person?.id, moodleCourseId)?.let(onOpenRoute) },
+            meeting = meeting,
+            changeRows = changeRows,
+        )
+        val current = store
+        if (showsMoodle && moodleCourseId != null && current != null && current.courseId == moodleCourseId) {
+            MoodleCourseSection(current, browserPreference, onOpenRoute)
         }
     }
 

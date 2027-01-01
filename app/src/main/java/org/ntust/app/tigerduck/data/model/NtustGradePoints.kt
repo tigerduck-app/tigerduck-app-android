@@ -16,11 +16,17 @@ package org.ntust.app.tigerduck.data.model
  */
 object NtustGradePoints {
 
-    private val byLetter = mapOf(
-        "A+" to 4.3, "A" to 4.0, "A-" to 3.7,
-        "B+" to 3.3, "B" to 3.0, "B-" to 2.7,
-        "C+" to 2.3, "C" to 2.0, "C-" to 1.7,
-        "D" to 1.0, "E" to 0.0, "X" to 0.0,
+    /** One letter of the scale: its [points], and the [scores] out of 100 it stands for. */
+    data class Band(val letter: String, val points: Double, val scores: IntRange)
+
+    const val HIGHEST = 4.3
+
+    /** The whole scale, highest first. */
+    val bands = listOf(
+        Band("A+", HIGHEST, 90..100), Band("A", 4.0, 85..89), Band("A-", 3.7, 80..84),
+        Band("B+", 3.3, 77..79), Band("B", 3.0, 73..76), Band("B-", 2.7, 70..72),
+        Band("C+", 2.3, 67..69), Band("C", 2.0, 63..66), Band("C-", 1.7, 60..62),
+        Band("D", 1.0, 50..59), Band("E", 0.0, 1..49), Band("X", 0.0, 0..0),
     )
 
     /**
@@ -29,21 +35,9 @@ object NtustGradePoints {
      */
     fun pointsForGrade(raw: String): Double? {
         val grade = foldFullwidth(raw.trim()).uppercase()
-        byLetter[grade]?.let { return it }
+        bands.firstOrNull { it.letter == grade }?.let { return it.points }
         val score = grade.toDoubleOrNull() ?: return null
-        return when {
-            score >= 90 -> 4.3
-            score >= 85 -> 4.0
-            score >= 80 -> 3.7
-            score >= 77 -> 3.3
-            score >= 73 -> 3.0
-            score >= 70 -> 2.7
-            score >= 67 -> 2.3
-            score >= 63 -> 2.0
-            score >= 60 -> 1.7
-            score >= 50 -> 1.0
-            else -> 0.0
-        }
+        return bands.firstOrNull { score >= it.scores.first }?.points ?: 0.0
     }
 
     /**
