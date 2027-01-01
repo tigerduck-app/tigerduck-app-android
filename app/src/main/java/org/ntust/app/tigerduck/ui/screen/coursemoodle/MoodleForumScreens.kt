@@ -146,10 +146,12 @@ fun MoodleForumScreen(
             if (current == null || forum == null || pages == null) {
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
+                val members by current.members.state.collectAsStateWithLifecycle()
                 DiscussionList(
                     pages = pages,
                     onOpen = { onOpenRoute(MoodleRoutes.discussion(current.courseId, forum.id, it.id)) },
                     showsFooter = true,
+                    members = members.value?.members.orEmpty(),
                 )
             }
         }
