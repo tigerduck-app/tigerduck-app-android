@@ -2,7 +2,8 @@
 
 Multi-module Gradle project: `:app` (phone), `:wear` (watch OS), `:shared`
 (domain models reused on both). Phone has `play` and `fdroid` flavors;
-`:wear` is play-only. Localization strings come from the `app-translation/`
+`:wear` is play-only. `:decoder`, built only with `-PdecoderOnDemand` for the
+bundle Google Play gets, holds libVLC's native libraries. Localization strings come from the `app-translation/`
 submodule and are generated on every build (see below); none are committed.
 
 For human-facing contributor guidance see `CONTRIBUTING.md`. This file

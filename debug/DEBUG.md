@@ -54,6 +54,7 @@ Direct gradle commands (when the scripts above don't fit your flow):
 
 ./gradlew :app:assemblePlayRelease        # signed only when KEYSTORE_PASSWORD is set
 ./gradlew :app:assembleFdroidRelease
+./gradlew -PdecoderOnDemand :app:bundlePlayRelease   # for Play: libVLC in the on-demand :decoder module
 
 ./gradlew :wear:assembleDebug
 ./gradlew :wear:installDebug
