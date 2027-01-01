@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.data
 
+import org.ntust.app.tigerduck.apphome.Greeting
 import org.ntust.app.tigerduck.data.model.MoodleColorState
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.shared.Course
@@ -18,8 +19,10 @@ import kotlin.math.roundToInt
  *
  * A course takes its Moodle color only when it is new to the app: a course already colored when
  * this was added keeps its color, so nothing moves on an upgrade. A new course whose Moodle id is
- * not known yet takes the app's palette and waits ([MoodleColorState.awaiting]); when the id map
- * later holds its id, it moves. A pick (its `customColorHex`) ends the wait, whether made here or
+ * not known yet, or that Moodle does not list, takes one of the ten by its course number
+ * ([forCourseNo]), the same on every device, and waits ([MoodleColorState.awaiting]); when the id
+ * map later holds its id, it moves. One that began to wait under an older build has no color kept
+ * and shows the app's palette until then. A pick (its `customColorHex`) ends the wait, whether made here or
  * pulled from the server, and so does a reset. An automatic color goes to the backend too
  * (`AutomaticColors`), and comes back with every pull as a `customColorHex`, as another device's
  * does: one the book was told of ([noteFilled]) is no pick and ends no wait. A course that moves is kept until the backend
@@ -84,10 +87,11 @@ class MoodleColorBook {
      * whose id is known now. Returns whether any course's Moodle color changed. Does nothing
      * before [load], when nothing is known of which courses are new. Returns true when a color
      * moved, and the caller then lays its palette slots out afresh, as the widgets do: a course
-     * leaving the app palette frees the slot another probed past.
+     * leaving the app palette frees the slot another probed past. [term] is [courses]' own, where
+     * the caller knows it: a course added by hand has no idnumber to be looked up by without it.
      */
     @Synchronized
-    fun reconcile(courses: List<Course>): Boolean {
+    fun reconcile(courses: List<Course>, term: String? = null): Boolean {
         if (!loaded) return false
         val known = state.known.orEmpty().toMutableSet()
         val awaiting = state.awaiting.orEmpty().toMutableSet()
@@ -105,20 +109,18 @@ class MoodleColorBook {
                 known += ident
                 awaiting += ident
                 filled.remove(course.courseNo)?.let { filled[ident] = it }
+                moodle.remove(course.courseNo)?.let { moodle[ident] = it }
             }
-            val color = colorOf(course)?.let(::formatHex)
+            val color = colorOf(course, term)?.let(::formatHex)
             when {
                 ident !in known -> {
                     known += ident
                     // A pick came before the first automatic color, so there is none to give; so did
                     // the upgrade, whose courses keep the colors they have.
                     if (!hasPick(course) && !existedAtUpgrade(course, upgradeTerm)) {
-                        if (color != null) {
-                            moodle[ident] = color
-                            colorsChanged = true
-                        } else {
-                            awaiting += ident
-                        }
+                        moodle[ident] = color ?: formatHex(forCourseNo(course.courseNo))
+                        if (color == null) awaiting += ident
+                        colorsChanged = true
                     }
                 }
                 ident in awaiting -> {
@@ -217,24 +219,22 @@ class MoodleColorBook {
 
     /**
      * A reset: the Moodle color of each of [courses], by course number, from the id map, else
-     * the color the book remembers, else the id on the course itself; and no course waits any
-     * longer. The courses it leaves out are for the caller to give app colors.
+     * the color the book remembers, else the id on the course itself, else the one its number
+     * gives; and no course waits any longer. [term] is as [reconcile]'s.
      */
     @Synchronized
-    fun reset(courses: List<Course>): Map<String, Int> {
+    fun reset(courses: List<Course>, term: String? = null): Map<String, Int> {
         val kept = state.moodle.orEmpty()
-        val fresh = courses.mapNotNull { course ->
-            val color = colorOf(course) ?: parseHex(kept[identOf(course)])
-                ?: course.moodleNumericCourseId?.let(::forCourseId)
-            color?.let { course.courseNo to it }
-        }.toMap()
+        val fresh = courses.associate { course ->
+            course.courseNo to (colorOf(course, term) ?: parseHex(kept[identOf(course)]) ?: forCourseNo(course.courseNo))
+        }
         if (!loaded) return fresh
         val idents = courses.map(::identOf).toSet()
         val next = state.copy(
             known = (state.known.orEmpty() + idents).distinct().sorted(),
             awaiting = state.awaiting.orEmpty().filter { it !in idents }.sorted(),
             moodle = (kept.filterKeys { it !in idents } +
-                courses.mapNotNull { c -> fresh[c.courseNo]?.let { identOf(c) to formatHex(it) } }).toSortedMap(),
+                courses.associate { identOf(it) to formatHex(fresh.getValue(it.courseNo)) }).toSortedMap(),
             filled = state.filled?.minus(idents)?.kept(),
             unsent = state.unsent?.minus(idents)?.ifEmpty { null },
         )
@@ -242,16 +242,18 @@ class MoodleColorBook {
         return fresh
     }
 
-    // A course of the upgrade's term or an earlier one, or one with no idnumber to name its term.
+    // A course of the upgrade's term or an earlier one, or one with no idnumber to name its term. One
+    // added by hand, here or on another device, is no roster's to fetch again: unknown, it is new.
     private fun existedAtUpgrade(course: Course, upgradeTerm: AcademicTerm?): Boolean {
-        if (upgradeTerm == null) return false
+        if (upgradeTerm == null || course.isManual) return false
         val term = course.moodleIdNumber?.let(MoodleCourseIds::semesterPrefix)?.let(AcademicTerm::parse)
         return term == null || term <= upgradeTerm
     }
 
-    private fun colorOf(course: Course): Int? {
+    private fun colorOf(course: Course, term: String?): Int? {
         // The id map first; the numeric id a Home or background fetch put on the course otherwise.
-        val mapped = course.moodleIdNumber?.takeIf { it.isNotEmpty() }?.let { ids[MoodleCourseIds.normalizedIdnumber(it)] }
+        val idnumber = course.moodleIdNumber?.takeIf { it.isNotEmpty() } ?: term?.let { it + course.courseNo }
+        val mapped = idnumber?.let { ids[MoodleCourseIds.normalizedIdnumber(it)] }
         return (mapped ?: course.moodleNumericCourseId?.takeIf { it > 0 })?.let(::forCourseId)
     }
 
@@ -277,6 +279,13 @@ class MoodleColorBook {
 
         /** The color Moodle draws Moodle course [id] in, made readable. */
         fun forCourseId(id: Int): Int = READABLE[(abs(id.toLong()) % READABLE.size).toInt()]
+
+        /**
+         * The color of a course Moodle does not list: one of its ten by the course number as it is
+         * kept, neither trimmed nor recased. The iPhone's `moodleCourseColor(forCourseNo:)`, and
+         * every device must agree.
+         */
+        fun forCourseNo(courseNo: String): Int = READABLE[(Greeting.fnv1a(courseNo) % READABLE.size.toUInt()).toInt()]
 
         /** Whether [rgb] is one of the colors Moodle gives, which two courses may share. */
         fun isMoodleColor(rgb: Int): Boolean = rgb in READABLE
