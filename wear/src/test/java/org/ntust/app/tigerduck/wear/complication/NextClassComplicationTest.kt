@@ -100,7 +100,7 @@ class NextClassComplicationTest {
         val later = data(ComplicationType.LONG_TEXT, at(monday, 17, 0)) as LongTextComplicationData
         assertEquals("T2-103", later.title.read())
         assertEquals("Wed 08:10\u202F–\u200909:00 · Systems", later.text.read())
-        assertEquals("Systems, T2-103, Wed 08:10 to 09:00", later.contentDescription.read())
+        assertEquals("T2-103, Systems, Wed 08:10 to 09:00", later.contentDescription.read())
     }
 
     @Test

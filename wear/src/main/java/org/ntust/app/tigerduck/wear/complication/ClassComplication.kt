@@ -120,7 +120,7 @@ internal fun classComplication(
         longTitle = ongoingTitle ?: marked ?: name,
         longText = if (ongoingTitle != null) dotLine(marked, range) else dotLine(range, name.takeIf { room != null }),
         description = "${room ?: name}, $spoken",
-        longDescription = listOfNotNull(name, room, spoken).joinToString(", "),
+        longDescription = (if (ongoingTitle != null) listOfNotNull(name, room) else listOfNotNull(room, name)).plus(spoken).joinToString(", "),
         span = span,
     )
 }

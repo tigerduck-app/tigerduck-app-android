@@ -137,7 +137,7 @@ private fun TodayRowText(entry: TodayClassEntry, colors: CourseCardColors) {
         Text(
             text = clockText(entry.startMinute),
             modifier = Modifier.alignByBaseline().semantics { contentDescription = spoken },
-            color = if (entry.change?.start != null) colors.changeInk else colors.secondaryText,
+            color = if (entry.change?.start != null || entry.change?.end != null) colors.changeInk else colors.secondaryText,
             style = MaterialTheme.typography.bodySmall,
         )
     }
