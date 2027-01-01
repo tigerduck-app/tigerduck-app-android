@@ -31,7 +31,7 @@ data class ClassMeeting(
 data class NowAndNextClass(
     /** The class going on now, or null when none is. */
     val current: ClassMeeting?,
-    /** The next class to start, today or within the next 7 days, or null when there is none. */
+    /** The class after it: the next one today or within the next 7 days, or null when there is none. */
     val next: ClassMeeting?,
 )
 
@@ -56,11 +56,9 @@ internal class ClassAnswers(
 ) {
     fun nowAndNext(now: Instant): NowAndNextClass {
         val today = now.atZone(TaipeiClock.zone).toLocalDate()
-        val ahead = (0L..DAYS_AHEAD).asSequence().flatMap { meetings(today.plusDays(it)) }
-        return NowAndNextClass(
-            current = meetings(today).firstOrNull { it.isOn(now) }?.let(::answer),
-            next = ahead.firstOrNull { it.startsAt > now }?.let(::answer),
-        )
+        val (current, later) = ClassTimeline.nowAndNext(meetings(today), now)
+        val next = later ?: (1L..DAYS_AHEAD).firstNotNullOfOrNull { meetings(today.plusDays(it)).firstOrNull() }
+        return NowAndNextClass(current?.let(::answer), next?.let(::answer))
     }
 
     fun on(date: LocalDate) = ClassesOfDay(date.toString(), meetings(date).map(::answer))

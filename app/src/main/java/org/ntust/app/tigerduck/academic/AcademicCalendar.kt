@@ -127,6 +127,15 @@ data class AcademicCalendar(
         return TaipeiClock.week(of = on, countingFrom = term.start.with(DayOfWeek.MONDAY))
     }
 
+    /**
+     * This calendar with term [semester] alone in session, for a class table of that one term:
+     * between terms the current one is still the earlier, whose classes do not meet in the next
+     * one's first week. A term the school has not published leaves every term in session. As iOS
+     * `quietDays(optedIn:semester:)`.
+     */
+    fun ofTerm(semester: String): AcademicCalendar =
+        terms.filter { it.code == semester }.let { if (it.isEmpty()) this else copy(terms = it) }
+
     fun holidaysOn(date: LocalDate): List<Holiday> = holidays.filter { it.contains(date) }
 
     /**

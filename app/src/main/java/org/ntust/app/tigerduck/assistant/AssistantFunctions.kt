@@ -75,8 +75,11 @@ abstract class AssistantFunctions : AppFunctionService() {
     fun openLibraryPass(): PendingIntent = AppLink.Library.pendingIntent(this)
 
     private suspend fun answers(): ClassAnswers {
+        val semester = dataCache.currentSemesterCode()
+        val courses = dataCache.loadCourses(semester)
+        // After the read, so a class table read while its student signed out is not handed out.
         if (!authService.authState.value) throw AppFunctionPermissionRequiredException("The student is not signed in to TigerDuck.")
-        return ClassAnswers(dataCache.loadCourses(), courseChanges.current(), academicCalendar.quietDays())
+        return ClassAnswers(courses, courseChanges.current(), academicCalendar.quietDays(semester))
     }
 }
 

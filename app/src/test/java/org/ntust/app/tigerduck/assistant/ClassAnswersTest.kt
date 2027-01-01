@@ -74,6 +74,17 @@ class ClassAnswersTest {
     }
 
     @Test
+    fun `a class that began while another still runs is next, with its real start`() {
+        val overlap = listOf(
+            Course.fromSchedule("CC901", "Long", schedule = mapOf(4 to listOf("3", "4"))),
+            Course.fromSchedule("CC902", "Inside", schedule = mapOf(4 to listOf("4"))),
+        )
+        val now = answers(courses = overlap).nowAndNext(at("2026-11-05T11:30"))
+        assertEquals("Long" to "Inside", now.current?.courseName to now.next?.courseName)
+        assertEquals("11:20", now.next?.startTime)
+    }
+
+    @Test
     fun `the day asked is today when left out, and one that is no date is refused`() {
         for (none in listOf(null, "", " ")) assertEquals(thursday, dayAsked(none, today = thursday))
         assertEquals(LocalDate.parse("2026-11-09"), dayAsked(" 2026-11-09 ", today = thursday))

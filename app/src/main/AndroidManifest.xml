@@ -342,9 +342,10 @@
         </service>
 
         <!-- What Gemini and other assistants may ask the app; made from AssistantFunctions. Only the
-             system may bind it, on Android 16 and later. -->
+             system may bind it; the library turns it on from Android 16. -->
         <service
             android:name="org.ntust.app.tigerduck.assistant.AssistantFunctionService"
+            android:enabled="@bool/enablePlatformAppFunctionService"
             android:exported="true"
             android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
             tools:targetApi="36">
