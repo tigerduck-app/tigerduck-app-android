@@ -30,8 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,16 +48,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.academic.QuietDays
-import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
-import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.data.model.HomeSection
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.ui.component.SectionHeader
-import kotlin.math.roundToInt
+import org.ntust.app.tigerduck.ui.component.rememberArrived
 
 /** A section while Home is browsed: its content, and a long press anywhere on it starts editing. */
 @Composable
@@ -328,6 +327,8 @@ internal fun HomeSectionContent(
                         onSelect = onSelectFilter,
                     )
                 }
+                // Outside the card, which an emptied list takes with it.
+                val arrivedAssignments = rememberArrived(upcomingAssignments.map { it.assignmentId }, list = assignmentFilter)
                 if (upcomingAssignments.isEmpty()) {
                     AssignmentsEmptyState(
                         isLoggedIn = isLoggedIn,
@@ -336,41 +337,7 @@ internal fun HomeSectionContent(
                         onOpenSignInSettings = onOpenSignInSettings,
                     )
                 } else {
-                    // Resolve the canonical Course for each row's courseNo so
-                    // the row names the course as the class table does, user
-                    // renames included (iOS parity). Memoized to avoid
-                    // rebuilding the map on unrelated state changes.
-                    val courseByNo = remember(allCourses) {
-                        allCourses.associateBy { it.courseNo }
-                    }
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
-                    ) {
-                        upcomingAssignments.forEachIndexed { index, assignment ->
-                            // SwipeableAssignmentRow keeps an Animatable keyed
-                            // by assignmentId; without `key()` here the parent
-                            // forEach has no item identity, so removing or
-                            // ignoring an assignment would rebind the next
-                            // row to the prior Animatable and leak swipe state.
-                            key(assignment.assignmentId) {
-                                SwipeableAssignmentRow(
-                                    assignment = assignment,
-                                    course = courseByNo[assignment.courseNo],
-                                    isIgnored = assignment.assignmentId in ignoredAssignmentIds,
-                                    isCourseIgnored = assignment.assignmentId in courseIgnoredIds,
-                                    actions = assignmentActions,
-                                )
-                                if (index < upcomingAssignments.lastIndex) {
-                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                }
-                            }
-                        }
-                    }
+                    AssignmentsCard(upcomingAssignments, arrivedAssignments, allCourses, ignoredAssignmentIds, courseIgnoredIds, assignmentActions)
                 }
             }
 

@@ -103,9 +103,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.mail.MailDevServerSettings
 import org.ntust.app.tigerduck.mail.ComposeMode
-import org.ntust.app.tigerduck.mail.MarkFlag
+import org.ntust.app.tigerduck.mail.MailDevServerSettings
 import org.ntust.app.tigerduck.mail.imap.FolderSelection
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.model.MailRow
@@ -118,6 +117,7 @@ import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
 import org.ntust.app.tigerduck.ui.component.RowSwipe
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
+import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.SecureScreen
 import org.ntust.app.tigerduck.ui.component.SwipeableRow
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -127,10 +127,10 @@ import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.listTopAnchor
 import org.ntust.app.tigerduck.ui.component.readToggleIcon
 import org.ntust.app.tigerduck.ui.component.rememberAppBarState
+import org.ntust.app.tigerduck.ui.component.rememberArrived
 import org.ntust.app.tigerduck.ui.component.rememberChromeContentPadding
 import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.component.scrollbar
-import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
 import org.ntust.app.tigerduck.ui.screen.settings.LoginSheet
 import org.ntust.app.tigerduck.ui.screen.settings.signInFieldValue
@@ -239,6 +239,9 @@ fun SchoolMailScreen(
     val listState = rememberLazyListState()
     val isLoading = state.loadState is SchoolMailListViewModel.LoadState.Loading
     val currentDisplayed by rememberUpdatedState(state.displayed)
+    val arrived = rememberArrived(
+        state.displayed.map { MailPlace(it.folder, it.uid) }, list = Triple(state.selected, state.unreadOnly, state.searchResults), isNew = MailPlace::arrivedAfter,
+    )
     LaunchedEffect(listState) {
         // Rows are keyed by (folder, uid) -- in All mail a UID alone names two different mails --
         // so the last visible *row* is found by matching those keys against what is displayed,
@@ -338,25 +341,7 @@ fun SchoolMailScreen(
                                     )
                                 }
                             }
-                            else -> {
-                                items(displayed, key = { it.key }) { row ->
-                                    val isDraft = state.kindOf(row.folder) == SpecialFolder.DRAFTS
-                                    SwipeableMailCard(
-                                        row = row,
-                                        mailDomain = viewModel.mailDomain,
-                                        writing = row.key in state.writing,
-                                        // The row's own folder decides everything, never the selected chip: opened from All mail, a
-                                        // Sent mail has to behave exactly as it would had the user opened Sent itself.
-                                        onClick = { if (isDraft) onComposeFrom(ComposeMode.DRAFT, row.folder, row.uid) else onOpenMessage(row.folder, row.uid) },
-                                        onToggleRead = { viewModel.toggleRead(row) },
-                                        onToggleFlag = { viewModel.toggle(row, MarkFlag.FLAGGED) }.takeIf { row.folder in state.flagFolders },
-                                        onAnswer = { mode: ComposeMode -> onComposeFrom(mode, row.folder, row.uid) }.takeUnless { isDraft },
-                                        onMove = { viewModel.requestMove(row) },
-                                        onDelete = { viewModel.delete(row) },
-                                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                                    )
-                                }
-                            }
+                            else -> mailRows(state, arrived, viewModel, onComposeFrom, onOpenMessage)
                         }
                         // The end of the rows or of the empty list's own state, never under one still
                         // loading or searching, whose spinner is the one that shows (#752).

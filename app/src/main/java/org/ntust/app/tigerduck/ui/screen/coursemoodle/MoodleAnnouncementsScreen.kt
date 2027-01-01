@@ -63,6 +63,7 @@ import org.ntust.app.tigerduck.data.moodle.MoodleDiscussionPages
 import org.ntust.app.tigerduck.data.moodle.MoodleDiscussions
 import org.ntust.app.tigerduck.data.moodle.MoodlePersonName
 import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.text.NumberFormat
 
@@ -131,6 +132,7 @@ internal fun DiscussionList(
     pages: MoodleDiscussionPages,
     onOpen: (MoodleDiscussion) -> Unit,
     showsFooter: Boolean = false,
+    members: List<MoodleMember> = emptyList(),
 ) {
     val list by pages.list.collectAsStateWithLifecycle()
     val feed by pages.feed.state.collectAsStateWithLifecycle()
@@ -177,6 +179,7 @@ internal fun DiscussionList(
                     dateSeconds = if (pages.byModified) discussion.modified else discussion.created,
                     onClick = { onOpen(discussion) },
                     showsFooter = showsFooter,
+                    member = remember(members, discussion.authorId) { members.firstOrNull { it.id == discussion.authorId } },
                 )
             }
             if (loadingMore) {
@@ -218,7 +221,7 @@ private fun PageRetry(failure: Throwable, onRetry: () -> Unit) {
 
 /**
  * A discussion in a list: unread dot and bold title, pin, paperclip and time, then two lines of
- * its message, and with [showsFooter], as a forum's discussions show, the author and the number
+ * its message, and with [showsFooter], as a forum's discussions show, the author ([member] once known) and the number
  * of replies. A long press offers "Open in Moodle".
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -227,7 +230,7 @@ internal fun MoodleDiscussionCard(
     discussion: MoodleDiscussion,
     dateSeconds: Long,
     onClick: () -> Unit,
-    showsFooter: Boolean = false,
+    showsFooter: Boolean = false, member: MoodleMember? = null,
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -322,7 +325,7 @@ internal fun MoodleDiscussionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (footer) DiscussionFooter(author, discussion.replyCount, replies)
+                if (footer) DiscussionFooter(author, discussion.authorName.orEmpty(), member, discussion.replyCount, replies)
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -340,7 +343,7 @@ internal fun MoodleDiscussionCard(
 
 /** A forum discussion's footer: its author's avatar and name, and a bubble with its reply count. */
 @Composable
-private fun DiscussionFooter(author: String?, replyCount: Int, replies: String) {
+private fun DiscussionFooter(author: String?, fullName: String, member: MoodleMember?, replyCount: Int, replies: String) {
     val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -348,7 +351,7 @@ private fun DiscussionFooter(author: String?, replyCount: Int, replies: String) 
         modifier = Modifier.padding(top = 2.dp),
     ) {
         if (author != null) {
-            MoodleAvatar(author, picture = null, size = 18.dp)
+            MoodleAvatar(fullName, 18.dp, member = member)
             Text(
                 author,
                 style = MaterialTheme.typography.labelMedium,
