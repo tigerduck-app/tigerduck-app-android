@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
@@ -324,12 +325,9 @@ internal fun SettingsPickerRow(
                                 onSelect(key)
                                 expanded = false
                             },
-                            leadingIcon = {
-                                RadioButton(
-                                    selected = selectedKey == key,
-                                    onClick = null
-                                )
-                            }
+                            // A RadioButton with no onClick says nothing: the item says which one is picked.
+                            modifier = Modifier.semantics { role = Role.RadioButton; selected = selectedKey == key },
+                            leadingIcon = { RadioButton(selected = selectedKey == key, onClick = null) },
                         )
                     }
                 }
