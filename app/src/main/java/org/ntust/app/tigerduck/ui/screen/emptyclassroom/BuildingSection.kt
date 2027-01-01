@@ -6,14 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -29,10 +27,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,11 +41,13 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.emptyclassroom.BuildingDirectory
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
+import org.ntust.app.tigerduck.ui.component.ReorderableRow
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
  * One building's free rooms by floor, under a row of building chips with their free-room counts.
- * A building with no free room offers the nearest ones that have one, and the next period.
+ * A building with no free room offers the nearest ones that have one, and the next period; one whose
+ * rooms are yet to be read shows [unread].
  */
 @Composable
 internal fun BuildingSection(
@@ -54,9 +57,12 @@ internal fun BuildingSection(
     period: Int,
     ended: Int,
     onPick: (String) -> Unit,
+    /** Gets the buildings in the order a drag of one left them. */
+    onReorder: (List<String>) -> Unit,
     /** Null at the last period of the day. */
     onNextPeriod: (() -> Unit)?,
     onRoom: (RoomUsage) -> Unit,
+    unread: @Composable (Modifier) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Text(
@@ -64,9 +70,11 @@ internal fun BuildingSection(
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier.padding(horizontal = 16.dp),
         )
-        BuildingChips(directory, shown, siteNames, onPick, Modifier.padding(top = 8.dp))
+        BuildingChips(directory, shown, siteNames, onPick, onReorder, Modifier.padding(top = 8.dp))
         val floors = directory.floors(shown)
-        if (floors.isEmpty()) {
+        if (directory.buildings.any { it.code == shown && it.free == null }) {
+            unread(Modifier.padding(16.dp))
+        } else if (floors.isEmpty()) {
             NoFreeRoom(directory, shown, siteNames, onPick, onNextPeriod, Modifier.padding(16.dp))
         } else {
             floors.forEach { floor ->
@@ -92,29 +100,26 @@ internal fun BuildingSection(
     }
 }
 
-/** Scrolled to the building shown, which can sort past the screen's edge. */
+/** Scrolled to the building shown, which can come past the screen's edge. Holding one and dragging it reorders them. */
 @Composable
 private fun BuildingChips(
     directory: BuildingDirectory,
     shown: String,
     siteNames: Map<String, String>,
     onPick: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
-    LaunchedEffect(shown, directory.buildings.size) {
-        val index = directory.buildings.indexOfFirst { it.code == shown }
-        if (index >= 0) listState.animateScrollToItem(maxOf(0, index - 1))
-    }
-    LazyRow(
-        state = listState,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(directory.buildings, key = { it.code }) { building ->
-            BuildingChip(building, building.code == shown, siteNames, onPick)
-        }
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(shown, directory.buildings.size) { requester.bringIntoView() }
+    val byCode = directory.buildings.associateBy { it.code }
+    ReorderableRow(ids = directory.buildings.map { it.code }, onReorder = onReorder, modifier = modifier) { code, _, moves ->
+        val building = byCode[code] ?: return@ReorderableRow
+        val isShown = code == shown
+        BuildingChip(
+            building, isShown, siteNames, onPick,
+            (if (isShown) Modifier.bringIntoViewRequester(requester) else Modifier).semantics { customActions = moves },
+        )
     }
 }
 
@@ -124,15 +129,15 @@ private fun BuildingChip(
     selected: Boolean,
     siteNames: Map<String, String>,
     onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val name = buildingName(building.code, siteNames)
-    val count = stringResource(R.string.a11y_empty_classroom_free_count, building.free.size)
-    val description = joinLabel(name, count)
+    val description = building.free?.let { joinLabel(name, stringResource(R.string.a11y_empty_classroom_free_count, it.size)) } ?: name
     FilterChip(
         selected = selected,
         onClick = { onPick(building.code) },
         label = { Text(building.code, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)) },
-        trailingIcon = { CountPill(building.free.size, selected) },
+        trailingIcon = { CountPill(building.free?.size, selected) },
         shape = RoundedCornerShape(50),
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -140,20 +145,21 @@ private fun BuildingChip(
         ),
         // As one description, "研揚大樓, 5 free classrooms": a state description would take the
         // place of the selected state TalkBack reads for the chip.
-        modifier = Modifier.semantics { contentDescription = description },
+        modifier = modifier.semantics { contentDescription = description },
     )
 }
 
+/** [count] is null before the building is read: the pill is there empty, so the chips do not move as the numbers come. */
 @Composable
-private fun CountPill(count: Int, selected: Boolean) {
+private fun CountPill(count: Int?, selected: Boolean) {
     val fill = when {
         selected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f)
-        count > 0 -> FinderColors.freeFill.copy(alpha = 0.2f)
+        (count ?: 0) > 0 -> FinderColors.freeFill.copy(alpha = 0.2f)
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     }
     val text = when {
         selected -> MaterialTheme.colorScheme.onPrimary
-        count > 0 -> FinderColors.freeText
+        (count ?: 0) > 0 -> FinderColors.freeText
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
     }
     Box(
@@ -164,7 +170,8 @@ private fun CountPill(count: Int, selected: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = count.toString(),
+            text = (count ?: 0).toString(),
+            modifier = Modifier.alpha(if (count == null) 0f else 1f),
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = TabularFigures,

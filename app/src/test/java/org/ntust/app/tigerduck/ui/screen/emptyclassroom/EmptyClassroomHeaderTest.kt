@@ -4,20 +4,17 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.emptyclassroom.FakeCour01Transport
 import org.ntust.app.tigerduck.shared.Course
@@ -50,9 +47,7 @@ class EmptyClassroomHeaderTest {
         override val signedIn = MutableStateFlow(signedIn)
         override val accountChanges get() = signedIn
         override val coursesChanged = MutableStateFlow(0)
-        override val calendarChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override fun now(): LocalDateTime = LocalDateTime.of(2026, 10, 14, 10, 5)
-        override fun calendar() = AcademicCalendar.EMPTY
         override fun account() = "B00015999"
         override fun signIn() = testSignIn()
         override suspend fun courses() = emptyList<Course>()

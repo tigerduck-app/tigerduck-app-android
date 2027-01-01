@@ -48,10 +48,10 @@ class DemoReadsTheSessionTest {
     }
 
     @Test
-    fun `the finder shows the demo's rooms on every weekday`() {
+    fun `the finder's classes meet on every weekday in the demo`() {
         // The store's calendar reads empty in a test too, so only its wiring can be pinned.
         assertTrue(
-            "finderCalendar(sessions.school.isDemo, academicCalendar::current)" in
+            "sessions.school.isDemo || day !in academicCalendar.quietDays()" in
                 source("ui/screen/emptyclassroom/FinderEnvironment.kt"),
         )
     }

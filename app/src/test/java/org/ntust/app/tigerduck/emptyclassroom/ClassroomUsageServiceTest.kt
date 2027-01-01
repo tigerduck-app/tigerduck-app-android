@@ -13,7 +13,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomPageFixtures as Pages
 import org.ntust.app.tigerduck.network.lockedUnlessStale
 import java.time.LocalDate
@@ -28,7 +30,14 @@ import org.ntust.app.tigerduck.util.testSignIn
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClassroomUsageServiceTest {
 
-    private class Harness(var nowMs: Long = 1_000_000L, demo: (LocalDate) -> CampusUsage? = { null }) {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private class Harness(
+        var nowMs: Long = 1_000_000L,
+        demo: (LocalDate) -> CampusUsage? = { null },
+        files: ClassroomUsageFiles? = null,
+    ) {
         val transport = FakeCour01Transport()
         var signIns = 0
         var signInAttempts = 0
@@ -50,14 +59,14 @@ class ClassroomUsageServiceTest {
             demo = demo,
             nowMs = { nowMs },
             parsing = Dispatchers.Unconfined,
+            files = files,
         )
 
         fun serve(html: String?, gate: CompletableDeferred<Unit>? = null) = transport.serve(html, gate)
 
-        /** The query page, the campus postback, and both pages of 2026-10-14 after a date postback. */
+        /** The query page, and both pages of 2026-10-14 after a postback of the campus and the date. */
         fun serveFirstDay() {
-            serve(Pages.page(rows = null, campus = ""))
-            serve(Pages.page(rows = listOf(Pages.row("TR-212", "cc....cc..b...")), viewState = "campus"))
+            serve(Pages.page(rows = null, campus = "", viewState = "query"))
             serve(
                 Pages.page(
                     rows = listOf(Pages.row("E1-306", "cccc.........."), Pages.row("IB-508", "..............")),
@@ -111,113 +120,89 @@ class ClassroomUsageServiceTest {
 
         assertEquals(listOf("E1-306", "IB-508", "TR-617"), usage.rooms.map { it.room })
         assertEquals("研揚大樓", usage.buildingNames["TR"])
-        assertEquals(listOf("GET", "POST", "POST", "POST"), harness.methods)
+        assertEquals(listOf("GET", "POST", "POST"), harness.methods)
         assertEquals(0, harness.signIns)
-        assertEquals("DropdownCampusListID", harness.form(1)["__EVENTTARGET"])
+        // The campus goes with the date, as the query page opens on another.
+        assertEquals("date_cal", harness.form(1)["__EVENTTARGET"])
+        assertEquals("9783", harness.form(1)["__EVENTARGUMENT"])
         assertEquals("HQ", harness.form(1)["DropdownCampusListID"])
-        assertEquals("date_cal", harness.form(2)["__EVENTTARGET"])
-        assertEquals("9783", harness.form(2)["__EVENTARGUMENT"])
-        assertEquals("campus", harness.form(2)["__VIEWSTATE"])
-        assertEquals("showinfo_grd\$_ctl54\$_ctl1", harness.form(3)["__EVENTTARGET"])
-        assertEquals("first", harness.form(3)["__VIEWSTATE"])
-        assertTrue("query_btn" !in harness.form(2))
+        assertEquals("query", harness.form(1)["__VIEWSTATE"])
+        assertEquals("showinfo_grd\$_ctl54\$_ctl1", harness.form(2)["__EVENTTARGET"])
+        assertEquals("first", harness.form(2)["__VIEWSTATE"])
+        assertTrue("query_btn" !in harness.form(1))
 
         assertEquals(usage, harness.usage(wednesday).usage)
-        assertEquals(4, harness.transport.sent.size)
+        assertEquals(3, harness.transport.sent.size)
         assertEquals(usage, harness.service.keptUsage(wednesday)?.usage)
     }
 
     @Test
-    fun `today is read by posting its date, not off the grid the campus page shows`() = runTest {
-        // Nothing on the campus page is known to name its grid's day, which the site may keep
-        // from an earlier read, so a read of another day and then today could show the other
-        // day's grid as today's (tigerduck-app#475).
-        val harness = Harness()
-        harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(rows = listOf(Pages.row("TR-212", "cc....cc..b...")), viewState = "campus"))
-        harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", "..............")), viewState = "today"))
-
-        val usage = harness.usage(wednesday, isToday = true).usage
-
-        assertEquals(listOf("TR-209"), usage.rooms.map { it.room })
-        assertEquals(listOf("GET", "POST", "POST"), harness.methods)
-        assertEquals("date_cal", harness.form(2)["__EVENTTARGET"])
-        assertEquals("9783", harness.form(2)["__EVENTARGUMENT"])
-        assertEquals("campus", harness.form(2)["__VIEWSTATE"])
-    }
-
-    @Test
-    fun `every read starts from a new campus page, so no page of the site outlives its read`() = runTest {
+    fun `every read starts from a new query page, so no page of the site outlives its read`() = runTest {
         val harness = Harness()
         harness.serveFirstDay()
         harness.usage(wednesday)
-        harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus again"))
+        harness.serve(Pages.page(rows = null, campus = "", viewState = "query again"))
         harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", "..............")), viewState = "thursday"))
 
         val usage = harness.usage(thursday).usage
 
         assertEquals(listOf("TR-209"), usage.rooms.map { it.room })
-        assertEquals(listOf("GET", "POST", "POST"), harness.methods.drop(4))
-        assertEquals("9784", harness.form(6)["__EVENTARGUMENT"])
-        assertEquals("campus again", harness.form(6)["__VIEWSTATE"])
+        assertEquals(listOf("GET", "POST"), harness.methods.drop(3))
+        assertEquals("9784", harness.form(4)["__EVENTARGUMENT"])
+        assertEquals("query again", harness.form(4)["__VIEWSTATE"])
         assertEquals(0, harness.signIns)
     }
 
     @Test
-    fun `reading the same day again posts it from a new campus page, not from the page that shows it`() = runTest {
+    fun `reading the same day again posts it from a new query page, not from the page that shows it`() = runTest {
         // The calendar raises no change for the date it already has selected, so posting it again
         // could answer with the grid kept from the read before (tigerduck-app#513).
         val harness = Harness()
         harness.serveFirstDay()
         harness.usage(wednesday)
-        harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus again"))
+        harness.serve(Pages.page(rows = null, campus = "", viewState = "query again"))
         harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", "..............")), viewState = "again"))
 
         val usage = harness.usage(wednesday, force = true).usage
 
         assertEquals(listOf("TR-209"), usage.rooms.map { it.room })
-        assertEquals(listOf("GET", "POST", "POST"), harness.methods.drop(4))
-        assertEquals("campus again", harness.form(6)["__VIEWSTATE"])
+        assertEquals(listOf("GET", "POST"), harness.methods.drop(3))
+        assertEquals("query again", harness.form(4)["__VIEWSTATE"])
     }
 
     @Test
     fun `a date past the calendar's month steps to the next month first`() = runTest {
         val harness = Harness()
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         harness.serve(Pages.page(calendar = Pages.november, viewState = "november"))
         harness.serve(Pages.page(rows = listOf(Pages.row("IB-508", "..............")), calendar = Pages.november))
 
         val usage = harness.usage(LocalDate.of(2026, 11, 12)).usage
 
         assertEquals(listOf("IB-508"), usage.rooms.map { it.room })
-        assertEquals("V9801", harness.form(2)["__EVENTARGUMENT"])
-        assertEquals("9812", harness.form(3)["__EVENTARGUMENT"])
-        assertEquals("november", harness.form(3)["__VIEWSTATE"])
+        assertEquals("V9801", harness.form(1)["__EVENTARGUMENT"])
+        assertEquals("9812", harness.form(2)["__EVENTARGUMENT"])
+        assertEquals("november", harness.form(2)["__VIEWSTATE"])
     }
 
     @Test
     fun `a date the calendar never reaches is unavailable`() = runTest {
         val harness = Harness()
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         repeat(3) { harness.serve(Pages.page(viewState = "step")) }
 
         assertThrows<ClassroomUsageError.DateUnavailable> { harness.usage(LocalDate.of(2027, 3, 1)) }
-        assertEquals(5, harness.transport.sent.size)
+        assertEquals(4, harness.transport.sent.size)
     }
 
     @Test
     fun `a page without the grid signs in again once and starts over`() = runTest {
         val harness = Harness()
-        // The session lapses between the query page and the campus postback.
+        // The session lapses between the query page and its postback.
         harness.serve(Pages.page(rows = null, campus = ""))
         harness.serve(Pages.SIGN_IN_PAGE)
         harness.serve(null)
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", "..............")), viewState = "thursday"))
 
         val usage = harness.usage(thursday).usage
@@ -225,7 +210,7 @@ class ClassroomUsageServiceTest {
         assertEquals(listOf("TR-209"), usage.rooms.map { it.room })
         assertEquals(1, harness.signIns)
         assertEquals(1, harness.drops)
-        assertEquals(listOf("GET", "POST", "GET", "GET", "POST", "POST"), harness.methods)
+        assertEquals(listOf("GET", "POST", "GET", "GET", "POST"), harness.methods)
     }
 
     @Test
@@ -259,7 +244,7 @@ class ClassroomUsageServiceTest {
         assertNull(harness.service.keptUsage(wednesday))
         harness.serveFirstDay()
         harness.usage(thursday.minusDays(1))
-        assertEquals("GET", harness.methods[4])
+        assertEquals("GET", harness.methods[3])
     }
 
     @Test
@@ -267,12 +252,11 @@ class ClassroomUsageServiceTest {
         val harness = Harness()
         val gate = CompletableDeferred<Unit>()
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", ".............."))), gate)
 
         val read = async { runCatching { harness.usage(wednesday) } }
         runCurrent()
-        assertEquals(3, harness.transport.sent.size)
+        assertEquals(2, harness.transport.sent.size)
         harness.signOut()
         gate.complete(Unit)
 
@@ -290,7 +274,6 @@ class ClassroomUsageServiceTest {
             0L
         }, Dispatchers.Unconfined)
         transport.serve(Pages.page(rows = null, campus = ""))
-        transport.serve(Pages.page(viewState = "campus"))
         transport.serve(Pages.page(rows = listOf(Pages.row("IB-508", ".............."))))
 
         val read = runCatching { service.usage(wednesday, false, false, credentials, series.current) }
@@ -374,13 +357,12 @@ class ClassroomUsageServiceTest {
         val transport = FakeCour01Transport()
         val service = ClassroomUsageService(transport, { _, _ -> true }, {}, { null }, { 0L }, counting)
         transport.serve(Pages.page(rows = null, campus = ""))
-        transport.serve(Pages.page(viewState = "campus"))
         transport.serve(Pages.page(rows = listOf(Pages.row("IB-508", "..............")), pager = Pages.firstOfTwoPages))
         transport.serve(Pages.page(rows = listOf(Pages.row("TR-617", "..............")), pager = Pages.secondOfTwoPages))
 
         service.usage(wednesday, false, false, credentials, testSignIn())
 
-        assertEquals(4, parsed)
+        assertEquals(3, parsed)
     }
 
     @Test
@@ -428,7 +410,6 @@ class ClassroomUsageServiceTest {
     fun `a date that answers with its second page first is read from the first page on`() = runTest {
         val harness = Harness()
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         harness.serve(Pages.page(rows = listOf(Pages.row("TR-617", "cc............")), pager = Pages.secondOfTwoPages, viewState = "second"))
         harness.serve(
             Pages.page(
@@ -440,15 +421,14 @@ class ClassroomUsageServiceTest {
         val usage = harness.usage(wednesday).usage
 
         assertEquals(listOf("E1-306", "IB-508", "TR-617"), usage.rooms.map { it.room })
-        assertEquals("showinfo_grd\$_ctl42\$_ctl0", harness.form(3)["__EVENTTARGET"])
-        assertEquals(4, harness.transport.sent.size)
+        assertEquals("showinfo_grd\$_ctl42\$_ctl0", harness.form(2)["__EVENTTARGET"])
+        assertEquals(3, harness.transport.sent.size)
     }
 
     @Test
     fun `a pager that runs past 20 pages gives no day rather than part of one`() = runTest {
         val harness = Harness()
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         for (page in 1..20) {
             harness.serve(Pages.page(rows = listOf(Pages.row("TR-${500 + page}", "..............")), pager = Pages.pagerTo(page)))
         }
@@ -464,16 +444,15 @@ class ClassroomUsageServiceTest {
     fun `a pager that answers with a page already read gives no day`() = runTest {
         val harness = Harness()
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         repeat(2) { harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", "..............")), pager = Pages.firstOfTwoPages)) }
         repeat(2) { harness.serve(Pages.ERROR_PAGE) }
 
         assertThrows<ClassroomUsageError.Unreadable> { harness.usage(wednesday) }
-        assertEquals(6, harness.transport.sent.size)
+        assertEquals(5, harness.transport.sent.size)
     }
 
     @Test
-    fun `a campus postback that leaves another campus chosen is not read as a day without rooms`() = runTest {
+    fun `a postback that leaves another campus chosen is not read as a day without rooms`() = runTest {
         val harness = Harness()
         repeat(4) { harness.serve(Pages.page(campus = "HHC")) }
 
@@ -483,30 +462,84 @@ class ClassroomUsageServiceTest {
     }
 
     @Test
-    fun `today stays fresh for 15 minutes, a later day for 3 hours, and shows while reloading for 12`() = runTest {
+    fun `today stays fresh for 15 minutes, a later day for 3 hours, and is kept for a week`() = runTest {
         val harness = Harness()
         harness.serveFirstDay()
         harness.usage(wednesday, isToday = false)
 
         harness.nowMs += 14 * 60_000L
         harness.usage(wednesday, isToday = true)
-        assertEquals(4, harness.transport.sent.size)
+        assertEquals(3, harness.transport.sent.size)
 
         harness.nowMs += 2 * 60_000L
         harness.serve(Pages.page(rows = null, campus = ""))
-        harness.serve(Pages.page(viewState = "campus"))
         harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", "..............")), viewState = "again"))
         harness.usage(wednesday, isToday = true)
-        assertEquals(7, harness.transport.sent.size)
+        assertEquals(5, harness.transport.sent.size)
 
         harness.nowMs += 2 * 60 * 60_000L
         harness.usage(wednesday, isToday = false)
-        assertEquals(7, harness.transport.sent.size)
+        assertEquals(5, harness.transport.sent.size)
 
-        harness.nowMs += 9 * 60 * 60_000L
-        assertEquals(listOf("TR-209"), harness.service.keptUsage(wednesday)?.usage?.rooms?.map { it.room })
-        harness.nowMs += 60 * 60_000L
+        val read = harness.service.keptUsage(wednesday)!!
+        harness.nowMs = read.fetchedAtMs + 12 * 60 * 60_000L - 1
+        assertTrue(harness.service.standsIn(read.fetchedAtMs))
+        harness.nowMs++
+        assertFalse(harness.service.standsIn(read.fetchedAtMs))
+        harness.nowMs = read.fetchedAtMs + 7 * 24 * 60 * 60_000L - 1
+        assertEquals(read, harness.service.keptUsage(wednesday))
+        harness.nowMs++
         assertNull(harness.service.keptUsage(wednesday))
+        harness.nowMs = read.fetchedAtMs - 1
+        assertNull("the clock was set back", harness.service.keptUsage(wednesday))
+    }
+
+    @Test
+    fun `each page but the last is handed on as it comes, from the first on`() = runTest {
+        val harness = Harness()
+        harness.serveFirstDay()
+        val parts = mutableListOf<CampusUsage>()
+        val whole = harness.service.usage(wednesday, false, false, credentials, harness.series.current, parts::add).usage
+
+        assertEquals(listOf(listOf("E1-306", "IB-508")), parts.map { part -> part.rooms.map { it.room } })
+        assertFalse(parts.single().isComplete)
+        assertTrue(whole.isComplete)
+    }
+
+    @Test
+    fun `a new process shows the days the last one read, without those gone by`() = runTest {
+        val files = ClassroomUsageFiles(folder.root.resolve("classroom_usage.json"))
+        val noon = { day: LocalDate -> day.atTime(12, 0).atZone(java.time.ZoneId.of("Asia/Taipei")).toInstant().toEpochMilli() }
+        val first = Harness(nowMs = noon(wednesday), files = files)
+        first.serveFirstDay()
+        val read = first.usage(wednesday)
+
+        val next = Harness(nowMs = noon(thursday), files = files)
+        assertNull("not before the file is read", next.service.keptUsage(wednesday))
+        next.service.loadKept(next.series.current)
+        assertEquals(read, next.service.keptUsage(wednesday))
+
+        next.serveFirstDay()
+        next.usage(thursday)
+        assertEquals(setOf(ClassroomUsageParser.dayNumber(thursday)), files.load().keys)
+    }
+
+    @Test
+    fun `a file that cannot be read is no day, and a sign-out keeps an answer out of it`() = runTest {
+        folder.root.resolve("classroom_usage.json").writeText("""{"version":1,"days":{"9783":{"rooms":5}}}""")
+        val files = ClassroomUsageFiles(folder.root.resolve("classroom_usage.json"))
+        assertTrue(files.load().isEmpty())
+
+        val harness = Harness(files = files)
+        harness.serve(Pages.page(rows = null, campus = ""))
+        val gate = CompletableDeferred<Unit>()
+        harness.serve(Pages.page(rows = listOf(Pages.row("TR-209", ".............."))), gate)
+        val read = async { runCatching { harness.usage(wednesday) } }
+        while (harness.transport.sent.size < 2) { runCurrent(); Thread.sleep(1) }
+        harness.signOut()
+        gate.complete(Unit)
+        assertTrue(read.await().isFailure)
+        assertTrue(files.load().isEmpty())
     }
 
     @Test

@@ -133,14 +133,14 @@ class RoomSuggestionTest {
 }
 
 class BuildingDirectoryTest {
-    private val directory = BuildingDirectory.of(RoomSuggestionTest.rooms, 2)
+    private val directory = BuildingDirectory.of(CampusUsage(RoomSuggestionTest.rooms, emptyMap()), 2)
 
     @Test
     fun `every building with rooms that day, with how many are free at the period`() {
-        assertEquals(listOf("E1", "E2", "EE", "IB", "T3", "T4", "TR"), directory.buildings.map { it.code })
+        assertEquals(listOf("TR", "IB", "T4", "T3", "EE", "E1", "E2"), directory.buildings.map { it.code })
         assertEquals(
             mapOf("E1" to 0, "E2" to 1, "EE" to 1, "IB" to 4, "T3" to 0, "T4" to 3, "TR" to 7),
-            directory.buildings.associate { it.code to it.free.size },
+            directory.buildings.associate { it.code to it.free?.size },
         )
     }
 
@@ -163,10 +163,28 @@ class BuildingDirectoryTest {
 
     @Test
     fun `the last pick while it has rooms that day, else the suggestion's building, else the most free rooms`() {
-        assertEquals("T3", directory.defaultBuilding(picked = "T3", suggested = "IB"))
-        assertEquals("IB", directory.defaultBuilding(picked = "MA", suggested = "IB"))
-        assertEquals("TR", directory.defaultBuilding(picked = null, suggested = null))
-        assertNull(BuildingDirectory.of(emptyList(), 2).defaultBuilding(picked = "TR", suggested = null))
+        assertEquals("T3", directory.defaultBuilding(picked = "T3", near = "IB"))
+        assertEquals("IB", directory.defaultBuilding(picked = "MA", near = "IB"))
+        assertEquals("with no class that day, the first with a room", "TR", directory.defaultBuilding(picked = null, near = null))
+        assertNull(BuildingDirectory.of(CampusUsage(emptyList(), emptyMap()), 2).defaultBuilding(picked = "TR", near = null))
+    }
+
+    @Test
+    fun `while the day is read, the usual buildings are there without their rooms, and so is the last one read`() {
+        val part = listOf("E1-306", "E2-101", "IB-201").map { RoomUsage(it, List(14) { RoomSlotUse.Free }) }
+        val directory = BuildingDirectory.of(CampusUsage(part, emptyMap(), isComplete = false), 2)
+        assertEquals(listOf("TR", "IB", "T4", "T3", "EE", "E1", "E2"), directory.buildings.map { it.code })
+        assertEquals("the next page may go on with IB", listOf("E1", "E2"), directory.buildings.filter { it.free != null }.map { it.code })
+        assertTrue(directory.nearby("E1").none { it.code == "IB" })
+    }
+
+    @Test
+    fun `the user's order comes first, and a building not shown keeps its place in it`() {
+        assertEquals(listOf("MA", "TR", "IB", "AD"), BuildingDirectory.ordered(setOf("AD", "IB", "MA", "TR"), listOf("MA")))
+        assertEquals(
+            listOf("IB", "MA", "TR", "T4", "T3", "EE", "E1", "E2"),
+            BuildingDirectory.reordered(listOf("TR", "MA", "IB"), shown = listOf("TR", "IB"), moved = listOf("IB", "TR")),
+        )
     }
 }
 

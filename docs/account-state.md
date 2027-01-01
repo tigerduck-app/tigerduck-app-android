@@ -117,6 +117,7 @@ Scopes:
 | prefs | `bulletin_read_state` | school | `BulletinReadStateStore.kt` `clear` |
 | prefs | `inbox` | school | `InboxStore.kt` `forgetAccount` |
 | prefs | `inbox_settings` | keys | |
+| prefs | `empty_classroom` | keys | |
 | prefs | `home_settings` | keys | |
 | prefs | `cjk_centering` | keys | |
 | prefs | `club_activities` | school | `ClubActivities.kt` `clear` |
@@ -418,6 +419,7 @@ into `library_password_refusals` when it opens.
 | debug_moodle | `token` | device | |
 | debug_outside_apps | `missing` | device | |
 | inbox_settings | `tellsNews` | device | |
+| empty_classroom | `buildingOrder` | device | |
 | home_settings | `showsAssignmentScores` | device | |
 | moodle_files | `folder_salt` | device | |
 | push_diagnostics | `bulletin_push_enabled` | device | |
@@ -546,6 +548,7 @@ Under `cacheDir/TigerDuckCache/`, `filesDir/TigerDuckData/` and, for the downloa
 | cache | `marked_completed_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle/` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_assignments.json` | school | `DataCache.kt` `clearAllUserData` |
+| cache | `classroom_usage.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_course_ids.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_enrolled_course_ids.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `moodle_files/` | school | `DataCache.kt` `clearAllUserData` |

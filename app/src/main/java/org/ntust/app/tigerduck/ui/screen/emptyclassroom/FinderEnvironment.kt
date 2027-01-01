@@ -1,17 +1,18 @@
 package org.ntust.app.tigerduck.ui.screen.emptyclassroom
 
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import org.ntust.app.tigerduck.AppConstants
-import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.emptyclassroom.BuildingOrder
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -37,13 +38,11 @@ interface FinderEnvironment {
     /** Now on the app clock, in Taipei. */
     fun now(): LocalDateTime
 
-    fun calendar(): AcademicCalendar
+    /** Whether the user's classes meet on [day]: not outside the term, nor on a holiday. Its rooms show all the same. */
+    fun isClassDay(day: LocalDate): Boolean = true
 
-    /**
-     * Emits when the academic calendar changes, as when it first arrives: until then every
-     * weekday counts as a class day, so a day already read may turn out to be off.
-     */
-    val calendarChanged: Flow<Unit>
+    /** Emits when the academic calendar [isClassDay] goes by changes, as when it first arrives. */
+    val classDaysChanged: Flow<Unit> get() = emptyFlow()
 
     /** The class table's courses for the term in session, without the ones the user deleted. */
     suspend fun courses(): List<Course>
@@ -74,6 +73,14 @@ interface FinderEnvironment {
     /** The building the user last picked, kept across visits and dropped at sign-out. */
     var pickedBuilding: String?
 
+    /** The order the user dragged the buildings into, kept on the device; empty for the usual one. */
+    var buildingOrder: List<String>
+        get() = emptyList()
+        set(_) = Unit
+
+    /** Whether the phone is saving data, when no day is read ahead. */
+    fun savesData(): Boolean = false
+
     fun isOffline(error: Throwable): Boolean
 
     /** Whether there is a network, asked as a failed read's next try comes due (#884). */
@@ -89,13 +96,6 @@ interface FinderEnvironment {
     fun opensWebPage(): Boolean = true
 }
 
-/**
- * The academic calendar the finder reads. The demo account's week is no term's, so it is shown on
- * every weekday: a store reviewer signing in between terms or on a holiday still sees rooms.
- */
-internal fun finderCalendar(isDemo: Boolean, current: () -> AcademicCalendar): AcademicCalendar =
-    if (isDemo) AcademicCalendar.EMPTY else current()
-
 class AppFinderEnvironment @Inject constructor(
     private val authService: AuthService,
     private val academicCalendar: AcademicCalendarStore,
@@ -105,12 +105,14 @@ class AppFinderEnvironment @Inject constructor(
     private val networkChecker: NetworkChecker,
     private val courseChangeStore: CourseChangeStore,
     private val sessions: AccountSessions,
+    private val order: BuildingOrder,
 ) : FinderEnvironment {
     override fun now(): LocalDateTime = AppClock.localDateTime(AppConstants.TAIPEI_ZONE)
 
-    override fun calendar(): AcademicCalendar = finderCalendar(sessions.school.isDemo, academicCalendar::current)
+    /** The demo account's week is no term's, so its classes meet on every weekday. */
+    override fun isClassDay(day: LocalDate): Boolean = sessions.school.isDemo || day !in academicCalendar.quietDays()
 
-    override val calendarChanged: Flow<Unit> get() = academicCalendar.changes
+    override val classDaysChanged: Flow<Unit> get() = academicCalendar.changes
 
     override val coursesChanged: StateFlow<Int> get() = dataCache.backgroundSyncVersion
 
@@ -145,6 +147,10 @@ class AppFinderEnvironment @Inject constructor(
         set(value) {
             prefs.school.emptyClassroomBuilding.set(value, signIn())
         }
+
+    override var buildingOrder: List<String> by order::codes
+
+    override fun savesData(): Boolean = networkChecker.savesData()
 
     override fun courseChanges(): CourseChanges = courseChangeStore.current()
 

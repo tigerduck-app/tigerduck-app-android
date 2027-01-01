@@ -46,7 +46,7 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.time.LocalDate
 
 /**
- * A glyph and a short title in a card, for a failure, a day without data or a holiday, with the
+ * A glyph and a short title in a card, for a failure, or a day without data, with the
  * one action that leads on from it.
  */
 @Composable
@@ -79,9 +79,9 @@ internal fun ClassroomStateCard(
     }
 }
 
-/** The button under no data and a holiday, which moves to the next teaching day. */
+/** The button under no data, which moves to the next weekday. */
 @Composable
-internal fun NextTeachingDayButton(day: LocalDate, onSelect: (LocalDate) -> Unit) {
+internal fun NextWeekdayButton(day: LocalDate, onSelect: (LocalDate) -> Unit) {
     val locale = finderLocale()
     Button(
         onClick = { onSelect(day) },

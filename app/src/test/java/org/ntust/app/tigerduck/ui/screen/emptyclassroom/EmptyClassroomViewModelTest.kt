@@ -19,9 +19,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.ntust.app.tigerduck.academic.AcademicCalendar
-import org.ntust.app.tigerduck.academic.Holiday
-import org.ntust.app.tigerduck.academic.SemesterTerm
 import org.ntust.app.tigerduck.auth.SignedInState
 import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountEvent
@@ -51,11 +48,6 @@ class EmptyClassroomViewModelTest {
     @get:Rule val main = MainDispatcherRule()
 
     private class FakeEnvironment(var now: LocalDateTime) : FinderEnvironment {
-        var calendar = AcademicCalendar(
-            revision = 1,
-            terms = listOf(SemesterTerm("1151", LocalDate.of(2026, 9, 14), LocalDate.of(2027, 1, 15))),
-            holidays = listOf(Holiday(1, "國慶日", "National Day", LocalDate.of(2026, 10, 15), LocalDate.of(2026, 10, 15))),
-        )
         var classTable: List<Course> = emptyList()
         var current = true
         var offline = false
@@ -66,7 +58,12 @@ class EmptyClassroomViewModelTest {
         var told: Flow<Boolean>? = null
         override val accountChanges: Flow<Boolean> get() = told ?: signedIn
         override val coursesChanged = MutableStateFlow(0)
-        override val calendarChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        override val classDaysChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var quietDay: LocalDate? = null
+        override fun isClassDay(day: LocalDate) = day != quietDay
+        override var buildingOrder: List<String> = emptyList()
+        var saves = false
+        override fun savesData() = saves
         var account: String? = "B00000000"
         val series = SignInSeries()
 
@@ -74,7 +71,6 @@ class EmptyClassroomViewModelTest {
         var courseReadGate: CompletableDeferred<Unit>? = null
 
         override fun now() = now
-        override fun calendar() = calendar
         override fun account() = account
         override fun signIn() = series.current
         override suspend fun courses(): List<Course> {
@@ -93,19 +89,19 @@ class EmptyClassroomViewModelTest {
         now: LocalDateTime,
         demo: (LocalDate) -> CampusUsage? = { null },
         told: Flow<Boolean>? = null,
+        daysAhead: Int = 0,
     ) {
         val env = FakeEnvironment(now).also { it.told = told }
         val transport = FakeCour01Transport()
         var clockMs = 1_000_000L
         val service = ClassroomUsageService(transport, { _, _ -> true }, {}, demo, { clockMs }, Dispatchers.Unconfined)
-        val model = EmptyClassroomViewModel(service, env)
+        val model = EmptyClassroomViewModel(service, env, daysAhead)
 
         fun serve(html: String?, gate: CompletableDeferred<Unit>? = null) = transport.serve(html, gate)
 
-        /** A cold read of a day, today included: the query page, the campus postback and the date's one page. */
+        /** A cold read of a day, today included: the query page and the date's one page. */
         fun serveDay(rows: List<String>, gate: CompletableDeferred<Unit>? = null) {
             serve(Pages.page(rows = null, campus = ""))
-            serve(Pages.page(viewState = "campus"))
             serve(Pages.page(rows = rows), gate)
         }
 
@@ -118,7 +114,7 @@ class EmptyClassroomViewModelTest {
     private fun day(day: Int) = LocalDate.of(2026, 10, day)
 
     @Test
-    fun `it opens on the period in progress, and after the last one on the next teaching day`() {
+    fun `it opens on the period in progress, and after the last one on the next weekday`() {
         val wednesday = Harness(time(14, 10, 5))
         wednesday.serveDay(listOf(Pages.row("IB-508", "..............")))
         wednesday.model.appear()
@@ -154,81 +150,13 @@ class EmptyClassroomViewModelTest {
     }
 
     @Test
-    fun `a weekend shows no data without asking the site, and offers the next teaching day`() {
+    fun `a weekend shows no data without asking the site, and offers the next weekday`() {
         val harness = Harness(time(14, 10, 5))
         harness.model.select(day(17))
 
         assertEquals(FinderContent.NoData, harness.state.content)
         assertEquals(0, harness.requests)
-        assertEquals(day(19), harness.state.nextTeachingDay)
-    }
-
-    @Test
-    fun `a holiday shows its name and no rooms, without asking the site`() {
-        val harness = Harness(time(14, 22, 30))
-        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
-        harness.model.appear()
-        assertEquals(day(16), harness.state.selectedDay)
-
-        harness.model.select(day(15))
-
-        assertEquals("National Day", (harness.state.content as FinderContent.HolidayOff).holiday.nameEn)
-        assertEquals(3, harness.requests)
-    }
-
-    @Test
-    fun `a day outside the term shows no data, without asking the site`() {
-        val harness = Harness(time(14, 10, 5))
-        harness.env.calendar = harness.env.calendar.copy(
-            terms = listOf(SemesterTerm("1151", LocalDate.of(2026, 9, 14), LocalDate.of(2026, 10, 16))),
-        )
-        harness.model.select(day(20))
-
-        assertEquals(FinderContent.NoData, harness.state.content)
-        assertEquals(0, harness.requests)
-        assertNull(harness.state.nextTeachingDay)
-    }
-
-    @Test
-    fun `a term's dates that arrive after the day was read take its rooms off the screen`() {
-        val harness = Harness(time(14, 10, 5))
-        val inTerm = harness.env.calendar
-        // Before the calendar arrives, every weekday counts as a class day.
-        harness.env.calendar = AcademicCalendar.EMPTY
-        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
-        harness.model.appear()
-        assertEquals(listOf("IB-508"), harness.rooms)
-
-        harness.env.calendar = inTerm
-        harness.env.calendarChanged.tryEmit(Unit)
-        assertEquals(listOf("IB-508"), harness.rooms)
-
-        harness.env.calendar = inTerm.copy(
-            terms = listOf(SemesterTerm("1151", LocalDate.of(2026, 9, 14), LocalDate.of(2026, 10, 13))),
-        )
-        harness.env.calendarChanged.tryEmit(Unit)
-        assertEquals(FinderContent.NoData, harness.state.content)
-        assertNull(harness.state.nextTeachingDay)
-        assertEquals(3, harness.requests)
-    }
-
-    @Test
-    fun `a calendar that makes the day a holiday while it loads stops the read`() {
-        val harness = Harness(time(14, 10, 5))
-        harness.env.calendar = AcademicCalendar.EMPTY
-        val gate = CompletableDeferred<Unit>()
-        harness.serveDay(listOf(Pages.row("IB-508", "..............")), gate)
-        harness.model.appear()
-        assertEquals(FinderContent.Loading, harness.state.content)
-
-        harness.env.calendar = harness.env.calendar.copy(
-            holidays = listOf(Holiday(2, "校慶", "Founding Day", day(14), day(14))),
-        )
-        harness.env.calendarChanged.tryEmit(Unit)
-        gate.complete(Unit)
-
-        assertEquals("Founding Day", (harness.state.content as FinderContent.HolidayOff).holiday.nameEn)
-        assertNull(harness.service.keptUsage(day(14)))
+        assertEquals(day(19), harness.state.nextWeekday)
     }
 
     @Test
@@ -241,7 +169,7 @@ class EmptyClassroomViewModelTest {
         harness.serveDay(emptyList())
         harness.model.select(day(19))
         assertEquals(FinderContent.NoData, harness.state.content)
-        assertEquals(6, harness.requests)
+        assertEquals(4, harness.requests)
     }
 
     @Test
@@ -391,7 +319,7 @@ class EmptyClassroomViewModelTest {
 
         harness.model.disappear()
         harness.env.signedIn.value = false
-        assertEquals(3, harness.requests)
+        assertEquals(2, harness.requests)
     }
 
     private fun networking(room: String) = Course.fromSchedule(
@@ -585,7 +513,7 @@ class EmptyClassroomViewModelTest {
         val gate = CompletableDeferred<Unit>()
         harness.serveDay(listOf(Pages.row("IB-508", "..............")), gate)
         harness.model.appear()
-        assertEquals(3, harness.requests)
+        assertEquals(2, harness.requests)
 
         harness.model.disappear()
         gate.complete(Unit)
@@ -593,7 +521,7 @@ class EmptyClassroomViewModelTest {
 
         harness.model.appear()
         assertEquals(listOf("IB-508"), harness.rooms)
-        assertEquals(3, harness.requests)
+        assertEquals(2, harness.requests)
     }
 
     @Test
@@ -603,14 +531,14 @@ class EmptyClassroomViewModelTest {
         val gate = CompletableDeferred<Unit>()
         harness.serveDay(listOf(Pages.row("IB-508", "..............")), gate)
         harness.model.appear()
-        assertEquals(3, harness.requests)
+        assertEquals(2, harness.requests)
 
         harness.model.disappear()
         harness.model.appear()
         gate.complete(Unit)
 
         assertEquals(listOf("IB-508"), harness.rooms)
-        assertEquals(3, harness.requests)
+        assertEquals(2, harness.requests)
     }
 
     @Test
@@ -625,7 +553,7 @@ class EmptyClassroomViewModelTest {
         val gate = CompletableDeferred<Unit>()
         harness.serveDay(listOf(Pages.row("TR-209", "..............")), gate)
         harness.model.appear()
-        assertTrue(harness.state.isReloading)
+        assertTrue(harness.state.isReading)
         harness.model.disappear()
 
         harness.env.account = null
@@ -633,10 +561,10 @@ class EmptyClassroomViewModelTest {
         gate.complete(Unit)
 
         assertEquals(FinderContent.Loading, harness.state.content)
-        assertFalse(harness.state.isReloading)
+        assertFalse(harness.state.isReading)
         // The read never finished, so the day is kept as the first read had it.
-        assertEquals(1_000_000L, harness.service.keptUsage(day(16))?.fetchedAtMs)
-        assertEquals(6, harness.requests)
+        assertEquals(1_000_000L, harness.service.keptUsage(day(15))?.fetchedAtMs)
+        assertEquals(4, harness.requests)
     }
 
     @Test
@@ -650,7 +578,7 @@ class EmptyClassroomViewModelTest {
         gate.complete(Unit)
 
         assertEquals(listOf("IB-508"), harness.rooms)
-        assertEquals(3, harness.requests)
+        assertEquals(2, harness.requests)
     }
 
     @Test
@@ -659,7 +587,7 @@ class EmptyClassroomViewModelTest {
         val first = CompletableDeferred<Unit>()
         harness.serveDay(listOf(Pages.row("IB-508", "..............")), first)
         harness.model.appear()
-        assertEquals(day(16), harness.state.selectedDay)
+        assertEquals(day(15), harness.state.selectedDay)
 
         // Choosing another day cancels the first read, so the next starts from a new campus page.
         harness.serveDay(listOf(Pages.row("TR-209", "..............")))
@@ -681,13 +609,13 @@ class EmptyClassroomViewModelTest {
 
         val gate = CompletableDeferred<Unit>()
         harness.serveDay(listOf(Pages.row("IB-401", "..............")), gate)
-        harness.model.select(day(16))
+        harness.model.select(day(15))
 
         assertEquals(listOf("IB-508"), harness.rooms)
-        assertTrue(harness.state.isReloading)
+        assertTrue(harness.state.isReading)
         gate.complete(Unit)
         assertEquals(listOf("IB-401"), harness.rooms)
-        assertFalse(harness.state.isReloading)
+        assertFalse(harness.state.isReading)
     }
 
     @Test
@@ -703,6 +631,156 @@ class EmptyClassroomViewModelTest {
         harness.model.select(day(16))
         assertEquals(0, harness.state.endedPeriods)
         assertNull(harness.state.currentPeriod)
+    }
+
+    // --- a long day (#1040) -------------------------------------------------------------------
+
+    private val firstPage = Pages.page(
+        rows = listOf(Pages.row("E1-306", "..............")), pager = Pages.firstOfTwoPages, viewState = "first",
+    )
+    private val secondPage = Pages.page(rows = listOf(Pages.row("TR-617", "..............")), pager = Pages.secondOfTwoPages)
+
+    @Test
+    fun `a holiday shows its rooms as any weekday, without the classes that do not meet`() {
+        val harness = Harness(time(14, 10, 5))
+        harness.env.quietDay = day(14)
+        harness.env.classTable = listOf(networking("TR-214"))
+        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
+        harness.model.appear()
+
+        assertEquals(listOf("IB-508"), harness.rooms)
+        assertTrue(harness.state.classes.isEmpty())
+
+        harness.env.quietDay = null
+        harness.env.classDaysChanged.tryEmit(Unit)
+        assertEquals(listOf("TR-214"), harness.state.classes.map { it.room })
+        assertEquals(2, harness.requests)
+    }
+
+    @Test
+    fun `the first page shows while the next is read, and stays when that one fails`() {
+        val harness = Harness(time(14, 10, 5))
+        val gate = CompletableDeferred<Unit>()
+        harness.serve(Pages.page(rows = null, campus = ""))
+        harness.serve(firstPage)
+        harness.serve(Pages.ERROR_PAGE, gate)
+        repeat(2) { harness.serve(Pages.ERROR_PAGE) }
+        harness.model.appear()
+
+        assertEquals(listOf("E1-306"), harness.rooms)
+        assertEquals(false, harness.state.usage?.isComplete)
+        assertTrue(harness.state.isReading)
+        assertNull("nothing is synced yet", harness.state.syncedAtMs)
+
+        gate.complete(Unit)
+        assertEquals(listOf("E1-306"), harness.rooms)
+        assertFalse(harness.state.isReading)
+        assertEquals(ServerStatus.FAILED, harness.state.siteStatus)
+    }
+
+    @Test
+    fun `a day read before keeps showing whole while its pages come again`() {
+        val harness = Harness(time(14, 10, 5))
+        harness.serve(Pages.page(rows = null, campus = ""))
+        harness.serve(firstPage)
+        harness.serve(secondPage)
+        harness.model.appear()
+
+        val gate = CompletableDeferred<Unit>()
+        harness.serve(Pages.page(rows = null, campus = ""))
+        harness.serve(firstPage)
+        harness.serve(secondPage, gate)
+        harness.model.refresh()
+
+        assertEquals(listOf("E1-306", "TR-617"), harness.rooms)
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun `a day over 12 hours old shows only while it is read again`() {
+        val harness = Harness(time(14, 10, 5))
+        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
+        harness.model.appear()
+
+        harness.clockMs += 13 * 60 * 60_000L
+        val gate = CompletableDeferred<Unit>()
+        harness.serve(null, gate)
+        repeat(3) { harness.serve(Pages.ERROR_PAGE) }
+        harness.model.refresh()
+        assertEquals(listOf("IB-508"), harness.rooms)
+
+        gate.complete(Unit)
+        assertEquals(FinderContent.Failed(offline = false), harness.state.content)
+        assertNull(harness.state.syncedAtMs)
+    }
+
+    @Test
+    fun `the next weekdays are read once the day is, so each opens without a request`() {
+        val harness = Harness(time(15, 10, 5), daysAhead = 2)
+        repeat(3) { harness.serveDay(listOf(Pages.row("IB-50$it", ".............."))) }
+        harness.model.appear()
+        assertEquals("the day, then Friday and Monday", 6, harness.requests)
+
+        harness.model.disappear()
+        harness.model.select(day(19))
+        assertEquals(listOf("IB-502"), harness.rooms)
+        assertEquals(6, harness.requests)
+    }
+
+    @Test
+    fun `no day is read ahead for a page left, for a phone saving data, or after a day that fails`() {
+        val saving = Harness(time(15, 10, 5), daysAhead = 3)
+        saving.env.saves = true
+        saving.serveDay(listOf(Pages.row("IB-508", "..............")))
+        saving.model.appear()
+        assertEquals(2, saving.requests)
+
+        val left = Harness(time(15, 10, 5), daysAhead = 3)
+        val gate = CompletableDeferred<Unit>()
+        left.serveDay(listOf(Pages.row("IB-508", "..............")))
+        left.serveDay(listOf(Pages.row("IB-508", "..............")), gate)
+        left.model.appear()
+        left.model.disappear()
+        gate.complete(Unit)
+        assertEquals("the day under way ends, and no other starts", 4, left.requests)
+
+        val failing = Harness(time(15, 10, 5), daysAhead = 3)
+        failing.serveDay(listOf(Pages.row("IB-508", "..............")))
+        failing.transport.fail(ClassroomUsageError.ServerError(503))
+        failing.model.appear()
+        assertEquals(3, failing.requests)
+        assertEquals("the day on screen is still fine", ServerStatus.OK, failing.state.siteStatus)
+    }
+
+    @Test
+    fun `a day chosen while it is read ahead takes that read, and a pull ends it`() {
+        val harness = Harness(time(15, 10, 5), daysAhead = 1)
+        val gate = CompletableDeferred<Unit>()
+        harness.serveDay(listOf(Pages.row("IB-508", "..............")))
+        harness.serveDay(listOf(Pages.row("TR-209", "..............")), gate)
+        harness.model.appear()
+        assertEquals(4, harness.requests)
+
+        harness.model.select(day(16))
+        assertEquals(FinderContent.Loading, harness.state.content)
+        harness.serveDay(listOf(Pages.row("TR-310", "..............")))
+        gate.complete(Unit)
+        assertEquals(listOf("TR-209"), harness.rooms)
+    }
+
+    @Test
+    fun `a drag of a building is kept, and the building shown is the one by the coming class`() {
+        val harness = Harness(time(14, 7), daysAhead = 0)
+        harness.serveDay(listOf("E1-306", "IB-508", "TR-617").map { Pages.row(it, "..............") })
+        harness.env.classTable = listOf(networking("IB-305"))
+        harness.model.appear()
+        val directory = harness.state.directory!!
+        assertEquals(listOf("TR", "IB", "E1"), directory.buildings.map { it.code })
+        assertEquals("IB", harness.state.shownBuilding(directory))
+
+        harness.model.reorder(listOf("E1", "TR", "IB"))
+        assertEquals(listOf("E1", "TR", "IB"), harness.state.directory!!.buildings.map { it.code })
+        assertEquals("one not shown keeps its place", listOf("E1", "TR", "T4", "T3", "EE", "IB", "E2"), harness.env.buildingOrder)
     }
 
     // --- a school page that is away for a moment (#884) -------------------------------------

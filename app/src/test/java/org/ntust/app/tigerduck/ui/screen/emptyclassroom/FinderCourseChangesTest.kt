@@ -6,8 +6,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import org.ntust.app.tigerduck.academic.AcademicCalendar
-import org.ntust.app.tigerduck.academic.SemesterTerm
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
@@ -31,13 +29,7 @@ class FinderCourseChangesTest {
         override val signedIn = MutableStateFlow(true)
         override val accountChanges get() = signedIn
         override val coursesChanged = MutableStateFlow(0)
-        override val calendarChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override fun now(): LocalDateTime = LocalDateTime.of(2026, 10, 14, 10, 5)
-        override fun calendar() = AcademicCalendar(
-            revision = 1,
-            terms = listOf(SemesterTerm("1151", LocalDate.of(2026, 9, 14), LocalDate.of(2027, 1, 15))),
-            holidays = emptyList(),
-        )
         override fun account() = "B00000000"
         override fun signIn() = testSignIn()
         override suspend fun courses() = classTable

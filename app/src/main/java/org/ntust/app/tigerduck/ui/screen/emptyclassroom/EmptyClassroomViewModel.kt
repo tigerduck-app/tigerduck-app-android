@@ -14,13 +14,13 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.ntust.app.tigerduck.academic.Holiday
+import org.ntust.app.tigerduck.emptyclassroom.BuildingDirectory
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.emptyclassroom.CampusUsage
 import org.ntust.app.tigerduck.emptyclassroom.ClassStop
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageError
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
-import org.ntust.app.tigerduck.emptyclassroom.DayOff
 import org.ntust.app.tigerduck.emptyclassroom.EmptyClassroomSchedule
 import org.ntust.app.tigerduck.emptyclassroom.KeptUsage
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
@@ -28,71 +28,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.retryingForPage
 import java.time.LocalDate
-import java.time.LocalDateTime
 import javax.inject.Inject
-
-/** What the finder shows under its day and period pickers. */
-sealed interface FinderContent {
-    data object Loading : FinderContent
-
-    data class Rooms(val usage: CampusUsage, val fetchedAtMs: Long) : FinderContent
-
-    /** A weekend, a day outside the term, or a weekday the site answers with no rooms. */
-    data object NoData : FinderContent
-
-    /** The site shows the weekly timetable on a holiday, so its rooms are not shown. */
-    data class HolidayOff(val holiday: Holiday) : FinderContent
-
-    data class Failed(val offline: Boolean) : FinderContent
-}
-
-data class FinderState(
-    val now: LocalDateTime,
-    val selectedDay: LocalDate,
-    val selectedPeriod: Int = 0,
-    val content: FinderContent = FinderContent.Loading,
-    /** The user's classes on [selectedDay]. */
-    val classes: List<ClassStop> = emptyList(),
-    val pickedBuilding: String? = null,
-    /** A pull's spinner. */
-    val isRefreshing: Boolean = false,
-    /** The ⋮'s Open in Browser: see [FinderEnvironment.opensWebPage]. */
-    val opensWebPage: Boolean = true,
-    /** A day on screen is being read again, without a pull. */
-    val isReloading: Boolean = false,
-    /**
-     * How the room booking site answered the last read, for the header's dot: a read that fails
-     * keeps the day already on screen, and only the dot then says so.
-     */
-    val siteStatus: ServerStatus = ServerStatus.UNKNOWN,
-    /** When the day on screen was read, for the dot's last sync; null for a day nothing was read for. */
-    val syncedAtMs: Long? = null,
-    val nextTeachingDay: LocalDate? = null,
-    /**
-     * The room whose sheet is open. Only its name is kept, so the sheet shows the room as the
-     * latest read has it; another day, or rooms without it, close the sheet.
-     */
-    val openRoomName: String? = null,
-) {
-    val today: LocalDate get() = now.toLocalDate()
-
-    /** Today and the 13 days after it. */
-    val days: List<LocalDate>
-        get() = (0 until EmptyClassroomSchedule.DAY_COUNT).map { today.plusDays(it.toLong()) }
-
-    val isShowingToday: Boolean get() = selectedDay == today
-
-    /** Periods already over on the day shown: none on a later day. */
-    val endedPeriods: Int get() = if (isShowingToday) EmptyClassroomSchedule.endedPeriods(now) else 0
-
-    /** The period in progress, or the next in a break, today only. */
-    val currentPeriod: Int? get() = if (isShowingToday) EmptyClassroomSchedule.upcomingPeriod(now) else null
-
-    val usage: CampusUsage? get() = (content as? FinderContent.Rooms)?.usage
-
-    /** The room whose sheet is open, as the rooms on screen have it. */
-    val openRoom: RoomUsage? get() = openRoomName?.let { name -> usage?.rooms?.firstOrNull { it.room == name } }
-}
 
 /**
  * The finder's state: the chosen day and period, that day's rooms, the user's classes that day,
@@ -102,13 +38,18 @@ data class FinderState(
 class EmptyClassroomViewModel internal constructor(
     private val service: ClassroomUsageService,
     private val env: FinderEnvironment,
+    /** How many weekdays are read ahead once the day on screen is. */
+    private val daysAhead: Int = DAYS_AHEAD,
 ) : ViewModel() {
     @Inject
     constructor(service: ClassroomUsageService, env: AppFinderEnvironment) : this(service, env as FinderEnvironment)
 
     private val _state = MutableStateFlow(
         env.now().let {
-            FinderState(now = it, selectedDay = it.toLocalDate(), pickedBuilding = env.pickedBuilding, opensWebPage = env.opensWebPage())
+            FinderState(
+                now = it, selectedDay = it.toLocalDate(), pickedBuilding = env.pickedBuilding,
+                buildingOrder = env.buildingOrder, opensWebPage = env.opensWebPage(),
+            )
         },
     )
     val state: StateFlow<FinderState> = _state.asStateFlow()
@@ -128,6 +69,10 @@ class EmptyClassroomViewModel internal constructor(
     private var running: Pair<LocalDate, Int>? = null
     private var loads = 0
 
+    /** What reads the days after the one on screen, and the one it is at. */
+    private var aheadJob: Job? = null
+    private var aheadDay: LocalDate? = null
+
     init {
         // A sign-out, or a sign-in on another account, while the screen exists: what it holds
         // belonged to the account before.
@@ -137,12 +82,12 @@ class EmptyClassroomViewModel internal constructor(
         // A sync that rewrote the timetable while the screen is open; off screen, the next
         // appear() reads the courses anyway.
         viewModelScope.launch { env.coursesChanged.drop(1).collect { if (isStarted) reloadCourses() } }
-        viewModelScope.launch { env.calendarChanged.collect { calendarChanged() } }
+        viewModelScope.launch { env.classDaysChanged.collect { refreshClasses() } }
         viewModelScope.launch { env.courseChangesChanged.collect { refreshClasses() } }
     }
 
     /**
-     * Opens on the current period, or the next teaching day's first, the first time, after the
+     * Opens on the current period, or the next weekday's first, the first time, after the
      * day shown has passed and once the period chosen today has ended; then loads the day. A
      * pinned tab keeps this model, so a morning's period would otherwise stay into the afternoon.
      * As iOS (tigerduck-app/tigerduck-app#533).
@@ -152,9 +97,7 @@ class EmptyClassroomViewModel internal constructor(
         tick()
         val state = _state.value
         if (!hasOpened || state.selectedDay < state.today || state.selectedPeriod < state.endedPeriods) {
-            val (day, period) = EmptyClassroomSchedule.opening(
-                state.now, EmptyClassroomSchedule.DAY_COUNT - 1, ::isTeachingDay,
-            )
+            val (day, period) = EmptyClassroomSchedule.opening(state.now, EmptyClassroomSchedule.DAY_COUNT - 1)
             edit { it.copy(selectedDay = day, selectedPeriod = period) }
             hasOpened = true
         }
@@ -191,7 +134,7 @@ class EmptyClassroomViewModel internal constructor(
                 classes = emptyList(),
                 pickedBuilding = env.pickedBuilding,
                 isRefreshing = false,
-                isReloading = false,
+                isReading = false,
                 siteStatus = ServerStatus.UNKNOWN,
                 opensWebPage = env.opensWebPage(),
             )
@@ -217,18 +160,6 @@ class EmptyClassroomViewModel internal constructor(
         }
     }
 
-    /**
-     * The academic calendar changed. It can arrive after the day was read, as on a first launch,
-     * when every weekday still counted as a class day, so a day it takes off stops its read and
-     * shows no rooms.
-     */
-    private fun calendarChanged() {
-        refreshClasses()
-        val off = EmptyClassroomSchedule.dayOff(_state.value.selectedDay, env.calendar()) ?: return
-        stopLoading()
-        show(contentOf(off))
-    }
-
     fun select(day: LocalDate) {
         if (day == _state.value.selectedDay) return
         edit { it.copy(selectedDay = day) }
@@ -244,6 +175,13 @@ class EmptyClassroomViewModel internal constructor(
     fun pick(building: String) {
         env.pickedBuilding = building
         edit { it.copy(pickedBuilding = building) }
+    }
+
+    /** Keeps the buildings on screen in the order [moved] gives them. */
+    fun reorder(moved: List<String>) {
+        val shown = _state.value.directory?.buildings?.map { it.code } ?: return
+        env.buildingOrder = BuildingDirectory.reordered(env.buildingOrder, shown, moved)
+        edit { it.copy(buildingOrder = env.buildingOrder) }
     }
 
     fun open(room: RoomUsage) {
@@ -266,26 +204,28 @@ class EmptyClassroomViewModel internal constructor(
         load(force = true)
     }
 
-    private fun isTeachingDay(day: LocalDate): Boolean = EmptyClassroomSchedule.isTeachingDay(day, env.calendar())
-
     private fun refreshClasses() {
         val state = _state.value
-        // Every day counts as a class day: the rooms, which the stops are for, show only on one.
-        val slots = CourseMeetings.meetingSlots(courses, state.selectedDay, env.courseChanges(), isClassDay = { true })
+        val slots = CourseMeetings.meetingSlots(courses, state.selectedDay, env.courseChanges(), env::isClassDay)
         val classes = ClassStop.stops(slots)
         val remaining = java.time.temporal.ChronoUnit.DAYS.between(state.selectedDay, state.days.last()).toInt()
         edit {
             it.copy(
                 classes = classes,
-                nextTeachingDay = EmptyClassroomSchedule.nextTeachingDay(state.selectedDay, remaining, ::isTeachingDay),
+                nextWeekday = EmptyClassroomSchedule.nextWeekday(state.selectedDay, remaining),
             )
         }
     }
 
-    private fun stopLoading() {
+    /** [keepingAheadOf]: a day that, being read ahead already, goes on, as the load that takes over waits for it. */
+    private fun stopLoading(keepingAheadOf: LocalDate? = null) {
         loadJob?.cancel()
         loadJob = null
         running = null
+        if (keepingAheadOf == null || aheadDay != keepingAheadOf) {
+            aheadJob?.cancel()
+            aheadDay = null
+        }
     }
 
     private fun load(force: Boolean) {
@@ -294,25 +234,28 @@ class EmptyClassroomViewModel internal constructor(
         // disappear(). Another day, a pull and an account change still end it, so a new read
         // does not queue behind it.
         if (!force && running?.first == day) return
-        stopLoading()
+        stopLoading(keepingAheadOf = day.takeUnless { force })
         refreshClasses()
-        EmptyClassroomSchedule.dayOff(day, env.calendar())?.let { return show(contentOf(it)) }
+        if (EmptyClassroomSchedule.isWeekend(day)) return show(FinderContent.NoData)
         val credentials = env.credentials() ?: return show(FinderContent.Loading)
-        val kept = service.keptUsage(day)
-        edit {
-            it.copy(
-                content = kept?.let(::contentOf) ?: FinderContent.Loading,
-                syncedAtMs = kept?.fetchedAtMs,
-                isReloading = kept != null && !it.isRefreshing,
-            )
-        }
         val isToday = day == _state.value.today
         val id = ++loads
         running = day to id
         val signIn = env.signIn()
         loadJob = viewModelScope.launch {
+            if (!service.hasLoadedKept) {
+                edit { it.copy(content = FinderContent.Loading, syncedAtMs = null, isReading = true) }
+                service.loadKept(signIn)
+            }
+            val kept = service.keptUsage(day)
+            edit { it.copy(content = kept?.let(::contentOf) ?: FinderContent.Loading, syncedAtMs = kept?.fetchedAtMs, isReading = true) }
+            val onPart = { part: CampusUsage ->
+                if (kept == null && _state.value.selectedDay == day) edit { it.copy(content = FinderContent.Rooms(part, null)) }
+            }
             val outcome = try {
-                Result.success(retryingForPage(env::isReachable, { isStarted }) { service.usage(day, isToday, force, credentials, signIn) })
+                Result.success(
+                    retryingForPage(env::isReachable, { isStarted }) { service.usage(day, isToday, force, credentials, signIn, onPart) },
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -326,35 +269,50 @@ class EmptyClassroomViewModel internal constructor(
                         content = contentOf(fresh),
                         syncedAtMs = fresh.fetchedAtMs,
                         isRefreshing = false,
-                        isReloading = false,
+                        isReading = false,
                         siteStatus = ServerStatus.OK,
                     )
                 }
-            }.onFailure { error ->
-                if (error is ClassroomUsageError.SignedOut) return@launch
-                val offline = env.isOffline(error)
-                edit {
-                    // A day already on screen stays when reading it again fails; the service
-                    // stops offering a day as old as half a day to stand in while it reloads.
-                    val content = if (it.content == FinderContent.Loading) FinderContent.Failed(offline) else it.content
-                    it.copy(
-                        content = content,
-                        isRefreshing = false,
-                        isReloading = false,
-                        siteStatus = ServerStatus.FAILED,
-                    )
+                readAhead(credentials, signIn)
+            }.onFailure { error -> if (error !is ClassroomUsageError.SignedOut) failed(kept, offline = env.isOffline(error)) }
+        }
+    }
+
+    /** What shows already, [kept] or the first pages of the day, stays, unless it is too old to stand in for the day. */
+    private fun failed(kept: KeptUsage?, offline: Boolean) = edit {
+        val stays = it.content != FinderContent.Loading && (kept == null || service.standsIn(kept.fetchedAtMs))
+        it.copy(
+            content = if (stays) it.content else FinderContent.Failed(offline),
+            syncedAtMs = it.syncedAtMs.takeIf { stays },
+            isRefreshing = false,
+            isReading = false,
+            isOffline = offline,
+            siteStatus = ServerStatus.FAILED,
+        )
+    }
+
+    /** Reads the next weekdays too, one after the other, for as long as the page is open and the phone is not saving data. */
+    private fun readAhead(credentials: ClassroomUsageService.Credentials, signIn: SignIn) {
+        aheadJob?.cancel()
+        aheadDay = null
+        val days = _state.value.days.drop(1).filterNot(EmptyClassroomSchedule::isWeekend).take(daysAhead)
+        aheadJob = viewModelScope.launch {
+            for (day in days) {
+                if (!isStarted || env.savesData()) return@launch
+                aheadDay = day
+                try {
+                    service.usage(day, isToday = false, force = false, credentials, signIn)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return@launch
                 }
             }
         }
     }
 
     private fun show(content: FinderContent) {
-        edit { it.copy(content = content, syncedAtMs = null, isRefreshing = false, isReloading = false) }
-    }
-
-    private fun contentOf(off: DayOff): FinderContent = when (off) {
-        is DayOff.HolidayOff -> FinderContent.HolidayOff(off.holiday)
-        DayOff.Weekend, DayOff.OutOfTerm -> FinderContent.NoData
+        edit { it.copy(content = content, syncedAtMs = null, isRefreshing = false, isReading = false) }
     }
 
     private fun contentOf(kept: KeptUsage): FinderContent =
@@ -396,5 +354,9 @@ class EmptyClassroomViewModel internal constructor(
 
     override fun onCleared() {
         stopLoading()
+    }
+
+    private companion object {
+        const val DAYS_AHEAD = 3
     }
 }
