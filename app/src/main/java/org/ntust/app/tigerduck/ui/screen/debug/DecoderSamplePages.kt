@@ -1,0 +1,84 @@
+package org.ntust.app.tigerduck.ui.screen.debug
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import org.ntust.app.tigerduck.files.DecoderInstaller
+import org.ntust.app.tigerduck.files.DecoderModule
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.screen.files.DecoderDownload
+import org.ntust.app.tigerduck.ui.screen.files.DecoderPage
+import org.ntust.app.tigerduck.ui.screen.files.DecoderState
+
+/** The file viewer's page for fetching its decoder, held in one [state] to look at, or, with none, live. */
+internal enum class DecoderSample(val title: String, val about: String, val state: DecoderState?) {
+    LIVE("Decoder download, live", "Asks Google Play; fails in a build Play did not install", null),
+    ASKING("Decoder download: asking", "Design only", DecoderState.Asking(DecoderDownload.ABOUT_BYTES)),
+    DOWNLOADING("Decoder download: downloading", "Design only", DecoderState.Downloading(9_000_000, DecoderDownload.ABOUT_BYTES)),
+    FAILED("Decoder download: failed", "Design only", DecoderState.Failed),
+}
+
+/** One row a state. F-Droid's build has the design too, and no live one, having no store to ask. */
+internal fun LazyListScope.decoderSampleRows(onOpen: (DecoderSample) -> Unit) {
+    item(key = "group:decoder") { SampleGroup("Extra decoder") }
+    items(DecoderSample.entries.filter { it.state != null || DecoderModule.FROM_STORE }, key = { it.name }) { sample ->
+        SampleRow(sample.title, sample.about) { onOpen(sample) }
+    }
+}
+
+@Composable
+internal fun DecoderSamplePage(sample: DecoderSample, installerOf: (Context) -> DecoderInstaller, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    PageScaffold(title = sample.title, onBack = onBack) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (sample.state != null) {
+                DecoderPage(sample.state, onDownload = {}, onCancel = {}, onOpenElsewhere = {})
+            } else {
+                LiveDownload(installerOf)
+            }
+        }
+    }
+}
+
+/** Asks also where libVLC is there already, as it is in every build but one from Play's bundle. */
+@Composable
+private fun LiveDownload(installerOf: (Context) -> DecoderInstaller) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val installer = remember { installerOf(context) }
+    val download = remember { DecoderDownload(installer, scope) }
+    LaunchedEffect(download) { download.lookForDownload() }
+    val state by download.state.collectAsStateWithLifecycle()
+    if (state == DecoderState.Ready) {
+        Text("Installed, and libVLC loads. A file would play now.", Modifier.padding(16.dp))
+    } else {
+        DecoderPage(download, state, installer, onOpenElsewhere = {})
+    }
+}
+
+internal fun decoderInstaller(context: Context): DecoderInstaller =
+    EntryPointAccessors.fromApplication(context.applicationContext, DecoderEntryPoint::class.java).decoderModule()
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface DecoderEntryPoint {
+    fun decoderModule(): DecoderModule
+}

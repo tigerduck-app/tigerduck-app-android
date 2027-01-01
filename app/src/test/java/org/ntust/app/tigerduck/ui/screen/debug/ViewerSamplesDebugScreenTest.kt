@@ -17,6 +17,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.screen.files.FileViewerActivity
@@ -40,7 +42,7 @@ class ViewerSamplesDebugScreenTest {
     fun freshFileProvider() = forgetFileProviderRoots()
 
     private fun show() {
-        composeRule.setContent { MaterialTheme { ViewerSamplesDebugScreen(onBack = {}) } }
+        composeRule.setContent { MaterialTheme { ViewerSamplesDebugScreen(onBack = {}, installerOf = { DecoderInstaller.None }) } }
         composeRule.waitForIdle()
     }
 
@@ -84,6 +86,30 @@ class ViewerSamplesDebugScreenTest {
         assertEquals(ViewerKind.ARCHIVE.name, started.getStringExtra(FileViewer.EXTRA_KIND))
         assertEquals("archive.tar.gz", started.getStringExtra(FileViewer.EXTRA_NAME))
         assertArrayEquals(File(assets, "archive.tar.gz.sample").readBytes(), copied("archive.tar.gz").readBytes())
+    }
+
+    @Test
+    fun `the decoder's page opens in a state of its own to look at, and back from it is the list`() {
+        show()
+
+        fun row(name: String) {
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name))
+            composeRule.onNodeWithText(name).performClick()
+            composeRule.waitForIdle()
+        }
+        fun back() = composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        fun text(id: Int) = composeRule.activity.getString(id)
+
+        row(DecoderSample.ASKING.title)
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertExists()
+        back()
+        row(DecoderSample.DOWNLOADING.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertExists()
+        back()
+        row(DecoderSample.FAILED.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_failed)).assertExists()
+        back()
+        composeRule.onNodeWithText("Open a file on this phone").assertExists()
     }
 
     @Test
