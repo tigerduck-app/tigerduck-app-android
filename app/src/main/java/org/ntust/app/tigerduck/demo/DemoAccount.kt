@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.PenPalRequestStore
 import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.inbox.InboxStore
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
@@ -90,6 +91,7 @@ class DemoAccount @Inject constructor(
     // Lazy, as penPals: both are built with the backend's client.
     private val penPalRequests: dagger.Lazy<PenPalRequestStore>,
     private val penPalLink: dagger.Lazy<PenPalLinkStore>,
+    private val inbox: dagger.Lazy<InboxStore>,
 ) {
     private val isActive: Boolean get() = sessions.school.isDemo
 
@@ -231,14 +233,25 @@ class DemoAccount @Inject constructor(
         // its clear, which a write let through earlier lands before.
         fixture.bulletins?.let { bulletins -> bulletinCache.saveIf(bulletins, fetchedAt = null) { signIn.isCurrent } }
         fixture.calendar?.let { dataCache.saveCalendarEvents(it, signIn) }
+        val penPals = fixture.shownPenPals
+        val shared = penPals.map { DemoPenPals.person(it, term, now()) }
+        writeInbox(fixture, shared, signIn)
         writeFeatures(fixture, term, signIn)
-        val penPals = fixture.shownPenPals.ifEmpty { return }
+        if (penPals.isEmpty()) return
         // Again at each start, as the assignments below: an answer to a request lasts while the app runs.
         fixture.penPalRequests?.let { penPalRequests.get().show(it, signIn) }
         fixture.studentId?.let { penPalLink.get().show(OwnPenPalLink(PenPalLink.DEMO, PenPalStudent(it.trim().uppercase(), fixture.name)), signIn) }
-        val shared = penPals.map { DemoPenPals.person(it, term, now()) }
         importedClassTables.update(signIn) { DemoPenPals.refreshed(it, shared) }
         showPenPalAssignments(penPals, importedClassTables.load().people, term, signIn)
+    }
+
+    private fun writeInbox(fixture: DemoFixture, penPals: List<ImportedPerson>, signIn: SignIn) {
+        val moodle = fixture.moodle ?: return
+        val names = fixture.courses.orEmpty().associate { it.courseNo to it.courseName }
+        val nowMs = AppClock.nowMillis()
+        val requests = fixture.penPalRequests?.received.orEmpty().takeIf { penPalGate.buildPairs }.orEmpty()
+        val items = DemoInbox.items(moodle, fixture.assignments.orEmpty(), names, nowMs) + DemoInbox.penPalItems(requests, penPals, nowMs)
+        inbox.get().update(signIn) { it.showing(items) }
     }
 
     /**

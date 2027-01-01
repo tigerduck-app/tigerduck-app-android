@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.penpal.DemoPenPalBlocks
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
 import org.ntust.app.tigerduck.penpal.PausedBy
@@ -128,6 +129,7 @@ class DemoPenPalTest {
         penPalGate = gate,
         penPalRequests = { requests },
         penPalLink = { links },
+        inbox = { quietInbox(context) },
     )
 
     @After

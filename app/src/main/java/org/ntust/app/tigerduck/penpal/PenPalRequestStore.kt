@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.inbox.PenPalNews
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
@@ -38,6 +39,8 @@ class PenPalRequestStore internal constructor(
     private val blocked: (SignIn) -> PenPalPairingFailure?,
     /** Reads the pen pals again, on the application's scope ([PenPalTriggers.requestRead]). */
     private val refreshPenPals: (SignIn) -> Unit,
+    /** Told of the received requests at each read and each answer, in order ([PenPalNews.noteRequests]). */
+    private val noteReceived: (List<PenPalRequestLists.Received>, SignIn) -> Unit = { _, _ -> },
 ) : AccountScoped {
     // Lazy: the read of the pen pals, which the triggers start, tells this store of each list.
     @Inject constructor(
@@ -48,9 +51,10 @@ class PenPalRequestStore internal constructor(
         gate: PenPalGate,
         authService: dagger.Lazy<AuthService>,
         triggers: dagger.Lazy<PenPalTriggers>,
+        news: PenPalNews,
     ) : this(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), backend, demoBlocks, demo::covers,
-        { gate.blocked(it, signedIn = authService.get().authState.value) }, { triggers.get().requestRead(it) },
+        { gate.blocked(it, signedIn = authService.get().authState.value) }, { triggers.get().requestRead(it) }, news::noteRequests,
     )
 
     data class State(
@@ -131,7 +135,7 @@ class PenPalRequestStore internal constructor(
         } finally {
             synchronized(lock) { reading-- }
         }
-        signIn.ifCurrent { synchronized(lock) { if (mine == turn) showLocked(answer) } }
+        signIn.ifCurrent { synchronized(lock) { if (mine == turn) { showLocked(answer); noteReceived(answer.received, signIn) } } }
         return true
     }
 
@@ -240,12 +244,12 @@ class PenPalRequestStore internal constructor(
         signIn.ifCurrent {
             synchronized(lock) {
                 val requests = _state.value.requests ?: return@synchronized
-                showLocked(
-                    PenPalRequestLists(
-                        requests.received.filter { it.student.studentId != studentId },
-                        requests.sent.filter { it.student.studentId != studentId },
-                    ),
+                val left = PenPalRequestLists(
+                    requests.received.filter { it.student.studentId != studentId },
+                    requests.sent.filter { it.student.studentId != studentId },
                 )
+                showLocked(left)
+                noteReceived(left.received, signIn)
             }
         }
     }

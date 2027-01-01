@@ -87,6 +87,9 @@ class PushApiClient @Inject constructor(
     /** The student's own department, when it changed and the class table syncs; see [DepartmentUpload.upload]. */
     suspend fun uploadDepartment(name: String, signIn: SignIn) = departmentUpload.upload(name, signIn)
 
+    /** Which course announcements the student's own Moodle notifications name, for the backend to read. */
+    internal val moodleReports = MoodleReportRequests(api, { baseUrl }, ::authHeader)
+
     /** The time of an edit made now, by the clocks the writes read their ages by: for a caller's own adds. */
     internal fun editedNow(): EditTime = clocks.now()
 

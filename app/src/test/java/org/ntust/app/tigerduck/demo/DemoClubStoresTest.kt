@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.penpal.playPenPalGate
 import org.ntust.app.tigerduck.penpal.quietPenPalLink
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
@@ -58,6 +59,7 @@ class DemoClubStoresTest {
             dagger.Lazy { CourseChangeStore(context.getSharedPreferences("course_changes", 0), OkHttpClient(), { "" }, { true }) },
             counted.directory, counted.stores, PortalLinksCache(context), dagger.Lazy { quietPenPalRefresh(store) }, playPenPalGate(),
             dagger.Lazy { quietPenPalRequests(context) }, dagger.Lazy { quietPenPalLink(context) },
+            { quietInbox(context) },
         )
     }
 

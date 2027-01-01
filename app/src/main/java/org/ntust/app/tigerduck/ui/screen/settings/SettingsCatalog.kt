@@ -127,6 +127,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     NOTIFICATION_ASSIGNMENT_REMINDERS(R.string.settings_assignment_due_reminder),
     NOTIFICATION_BULLETINS(R.string.bulletin_notifications_title),
     NOTIFICATION_MAIL(R.string.school_mail_settings_notifications),
+    NOTIFICATION_COURSES(R.string.inbox_notifications_title),
     NOTIFICATION_MOODLE(R.string.moodle_notification_settings_title),
     NOTIFICATION_PEN_PALS(R.string.settings_pen_pal_notifications),
     TIGERSYNC(R.string.cloud_sync_title),
@@ -183,7 +184,8 @@ internal enum class SettingsRow(@StringRes val title: Int) {
                 SettingsPlace.SubPage(SettingsSubPage.GRADIENT_USAGE)
             NOTIFICATION_PERMISSIONS, NOTIFICATION_SWITCHES -> SettingsPlace.Section(SettingsSection.NOTIFICATIONS)
             NOTIFICATION_LIVE_ACTIVITY, NOTIFICATION_ASSIGNMENT_REMINDERS, NOTIFICATION_BULLETINS,
-            NOTIFICATION_MAIL, NOTIFICATION_MOODLE, NOTIFICATION_PEN_PALS -> SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)
+            NOTIFICATION_MAIL, NOTIFICATION_COURSES, NOTIFICATION_MOODLE, NOTIFICATION_PEN_PALS ->
+                SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)
             TIGERSYNC -> SettingsPlace.Section(SettingsSection.TIGERSYNC)
             LANGUAGE -> SettingsPlace.Section(SettingsSection.LANGUAGE)
             APP_ICON, STORAGE, OTHER_SETTINGS -> SettingsPlace.Section(SettingsSection.OTHER)
@@ -207,8 +209,8 @@ internal enum class SettingsRow(@StringRes val title: Int) {
      */
     val gate: SettingsGate?
         get() = when (this) {
-            BULLETIN_PUSH, NOTIFICATION_BULLETINS, MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE, NOTIFICATION_PEN_PALS ->
-                SettingsGate.SCHOOL_SIGN_IN
+            BULLETIN_PUSH, NOTIFICATION_BULLETINS, NOTIFICATION_COURSES, MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE,
+            NOTIFICATION_PEN_PALS -> SettingsGate.SCHOOL_SIGN_IN
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, NOTIFICATION_MAIL -> SettingsGate.MAIL_SIGN_IN
             FLIP_TO_LIBRARY -> SettingsGate.LIBRARY_SIGN_IN
             else -> null

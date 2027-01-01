@@ -76,6 +76,7 @@ class DemoPenPals internal constructor(
                 applied = PenPalRecord.Applied(classTable = VERSION, clubs = VERSION),
                 clubs = penPal.clubs,
                 colors = if (courses == null) emptyMap() else mapOf(semester to colors),
+                pairedByMe = penPal.pairedByMe,
             )
             val terms = listOfNotNull(courses?.let { shared ->
                 ImportedPerson.Term(semester, shared.map { it.courseNo }, shared.map { it.copy(customColorHex = null) })

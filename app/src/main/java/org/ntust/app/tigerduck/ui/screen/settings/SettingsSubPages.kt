@@ -19,10 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.screen.inbox.InboxLinksViewModel
 import org.ntust.app.tigerduck.ui.component.PageSettings
 
 /** [subPage], opened from its row on the root or from a search result. */
@@ -44,7 +46,8 @@ internal fun SubPageSettingsScreen(
                 Column {
                     when (subPage) {
                         SettingsSubPage.GRADIENT_USAGE -> GradientUsageRows(viewModel.appState, state)
-                        SettingsSubPage.NOTIFICATION_SWITCHES -> NotificationSwitchRows(state, open, { PenPalNotificationsRow(state) }, openPage)
+                        SettingsSubPage.NOTIFICATION_SWITCHES ->
+                            NotificationSwitchRows(state, open, openPage, courseNews = { CourseNewsSwitchRow(state) }, penPals = { PenPalNotificationsRow(state) })
                         SettingsSubPage.OTHER_SETTINGS -> OtherSettings(viewModel, open)
                         SettingsSubPage.ABOUT_OTHERS -> AboutOthersRows(viewModel.appState.browserPreference, open)
                     }
@@ -73,29 +76,32 @@ private fun GradientUsageRows(appState: AppState, state: SettingsState) {
 /**
  * A row for each notification, leading where its page's own row leads: Live Updates, the
  * assignment reminders, the bulletins' page, whose settings are their push rules, School Mail's
- * notifications and Moodle's own. The bulletins', the mail's and Moodle's are dimmed signed out,
- * as on their pages, and say what they need. Last, where this build can have pen pals, their
- * notifications' own switch ([penPals]), which has no page.
+ * notifications and Moodle's own; and the notifications page's switch, [courseNews], which has no
+ * page. The bulletins', the mail's, the switch and Moodle's are dimmed signed out, as on their
+ * pages, and say what they need. Last, where this build can have pen pals, their notifications' own
+ * switch ([penPals]), which has no page either.
  */
 @Composable
 internal fun NotificationSwitchRows(
     state: SettingsState,
     open: (SettingsLink) -> Unit,
-    penPals: @Composable () -> Unit = {},
     openPage: (PageSettings) -> Unit,
+    courseNews: @Composable () -> Unit = {},
+    penPals: @Composable () -> Unit = {},
 ) {
     val rows = listOf<Pair<SettingsRow, () -> Unit>>(
         SettingsRow.NOTIFICATION_LIVE_ACTIVITY to { open(SettingsLink.LIVE_ACTIVITY) },
         SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to { open(SettingsLink.ASSIGNMENT_REMINDERS) },
         SettingsRow.NOTIFICATION_BULLETINS to { openPage(PageSettings.BULLETINS) },
         SettingsRow.NOTIFICATION_MAIL to { open(SettingsLink.MAIL_NOTIFICATIONS) },
+        SettingsRow.NOTIFICATION_COURSES to {},
         SettingsRow.NOTIFICATION_MOODLE to { open(SettingsLink.MOODLE_NOTIFICATIONS) },
     ).filter { (row, _) -> row.isShown(state) }
     ContentCard {
         Column {
             rows.forEachIndexed { index, (row, onClick) ->
                 if (index > 0) HorizontalDivider()
-                PageLinkRow(row, state, onClick = onClick)
+                if (row == SettingsRow.NOTIFICATION_COURSES) courseNews() else PageLinkRow(row, state, onClick = onClick)
             }
             if (SettingsRow.NOTIFICATION_PEN_PALS.isShown(state)) {
                 HorizontalDivider()
@@ -103,6 +109,14 @@ internal fun NotificationSwitchRows(
             }
         }
     }
+}
+
+/** Whether the notifications page's news is told. */
+@Composable
+private fun CourseNewsSwitchRow(state: SettingsState, links: InboxLinksViewModel = hiltViewModel()) {
+    val isOn by links.tellsNews.isOn.collectAsStateWithLifecycle()
+    val row = SettingsRow.NOTIFICATION_COURSES
+    SettingsToggleRow(row.label(), isOn, closedReason = row.closedText(state), onCheckedChange = links.tellsNews::set)
 }
 
 @Composable

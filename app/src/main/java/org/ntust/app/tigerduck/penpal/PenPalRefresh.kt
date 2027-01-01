@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore.ETagChange
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.di.IoDispatcher
+import org.ntust.app.tigerduck.inbox.PenPalNews
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.logSummary
@@ -79,9 +80,11 @@ class PenPalRefresh internal constructor(
         widgets: dagger.Lazy<WidgetUpdater>,
         dataCache: DataCache,
         requests: PenPalRequestStore,
+        news: PenPalNews,
     ) : this(
         store, { withContext(io) { preferences.get() } }, backend, gate, documents::requestSync, AppClock::instant, scope, lookups,
-        { widgets.get().followReplaced(it) }, dataCache::currentSemesterCode, requests::listed,
+        { widgets.get().followReplaced(it) }, dataCache::currentSemesterCode,
+        { people, ids, signIn -> news.notePenPals(people, signIn); requests.listed(people, ids, signIn) },
     )
 
     /** A pen pal's assignments as last read, with the version their answer named; "" for the demo's. */

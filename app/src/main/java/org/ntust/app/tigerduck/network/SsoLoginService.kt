@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.network
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.FormBody
 import okhttp3.HttpUrl
@@ -108,6 +110,11 @@ class SsoLoginService internal constructor(
         logIn(serviceUrl, studentId, password)
     }
 
+    /** Whether the kept school session opens [serviceUrl], through SSO where it must. Posts no password and drops no cookie. */
+    suspend fun resumeService(serviceUrl: String): Boolean = loginMutex.withLock {
+        withContext(Dispatchers.IO) { pages.opensSignedIn(serviceUrl) }.also { if (it) sessionManager.markLoginSuccess() }
+    }
+
     /**
      * The app's sign-in to SSO again for the TigerDuck browser, whose run found no SSO session it
      * could use: [ensureServiceLogin], [isStillWanted] included, through SSO whatever the app holds
@@ -184,7 +191,7 @@ class SsoLoginService internal constructor(
         password: String,
         typed: Boolean = false,
         accepted: (() -> Unit)? = null,
-    ): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    ): Boolean = withContext(Dispatchers.IO) {
         // Before anything that could be refused, so a refusal that lands after
         // the user signed in again or signed out latches nothing.
         val latchGeneration = passwordLatch.generation

@@ -22,6 +22,8 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.evaluation.EvaluationMemory
+import org.ntust.app.tigerduck.inbox.InboxStore
+import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalLinkStore
@@ -73,6 +75,7 @@ class SchoolStoresTest {
         counted("pen pals page") { PenPalsPageOrder(context, DemoPenPals()) },
         counted("pen pal requests") { quietPenPalRequests(context) },
         counted("pen pal link") { quietPenPalLink(context) },
+        counted("inbox") { quietInbox(context) },
     )
 
     @Test
@@ -84,7 +87,7 @@ class SchoolStoresTest {
         assertEquals(
             listOf(
                 "read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports",
-                "course evaluations", "pen pals page", "pen pal requests", "pen pal link",
+                "course evaluations", "pen pals page", "pen pal requests", "pen pal link", "inbox",
             ),
             built,
         )
@@ -92,7 +95,7 @@ class SchoolStoresTest {
         assertEquals(
             listOf(
                 "read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports",
-                "course evaluations", "pen pals page", "pen pal requests", "pen pal link", "imported", "outbox", "cache",
+                "course evaluations", "pen pals page", "pen pal requests", "pen pal link", "inbox", "imported", "outbox", "cache",
             ),
             built,
         )
@@ -105,7 +108,7 @@ class SchoolStoresTest {
                 BulletinReadStateStore::class, AppPreferences::class, InMemoryStoredPasswordLatch::class,
                 ClubSubscriptions::class, ClubActivities::class, CourseChangeStore::class, PenPalPreferences::class,
                 PenPalRefresh::class, CrashReports::class, EvaluationMemory::class, PenPalsPageOrder::class,
-                PenPalRequestStore::class, PenPalLinkStore::class,
+                PenPalRequestStore::class, PenPalLinkStore::class, InboxStore::class,
             ),
             stores().atOnce.map { it::class },
         )

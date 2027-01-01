@@ -27,6 +27,7 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.penpal.playPenPalGate
 import org.ntust.app.tigerduck.penpal.quietPenPalLink
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
@@ -77,6 +78,7 @@ class DemoAccountTest {
         penPalGate = playPenPalGate(),
         penPalRequests = { quietPenPalRequests(context) },
         penPalLink = { quietPenPalLink(context) },
+        inbox = { quietInbox(context) },
     )
 
     @After

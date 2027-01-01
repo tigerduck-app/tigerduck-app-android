@@ -96,6 +96,8 @@ data class DemoFixture(
         val courses: List<Course>?,
         val clubs: List<PenPalClub>,
         val assignments: List<Assignment>,
+        /** Whether the demo student's own step made the pairing; null where the file does not say. */
+        val pairedByMe: Boolean? = null,
     ) {
         /** [due] is null for a time the file writes in no form [parseLocal] reads. */
         data class Assignment(val id: Long, val courseNo: String, val title: String, val due: Instant?, val description: String)
@@ -243,6 +245,7 @@ data class DemoFixture(
                     o.long("id")?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.let { PenPalClub(it.toInt(), o.str("colorHex")) }
                 }.orEmpty(),
                 assignments = json.list("assignments") { o, _ -> parsePenPalAssignment(o, lang) }.orEmpty(),
+                pairedByMe = if (json.has("pairedByMe")) json.bool("pairedByMe", false) else null,
             )
         }
 

@@ -50,7 +50,7 @@ class NtustScoreService internal constructor(
     /** Whether [studentId] is still the account signed in, read again before a fetched report is kept. */
     private val isSignedInAs: (studentId: String) -> Boolean,
     /** The school's page parsed, signing in to the score system first when the session is stale. */
-    private val download: suspend (studentId: String, password: String) -> ScoreReport,
+    private val download: suspend (studentId: String, password: String?) -> ScoreReport,
     /** Where a download runs, so one that callers share outlives whichever of them asked first. */
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     /** Where the cache is read and the answer kept: the IO dispatcher, a test's own in tests. */
@@ -76,7 +76,7 @@ class NtustScoreService internal constructor(
      * and a pull ends every retry's wait at once, so two would otherwise go side by side. Nothing
      * is kept once it lands; the day-long cache below is what keeps answers.
      */
-    private val downloads = SharedFetch<Pair<String, SignIn>, ScoreReport>(scope, windowMs = 0L, now = System::currentTimeMillis)
+    private val downloads = SharedFetch<Triple<String, SignIn, Boolean>, ScoreReport>(scope, windowMs = 0L, now = System::currentTimeMillis)
 
     /**
      * Cancels every download still out, for a school sign-out, before its session goes: one that
@@ -87,9 +87,10 @@ class NtustScoreService internal constructor(
     /** Goes up with each report kept, for a screen that shows a grade meanwhile. */
     private val keptReports = MutableStateFlow(0)
 
+    /** The report, asked of the school when the kept one is a day old. Without a [password], none is posted: only while the school session kept still opens the page. */
     suspend fun fetchScoreReport(
         studentId: String,
-        password: String,
+        password: String?,
         signIn: SignIn,
         forceRefresh: Boolean = false
     ): ScoreReport = withContext(io) {
@@ -106,7 +107,7 @@ class NtustScoreService internal constructor(
 
         // Per sign-in: one after a sign-out never takes what the one before it was downloading.
         // One attempt for every caller: once it posted the password, its failure is final (#882).
-        val report = downloads.get(studentId to signIn) { passwordAttempt { download(studentId, password) } }
+        val report = downloads.get(Triple(studentId, signIn, password != null)) { passwordAttempt { download(studentId, password) } }
 
         // A successful fetch that parses to a fully empty report usually
         // means the HTML was actually the SSO page disguised as a 200 —
@@ -152,26 +153,28 @@ private class SchoolScorePage(
 ) {
     private val client: OkHttpClient get() = sessionManager.client
 
-    suspend fun download(studentId: String, password: String): ScoreReport {
+    suspend fun download(studentId: String, password: String?): ScoreReport {
         if (!sessionManager.cookiesValid) {
-            val loggedIn = ssoLoginService.ensureServiceLogin(NtustScoreService.SCORE_ROOT_URL, studentId, password)
-            if (!loggedIn) throw NtustScoreError.NotAuthenticated()
+            if (!signIn(studentId, password)) throw NtustScoreError.NotAuthenticated()
         }
         return NtustScoreParser.parse(fetchHtml(studentId, password))
     }
 
-    private suspend fun fetchHtml(studentId: String, password: String): String {
+    private suspend fun fetchHtml(studentId: String, password: String?): String {
         val (html, finalHost) = get(SCORE_DISPLAY_URL)
         if (!HtmlParser.isSsoHost(finalHost)) return html
 
         // SSO bounced us — try one silent re-login and retry once.
-        val loggedIn = ssoLoginService.ensureServiceLogin(NtustScoreService.SCORE_ROOT_URL, studentId, password)
-        if (!loggedIn) throw NtustScoreError.NotAuthenticated()
+        if (!signIn(studentId, password)) throw NtustScoreError.NotAuthenticated()
 
         val (retryHtml, retryHost) = get(SCORE_DISPLAY_URL)
         if (HtmlParser.isSsoHost(retryHost)) throw NtustScoreError.RedirectedToSSO()
         return retryHtml
     }
+
+    private suspend fun signIn(studentId: String, password: String?): Boolean =
+        if (password == null) ssoLoginService.resumeService(NtustScoreService.SCORE_ROOT_URL)
+        else ssoLoginService.ensureServiceLogin(NtustScoreService.SCORE_ROOT_URL, studentId, password)
 
     private suspend fun get(url: String): Pair<String, String> {
         // A sign-out cancels the download: no request of it goes out after that (#882).

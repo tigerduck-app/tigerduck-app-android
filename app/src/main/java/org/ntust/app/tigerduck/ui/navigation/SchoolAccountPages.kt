@@ -7,6 +7,7 @@ import org.ntust.app.tigerduck.ui.screen.informationsystem.openInformationSystem
 import org.ntust.app.tigerduck.evaluation.SchoolEvaluationSite
 import org.ntust.app.tigerduck.ui.screen.emptyclassroom.EmptyClassroomScreen
 import org.ntust.app.tigerduck.ui.screen.evaluation.CourseEvaluationScreen
+import org.ntust.app.tigerduck.ui.screen.inbox.MarksGradesRead
 import org.ntust.app.tigerduck.ui.screen.informationsystem.InformationSystemScreen
 import org.ntust.app.tigerduck.ui.screen.score.ScoreScreen
 
@@ -16,6 +17,7 @@ import org.ntust.app.tigerduck.ui.screen.score.ScoreScreen
  */
 internal fun NavGraphBuilder.schoolAccountPages(browserPreference: () -> String, onOpenSignInSettings: () -> Unit) {
     page(Screen.Score.route) {
+        MarksGradesRead()
         ScoreScreen(onOpenSignInSettings = onOpenSignInSettings, onOpenWebPage = schoolPageOpener(browserPreference))
     }
     page(Screen.InformationSystem.route) {

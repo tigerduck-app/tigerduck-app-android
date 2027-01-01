@@ -1,9 +1,9 @@
 package org.ntust.app.tigerduck.ui.navigation
 
 import android.app.Activity
-import android.util.Log
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -46,25 +46,26 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementDetailScreen
-import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsScreen
+import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.data.model.AppFeature
+import org.ntust.app.tigerduck.inbox.InboxRoutes
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.PermissionWarningDialogHost
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementDetailScreen
+import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsScreen
 import org.ntust.app.tigerduck.ui.screen.calendar.CalendarScreen
 import org.ntust.app.tigerduck.ui.screen.calendar.CalendarViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.choose
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.home.HomeScreen
@@ -72,19 +73,19 @@ import org.ntust.app.tigerduck.ui.screen.home.HomeViewModel
 import org.ntust.app.tigerduck.ui.screen.library.LibraryScreen
 import org.ntust.app.tigerduck.ui.screen.onboarding.SetupPage
 import org.ntust.app.tigerduck.ui.screen.settings.AccentColorScreen
-import org.ntust.app.tigerduck.ui.screen.settings.LanguagePickerScreen
-import org.ntust.app.tigerduck.ui.screen.settings.LicenseDetailScreen
+import org.ntust.app.tigerduck.ui.screen.settings.AppIconScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AssignmentReminderSettingsScreen
+import org.ntust.app.tigerduck.ui.screen.settings.CloudSyncSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.CourseNameSizeSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.DisplaySizeSettingsScreen
-import org.ntust.app.tigerduck.ui.screen.settings.StorageScreen
+import org.ntust.app.tigerduck.ui.screen.settings.LanguagePickerScreen
+import org.ntust.app.tigerduck.ui.screen.settings.LicenseDetailScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LiveActivitySettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.NotificationPermissionSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.OpenSourceLicensesScreen
-import org.ntust.app.tigerduck.ui.screen.settings.AppIconScreen
-import org.ntust.app.tigerduck.ui.screen.settings.CloudSyncSettingsScreen
-import org.ntust.app.tigerduck.ui.screen.settings.SyncContentScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SourceCodePickerScreen
+import org.ntust.app.tigerduck.ui.screen.settings.StorageScreen
+import org.ntust.app.tigerduck.ui.screen.settings.SyncContentScreen
 import org.ntust.app.tigerduck.ui.screen.settings.TabEditorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.VibrationSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.signin.NtustSignInSheetHost
@@ -477,9 +478,8 @@ internal fun MainNavigation(
             }
             page(Screen.Home.route) { entry ->
                 HomeScreen(
-                    appState = appState,
-                    viewModel = homeViewModel,
-                    onOpenSignInSettings = openSignInSettings,
+                    appState = appState, viewModel = homeViewModel, onOpenSignInSettings = openSignInSettings,
+                    onOpenInbox = { navController.navigate(InboxRoutes.opening()) { launchSingleTop = true } },
                     onOpenAssignment = { navController.navigate(Screen.Assignment.route(it.assignmentId)) },
                     onOpenCourseDetail = { picked ->
                         // The slider shows the live term, as the class table's today strip does.
