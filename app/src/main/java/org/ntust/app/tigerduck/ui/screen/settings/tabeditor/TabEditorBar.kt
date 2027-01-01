@@ -68,8 +68,9 @@ internal const val BAR_TAG = "tab_editor_bar_"
 internal const val SLOT_TAG = "tab_editor_bar_slot"
 internal const val REMOVE_TAG = "tab_editor_remove_"
 
-/** How faint a feature's place stays while it is lifted. */
-internal const val LIFTED_PLACE_ALPHA = 0.35f
+/** A feature's place is empty while it is lifted: the one under the finger is the feature itself, not a copy. */
+internal fun TabDrag.placeAlpha(feature: AppFeature): Float =
+    if (lifted?.feature == feature || landing == feature || inExample == feature) 0f else 1f
 
 /**
  * The bar as the app draws it, at the foot of the editor: [edit]'s tabs, the empty slot while there
@@ -122,7 +123,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
             .animatePlacement()
             .arrival(settled)
             .placeFrame(if (chosen) PlaceFrame.Chosen else PlaceFrame.Open)
-            .graphicsLayer { alpha = if (drag.lifted?.feature == feature || drag.landing == feature) LIFTED_PLACE_ALPHA else 1f }
+            .graphicsLayer { alpha = drag.placeAlpha(feature) }
             .flashOnRequest(stringResource(feature.displayNameRes))
             .liftable(feature, fromBar = true, gestures)
             .semantics {

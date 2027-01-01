@@ -391,6 +391,70 @@ class HomeEditPageTest {
         composeRule.onRoot().performTouchInput { up() }
     }
 
+    /** A finger held on [title]'s outline, away from its handle, until it lifts the section. */
+    private fun hold(title: String) {
+        val at = bounds(title).center
+        composeRule.onRoot().performTouchInput { down(at) }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    // Tall enough that the finger stays clear of the bottom, which scrolls the page.
+    @Config(qualifiers = "+h1300dp")
+    fun `holding a section anywhere on its header moves it, freely under the finger`() {
+        show((1..4).map(::custom), isEditing = true)
+        val before = bounds("Section 2")
+        val step = bounds("Section 3").top - before.top
+
+        hold("Section 2")
+        composeRule.onRoot().performTouchInput { moveBy(Offset(40f, step * 0.75f)) }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(1, 3, 2, 4).map { "custom-$it" }, sections.value.map { it.id })
+        assertEquals(before.left + 40f, bounds("Section 2").left, 2f)
+        assertEquals(before.top + step * 0.75f, bounds("Section 2").top, 2f)
+        composeRule.onRoot().performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertEquals(before.left, bounds("Section 2").left, 2f)
+    }
+
+    @Test
+    fun `a section drag the system cancels puts the section back`() {
+        show((1..4).map(::custom), isEditing = true)
+        val step = bounds("Section 3").top - bounds("Section 2").top
+
+        grab("Section 1")
+        dragBy(step * 0.75f)
+        dragBy(step)
+        assertEquals(listOf(2, 3, 1, 4).map { "custom-$it" }, sections.value.map { it.id })
+        composeRule.onRoot().performTouchInput { cancel() }
+        composeRule.waitForIdle()
+
+        assertEquals((1..4).map { "custom-$it" }, sections.value.map { it.id })
+    }
+
+    @Test
+    fun `a section held at the page's bottom scrolls the page and passes what comes up`() {
+        show((1..12).map(::custom), isEditing = true)
+        val page = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+
+        composeRule.mainClock.autoAdvance = false
+        val grip = handleAbove("Section 1").center
+        composeRule.onRoot().performTouchInput {
+            down(grip)
+            moveBy(Offset(0f, viewConfiguration.touchSlop + 2f))
+            moveTo(Offset(grip.x, page.bottom - 10f))
+        }
+        composeRule.mainClock.advanceTimeBy(6_000)
+        composeRule.onRoot().performTouchInput { up() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
+        assertTrue("the page did not scroll", !listState.canScrollForward)
+        assertEquals("custom-1", sections.value.last().id)
+    }
+
     private fun bounds(text: String): Rect = composeRule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
 
     /** The drag handle of the section titled [title], which TalkBack reads as that title. */

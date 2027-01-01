@@ -75,6 +75,9 @@ internal class TabDrag {
     var preview by mutableStateOf<TabBarEdit?>(null)
     var landing by mutableStateOf<AppFeature?>(null)
 
+    /** The feature the example has lifted from its place here, with a drag of its own. */
+    var inExample by mutableStateOf<AppFeature?>(null)
+
     /** Shows [over], [feature] let go there, or nothing with no target. */
     fun previewDrop(edit: TabBarEdit, feature: AppFeature, over: DropTarget?) {
         preview = over?.takeIf { it != DropTarget.Grid }?.let { edit.drop(feature, it) }

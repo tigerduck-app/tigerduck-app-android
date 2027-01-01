@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -36,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,8 +45,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
-import kotlin.math.roundToInt
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.academic.QuietDays
 import org.ntust.app.tigerduck.data.model.AppFeature
@@ -92,18 +90,18 @@ internal fun BrowsedSection(
 internal fun EditableSection(
     section: HomeSection,
     shown: List<String>,
-    isDragging: Boolean,
-    dragOffsetY: Float,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit,
-    onMeasured: (height: Float) -> Unit,
+    drag: SectionDrag,
+    edges: EdgeScroll,
+    /** What a lifted shortcut card, and each slot it takes, is felt as. */
+    haptic: () -> Unit,
     onRemove: () -> Unit,
     onRemoveWidget: (widgetId: String) -> Unit,
     onMoveWidget: (widgetId: String, toIndex: Int) -> Unit,
     onStep: (LayoutStep) -> HomeSectionLayout.Step?,
     onAddQuickFeature: () -> Unit,
 ) {
+    val isDragging = drag.id == section.id
+    val calls = drag.calls(section.id)
     // Material-style elevation ramp for the dragging section — no wiggle.
     val elevation by animateFloatAsState(
         targetValue = if (isDragging) 12f else 0f,
@@ -115,22 +113,15 @@ internal fun EditableSection(
     val moves = rememberMoveActions(shown.indexOf(section.id), shown.size) { by ->
         onStep { HomeSectionLayout.stepSection(it, section.id, by, shown) }
     }
-    // A swap can put a lifted section's place above or below the screen while
-    // the drag still draws it under the finger; pinned, the list keeps it
-    // composed there, and the drag with it.
-    val pinnable = LocalPinnableContainer.current
-    DisposableEffect(isDragging, pinnable) {
-        val pinned = if (isDragging) pinnable?.pin() else null
-        onDispose { pinned?.release() }
-    }
+    PinnedWhile(isDragging)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .onSizeChanged { onMeasured(it.height.toFloat()) }
+            .onSizeChanged { drag.heights[section.id] = it.height.toFloat() }
             // Over its neighbors while lifted, whichever way the drag takes it.
             .zIndex(if (isDragging) 1f else 0f)
-            .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+            .offset { if (drag.id == section.id) drag.offset.round() else IntOffset.Zero }
             .then(
                 // The outline has no fill of its own, so the lifted one takes the page's, or its
                 // shadow would show through it.
@@ -153,9 +144,7 @@ internal fun EditableSection(
                 sectionId = section.id,
                 title = title,
                 moves = moves,
-                onDragStart = onDragStart,
-                onDrag = onDrag,
-                onDragEnd = onDragEnd,
+                calls = calls,
                 modifier = Modifier.align(Alignment.Center),
             )
             Box(
@@ -180,10 +169,13 @@ internal fun EditableSection(
             }
         }
         // The handle above already says the name.
-        SectionHeader(title = title, modifier = Modifier.semantics { hideFromAccessibility() })
+        SectionHeader(
+            title = title,
+            modifier = Modifier.semantics { hideFromAccessibility() }.movedByDrag(section.id, calls, afterHold = true),
+        )
         when (section.type) {
-            HomeSection.HomeSectionType.TODAY_COURSES -> TimeSliderOutline()
-            HomeSection.HomeSectionType.UPCOMING_ASSIGNMENTS -> AssignmentsOutline()
+            HomeSection.HomeSectionType.TODAY_COURSES -> TimeSliderOutline(Modifier.movedByDrag(section.id, calls, afterHold = true))
+            HomeSection.HomeSectionType.UPCOMING_ASSIGNMENTS -> AssignmentsOutline(Modifier.movedByDrag(section.id, calls, afterHold = true))
             HomeSection.HomeSectionType.QUICK_WIDGETS,
             HomeSection.HomeSectionType.CUSTOM -> ShortcutGrid(
                 widgets = section.widgets,
@@ -193,6 +185,8 @@ internal fun EditableSection(
                 onMove = onMoveWidget,
                 onStep = { widgetId, by -> onStep { HomeSectionLayout.stepWidget(it, section.id, widgetId, by) } },
                 onAdd = onAddQuickFeature,
+                edges = edges,
+                haptic = haptic,
             )
         }
     }
@@ -210,9 +204,9 @@ internal fun homeSectionTitle(section: HomeSection): String = when (section.type
 
 /** The time slider's shape: its course card and its track. Decoration, so TalkBack skips it. */
 @Composable
-private fun TimeSliderOutline() {
+private fun TimeSliderOutline(modifier: Modifier) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clearAndSetSemantics {},
@@ -225,9 +219,9 @@ private fun TimeSliderOutline() {
 
 /** The assignments' shape: the filter row and three rows of the card under it. */
 @Composable
-private fun AssignmentsOutline() {
+private fun AssignmentsOutline(modifier: Modifier) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clearAndSetSemantics {},

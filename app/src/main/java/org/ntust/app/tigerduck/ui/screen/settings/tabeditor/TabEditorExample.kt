@@ -111,13 +111,16 @@ internal class TabEditorExample {
         drag.pointer = from.center
         alpha = 1f
         drag.lifted = Lift(feature, fromBar = false, bounds = from, grab = from.center - from.topLeft)
+        bar.inExample = feature
         try {
             delay(EXAMPLE_HOLD_MS)
             glide(from.center, to.center, EXAMPLE_GLIDE_MS, Glide(edit, feature, target), bar)
             delay(EXAMPLE_REST_MS)
             glide(to.center, from.center, EXAMPLE_RETURN_MS, Glide(edit, feature, target), bar)
+            bar.inExample = null
             animate(1f, 0f, animationSpec = tween(EXAMPLE_FADE_MS)) { value, _ -> alpha = value }
         } finally {
+            bar.inExample = null
             drag.lifted = null
             drag.target = null
             // A real drag that began over the swap has cleared it already, and may show its own.
