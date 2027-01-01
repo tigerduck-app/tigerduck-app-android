@@ -2,10 +2,10 @@
     "libraries": [
         {
             "uniqueId": "androidx.activity:activity",
-            "artifactVersion": "1.13.0",
+            "artifactVersion": "1.13.1",
             "name": "Activity",
             "description": "Provides the base Activity subclass and the relevant hooks to build a composable structure on top.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -27,10 +27,10 @@
         },
         {
             "uniqueId": "androidx.activity:activity-compose",
-            "artifactVersion": "1.13.0",
+            "artifactVersion": "1.13.1",
             "name": "Activity Compose",
             "description": "Compose integration with Activity",
-            "website": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -52,10 +52,10 @@
         },
         {
             "uniqueId": "androidx.activity:activity-ktx",
-            "artifactVersion": "1.13.0",
+            "artifactVersion": "1.13.1",
             "name": "Activity Kotlin Extensions",
             "description": "Kotlin extensions for 'activity' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1182,10 +1182,10 @@
         },
         {
             "uniqueId": "androidx.core:core",
-            "artifactVersion": "1.19.1",
+            "artifactVersion": "1.20.0",
             "name": "Core",
             "description": "Provides backward-compatible implementations of Android platform APIs and features.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1232,10 +1232,10 @@
         },
         {
             "uniqueId": "androidx.core:core-ktx",
-            "artifactVersion": "1.19.1",
+            "artifactVersion": "1.20.0",
             "name": "Core Kotlin Extensions",
             "description": "Kotlin extensions for 'core' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1814,10 +1814,10 @@
         },
         {
             "uniqueId": "androidx.graphics:graphics-shapes",
-            "artifactVersion": "1.0.1",
+            "artifactVersion": "1.1.0",
             "name": "Graphics Shapes",
             "description": "create and render rounded polygonal shapes",
-            "website": "https://developer.android.com/jetpack/androidx/releases/graphics#1.0.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/graphics#1.1.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2446,7 +2446,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-common",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 common module",
             "description": "",
             "developers": [
@@ -2467,7 +2467,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-container",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 Container module",
             "description": "",
             "developers": [
@@ -2488,7 +2488,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-database",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 database module",
             "description": "",
             "developers": [
@@ -2509,7 +2509,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-datasource",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 DataSource module",
             "description": "",
             "developers": [
@@ -2530,7 +2530,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-decoder",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 decoder module",
             "description": "",
             "developers": [
@@ -2551,7 +2551,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-exoplayer",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 ExoPlayer module",
             "description": "",
             "developers": [
@@ -2572,7 +2572,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-extractor",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 Extractor module",
             "description": "",
             "developers": [
@@ -2593,7 +2593,7 @@
         },
         {
             "uniqueId": "androidx.media3:media3-ui",
-            "artifactVersion": "1.11.1",
+            "artifactVersion": "1.11.2",
             "name": "Media3 UI module",
             "description": "",
             "developers": [
@@ -3778,7 +3778,7 @@
         },
         {
             "uniqueId": "com.google.zxing:core",
-            "artifactVersion": "3.5.4",
+            "artifactVersion": "3.6.0",
             "name": "ZXing Core",
             "description": "Core barcode encoding/decoding library",
             "website": "https://github.com/zxing/zxing/core",
@@ -3824,7 +3824,7 @@
         },
         {
             "uniqueId": "com.mikepenz:multiplatform-markdown-renderer",
-            "artifactVersion": "0.46.0",
+            "artifactVersion": "0.47.0",
             "name": "Multiplatform Markdown Renderer",
             "description": "Kotlin Multiplatform Markdown Renderer. (Android, Desktop, ...) powered by Compose Multiplatform",
             "website": "https://github.com/mikepenz/multiplatform-markdown-renderer",
@@ -3847,7 +3847,7 @@
         },
         {
             "uniqueId": "com.mikepenz:multiplatform-markdown-renderer-m3",
-            "artifactVersion": "0.46.0",
+            "artifactVersion": "0.47.0",
             "name": "Multiplatform Markdown Renderer - Material 3",
             "description": "Kotlin Multiplatform Markdown Renderer. (Android, Desktop, ...) powered by Compose Multiplatform",
             "website": "https://github.com/mikepenz/multiplatform-markdown-renderer",
@@ -4558,7 +4558,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.animation:animation",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Animation",
             "description": "Compose animation library",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4582,7 +4582,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.animation:animation-core",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Animation Core",
             "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4606,7 +4606,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.foundation:foundation",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Foundation",
             "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4630,7 +4630,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.foundation:foundation-layout",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Layouts",
             "description": "Compose layout implementations",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4654,7 +4654,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.runtime:runtime",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Runtime",
             "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4678,7 +4678,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.runtime:runtime-saveable",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Saveable",
             "description": "Compose components that allow saving and restoring the local ui state",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4702,7 +4702,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.ui:ui",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose UI",
             "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4726,7 +4726,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.ui:ui-geometry",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Geometry",
             "description": "Compose classes related to dimensions without units",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4750,7 +4750,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.ui:ui-graphics",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Graphics",
             "description": "Compose graphics",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4774,7 +4774,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.ui:ui-text",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose UI Text",
             "description": "Compose Text primitives and utilities",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4798,7 +4798,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.ui:ui-unit",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Unit",
             "description": "Compose classes for simple units",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -4822,7 +4822,7 @@
         },
         {
             "uniqueId": "org.jetbrains.compose.ui:ui-util",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Util",
             "description": "Internal Compose utilities used by other modules",
             "website": "https://github.com/JetBrains/compose-multiplatform",
@@ -5072,7 +5072,7 @@
         },
         {
             "uniqueId": "org.jetbrains:markdown",
-            "artifactVersion": "0.7.17",
+            "artifactVersion": "0.7.18",
             "name": "markdown",
             "description": "Markdown parser in Kotlin",
             "website": "https://github.com/JetBrains/markdown",
@@ -5150,7 +5150,7 @@
         },
         {
             "uniqueId": "org.tukaani:xz",
-            "artifactVersion": "1.12",
+            "artifactVersion": "1.13",
             "name": "XZ for Java",
             "description": "XZ data compression",
             "website": "https://tukaani.org/xz/java.html",

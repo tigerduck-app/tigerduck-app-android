@@ -56,7 +56,7 @@ android {
     namespace = "org.ntust.app.tigerduck"
     compileSdk {
         version = release(37) {
-            minorApiLevel = 1
+            minorApiLevel = 2
         }
     }
 
