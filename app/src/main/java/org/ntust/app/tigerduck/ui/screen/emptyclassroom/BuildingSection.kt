@@ -27,10 +27,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -38,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.emptyclassroom.BuildingDirectory
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
@@ -111,14 +121,17 @@ private fun BuildingChips(
     modifier: Modifier = Modifier,
 ) {
     val requester = remember { BringIntoViewRequester() }
-    LaunchedEffect(shown, directory.buildings.size) { requester.bringIntoView() }
+    var chip by remember { mutableStateOf(Size.Zero) }
+    val margin = with(LocalDensity.current) { 16.dp.toPx() }
+    LaunchedEffect(shown, directory.buildings.size, chip) { requester.bringIntoView(Rect(Offset.Zero, chip).inflate(margin)) }
     val byCode = directory.buildings.associateBy { it.code }
-    ReorderableRow(ids = directory.buildings.map { it.code }, onReorder = onReorder, modifier = modifier) { code, _, moves ->
+    ReorderableRow(ids = directory.buildings.map { it.code }, onReorder = onReorder, modifier = modifier) { code, isLifted, moves ->
         val building = byCode[code] ?: return@ReorderableRow
         val isShown = code == shown
         BuildingChip(
             building, isShown, siteNames, onPick,
-            (if (isShown) Modifier.bringIntoViewRequester(requester) else Modifier).semantics { customActions = moves },
+            (if (isShown) Modifier.bringIntoViewRequester(requester).onSizeChanged { chip = it.toSize() } else Modifier).semantics { customActions = moves },
+            isLifted,
         )
     }
 }
@@ -130,6 +143,8 @@ private fun BuildingChip(
     siteNames: Map<String, String>,
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Over the others, which its own fill keeps from showing through. */
+    isLifted: Boolean = false,
 ) {
     val name = buildingName(building.code, siteNames)
     val description = building.free?.let { joinLabel(name, stringResource(R.string.a11y_empty_classroom_free_count, it.size)) } ?: name
@@ -140,6 +155,7 @@ private fun BuildingChip(
         trailingIcon = { CountPill(building.free?.size, selected) },
         shape = RoundedCornerShape(50),
         colors = FilterChipDefaults.filterChipColors(
+            containerColor = if (isLifted) MaterialTheme.colorScheme.surface else Color.Transparent,
             selectedContainerColor = MaterialTheme.colorScheme.primary,
             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
         ),
