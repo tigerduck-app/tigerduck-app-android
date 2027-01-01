@@ -322,7 +322,7 @@ internal fun MoodleDiscussionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (footer) DiscussionFooter(author, discussion.replyCount, replies)
+                if (footer) DiscussionFooter(author, discussion.authorName.orEmpty(), discussion.replyCount, replies)
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -340,7 +340,7 @@ internal fun MoodleDiscussionCard(
 
 /** A forum discussion's footer: its author's avatar and name, and a bubble with its reply count. */
 @Composable
-private fun DiscussionFooter(author: String?, replyCount: Int, replies: String) {
+private fun DiscussionFooter(author: String?, fullName: String, replyCount: Int, replies: String) {
     val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -348,7 +348,7 @@ private fun DiscussionFooter(author: String?, replyCount: Int, replies: String) 
         modifier = Modifier.padding(top = 2.dp),
     ) {
         if (author != null) {
-            MoodleAvatar(author, picture = null, size = 18.dp)
+            MoodleAvatar(fullName, 18.dp)
             Text(
                 author,
                 style = MaterialTheme.typography.labelMedium,

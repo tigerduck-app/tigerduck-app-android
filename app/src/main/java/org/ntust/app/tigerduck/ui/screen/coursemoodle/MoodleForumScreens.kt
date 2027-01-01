@@ -421,7 +421,7 @@ private fun PostHeader(store: MoodleCourseStore, post: org.ntust.app.tigerduck.n
             .clearAndSetSemantics { contentDescription = spoken },
     ) {
         if (name != null) {
-            MoodleAvatar(name, member?.pictureUrl?.let { pictures[it] }, 32.dp)
+            MoodleAvatar(post.authorName, 32.dp, member?.pictureUrl?.let { pictures[it] })
             Spacer(Modifier.width(8.dp))
         }
         // The name takes the room the date leaves, the dot right after it.
