@@ -4,8 +4,10 @@ import android.app.Application
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,8 +28,10 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.home.snow.HomeSnowTags
+import org.ntust.app.tigerduck.ui.screen.home.snow.LocalSnowRandom
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.random.Random
 
 /**
  * Where it snows as the user goes about the app, as iOS's one overlay over its tabs
@@ -53,13 +57,16 @@ class HomeSnowfallOverTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             nav = rememberNavController()
-            HomeSnowfallOver(nav, tabs, snowing) {
-                NavHost(nav, startDestination = start) {
-                    pages.forEach { route -> page(route) { Text("page $route") } }
+            // The same flakes each time: by chance alone there may be none in the air yet when a test looks.
+            CompositionLocalProvider(LocalSnowRandom provides remember { Random(1) }) {
+                HomeSnowfallOver(nav, tabs, snowing) {
+                    NavHost(nav, startDestination = start) {
+                        pages.forEach { route -> page(route) { Text("page $route") } }
+                    }
                 }
             }
         }
-        pass(500)
+        pass(3_000)
     }
 
     private fun pass(millis: Long) = composeRule.mainClock.advanceTimeBy(millis)
