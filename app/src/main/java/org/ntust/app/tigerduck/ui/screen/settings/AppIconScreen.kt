@@ -138,13 +138,12 @@ private fun AppIconCell(icon: AppIcon, drawn: AppIcon, selected: Boolean, modifi
     ) {
         AppIconPreview(drawn, selected)
         Spacer(Modifier.height(8.dp))
-        // One line, as the launcher labels icons.
         Text(
             name,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
