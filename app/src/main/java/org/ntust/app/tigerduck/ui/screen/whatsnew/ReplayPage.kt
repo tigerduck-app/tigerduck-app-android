@@ -41,9 +41,8 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.update.UpdateChecker
 
 /**
- * "Want to see the new features page again?" — the first of a release's
- * pages: Settings › What's new shows them again any time, which the demo
- * walks to, from More.
+ * "Want to see what's new again?" — the first of a release's pages: Settings › What's new keeps
+ * every version's summary, which the demo walks to, from More.
  */
 internal fun replayPage() = WhatsNewPage.Feature(
     id = "whats-new-replay",
@@ -51,18 +50,18 @@ internal fun replayPage() = WhatsNewPage.Feature(
     leadsTheRun = true,
     visual = WhatsNewVisual.Custom { animate -> ReplayDemo(animate) },
     title = WhatsNewText(
-        en = "Want to see the new features page again?",
-        zhHant = "想再次看到以下的新功能描述？",
+        en = "Want to see what’s new again?",
+        zhHant = "想再看一次更新內容？",
     ),
     body = WhatsNewText(
-        en = "Go to Settings › What’s new, any time.",
-        zhHant = "隨時到「設定 › 新功能說明」就能再看一次。",
+        en = "Settings › What’s new keeps a summary of every version.",
+        zhHant = "「設定 › 新功能說明」裡隨時能看到每個版本的更新摘要。",
     ),
 )
 
 private val replayDemoDescription = WhatsNewText(
-    en = "Demo: from More, Settings opens, scrolls down to About, What’s new is tapped, and the new features show again.",
-    zhHant = "示範：從「更多」打開設定，往下滑到「關於」，點「新功能說明」，新功能說明就會再出現一次。",
+    en = "Demo: from More, Settings opens, scrolls down to About, What’s new is tapped, and the version’s summary shows.",
+    zhHant = "示範：從「更多」打開設定，往下滑到「關於」，點「新功能說明」，就會看到版本的更新摘要。",
 )
 
 private const val REPLAY_LOOP_MILLIS = 3_500

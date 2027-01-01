@@ -40,14 +40,18 @@ import kotlin.math.roundToInt
 
 private const val LIFTED_SCALE = 1.08f
 
+/** How much of the finger's way above or below the bar's middle a feature in its row goes, and the most it goes. */
+private const val ACROSS_BAR = 0.25f
+private val MOST_ACROSS_BAR = 8.dp
+
 internal const val LIFTED_TAG = "tab_editor_lifted"
 
 /**
  * The lifted feature, drawn over the whole editor ([origin] is the editor's place in the root), a
  * little larger and casting a shadow. Under the finger where it took it, it is a tile's face, or a
  * tab's icon and label. Over a tab or the slot it would land on, it turns into a tab of the
- * bar's size and rises to just above the bar, following the finger across, so the whole bar and
- * the target's frame show under it. Over the grid, a tab that would leave the bar shows the
+ * bar's size and joins the bar's row, following the finger along it and only a little up or down,
+ * as iOS's (tigerduck-app#1363); its place in the row is empty meanwhile. Over the grid, a tab that would leave the bar shows the
  * remove mark; the bar's last tab, which may not, shakes once and shows a block mark.
  */
 @Composable
@@ -82,8 +86,10 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
                 val chip = Rect(drag.pointer - lift.grab, lift.bounds.size)
                 val cell = drag.cells.values.firstOrNull()?.size ?: lift.bounds.size
                 val barTop = drag.cells.values.minOfOrNull { it.top } ?: drag.pointer.y
-                val above = Rect(Offset(drag.pointer.x - cell.width / 2, barTop - cell.height - 8.dp.toPx()), cell)
-                val bounds = lerp(chip, above, docked.value)
+                val give = (drag.pointer.y - barTop - cell.height / 2) * ACROSS_BAR
+                val most = MOST_ACROSS_BAR.toPx()
+                val inBar = Rect(Offset(drag.pointer.x - cell.width / 2, barTop + give.coerceIn(-most, most)), cell)
+                val bounds = lerp(chip, inBar, docked.value)
                 val placeable = measurable.measure(Constraints.fixed(bounds.width.roundToInt(), bounds.height.roundToInt()))
                 layout(placeable.width, placeable.height) { placeable.place((bounds.topLeft - origin).round()) }
             }

@@ -6,11 +6,9 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -24,16 +22,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -50,6 +49,7 @@ import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.ComingSoonDialog
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
+import org.ntust.app.tigerduck.ui.component.reorderHaptic
 import org.ntust.app.tigerduck.ui.screen.home.snow.homeSnowing
 import org.ntust.app.tigerduck.ui.screen.inbox.HomeInboxButton
 import org.ntust.app.tigerduck.ui.screen.inbox.InboxLinksViewModel
@@ -260,28 +260,19 @@ internal fun HomePage(
     banner: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    /** What a lifted section or card, and each place it takes, is felt as. */
+    haptic: () -> Unit = reorderHaptic(),
     sectionContent: @Composable (HomeSection) -> Unit,
 ) {
-    // Per-section measured height — needed for the drag-and-swap threshold
-    // math. Position on screen is *not* tracked because layout changes during
-    // reorder would pollute it; height is stable enough per section.
-    val sectionHeights = remember { mutableStateMapOf<String, Float>() }
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    // A swap moves the dragged section by its neighbor's height and the gap
-    // between them.
-    val sectionGapPx = with(LocalDensity.current) { SectionGap.toPx() }
-
-    // If edit mode is cancelled (back gesture, etc.) mid-drag, clear drag state.
-    LaunchedEffect(isEditing) {
-        if (!isEditing) {
-            draggingId = null
-            dragOffsetY = 0f
-        }
-    }
-
     val order = sections.map { it.id }
-    KeepPlaceEffect(order, isEditing, isDragging = { draggingId != null }, listState)
+    val edges = rememberEdgeScroll(listState)
+    val drag = rememberSectionDrag(edges, order, onMoveSection, haptic)
+    edges.Scrolls()
+
+    // Editing that ends in the middle of a drag ends the drag too.
+    LaunchedEffect(isEditing) { if (!isEditing) drag.letGo() }
+
+    KeepPlaceEffect(order, isEditing, isDragging = { drag.id != null }, listState)
 
     TigerPullToRefresh(
         isRefreshing = isRefreshing,
@@ -293,6 +284,7 @@ internal fun HomePage(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { edges.page = it.boundsInRoot() }
                 // While arranging, a pull past the top stops here, short of
                 // the refresh around the list: iOS refreshes only the page
                 // being browsed, and nothing an outline shows would change.
@@ -322,39 +314,9 @@ internal fun HomePage(
                 EditableSection(
                     section = section,
                     shown = order,
-                    isDragging = draggingId == section.id,
-                    dragOffsetY = if (draggingId == section.id) dragOffsetY else 0f,
-                    onDragStart = { draggingId = section.id; dragOffsetY = 0f },
-                    onDrag = { delta ->
-                        dragOffsetY += delta
-                        val fromIdx = sections.indexOfFirst { it.id == section.id }
-                        if (fromIdx < 0) return@EditableSection
-
-                        // Threshold-based swap: when the drag has crossed half of
-                        // the step to the neighbor's place (its height and the gap
-                        // after it), swap in the data model and compensate
-                        // `dragOffsetY` by that step, so the card stays visually
-                        // under the user's finger (no snap-back). The same step
-                        // both ways, or a swap would land past the point that
-                        // swaps it back.
-                        if (dragOffsetY > 0 && fromIdx < sections.lastIndex) {
-                            val next = sections[fromIdx + 1]
-                            val step = (sectionHeights[next.id] ?: return@EditableSection) + sectionGapPx
-                            if (dragOffsetY > step / 2f) {
-                                onMoveSection(section.id, next.id)
-                                dragOffsetY -= step
-                            }
-                        } else if (dragOffsetY < 0 && fromIdx > 0) {
-                            val prev = sections[fromIdx - 1]
-                            val step = (sectionHeights[prev.id] ?: return@EditableSection) + sectionGapPx
-                            if (dragOffsetY < -step / 2f) {
-                                onMoveSection(section.id, prev.id)
-                                dragOffsetY += step
-                            }
-                        }
-                    },
-                    onDragEnd = { draggingId = null; dragOffsetY = 0f },
-                    onMeasured = { height -> sectionHeights[section.id] = height },
+                    drag = drag,
+                    edges = edges,
+                    haptic = haptic,
                     onRemove = { onRemoveSection(section.id) },
                     onRemoveWidget = { onRemoveWidget(section.id, it) },
                     onMoveWidget = { widgetId, toIndex -> onMoveWidget(section.id, widgetId, toIndex) },
@@ -364,6 +326,20 @@ internal fun HomePage(
             }
         }
     }
+}
+
+@Composable
+private fun rememberSectionDrag(
+    edges: EdgeScroll,
+    order: List<String>,
+    onMove: (fromId: String, toId: String) -> Unit,
+    haptic: () -> Unit,
+): SectionDrag {
+    val latestOrder by rememberUpdatedState(order)
+    val latestOnMove by rememberUpdatedState(onMove)
+    val latestHaptic by rememberUpdatedState(haptic)
+    val gap = with(LocalDensity.current) { SectionGap.toPx() }
+    return remember(edges, gap) { SectionDrag(edges, gap, { latestOrder }, { from, to -> latestOnMove(from, to) }, { latestHaptic() }) }
 }
 
 /** Between the page's items, sections and header alike. */

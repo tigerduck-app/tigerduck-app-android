@@ -32,6 +32,14 @@ class WhatsNewFlowTest {
     private val WhatsNewFlow?.stepIds get() = this?.steps?.map { it.id }
 
     @Test
+    fun `settings opens the newest summary up to the installed version, the earlier ones before it`() {
+        val history = WhatsNewFlow.history(summaries(30, 27, 31, 29), upTo = 30)
+        assertEquals(listOf("summary:27", "summary:29", "summary:30"), history.stepIds)
+        assertEquals(2, history?.firstStep)
+        assertNull(WhatsNewFlow.history(summaries(31), upTo = 30))
+    }
+
+    @Test
     fun `the page that leads a run comes first, though its release is not the oldest`() {
         // Upgrading from before 2.3.0 shows 2.3.0's pages and 2.4.0's: where to see
         // them again opens the whole run, not 2.4.0's part of it, ahead of 2.3.0's summary too.

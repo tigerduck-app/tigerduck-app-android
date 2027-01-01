@@ -6,6 +6,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.View
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -22,9 +24,7 @@ object Haptics {
 
     fun perform(context: Context, scenario: HapticScenario) {
         val (strengthPct, durationMs) = if (scenario.userTunable) {
-            val prefs = EntryPointAccessors
-                .fromApplication(context.applicationContext, PrefsEntryPoint::class.java)
-                .appPreferences()
+            val prefs = preferences(context)
             prefs.hapticStrength(scenario) to prefs.hapticDurationMs(scenario)
         } else {
             scenario.defaultStrengthPct to scenario.defaultDurationMs
@@ -35,6 +35,20 @@ object Haptics {
         val forceOneShot = scenario.forceOneShot || scenario.userTunable
         vibrate(context, strengthPct, durationMs, forceOneShot = forceOneShot)
     }
+
+    /**
+     * A step of a pull to refresh, fifty to a pull: the system's own tick for steps this close
+     * together, from Android 14 on. Older systems have none short enough, and fifty vibrations of
+     * ours would run into one buzz, so there only the pull's end is felt. Off with that one.
+     */
+    fun pullStep(view: View) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (preferences(view.context).hapticStrength(HapticScenario.PullToRefresh) <= 0) return
+        view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
+    }
+
+    private fun preferences(context: Context): AppPreferences =
+        EntryPointAccessors.fromApplication(context.applicationContext, PrefsEntryPoint::class.java).appPreferences()
 
     fun previewCustom(context: Context, strengthPct: Int, durationMs: Int) {
         vibrate(context, strengthPct, durationMs, forceOneShot = true)

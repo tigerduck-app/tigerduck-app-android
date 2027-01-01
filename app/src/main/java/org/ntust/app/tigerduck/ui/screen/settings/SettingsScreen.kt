@@ -18,6 +18,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,11 +56,9 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.rememberMoodleAppInstalled
 import org.ntust.app.tigerduck.ui.screen.mail.MailAccountViewModel
-import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewFlow
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewScreen
 import org.ntust.app.tigerduck.update.UpdateChecker
-import org.ntust.app.tigerduck.update.WhatsNewGate
 import org.ntust.app.tigerduck.update.WhatsNewRepository
 import org.ntust.app.tigerduck.util.replaceIosArg
 
@@ -97,7 +96,7 @@ fun SettingsScreen(
     }
     val updateChecker = remember(settingsEntryPoint) { settingsEntryPoint.updateChecker() }
     val isCheckingForUpdate by updateChecker.isCheckingForUpdate.collectAsStateWithLifecycle()
-    val whatsNew = rememberManualWhatsNew(viewModel, settingsEntryPoint.whatsNewRepository())
+    val whatsNew = rememberManualWhatsNew(settingsEntryPoint.whatsNewRepository())
     val state = settingsState(hasWhatsNew = whatsNew.latest != null)
     NtustLoginErrorSnackbar(viewModel, snackbarHostState)
 
@@ -282,64 +281,34 @@ private fun ManualUpdateCheckResult(updateChecker: UpdateChecker) {
     )
 }
 
-/** About's What's new: the pages it would show now, and What's New once its row is tapped. */
-private class ManualWhatsNew(
-    val latest: WhatsNewFlow?,
-    private val now: () -> WhatsNewFlow?,
-    private val shown: () -> WhatsNewFlow?,
-    private val setShown: (ArrayList<String>?) -> Unit,
-) {
+/** About's What's new: the summaries so far ([WhatsNewFlow.history]), and What's New once its row is tapped. */
+private class ManualWhatsNew(val latest: WhatsNewFlow?, private val isOpen: MutableState<Boolean>) {
     fun show() {
-        setShown(ArrayList((now() ?: latest ?: return).pageIds))
+        isOpen.value = true
     }
 
     /**
-     * Always opens the latest registered version, even if the auto-launch path already showed it.
      * Does NOT stamp lastSeenWhatsNewVersionCode: this is a re-visit surface, and stamping here
      * would silently suppress the next auto-prompt after the user browsed release notes from
      * Settings.
      */
     @Composable
     fun Screen() {
-        shown()?.let { flow -> WhatsNewScreen(flow = flow, onDismiss = { setShown(null) }) }
+        if (latest != null && isOpen.value) WhatsNewScreen(flow = latest, onDismiss = { isOpen.value = false })
     }
 }
 
 @Composable
-private fun rememberManualWhatsNew(viewModel: SettingsViewModel, whatsNewRepo: WhatsNewRepository): ManualWhatsNew {
-    // Resolve the user's locale once per Settings render — the asset isn't
-    // huge, but re-parsing it for every recomposition would be wasteful. Key
-    // on the resolved tag string (not the live Configuration object) so
-    // unrelated config changes — font scale, screen size, dark-mode flip —
-    // don't pointlessly re-parse the asset.
+private fun rememberManualWhatsNew(whatsNewRepo: WhatsNewRepository): ManualWhatsNew {
+    // Keyed on the resolved tag, not the live Configuration, so that a change of font scale, screen
+    // size or dark mode does not parse the asset again.
     val languageTag = LocalConfiguration.current.locales[0].toLanguageTag()
-    val catalog = remember(viewModel.appState) { WhatsNewCatalog.pages(viewModel.appState) }
-    val summaries = remember(whatsNewRepo, languageTag) { whatsNewRepo.summaries(languageTag) }
-    val replay = remember(catalog, summaries) {
-        WhatsNewGate.replay(catalog.keys, summaries.keys, upTo = BuildConfig.VERSION_CODE)
+    val latest = remember(whatsNewRepo, languageTag) {
+        WhatsNewFlow.history(whatsNewRepo.summaries(languageTag), upTo = BuildConfig.VERSION_CODE)
     }
-    // The newest registered version's pages and summary, up to the installed
-    // one, minus pages whose "only if this applies" check fails — the same
-    // pages an upgrade would show. Keyed on the bottom bar, which those checks
-    // read, so the row follows a change made since (in the tab editor, or by
-    // answering a page of this very replay). The checks read more than the bar
-    // (the library sign-in, say), so a tap on the row filters the pages again.
-    val configuredTabs = viewModel.appState.configuredTabs
-    val latest = remember(replay, configuredTabs) { replay?.let { WhatsNewFlow.from(it, catalog, summaries) } }
-    // The open sheet's page ids: fixed when the row is tapped and saved across
-    // a rotation, so the sheet keeps the same pages even after an answer in
-    // it flips a page's check — re-filtering would shift every page after it
-    // under the user's thumb. Null while the sheet is closed.
-    var pageIds by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
-    val shown = remember(replay, pageIds) {
-        pageIds?.let { ids -> replay?.let { WhatsNewFlow.from(it, catalog, summaries, restoredPageIds = ids) } }
-    }
-    return ManualWhatsNew(
-        latest = latest,
-        now = { replay?.let { WhatsNewFlow.from(it, catalog, summaries) } },
-        shown = { shown },
-        setShown = { pageIds = it },
-    )
+    // Saved, so a rotation keeps it open.
+    val isOpen = rememberSaveable { mutableStateOf(false) }
+    return remember(latest) { ManualWhatsNew(latest, isOpen) }
 }
 
 /**

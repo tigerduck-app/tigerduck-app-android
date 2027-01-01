@@ -133,10 +133,7 @@ private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEdito
             .aspectRatio(1f)
             // Its whole square, where it is in the root, also while the page clips part of it.
             .onGloballyPositioned { tiles[feature] = Rect(it.positionInRoot(), it.size.toSize()) }
-            .graphicsLayer {
-                val drag = gestures.drag
-                alpha = if (drag.lifted?.feature == feature || drag.landing == feature) LIFTED_PLACE_ALPHA else 1f
-            }
+            .graphicsLayer { alpha = gestures.drag.placeAlpha(feature) }
             .clip(TileShape)
             .background(colors.surface)
             .then(if (selected) Modifier.background(colors.primary.copy(alpha = SELECTED_TINT_ALPHA)) else Modifier)

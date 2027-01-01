@@ -4,7 +4,6 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -24,7 +23,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -72,7 +70,7 @@ internal fun rememberMoveActions(
 
 /**
  * A section's drag handle while Home is arranged. The drag starts on first touch-and-move, no long
- * press needed; the rest of the outline is left to scroll the page. To TalkBack the handle is one
+ * press needed; the rest of the outline scrolls the page, and moves the section once held. To TalkBack the handle is one
  * element named [title], with [moves] in place of the drag, and the hint it shows is left out.
  */
 @Composable
@@ -80,31 +78,13 @@ internal fun SectionDragHandle(
     sectionId: String,
     title: String,
     moves: List<CustomAccessibilityAction>,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit,
+    calls: DragCalls,
     modifier: Modifier = Modifier,
 ) {
-    // The drag runs inside pointerInput, which is keyed by the section and
-    // not restarted by the swaps it makes, so it reaches the callbacks
-    // through these: the ones it began with hold the order from before.
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
-    val currentOnDrag by rememberUpdatedState(onDrag)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     // The pill is what shows; the 48dp around it is what takes the drag.
     Box(
         modifier = modifier
-            .pointerInput(sectionId) {
-                detectDragGestures(
-                    onDragStart = { currentOnDragStart() },
-                    onDragEnd = { currentOnDragEnd() },
-                    onDragCancel = { currentOnDragEnd() },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        currentOnDrag(drag.y)
-                    },
-                )
-            }
+            .movedByDrag(sectionId, calls, afterHold = false)
             .clearAndSetSemantics {
                 contentDescription = title
                 customActions = moves

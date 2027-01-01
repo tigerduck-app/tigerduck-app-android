@@ -20,10 +20,11 @@ sealed interface WhatsNewStep {
 }
 
 /**
- * One run of What's New: the [steps] to go through, in order.
- * Never empty — [from] returns null instead.
+ * One run of What's New: the [steps] to go through, in order, opening on [firstStep].
+ * Never empty — [from] and [history] return null instead. [isHistory] is a look back that asks
+ * nothing, so back leaves it from its first page.
  */
-class WhatsNewFlow(val steps: List<WhatsNewStep>) {
+class WhatsNewFlow(val steps: List<WhatsNewStep>, val firstStep: Int = 0, val isHistory: Boolean = false) {
     /** One release's [pages], then its [summary] if there is one. */
     constructor(pages: List<WhatsNewPage>, summary: WhatsNewSummary?) :
         this(pages.map(WhatsNewStep::Page) + listOfNotNull(summary?.let(WhatsNewStep::Summary)))
@@ -38,6 +39,16 @@ class WhatsNewFlow(val steps: List<WhatsNewStep>) {
     fun advanceLabel(step: Int): Int = if (step == steps.lastIndex) R.string.whats_new_continue else R.string.action_next
 
     companion object {
+        /**
+         * What Settings opens, as iOS: the summaries of every release up to [upTo], on the newest one,
+         * which a swipe back leaves for the earlier ones. No feature pages: those show once, after an
+         * update. Null without a summary.
+         */
+        fun history(summaries: Map<Int, WhatsNewSummary>, upTo: Int): WhatsNewFlow? {
+            val reached = summaries.filterKeys { it <= upTo }.toSortedMap().values.map(WhatsNewStep::Summary)
+            return if (reached.isEmpty()) null else WhatsNewFlow(reached, firstStep = reached.lastIndex, isHistory = true)
+        }
+
         /**
          * Materializes a [WhatsNewGate.Plan.Show] into its steps: release by
          * release, oldest first, each release's pages and then its summary,

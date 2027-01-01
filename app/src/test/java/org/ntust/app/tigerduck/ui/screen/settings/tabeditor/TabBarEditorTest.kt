@@ -421,6 +421,37 @@ class TabBarEditorTest {
         assertEquals(emptyList<List<AppFeature>>(), stored)
     }
 
+    @Test
+    fun aTabHeldOverTheBarIsInItsRow_andItsPlaceIsEmpty() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
+        val home = boundsOf(BAR_TAG + HOME.id)
+        rule.onRoot().performTouchInput {
+            down(mail.center)
+            repeat(STEPS) { step -> moveTo(mail.center + (home.center - mail.center) * ((step + 1f) / STEPS)) }
+        }
+        rule.waitForIdle()
+
+        val held = boundsOf(LIFTED_TAG)
+        assertEquals(home.center.x, held.center.x, 2f)
+        assertEquals(home.center.y, held.center.y, 2f)
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(SCHOOL_MAIL, HOME, CLASS_TABLE, LIBRARY), tabs())
+    }
+
+    @Test
+    fun aLiftedFeaturesPlaceIsEmpty() {
+        val drag = TabDrag()
+        assertEquals(1f, drag.placeAlpha(CALENDAR))
+        drag.landing = CALENDAR
+        assertEquals(0f, drag.placeAlpha(CALENDAR))
+        drag.landing = null
+        drag.inExample = CALENDAR
+        assertEquals(0f, drag.placeAlpha(CALENDAR))
+        assertEquals(1f, drag.placeAlpha(HOME))
+    }
+
     /** Finger 0 lifts Calendar's tile and holds it over [tag]'s node, still down. */
     private fun holdCalendarOver(tag: String) {
         val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
