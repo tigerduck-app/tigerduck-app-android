@@ -47,6 +47,7 @@ class MoodleWebservice internal constructor(
     private val tokens: TokenSource,
     /** The school's sign-in now; by default one that never ends, for tests that are not about it. */
     private val currentSignIn: () -> SignIn = SignInSeries().let { series -> { series.current } },
+    private val traffic: MoodleTraffic = MoodleTraffic.shared,
 ) {
     @Inject
     constructor(sessionManager: NtustSessionManager, tokenService: MoodleTokenService) : this(
@@ -80,9 +81,12 @@ class MoodleWebservice internal constructor(
      * not allow fails the same way twice and starts no renewal.
      *
      * All of it is for one sign-in ([MoodleSignIn]), the caller's or the one now: once that ends, no
-     * token is read or renewed for it and none of [body]'s requests goes out.
+     * token is read or renewed for it and none of [body]'s requests goes out. Under
+     * [StoredTokenOnly] it is [withStoredToken]'s.
      */
-    suspend fun <T> withToken(body: suspend (token: String) -> T): T = forOneSignIn(currentSignIn) { withToken(it, body) }
+    suspend fun <T> withToken(body: suspend (token: String) -> T): T = forOneSignIn(currentSignIn) { signIn ->
+        if (currentCoroutineContext()[StoredTokenOnly] != null) withStoredToken(signIn, body) else traffic.track { withToken(signIn, body) }
+    }
 
     private suspend fun <T> withToken(signIn: SignIn, body: suspend (token: String) -> T): T {
         var renewed: String? = null
@@ -114,7 +118,8 @@ class MoodleWebservice internal constructor(
      */
     suspend fun <T> withStoredToken(signIn: SignIn, body: suspend (token: String) -> T): T = withContext(MoodleSignIn(signIn)) {
         signIn.orStop()
-        body(tokens.stored() ?: throw MoodleWebserviceError.InvalidToken())
+        val token = tokens.stored() ?: throw MoodleWebserviceError.InvalidToken()
+        traffic.trackBehind { body(token) }
     }
 
     /** [function]'s answer under [token], as JSON. Throws [MoodleWebserviceError] for Moodle's errors. */
@@ -124,6 +129,7 @@ class MoodleWebservice internal constructor(
         params: List<Pair<String, String>> = emptyList(),
     ): JsonElement = withContext(Dispatchers.IO) {
         signIn().orStop()
+        currentCoroutineContext()[StoredTokenOnly]?.orStop(traffic)
         val body = execute(client(), request(function, token, params))
         try {
             JsonParser.parseString(body)

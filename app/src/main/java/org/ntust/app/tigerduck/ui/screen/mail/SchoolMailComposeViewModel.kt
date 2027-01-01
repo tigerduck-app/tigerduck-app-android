@@ -631,7 +631,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      * Takes the held send back, the form left as it was for the student to change and send
      * again. Nothing once it has gone out.
      */
-    fun undoSend() { heldSend?.complete(false) }
+    fun undoSend(): Boolean = heldSend?.complete(false) == true
 
     /**
      * Ends the hold and sends at once: the screen is leaving the foreground, to another app, the

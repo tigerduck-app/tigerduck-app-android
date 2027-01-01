@@ -1,26 +1,30 @@
 package org.ntust.app.tigerduck.data.moodle
 
-import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.google.gson.JsonElement
+import java.io.File
+import java.lang.reflect.Type
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.AccountSessions
@@ -32,19 +36,16 @@ import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.MoodleCourseIds
-import org.ntust.app.tigerduck.network.moodle.LiveMoodleCourseApi
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
-import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
+import org.ntust.app.tigerduck.network.moodle.LiveMoodleCourseApi
+import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
 import org.ntust.app.tigerduck.shared.account.SignIn
-import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.shared.account.SignInSeries
-import java.io.File
-import java.lang.reflect.Type
-import javax.inject.Inject
-import javax.inject.Singleton
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
 
 /**
  * The [MoodleCourseStore] of each course the signed-in account opens, shared by every Moodle
@@ -210,6 +211,12 @@ class MoodleCourseRepository internal constructor(
             )
         }
 
+    /** What [MoodleAhead] loads with; null when signed out and for the demo account. */
+    internal suspend fun aheadSource(): AheadSource? = lock.withLock {
+        val account = account()?.takeIf { signedIn() && apiLocked() === liveApi } ?: return@withLock null
+        AheadSource(contextLocked(account), liveApi, idMap(), ownCourses.enrolledIds(), withContext(Dispatchers.IO) { downloadsDir(account) })
+    }
+
     /** The Moodle the account's stores ask: the demo account's own, else the live site; null when the demo has none. */
     private fun apiLocked(): MoodleCourseApi? = if (session.isDemo) {
         demo ?: demoApi()?.let(::SwitchableApi)?.also { demo = it }
@@ -241,7 +248,7 @@ class MoodleCourseRepository internal constructor(
     internal suspend fun gradeReports(): Map<Int, AssignmentGrades.Report> {
         val context = lock.withLock { if (signedIn()) account()?.let(::contextLocked) else null } ?: return emptyMap()
         val reports = idMap().values.distinct().mapNotNull { courseId ->
-            context.cache.load<MoodleCourseGrades>(MoodleCourseGrades::class.java, MoodleCourseStore.gradesName(courseId))
+            context.cache.load<MoodleCourseGrades>(MoodleCourseGrades::class.java, MoodleCopyNames.grades(courseId))
                 ?.let { (grades, fetchedAtMs) -> courseId to AssignmentGrades.Report(grades, fetchedAtMs) }
         }
         return if (context.isCurrent()) reports.toMap() else emptyMap()
@@ -308,9 +315,18 @@ class MoodleCourseRepository internal constructor(
             api.download(file, target, maxBytes, progress)
     }
 
-    /** [port], moving [gradesVersion] once a course's grades are written to it. */
+    /** [port], moving [gradesVersion] once a course's grades are written to it, and writing one copy at a time. */
     private inner class GradeWatchingPort(private val port: MoodleCachePort) : MoodleCachePort by port {
-        override suspend fun save(value: Any, fetchedAtMs: Long, name: String) {
+        private val writing = Mutex()
+
+        override suspend fun save(value: Any, fetchedAtMs: Long, name: String) = writing.withLock { write(value, fetchedAtMs, name) }
+
+        override suspend fun saveUnlessNewer(value: Any, fetchedAtMs: Long, name: String, sinceMs: Long) = writing.withLock {
+            val kept = port.load<JsonElement>(JsonElement::class.java, name)?.second
+            if (kept == null || kept < sinceMs) write(value, fetchedAtMs, name)
+        }
+
+        private suspend fun write(value: Any, fetchedAtMs: Long, name: String) {
             port.save(value, fetchedAtMs, name)
             if (value is MoodleCourseGrades) _gradesVersion.update { it + 1 }
         }

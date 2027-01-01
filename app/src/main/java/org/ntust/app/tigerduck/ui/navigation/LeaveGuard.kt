@@ -70,16 +70,15 @@ class HeldMove {
 
     /**
      * A tab or a link asks: made at once when the page has [nothingToLose] or has [left] already,
-     * ignored while it [cannotLeave], and held otherwise. Says whether it was held, for the page
-     * to ask its question.
+     * and held otherwise: while it [cannotLeave], such as a mail on its way, until that ends. Says
+     * whether the page is to ask its question.
      */
     fun ask(move: () -> Unit, left: Boolean, cannotLeave: Boolean, nothingToLose: Boolean): Boolean {
         when {
             left || (!cannotLeave && nothingToLose) -> move()
-            cannotLeave -> Unit
             else -> {
                 this.move = move
-                return true
+                return !cannotLeave
             }
         }
         return false
