@@ -155,4 +155,17 @@ class InboxStoreTest {
         assertEquals(InboxNotice("Midterm", listOf("kind · 資料結構"), "announcement/1"), InboxNotice.of(listOf(post)) { "kind" })
         assertEquals(InboxNotice(null, listOf("Midterm", "Calculus"), null), InboxNotice.of(listOf(grade, post)) { "kind" })
     }
+
+    @Test
+    fun `an item listed while its page is open is read too, and the others stay unread`() = runTest {
+        note()
+        note(post(1, 31))
+        val page = launch { store.keepingRead(signIn) { it.content == InboxContent.Announcement(32) } }
+        testScheduler.runCurrent()
+        note(post(2, 32), post(3, 33))
+        testScheduler.runCurrent()
+        page.cancel()
+
+        assertEquals(listOf("announcement/32"), store.document.value.items.filter { it.isRead }.map { it.key })
+    }
 }

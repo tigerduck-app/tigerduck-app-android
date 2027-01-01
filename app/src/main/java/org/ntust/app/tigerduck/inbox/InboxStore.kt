@@ -6,6 +6,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.ScoreReport
@@ -91,6 +93,11 @@ class InboxStore internal constructor(
     }
 
     fun setRead(isRead: Boolean, signIn: SignIn, matches: (InboxItem) -> Boolean) = update(signIn) { it.marking(isRead, matches) }
+
+    /** Keeps the items that [matches] read until cancelled, those listed meanwhile included. */
+    suspend fun keepingRead(signIn: SignIn, matches: (InboxItem) -> Boolean) = document
+        .map { document -> document.items.any { !it.isRead && matches(it) } }.distinctUntilChanged()
+        .collect { isUnread -> if (isUnread) setRead(true, signIn, matches) }
 
     /** Lists the new of [records], an assignment round's. [about] gives its course, and whether nothing is left to do for it. */
     fun noteAssignments(
