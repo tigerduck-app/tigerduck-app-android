@@ -180,6 +180,7 @@ class NtustSessionManager @Inject constructor(
         // Before the UA/Accept rewriting below: a demo session has no reason
         // to dress up a request it is about to refuse.
         .addInterceptor(demoMode)
+        .leavesBusySchoolHostsAlone()
         .addNetworkInterceptor(accountGuard.guardExchange)
         .cookieJar(cookieJar)
         .dispatcher(sharedDispatcher)
