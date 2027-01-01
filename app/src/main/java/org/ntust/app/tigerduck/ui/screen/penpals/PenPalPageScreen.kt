@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -47,14 +48,16 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalSwitch
-import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.component.AssignmentItem
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PersonAvatar
+import org.ntust.app.tigerduck.ui.component.SpokenDates
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentPage
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRenameDialog
-import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleDates
 import org.ntust.app.tigerduck.ui.screen.settings.SettingRowHeight
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSectionTitle
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsToggleRow
@@ -178,9 +181,8 @@ internal fun PenPalPageContent(
             ContentCard {
                 Column {
                     actions.report?.let { ActionRow(stringResource(R.string.pen_pal_report), onClick = it) }
-                    ActionRow(
-                        endLabel(person), color = MaterialTheme.colorScheme.error, enabled = !busy, onClick = actions.end,
-                    )
+                    val (end, spokenEnd) = endLabel(person)
+                    ActionRow(end, spoken = spokenEnd, color = MaterialTheme.colorScheme.error, enabled = !busy, onClick = actions.end)
                 }
             }
         }
@@ -189,11 +191,13 @@ internal fun PenPalPageContent(
 
 private val SECTION_GAP = 16.dp
 
-/** Remove pen pal, and since when they are one. */
+/** Remove pen pal, and the day since when they are one, drawn and spoken. */
 @Composable
-private fun endLabel(person: ImportedPerson): String {
-    val since = person.penPal?.pairedAt ?: return stringResource(R.string.pen_pal_end)
-    return stringResource(R.string.pen_pal_end_since).replaceIosArg(1, MoodleDates.date(since.epochSecond, AppClock.nowMillis()))
+private fun endLabel(person: ImportedPerson): Pair<String, String> {
+    val since = person.penPal?.pairedAt?.atZone(TaipeiClock.zone)?.toLocalDate() ?: return stringResource(R.string.pen_pal_end).let { it to it }
+    val label = stringResource(R.string.pen_pal_end_since)
+    val spoken = SpokenDates.date(since, LocalConfiguration.current.locales[0])
+    return label.replaceIosArg(1, DateText.fullDate(since)) to label.replaceIosArg(1, spoken)
 }
 
 /** The nickname, which a tap changes, over the school's name and the student ID where the nickname is not the same. */
@@ -261,6 +265,7 @@ private fun Assignments(listed: List<Assignment>, onOpen: (Assignment) -> Unit) 
 @Composable
 private fun ActionRow(
     label: String,
+    spoken: String = label,
     color: Color = MaterialTheme.colorScheme.onSurface,
     icon: ImageVector? = null,
     enabled: Boolean = true,
@@ -276,7 +281,10 @@ private fun ActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon?.let { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = if (enabled) color else color.copy(alpha = ContentAlpha.DISABLED))
+        Text(
+            label, if (spoken == label) Modifier else Modifier.spokenAs(spoken), style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) color else color.copy(alpha = ContentAlpha.DISABLED),
+        )
     }
 }
 

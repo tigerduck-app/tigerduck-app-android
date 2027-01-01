@@ -34,28 +34,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.penpal.PenPalRequestLists
 import org.ntust.app.tigerduck.penpal.PenPalRequestStore
 import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalFailureDialog
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.title
-import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleDates
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSectionTitle
-import java.time.Instant
 
 /** What the rows of the requests page do. */
 internal class PenPalRequestActions(
@@ -108,7 +110,7 @@ fun PenPalRequestsScreen(
 internal fun PenPalRequestList(state: PenPalRequestStore.State, unread: PenPalPairingFailure?, actions: PenPalRequestActions) {
     val received = state.requests?.received.orEmpty()
     val sent = state.requests?.sent.orEmpty()
-    val now = AppClock.nowMillis()
+    val now = AppClock.instant()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
         if (received.isEmpty() && sent.isEmpty()) item { NoRequests(isRead = state.requests != null, unread) }
         if (received.isNotEmpty()) {
@@ -138,14 +140,25 @@ private fun LazyItemScope.NoRequests(isRead: Boolean, unread: PenPalPairingFailu
     }
 }
 
-private fun listDate(at: Instant, now: Long): String = MoodleDates.listDate(at.epochSecond, now)
+/** [student]'s ID where a name stands over it, and [at], drawn and spoken. */
+@Composable
+private fun detail(student: PenPalStudent, at: Instant, now: Instant): Pair<String, String> {
+    val id = student.name?.let { student.studentId }
+    val spoken = SpokenDates.listDate(at, now, LocalConfiguration.current.locales[0])
+    return listOfNotNull(id, DateText.listDate(at, now)).joinToString(" · ") to listOfNotNull(id, spoken).joinToString(" · ")
+}
 
 @Composable
-private fun ReceivedRow(request: PenPalRequestLists.Received, now: Long, enabled: Boolean, actions: PenPalRequestActions) {
+private fun ReceivedRow(request: PenPalRequestLists.Received, now: Instant, enabled: Boolean, actions: PenPalRequestActions) {
     val student = request.student
-    val at = if (request.withdrawn) stringResource(R.string.pen_pal_request_withdrawn) else listDate(request.receivedAt, now)
+    val withdrawn = stringResource(R.string.pen_pal_request_withdrawn)
+    val (drawn, spoken) = if (request.withdrawn) {
+        listOfNotNull(student.name?.let { student.studentId }, withdrawn).joinToString(" · ").let { it to it }
+    } else {
+        detail(student, request.receivedAt, now)
+    }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StudentRow(student.studentId, student.name, detail = listOfNotNull(student.name?.let { student.studentId }, at).joinToString(" · ")) {
+        StudentRow(student.studentId, student.name, drawn, spokenDetail = spoken) {
             if (request.withdrawn) WithdrawnMenu(request, enabled, actions)
         }
         if (!request.withdrawn) Answers(request, enabled, actions)
@@ -211,12 +224,8 @@ private fun RequestMenu(enabled: Boolean, items: @Composable (close: () -> Unit)
 }
 
 @Composable
-private fun SentRow(request: PenPalRequestLists.Sent, now: Long, enabled: Boolean, onWithdraw: () -> Unit) {
+private fun SentRow(request: PenPalRequestLists.Sent, now: Instant, enabled: Boolean, onWithdraw: () -> Unit) {
     val student = request.student
-    val at = listDate(request.sentAt, now)
-    StudentRow(
-        student.studentId, student.name,
-        detail = listOfNotNull(student.name?.let { student.studentId }, at).joinToString(" · "),
-        modifier = Modifier.padding(16.dp),
-    ) { RowButton(R.string.pen_pal_request_withdraw, enabled, onWithdraw) }
+    val (drawn, spoken) = detail(student, request.sentAt, now)
+    StudentRow(student.studentId, student.name, drawn, Modifier.padding(16.dp), spokenDetail = spoken) { RowButton(R.string.pen_pal_request_withdraw, enabled, onWithdraw) }
 }

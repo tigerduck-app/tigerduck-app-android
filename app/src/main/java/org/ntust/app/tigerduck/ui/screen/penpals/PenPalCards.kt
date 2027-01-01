@@ -47,10 +47,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import java.time.Instant
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.penpal.PenPalClass
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.PersonAvatar
 import org.ntust.app.tigerduck.ui.component.STACKED_ROW_FONT_SCALE
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
@@ -59,10 +61,6 @@ import org.ntust.app.tigerduck.ui.screen.classtable.courseColorThemed
 import org.ntust.app.tigerduck.ui.screen.classtable.ownerCourseColor
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.SwipeToRemove
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import java.time.Instant
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** What a pen pal's card does: open their page, ask to remove them, and keep the cards in the order of the ids given. */
 internal class PenPalCardActions(
@@ -271,18 +269,14 @@ private fun ClassProgress(progress: Float, color: Color) {
 private fun PenPalClass.color(person: ImportedPerson): Color =
     courseColorThemed(slot.course.courseNo, ownerCourseColor(person.ownerColors(semester), slot.course.courseNo))
 
-private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
-
-private fun clock(time: LocalTime): String = CLOCK.format(time)
-
-private val PenPalClass.time: String get() = "${clock(slot.start)} - ${clock(slot.end)}"
+private val PenPalClass.time: String get() = "${DateText.time(slot.startsAt)} - ${DateText.time(slot.endsAt)}"
 
 @Composable
 private fun spokenCard(person: ImportedPerson, shown: PenPalClass?, isPaused: Boolean): String = listOfNotNull(
     person.nickname,
     if (isPaused) stringResource(R.string.a11y_pen_pal_paused) else null,
     shown?.slot?.course?.displayName,
-    shown?.let { stringResource(R.string.a11y_time_range, clock(it.slot.start), clock(it.slot.end)) },
+    shown?.let { stringResource(R.string.a11y_time_range, DateText.time(it.slot.startsAt), DateText.time(it.slot.endsAt)) },
     shown?.slot?.room(stringResource(R.string.course_change_online)),
 ).filter { it.isNotEmpty() }.joinToString(", ")
 

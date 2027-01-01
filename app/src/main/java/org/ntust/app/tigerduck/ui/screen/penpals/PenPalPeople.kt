@@ -26,19 +26,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.ui.component.PersonAvatar
 import org.ntust.app.tigerduck.ui.component.STACKED_ROW_FONT_SCALE
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /** Whether a row's parts go under each other: the largest text sizes. */
 @Composable
 internal fun stacksRows(): Boolean = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
 
-/** A student by [name], or by [studentId] with no name known, over [detail], read as one; [trailing] is at the row's end, or under it. */
+/** A student by [name], or by [studentId] with no name known, over [detail], read as one, with [spokenDetail] said in its place; [trailing] is at the row's end, or under it. */
 @Composable
 internal fun StudentRow(
     studentId: String,
     name: String?,
     detail: String?,
     modifier: Modifier = Modifier,
+    spokenDetail: String? = detail,
     trailing: @Composable () -> Unit,
 ) {
     val student: @Composable (Modifier) -> Unit = { m ->
@@ -53,6 +55,7 @@ internal fun StudentRow(
                 if (detail != null) {
                     Text(
                         detail,
+                        if (spokenDetail == null || spokenDetail == detail) Modifier else Modifier.spokenAs(spokenDetail),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                     )

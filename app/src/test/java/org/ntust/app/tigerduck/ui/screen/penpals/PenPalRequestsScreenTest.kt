@@ -28,6 +28,8 @@ import org.ntust.app.tigerduck.penpal.PenPalRequestLists
 import org.ntust.app.tigerduck.penpal.PenPalRequestStore
 import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -89,6 +91,9 @@ class PenPalRequestsScreenTest {
         composeRule.onNodeWithText(string(R.string.pen_pal_requests_received)).assertExists()
         composeRule.onNodeWithText("林小美").assertExists()
         composeRule.onNodeWithText("B11300001", substring = true).assertExists()
+        // Its date in words, not as drawn.
+        val spoken = SpokenDates.listDate(lin.receivedAt, AppClock.instant(), composeRule.activity.resources.configuration.locales[0])
+        composeRule.onNodeWithText("B11300001 · $spoken").assertExists()
         tap(R.string.pen_pal_accept)
 
         assertEquals(listOf("accept lin"), answers())
