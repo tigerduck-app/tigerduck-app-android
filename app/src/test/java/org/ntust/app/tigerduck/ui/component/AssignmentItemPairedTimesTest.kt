@@ -1,5 +1,14 @@
 package org.ntust.app.tigerduck.ui.component
 
+import org.junit.Assert.assertNotEquals
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -35,7 +44,7 @@ import java.util.Date
 
 /**
  * A Home row with both times, as iOS's 899e3976: the time left beside the title, centred on it,
- * and the date beside the course, on its line. A row with one time keeps the column at its right.
+ * and the date beside the course, on its line, with the state in the corner.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w480dp-h800dp")
@@ -58,7 +67,9 @@ class AssignmentItemPairedTimesTest {
     )
 
     /** The row in a 360 wide box, at density 1 so a dp is a pixel. */
-    private fun show(assignment: Assignment) {
+    private fun show(assignment: Assignment) = show { AssignmentItem(assignment, course = calculus, onClick = {}) }
+
+    private fun show(row: @Composable () -> Unit) {
         composeRule.setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 CompositionLocalProvider(
@@ -66,7 +77,7 @@ class AssignmentItemPairedTimesTest {
                     LocalDensity provides Density(1f, 1f),
                 ) {
                     Box(Modifier.width(360.dp).background(MaterialTheme.colorScheme.surface)) {
-                        AssignmentItem(assignment, course = calculus, onClick = {})
+                        row()
                     }
                 }
             }
@@ -118,14 +129,33 @@ class AssignmentItemPairedTimesTest {
     }
 
     @Test
-    fun `a past time keeps its one line at the right, beside the title and the course`() {
+    fun `a past time keeps its date on the course line, and the title the whole line above`() {
         show(homework(past))
 
         val title = bounds(homework(past).title)
         val course = bounds(calculus.courseName)
         val date = bounds(drawnDue(past))
-        assertTrue("the date is not beside the title: $date, title $title", date.left >= title.right)
-        assertTrue("the date is not beside the course: $date, course $course", date.left >= course.right)
-        assertTrue("the date is not between the title's top and the course's bottom", date.top > title.top && date.bottom < course.bottom)
+        assertEquals("the title does not reach the row's end", 360f - 16f, title.right, 0.5f)
+        assertEquals("the date is not on the course line", course.bottom, date.bottom, 0.5f)
+        assertEquals("the date is not at the row's end", 360f - 16f, date.right, 0.5f)
+    }
+
+    /** iOS's AssignmentRibbonScreenTests: the corner's own color, and none for an open assignment. */
+    @Test
+    fun `the corner says the state`() {
+        val assignment = mutableStateOf(homework(past))
+        var ignored by mutableStateOf(false)
+        show { AssignmentItem(assignment.value, course = calculus, isIgnored = ignored, onClick = {}) }
+
+        fun corner(): Color = composeRule.onRoot().captureToImage().toPixelMap()[357, 2]
+        assertEquals(AssignmentRibbon.Tone.OVERDUE.color(isDark = false), corner())
+        assignment.value = homework(past).copy(isCompleted = true, submittedAt = Date(past.time - 1))
+        assertEquals(AssignmentRibbon.Tone.DONE.color(isDark = false), corner())
+        assignment.value = homework(past).copy(isCompleted = true, submittedAt = Date(past.time + 60_000))
+        assertEquals(AssignmentRibbon.Tone.LATE.color(isDark = false), corner())
+        assignment.value = homework(future)
+        assertEquals(lightColorScheme().surface, corner())
+        ignored = true
+        assertNotEquals(lightColorScheme().surface, corner())
     }
 }

@@ -42,6 +42,12 @@ data class Assignment(
      * 4.1.1 the round listed only assignments taking a submission.
      */
     val takesNoSubmission: Boolean = false,
+    /**
+     * When Moodle opens it for hand-ins, or else when its teacher last changed it. Home orders an
+     * assignment without a due date by it (tigerduck-app#1379). Null when Moodle says neither, and
+     * in a cache written before it existed.
+     */
+    val publishedAt: Date? = null,
 ) {
     /**
      * The date the student is held to: the later of [dueDate] and [extensionDueDate], the extension

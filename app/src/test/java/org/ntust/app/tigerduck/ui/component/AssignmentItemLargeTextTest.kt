@@ -27,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
@@ -71,7 +72,7 @@ class AssignmentItemLargeTextTest {
     private val longHomework = homework.copy(title = homework.title.repeat(3), courseName = longCourse.courseName)
 
     /** The row in a 360 wide box, at density 1 so a dp is a pixel, and at [fontScale]. */
-    private fun show(fontScale: Float, assignment: Assignment = homework, course: Course = calculus) {
+    private fun show(fontScale: Float, assignment: Assignment = homework, course: Course = calculus, grade: MoodleGradeItem? = null) {
         composeRule.setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 CompositionLocalProvider(
@@ -80,7 +81,7 @@ class AssignmentItemLargeTextTest {
                     LocalAssignmentRowClock provides { Instant.parse("2026-12-21T04:00:00Z").toEpochMilli() },
                 ) {
                     Box(Modifier.width(ROW_WIDTH.dp).background(MaterialTheme.colorScheme.surface)) {
-                        AssignmentItem(assignment, course = course)
+                        AssignmentItem(assignment, course = course, isGraded = grade != null, shownGrade = grade)
                     }
                 }
             }
@@ -147,6 +148,12 @@ class AssignmentItemLargeTextTest {
 
         assertTrue(bounds(longHomework.title).height > 2 * TITLE_LINE * STACKED_ROW_FONT_SCALE)
         assertTrue(bounds(longCourse.courseName).height > COURSE_LINE * STACKED_ROW_FONT_SCALE)
+    }
+
+    @Test
+    fun `a scale's long grade leaves the course its room`() {
+        show(1f, grade = MoodleGradeItem(1, "HW1", "mod", "assign", 31, "Meets expectations with distinction", 100.0, false, ""))
+        assertTrue("the course has the line but the date", bounds("Calculus").width > 220f)
     }
 
     private fun assertNear(message: String, expected: Color, actual: Color) {

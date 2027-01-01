@@ -185,6 +185,7 @@ object MoodleJson {
                 maxGrade = o.double("grademax"),
                 isHidden = o.bool("gradeishidden") ?: false,
                 feedback = MoodleHtmlText.markdown(o.str("feedback").orEmpty()),
+                itemNumber = o.int("itemnumber") ?: 0,
             )
         }
     }

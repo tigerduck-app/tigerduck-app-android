@@ -1,13 +1,13 @@
 // Which assignments Home shows, and in what order — extracted from
 // HomeViewModel so the rules can be tested without a ViewModel.
 //
-// The ordering is not obvious and is easy to regress: the 全部 tab pins
-// not-yet-due work at the top (soonest first) and puts everything already
-// past its due date below it in reverse order, so "what just went overdue"
-// sits at the boundary rather than at the bottom of a long history. Work
-// with no due date goes above it all while it still asks something of the
-// user, and below it all once it does not, unless it was handed in: then the
-// hand-in's time dates it, as iOS's `homeOrdered` (tigerduck-app-android#930).
+// The ordering is not obvious and is easy to regress: 未完成 runs from the
+// earliest date to the latest. 全部 and 已忽略 put what is still to come at the
+// top, soonest first, and everything already past below it in reverse order, so
+// "what just went overdue" sits at the boundary rather than at the bottom of a
+// long history. Work with no due date takes its place by another of its dates,
+// and only one with no date at all comes last, as iOS's `homeOrdered`
+// (tigerduck-app#1379).
 
 package org.ntust.app.tigerduck.ui.screen.home
 
@@ -17,7 +17,11 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.data.model.AssignmentOrder
 import org.ntust.app.tigerduck.ui.component.listedDate
-import org.ntust.app.tigerduck.ui.component.untilDatePasses
+import org.ntust.app.tigerduck.ui.component.untilPassed
+
+/** The date Home orders an assignment by: the one its row shows, or with none when it opened or last changed. */
+private val Assignment.orderDate: Date?
+    get() = listedDate ?: publishedAt
 
 object HomeAssignmentFilters {
 
@@ -35,50 +39,27 @@ object HomeAssignmentFilters {
         ignoredIds: Set<String>,
         filter: AssignmentFilter,
         now: Date,
-    ): List<Assignment> {
-        val settled = { a: Assignment -> a.isCompleted || isIgnored(a, ignoredIds) }
-        return when (filter) {
-            AssignmentFilter.INCOMPLETE -> ordered(all.filterNot(settled), settled) { it.sortedByListedDate() }
+    ): List<Assignment> = when (filter) {
+        AssignmentFilter.INCOMPLETE ->
+            AssignmentOrder.sorted(all.filterNot { it.isCompleted || isIgnored(it, ignoredIds) }, Assignment::orderDate, Assignment::title)
 
-            // 全部 is every assignment, ignored ones included, interleaved by time
-            // (tigerduck-app-android#930): future first (soonest on top), then past
-            // (most recently due first).
-            AssignmentFilter.ALL -> ordered(all, settled) {
-                AssignmentOrder.partitioned(it, Assignment::listedDate, Assignment::title, now)
-            }
-
-            AssignmentFilter.IGNORED ->
-                ordered(all.filter { isIgnored(it, ignoredIds) }, settled) { it.sortedByListedDate() }
-        }
+        // 全部 is every assignment, ignored ones included, interleaved by time
+        // (tigerduck-app-android#930).
+        AssignmentFilter.ALL -> all.byTime(now)
+        AssignmentFilter.IGNORED -> all.filter { isIgnored(it, ignoredIds) }.byTime(now)
     }
 
     /**
      * How long after [nowMillis] the list [visible] gives for [filter] first orders [all]
-     * differently by the clock alone, or null when it never will: in 全部, as the next due time
-     * still to come passes and moves its assignment among the past ones, the moment its row turns
-     * past due ([untilDatePasses]). The other tabs order by date alone, and a cutoff moves no row on
+     * differently by the clock alone, or null when it never will: in 全部 and 已忽略, as the next
+     * date still to come passes and moves its assignment among the past ones, which for a due time
+     * is the moment its row turns past due. 未完成 orders by date alone, and a cutoff moves no row on
      * any tab: what is listed and where follows the marks, never whether Moodle still takes a hand-in.
      */
     fun untilReorder(all: List<Assignment>, filter: AssignmentFilter, nowMillis: Long): Long? =
-        if (filter != AssignmentFilter.ALL) null else all.mapNotNull { untilDatePasses(it, nowMillis) }.minOrNull()
+        if (filter == AssignmentFilter.INCOMPLETE) null else all.mapNotNull { a -> untilPassed(a.orderDate, nowMillis) }.minOrNull()
 
-    private fun List<Assignment>.sortedByListedDate() = AssignmentOrder.sorted(this, Assignment::listedDate, Assignment::title)
-
-    /**
-     * [list] as Home lists it: the undated that still ask something of the user first, by title,
-     * then the dated as [byDate] orders them, a hand-in's time dating a submitted one Moodle gives
-     * no due date ([listedDate]), then the undated the user or Moodle has settled ([settled]), by title.
-     */
-    private fun ordered(
-        list: List<Assignment>,
-        settled: (Assignment) -> Boolean,
-        byDate: (List<Assignment>) -> List<Assignment>,
-    ): List<Assignment> {
-        val (dated, undated) = list.partition { it.listedDate != null }
-        val (done, open) = undated.partition(settled)
-        val titles = compareBy(AssignmentOrder.titles(), Assignment::title)
-        return open.sortedWith(titles) + byDate(dated) + done.sortedWith(titles)
-    }
+    private fun List<Assignment>.byTime(now: Date) = AssignmentOrder.partitioned(this, Assignment::orderDate, Assignment::title, now)
 
     /**
      * Whether the 已忽略 tab has anything to show: the test its [visible]

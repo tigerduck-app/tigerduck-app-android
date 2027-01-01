@@ -22,7 +22,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -81,17 +80,15 @@ fun HomeScreen(
     // while Home stays mounted. Both boundaries land at midnight, so a minute
     // of latency is ample.
     val termClockVersion by rememberAppClockVersion()
-    // Home's time slider is a "today" surface, so it is dropped outside the
-    // term rather than left to scrub a day with no classes. Reorder is
-    // unaffected — the drag handler resolves both ends by section id, never by
-    // this list's indices — and the add-section dialog still sees the full
-    // list, so a hidden section can't be added twice.
+    // The add-section dialog still sees the full list, so a hidden section can't be added twice.
     // Held here rather than in the time slider: arranged, Home draws its outline in its place, and
     // a time the user picked would go with it. Out of term it stays while a club has an activity.
     val timeSlider = rememberTimeSliderViewModel()
-    val visibleSections = remember(sections, termClockVersion, timeSlider.clubsRevision) {
-        if (viewModel.isTermInSession() || timeSlider.hasClubActivities(Date(AppClock.nowMillis()))) sections
-        else sections.filterNot { it.type == HomeSection.HomeSectionType.TODAY_COURSES }
+    val isEditing = viewModel.editing.isEditing
+    val visibleSections = remember(sections, isEditing, termClockVersion, timeSlider.clubsRevision) {
+        HomeSectionLayout.shown(sections, isEditing) {
+            viewModel.isTermInSession() || timeSlider.hasClubActivities(Date(AppClock.nowMillis()))
+        }
     }
     // Re-read on the same pulse, so a holiday published or switched on another
     // device reaches the time slider while Home stays open. An equal read keeps
@@ -119,7 +116,6 @@ fun HomeScreen(
     val signedInForBanner by signInViewModel.signedIn.collectAsStateWithLifecycle()
 
     val editing = viewModel.editing
-    val isEditing = editing.isEditing
     var showAddSectionDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     HomeEditingLeaveEffect(editing, listState)
@@ -170,37 +166,39 @@ fun HomeScreen(
             },
             modifier = Modifier.padding(padding),
         ) { section ->
-            HomeSectionContent(
-                section = section,
-                allCourses = allCourses,
-                timeSlider = timeSlider,
-                quietDays = quietDays,
-                courseChanges = courseChanges,
-                upcomingAssignments = shown.list,
-                assignmentFilter = shown.filter,
-                showIgnoredTab = shown.ignoredTabShown,
-                ignoredAssignmentIds = ignoredAssignmentIds,
-                courseIgnoredIds = shown.courseIgnoredIds,
-                isLoggedIn = isLoggedIn,
-                isLoading = isLoading,
-                initialLoadComplete = initialLoadComplete,
-                hasUnfinishedAssignment = hasUnfinishedAssignment,
-                invertDirection = appState.invertSliderDirection,
-                // Composed only while browsing (HomePage draws an arranged
-                // section as its outline), so none of these checks for editing.
-                onCourseClick = { slot -> onOpenCourseDetail(slot.detailSelection) },
-                assignmentActions = rememberAssignmentActions(viewModel, onOpenAssignment),
-                onSelectFilter = { viewModel.setAssignmentFilter(it) },
-                // onSkipCourse = { course, date -> viewModel.toggleSkip(course, date) },
-                onOpenFeature = { feature ->
-                    // A stored layout may still hold a shortcut to a
-                    // feature that has not shipped (the first default
-                    // had four); it says so, as the More page does.
-                    if (feature.isImplemented) onOpenFeature(feature) else showComingSoon = true
-                },
-                onAddQuickFeature = { showAddSectionDialog = true },
-                onOpenSignInSettings = onOpenSignInSettings,
-            )
+            ProvideHomeGrades {
+                HomeSectionContent(
+                    section = section,
+                    allCourses = allCourses,
+                    timeSlider = timeSlider,
+                    quietDays = quietDays,
+                    courseChanges = courseChanges,
+                    upcomingAssignments = shown.list,
+                    assignmentFilter = shown.filter,
+                    showIgnoredTab = shown.ignoredTabShown,
+                    ignoredAssignmentIds = ignoredAssignmentIds,
+                    courseIgnoredIds = shown.courseIgnoredIds,
+                    isLoggedIn = isLoggedIn,
+                    isLoading = isLoading,
+                    initialLoadComplete = initialLoadComplete,
+                    hasUnfinishedAssignment = hasUnfinishedAssignment,
+                    invertDirection = appState.invertSliderDirection,
+                    // Composed only while browsing (HomePage draws an arranged
+                    // section as its outline), so none of these checks for editing.
+                    onCourseClick = { slot -> onOpenCourseDetail(slot.detailSelection) },
+                    assignmentActions = rememberAssignmentActions(viewModel, onOpenAssignment),
+                    onSelectFilter = { viewModel.setAssignmentFilter(it) },
+                    // onSkipCourse = { course, date -> viewModel.toggleSkip(course, date) },
+                    onOpenFeature = { feature ->
+                        // A stored layout may still hold a shortcut to a
+                        // feature that has not shipped (the first default
+                        // had four); it says so, as the More page does.
+                        if (feature.isImplemented) onOpenFeature(feature) else showComingSoon = true
+                    },
+                    onAddQuickFeature = { showAddSectionDialog = true },
+                    onOpenSignInSettings = onOpenSignInSettings,
+                )
+            }
         }
     }
 
@@ -282,20 +280,8 @@ internal fun HomePage(
         }
     }
 
-    // A LazyColumn keeps its first visible item where it is, by key, when the
-    // list changes, so a drag moving that item would scroll the page along
-    // with it, out from under the finger. A move during a drag keeps the page
-    // where it was by position instead. Asked for when the new order is
-    // applied, which comes after the drag callback that caused it, because
-    // the request holds for the next measure only.
     val order = sections.map { it.id }
-    val appliedOrder = remember { arrayOf(order) }
-    SideEffect {
-        if (draggingId != null && order != appliedOrder[0]) {
-            listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-        }
-        appliedOrder[0] = order
-    }
+    KeepPlaceEffect(order, isEditing, isDragging = { draggingId != null }, listState)
 
     TigerPullToRefresh(
         isRefreshing = isRefreshing,

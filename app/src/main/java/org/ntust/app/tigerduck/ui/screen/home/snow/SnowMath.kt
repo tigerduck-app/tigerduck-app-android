@@ -1,5 +1,5 @@
 // The falling snow's look and the gravity it falls along, as the iPhone's SnowfallView
-// (tigerduck-app#1244, #1322) gives them. Plain math, so it is tested without a screen.
+// (tigerduck-app#1244, #1322, #1366) gives them. Plain math, so it is tested without a screen.
 
 package org.ntust.app.tigerduck.ui.screen.home.snow
 
@@ -39,9 +39,9 @@ internal object Snow {
 
     /** How each depth looks: over a light page the farther ones a little stronger, to show at all. */
     fun looks(dark: Boolean): Array<SnowLook> = arrayOf(
-        SnowLook(scale = 0.1f, alpha = if (dark) 0.3f else 0.35f),
-        SnowLook(scale = 0.15f, alpha = if (dark) 0.45f else 0.5f),
-        SnowLook(scale = 0.21f, alpha = 0.6f),
+        SnowLook(scale = 0.075f, alpha = if (dark) 0.3f else 0.35f),
+        SnowLook(scale = 0.105f, alpha = if (dark) 0.45f else 0.5f),
+        SnowLook(scale = 0.14f, alpha = 0.6f),
     )
 
     /** A flake's opacity: its depth's and its own [offset], never quite gone. */

@@ -1,5 +1,10 @@
 package org.ntust.app.tigerduck.data.moodle
 
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
@@ -216,10 +221,25 @@ class MoodleCourseRepository internal constructor(
         val signIn = currentSignIn()
         MoodleCacheContext(
             account = account,
-            cache = if (session.isDemo) demoCache else cachePort(account, signIn),
+            cache = GradeWatchingPort(if (session.isDemo) demoCache else cachePort(account, signIn)),
             isCurrent = { signIn.isCurrent && signedIn() && account() == account },
             signIn = signIn,
         )
+    }
+
+    private val _gradesVersion = MutableStateFlow(0)
+
+    /** Moves as a course's grades are fetched, and as the account signs out: [gradeReports] reads anew. */
+    val gradesVersion: StateFlow<Int> = _gradesVersion.asStateFlow()
+
+    /** The grades the phone holds of the account's courses, by Moodle course; asks Moodle nothing. */
+    internal suspend fun gradeReports(): Map<Int, AssignmentGrades.Report> {
+        val context = lock.withLock { if (signedIn()) account()?.let(::contextLocked) else null } ?: return emptyMap()
+        val reports = idMap().values.distinct().mapNotNull { courseId ->
+            context.cache.load<MoodleCourseGrades>(MoodleCourseGrades::class.java, MoodleCourseStore.gradesName(courseId))
+                ?.let { (grades, fetchedAtMs) -> courseId to AssignmentGrades.Report(grades, fetchedAtMs) }
+        }
+        return if (context.isCurrent()) reports.toMap() else emptyMap()
     }
 
     /**
@@ -246,6 +266,7 @@ class MoodleCourseRepository internal constructor(
         contexts = mutableMapOf()
         demo = null
         demoCache = MemoryCachePort()
+        _gradesVersion.update { it + 1 }
     }
 
     /**
@@ -280,6 +301,14 @@ class MoodleCourseRepository internal constructor(
         override suspend fun sharedCourses(userId: Int) = api.sharedCourses(userId)
         override suspend fun download(file: MoodleFile, target: File, maxBytes: Long, progress: (Float) -> Unit) =
             api.download(file, target, maxBytes, progress)
+    }
+
+    /** [port], moving [gradesVersion] once a course's grades are written to it. */
+    private inner class GradeWatchingPort(private val port: MoodleCachePort) : MoodleCachePort by port {
+        override suspend fun save(value: Any, fetchedAtMs: Long, name: String) {
+            port.save(value, fetchedAtMs, name)
+            if (value is MoodleCourseGrades) _gradesVersion.update { it + 1 }
+        }
     }
 
     private class MemoryCachePort : MoodleCachePort {

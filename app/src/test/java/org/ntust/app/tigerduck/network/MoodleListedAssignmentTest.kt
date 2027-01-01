@@ -51,6 +51,15 @@ class MoodleListedAssignmentTest {
         assertEquals("703", listed(node(703, due = 0, noSubmissions = true)).assignmentId)
     }
 
+    /** iOS's `publishedAt`, which Home orders one without a due date by. */
+    @Test
+    fun `it is published when it opens, or else when its teacher last changed it`() {
+        val changed = node(704, due = 0).copy(allowsubmissionsfromdate = 0, timemodified = 1_790_400_000L)
+        assertEquals(Date(1_790_400_000_000L), listed(changed).publishedAt)
+        assertEquals(Date(1_790_300_000_000L), listed(changed.copy(allowsubmissionsfromdate = 1_790_300_000L)).publishedAt)
+        assertNull(listed(node(705, due = 0)).publishedAt)
+    }
+
     private fun status(own: String, grade: String?, gradingStatus: String = "notgraded") = MoodleSubmissionStatusEnvelope(
         lastattempt = MoodleSubmissionLastAttempt(submission = MoodleSubmission(own, 1_790_500_000L), gradingstatus = gradingStatus),
         feedback = MoodleSubmissionFeedback(gradefordisplay = grade),
