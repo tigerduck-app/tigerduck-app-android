@@ -6,11 +6,13 @@ import android.content.ClipboardManager
 import android.os.TransactionTooLargeException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.util.forgetFileProviderRoots
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -35,6 +37,10 @@ class CopyTextTest {
         }
     }
 
+    // The FileProvider keeps the roots it read first, under another test's data folder.
+    @Before
+    fun freshFileProvider() = forgetFileProviderRoots()
+
     private val context = RuntimeEnvironment.getApplication()
 
     @Test
@@ -51,9 +57,10 @@ class CopyTextTest {
         val source = "x".repeat(600_000)
         val folder = File(context.cacheDir, "mail/attachments/copied_text")
         copyText(context, source, R.string.school_mail_source_copied, folder)
-        // Robolectric gives the app no FileProvider here, so only the file is there to see.
-        assertEquals(source, folder.listFiles()!!.single().readText())
-        assertNull(held?.getItemAt(0)?.text)
+        assertNull(held!!.getItemAt(0).text)
+        val uri = held!!.getItemAt(0).uri
+        assertEquals("content", uri.scheme)
+        assertEquals(source, context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
     }
 
     private companion object {
