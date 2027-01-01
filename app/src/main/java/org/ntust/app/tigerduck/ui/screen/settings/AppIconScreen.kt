@@ -61,6 +61,7 @@ import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 
+private val IconDrawing = Dispatchers.Default.limitedParallelism(1)
 private const val COLUMNS = 3
 private val IconSize = 72.dp
 private val RingWidth = 3.dp
@@ -153,9 +154,10 @@ private fun AppIconCell(icon: AppIcon, drawn: AppIcon, selected: Boolean, modifi
 private fun AppIconPreview(icon: AppIcon, selected: Boolean) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { IconSize.roundToPx() }
-    // Off the main thread: decoding them all there would hold up the page as it opens.
+    // Off the main thread: decoding them all there would hold up the page as it opens. One at a
+    // time, as the drawables share the system's icon mask.
     val drawn by produceState<DrawnIcon?>(null, icon, sizePx) {
-        value = withContext(Dispatchers.Default) { drawIcon(context, icon, sizePx) }
+        value = withContext(IconDrawing) { drawIcon(context, icon, sizePx) }
     }
     val accent = MaterialTheme.colorScheme.primary
     Box(Modifier.size(IconSize + (RingWidth + RingGap) * 2), contentAlignment = Alignment.Center) {

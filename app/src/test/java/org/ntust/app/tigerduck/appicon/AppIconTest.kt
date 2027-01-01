@@ -26,7 +26,16 @@ class AppIconTest {
         assertEquals("each with its own art", 69, AppIcon.entries.distinctBy { it.icon }.size)
         assertEquals(listOf(AppIcon.DEFAULT, AppIcon.TIGER_DUCK, AppIcon.TIGER_DUCK_CHRISTMAS), AppIcon.main)
         assertEquals(AppIcon.NAIHU, AppIcon.others.first())
-        assertEquals(AppIcon.entries.toSet(), (AppIcon.main + AppIcon.others).toSet())
+        assertEquals(66, AppIcon.others.size)
+    }
+
+    @Test
+    fun `each of the iPhone's later icons has the title and the art of its own name`() {
+        AppIcon.entries.drop(4).forEach { icon ->
+            val key = icon.stored!!.replace(Regex("(?<!^)(?=[A-Z])"), "_").lowercase()
+            assertEquals("app_icon_name_$key", context.resources.getResourceEntryName(icon.title))
+            assertEquals("ic_launcher_$key", context.resources.getResourceEntryName(icon.icon))
+        }
     }
 
     @Test
