@@ -103,16 +103,11 @@ object WhatsNewGate {
     fun recordedAfter(lastSeen: Int, current: Int): Int = maxOf(lastSeen, current)
 
     /**
-     * The newest registered version's pages and summary — at most [upTo] when
-     * given. The Settings "What's new" row passes the running versionCode, so
-     * a build carrying the next release's pages ahead of its bump keeps
-     * replaying its own; the debug replay sentinel passes none, to preview
-     * what's coming. Null when nothing qualifies.
+     * The newest registered version's pages and summary, even ahead of the running build's, for
+     * the debug replay to preview what's coming. Null when nothing is registered.
      */
-    fun replay(pageVersions: Set<Int>, summaryVersions: Set<Int>, upTo: Int? = null): Plan.Show? {
-        val latest = (pageVersions + summaryVersions)
-            .filter { upTo == null || it <= upTo }
-            .maxOrNull() ?: return null
+    fun replay(pageVersions: Set<Int>, summaryVersions: Set<Int>): Plan.Show? {
+        val latest = (pageVersions + summaryVersions).maxOrNull() ?: return null
         return Plan.Show(
             pageVersions = listOfNotNull(latest.takeIf { it in pageVersions }),
             summaryVersions = listOfNotNull(latest.takeIf { it in summaryVersions }),

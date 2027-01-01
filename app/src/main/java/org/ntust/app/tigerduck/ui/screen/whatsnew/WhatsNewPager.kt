@@ -49,7 +49,7 @@ internal fun WhatsNewFlowContent(
             (0..lastIndex).firstOrNull { it !in answered && flow.steps[it].holdsSwipe() } ?: lastIndex
         }
     }
-    val pager = rememberPagerState { reachable + 1 }
+    val pager = rememberPagerState(initialPage = flow.firstStep) { reachable + 1 }
     val scope = rememberCoroutineScope()
     val go: (Int) -> Unit = { page ->
         scope.launch {

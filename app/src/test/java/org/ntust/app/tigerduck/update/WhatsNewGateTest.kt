@@ -187,15 +187,6 @@ class WhatsNewGateTest {
     }
 
     @Test
-    fun `settings replay stops at the installed version`() {
-        assertEquals(
-            Plan.Show(listOf(28), summaryVersions = listOf(28), replay = true),
-            WhatsNewGate.replay(pageVersions = setOf(28, 29), summaryVersions = setOf(27, 28), upTo = 28),
-        )
-        assertEquals(null, WhatsNewGate.replay(pageVersions = setOf(29), summaryVersions = emptySet(), upTo = 28))
-    }
-
-    @Test
     fun `the debug replay previews versions ahead of the build`() {
         assertEquals(
             Plan.Show(listOf(29), summaryVersions = emptyList(), replay = true),

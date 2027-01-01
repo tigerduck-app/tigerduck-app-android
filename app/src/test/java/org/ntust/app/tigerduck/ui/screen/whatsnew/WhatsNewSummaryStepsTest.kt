@@ -4,8 +4,11 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,5 +48,19 @@ class WhatsNewSummaryStepsTest {
 
         composeRule.onNodeWithText("What's new in 2.4.0").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.whats_new_continue)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `from Settings it opens on the newest summary, and a swipe back shows the earlier one`() {
+        val summaries = mapOf(29 to summary(29, "What's new in 2.3.1"), 30 to summary(30, "What's new in 2.4.0"))
+        composeRule.setContent { WhatsNewScreen(checkNotNull(WhatsNewFlow.history(summaries, upTo = 30)), onDismiss = {}) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("What's new in 2.4.0").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.whats_new_continue)).assertIsDisplayed()
+        composeRule.onNodeWithTag(WHATS_NEW_PAGES_TAG).performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("What's new in 2.3.1").assertIsDisplayed()
     }
 }
