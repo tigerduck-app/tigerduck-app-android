@@ -29,7 +29,9 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.penpal.playPenPalGate
+import org.ntust.app.tigerduck.penpal.quietPenPalLink
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
+import org.ntust.app.tigerduck.penpal.quietPenPalRequests
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseNameOverrides
@@ -74,6 +76,8 @@ class DemoAccountTest {
         portalLinks = PortalLinksCache(context),
         penPals = { quietPenPalRefresh(store) },
         penPalGate = playPenPalGate(),
+        penPalRequests = { quietPenPalRequests(context) },
+        penPalLink = { quietPenPalLink(context) },
         inbox = { quietInbox(context) },
     )
 

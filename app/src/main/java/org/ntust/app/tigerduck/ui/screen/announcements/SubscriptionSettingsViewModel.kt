@@ -24,6 +24,7 @@ import org.ntust.app.tigerduck.network.model.SubscriptionRule
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.push.BulletinPushSwitch
+import org.ntust.app.tigerduck.push.DevicePushSwitch
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -88,12 +89,12 @@ class SubscriptionSettingsViewModel @Inject constructor(
     /**
      * The device's bulletin push switch as the page shows it: the switch's own state, which a change
      * outlives the page with, so a page opened while one is out shows it under way, and the
-     * refusal that follows ([BulletinPushSwitch.State]).
+     * refusal that follows ([DevicePushSwitch.State]).
      */
-    val push: StateFlow<BulletinPushSwitch.State> = bulletinPush.state
+    val push: StateFlow<DevicePushSwitch.State> = bulletinPush.state
 
     // Whether this page showed a change the backend did not take: leaving it then counts as having
-    // seen it ([BulletinPushSwitch.failureSeen]). One that lands after the page closed shows on the next.
+    // seen it ([DevicePushSwitch.failureSeen]). One that lands after the page closed shows on the next.
     private var showedFailure = false
 
     /**
@@ -280,7 +281,7 @@ class SubscriptionSettingsViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Kept by the switch ([BulletinPushSwitch.State.failed]), for this page and the next.
+                // Kept by the switch ([DevicePushSwitch.State.failed]), for this page and the next.
             }
         }
     }

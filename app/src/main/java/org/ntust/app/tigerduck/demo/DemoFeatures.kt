@@ -37,12 +37,22 @@ data class DemoCourseChange(
     val noteEn: String?,
 )
 
-/** The transcript of the regular terms before the current one: `demo.json`'s `scores`. */
+/** The transcript of the current term and the regular ones before it: `demo.json`'s `scores`. */
 data class DemoScores(val student: String, val terms: List<Term>) {
-    /** [termsAgo] counts back from the current term, 1 for the one before it, summer terms skipped. */
+    /** [termsAgo] counts back from the current term, 0 for itself and 1 for the one before it, summer terms skipped. */
     data class Term(val termsAgo: Int, val semester: RankingStats?, val cumulative: RankingStats?, val courses: List<Course>)
 
-    data class Course(val code: String, val name: String, val credits: Float?, val grade: String, val status: GradeStatus)
+    data class Course(
+        val code: String,
+        val name: String,
+        val credits: Float?,
+        val grade: String,
+        val status: GradeStatus,
+        val creditType: CreditType = CreditType.NORMAL,
+        val remark: String = "",
+        val geDimension: String? = null,
+        val distanceLearning: Boolean = false,
+    )
 }
 
 /** A club of the club directory, with its activities on the coming weekday: `demo.json`'s `clubs`. */
@@ -104,8 +114,8 @@ object DemoFeatures {
 
     /**
      * The report the score page shows, on the terms before [currentTerm]. Earned credits are those
-     * of every listed course, enrolled ones [enrolledCredits], the current term's; null for a
-     * current term that is not one.
+     * of every course passed in the terms before it, enrolled ones [enrolledCredits], the current
+     * term's, where a grade already out leaves its own; null for a current term that is not one.
      */
     fun scoreReport(scores: DemoScores, currentTerm: String, enrolledCredits: Float): ScoreReport? {
         val current = AcademicTerm.parse(currentTerm) ?: return null
@@ -119,20 +129,26 @@ object DemoFeatures {
             term.courses.mapIndexed { index, course ->
                 CourseGrade(
                     index = index + 1, term = code, code = course.code, name = course.name, credits = course.credits,
-                    creditType = CreditType.NORMAL, grade = course.grade, status = course.status,
+                    creditType = course.creditType, grade = course.grade, status = course.status, remark = course.remark,
+                    geDimension = course.geDimension, distanceLearning = course.distanceLearning,
                 )
             }
         }
-        val earned = courses.sumOf { (it.credits ?: 0f).toDouble() }.toFloat()
-        fun inPerson(credits: Float) = CreditBreakdown(inPerson = credits, distance = 0f, total = credits)
+        val (remote, attended) = courses
+            .filter { it.term != current.code && it.status in EARNED && it.earnsCredit }
+            .partition { it.distanceLearning }
+            .toList().map { passed -> passed.sumOf { (it.credits ?: 0f).toDouble() }.toFloat() }
+        fun breakdown(inPerson: Float, distance: Float = 0f) = CreditBreakdown(inPerson, distance, inPerson + distance)
         return ScoreReport(
             student = scores.student,
             currentTerm = currentTerm,
             rankings = rankings,
             courses = courses,
-            creditSummary = CreditSummary(inPerson(earned), inPerson(enrolledCredits), inPerson(earned + enrolledCredits)),
+            creditSummary = CreditSummary(breakdown(attended, remote), breakdown(enrolledCredits), breakdown(attended + enrolledCredits, remote)),
         )
     }
+
+    private val EARNED = setOf(GradeStatus.GRADED, GradeStatus.PASS_FAIL_GRADED, GradeStatus.EXEMPTED)
 
     /** As the iPhone's `previousRegular`: a summer term is preceded by the second term of its year. */
     private fun previousRegular(term: AcademicTerm): AcademicTerm =
@@ -186,7 +202,7 @@ object DemoFeatures {
             enName = (o.get("name") as? JsonObject)?.str(DemoFixture.LANG_EN),
             attribute = o.str("attribute"),
             tagline = o.textOrNull("tagline", lang),
-            subscribed = o.get("subscribed")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true,
+            subscribed = o.bool("subscribed"),
             activities = o.list("activities") { a -> activity(a, lang) }.orEmpty(),
         )
     }
@@ -208,7 +224,19 @@ object DemoFeatures {
         credits = o.number("credits")?.toFloat(),
         grade = o.str("grade") ?: return null,
         status = status(o.str("status")),
+        creditType = creditType(o.str("creditType")),
+        remark = o.str("remark").orEmpty(),
+        geDimension = o.str("dimension"),
+        distanceLearning = o.bool("distanceLearning"),
     )
+
+    /** The iPhone's `CreditType` names; normal when left out or unknown. */
+    private fun creditType(raw: String?): CreditType = when (raw) {
+        "education_program" -> CreditType.EDUCATION_PROGRAM
+        "not_counted" -> CreditType.NOT_COUNTED
+        "not_required" -> CreditType.NOT_REQUIRED
+        else -> CreditType.NORMAL
+    }
 
     /** The iPhone's `GradeStatus` names; `graded` when left out or unknown. */
     private fun status(raw: String?): GradeStatus = when (raw) {
@@ -235,6 +263,9 @@ object DemoFeatures {
 
     private fun JsonObject.number(key: String): Double? =
         get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+
+    private fun JsonObject.bool(key: String): Boolean =
+        get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
 
     private fun JsonObject.int(key: String): Int? = number(key)?.toInt()
 

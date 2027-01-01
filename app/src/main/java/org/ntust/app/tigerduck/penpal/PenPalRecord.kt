@@ -30,20 +30,24 @@ data class PenPalRecord(
     val colors: Map<String, Map<String, String>> = emptyMap(),
     /** Whether the class table is a share code's, kept on this phone alone, until a read of the live one replaces it. */
     val tableFromCode: Boolean = false,
+    /** The other student's Moodle user, whose picture is public; null when the backend knows none. */
+    val moodleUserId: Int? = null,
+    /** Whether the pairing is no news to the student, whose own step made it; null until a list said. */
+    val pairedByMe: Boolean? = null,
 ) {
     data class Applied(val classTable: String? = null, val clubs: String? = null)
 
     /**
      * Whether the backend would answer a read of [shared], as the list last said. Assignments
-     * go with a frozen class table as with their own switch.
+     * go with the class tables as with their own switch.
      */
     fun mayRead(shared: PenPalShared): Boolean {
         val listed = listed
         if (paused || listed == null || listed[shared] == PenPalVersions.REFUSED) return false
         return when (shared) {
-            PenPalShared.CLASS_TABLE -> allowsMe.liveClassTable
+            PenPalShared.CLASS_TABLE -> allowsMe.sharesClassTables
             PenPalShared.CLUBS -> allowsMe.clubs
-            PenPalShared.ASSIGNMENTS -> allowsMe.liveClassTable && allowsMe.assignments
+            PenPalShared.ASSIGNMENTS -> allowsMe.sharesClassTables && allowsMe.assignments
         }
     }
 
@@ -57,6 +61,8 @@ data class PenPalRecord(
             paused = listed.paused,
             pausedBy = listed.pausedBy,
             listed = listed.versions,
+            moodleUserId = listed.moodleUserId,
+            pairedByMe = listed.pairedByMe,
         )
         return if (took.mayRead(PenPalShared.CLUBS)) took else took.withoutClubs()
     }
@@ -72,13 +78,4 @@ data class PenPalRecord(
         fun of(listed: ListedPenPal): PenPalRecord =
             PenPalRecord(listed.name, listed.pairedAt, listed.allowsMe, listed.iAllow).took(listed)
     }
-}
-
-/** What the class table list marks a pen pal with (iOS `ClassTableListRows.Row.Mark`). */
-sealed interface PenPalMark {
-    /** Either student's course sync, or this device's own, pauses the pairing. */
-    data object Paused : PenPalMark
-
-    /** The live class table is off; the one shown is as last read, [since] then. */
-    data class Frozen(val since: Instant) : PenPalMark
 }

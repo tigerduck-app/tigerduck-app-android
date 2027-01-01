@@ -1,9 +1,12 @@
 package org.ntust.app.tigerduck.demo
 
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.inbox.InboxContent
 import org.ntust.app.tigerduck.inbox.InboxCourse
 import org.ntust.app.tigerduck.inbox.InboxItem
+import org.ntust.app.tigerduck.inbox.PenPalNews
+import org.ntust.app.tigerduck.penpal.PenPalRequestLists
 import org.ntust.app.tigerduck.shared.account.SignIn
 
 /** Whether what runs for this sign-in may ask the school: not one that has ended, and not the demo's, which has no school behind it. */
@@ -34,4 +37,10 @@ internal object DemoInbox {
             course.announcements.map { item(InboxContent.Announcement(it.id), it.title, it.created * 1000) } + assignments
         }.filter { it.atMs <= nowMs }
     }
+
+    /** The requests of [received] that wait, and the pairings of [penPals] another student's step made, unread as the rest. */
+    fun penPalItems(received: List<PenPalRequestLists.Received>, penPals: List<ImportedPerson>, nowMs: Long): List<InboxItem> =
+        (received.filterNot { it.withdrawn }.map(PenPalNews::item) + penPals.mapNotNull(PenPalNews::item))
+            .filter { it.atMs <= nowMs }
+            .map { it.copy(isRead = nowMs - it.atMs > 3 * DAY_MS) }
 }

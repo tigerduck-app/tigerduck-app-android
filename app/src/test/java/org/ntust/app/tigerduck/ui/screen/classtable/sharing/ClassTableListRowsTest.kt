@@ -8,7 +8,6 @@ import org.junit.Test
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 import org.ntust.app.tigerduck.penpal.PenPalAllows
-import org.ntust.app.tigerduck.penpal.PenPalMark
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.Header
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.Row
@@ -35,12 +34,12 @@ class ClassTableListRowsTest {
 
     private val rows = ClassTableListRows.of(listOf(ming, hua, wen))
 
-    /** A pen pal [name] whose live class table is [live], read once on a term unless [terms] is empty. */
-    private fun penPal(name: String, live: Boolean = true, paused: Boolean = false, terms: Boolean = true): ImportedPerson {
-        val allows = PenPalAllows(liveClassTable = live, clubs = false, assignments = false)
+    /** A pen pal [name] who shares their class tables while [live], read once on a term. */
+    private fun penPal(name: String, live: Boolean = true, paused: Boolean = false): ImportedPerson {
+        val allows = PenPalAllows(latestClassTable = live, pastClassTables = live, clubs = false, assignments = false)
         return person(name).copy(
             importedAt = Instant.ofEpochSecond(1_796_780_700),
-            terms = if (terms) listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList())) else emptyList(),
+            terms = listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList())),
             penPal = PenPalRecord(name, Instant.EPOCH, allowsMe = allows, iAllow = allows, paused = paused),
         )
     }
@@ -61,18 +60,11 @@ class ClassTableListRowsTest {
     }
 
     @Test
-    fun `a pen pal's row carries its mark, paused for the device's own sync too, and an imported one none`() {
-        val frozen = penPal("Frozen", live = false)
-        val listed = listOf(ming, penPal("Live"), penPal("Paused", paused = true), frozen, penPal("Never read", live = false, terms = false))
+    fun `a pen pal's row says when they are paused, for the device's own sync too, and an imported one never`() {
+        val listed = listOf(ming, penPal("Shared"), penPal("Paused", paused = true), penPal("Nothing shared", live = false))
 
-        assertEquals(
-            listOf(null, null, PenPalMark.Paused, PenPalMark.Frozen(frozen.importedAt), null),
-            people(ClassTableListRows.of(listed)).map { it.mark },
-        )
-        assertEquals(
-            listOf(null, PenPalMark.Paused, PenPalMark.Paused, PenPalMark.Paused, PenPalMark.Paused),
-            people(ClassTableListRows.of(listed, ownSyncPausesPenPals = true)).map { it.mark },
-        )
+        assertEquals(listOf(false, false, true, false), people(ClassTableListRows.of(listed)).map { it.paused })
+        assertEquals(listOf(false, true, true, true), people(ClassTableListRows.of(listed, ownSyncPausesPenPals = true)).map { it.paused })
     }
 
     @Test

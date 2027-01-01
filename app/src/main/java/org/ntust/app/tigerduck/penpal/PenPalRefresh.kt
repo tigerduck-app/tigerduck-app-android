@@ -13,19 +13,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.session.AccountScoped
+import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore.ETagChange
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.di.IoDispatcher
+import org.ntust.app.tigerduck.inbox.PenPalNews
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.logSummary
 import org.ntust.app.tigerduck.widget.WidgetUpdater
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -61,6 +62,10 @@ class PenPalRefresh internal constructor(
      * the pairing's, so a widget set to it follows ([WidgetUpdater.followReplaced]).
      */
     private val peopleReplaced: suspend (Map<String, String>) -> Unit = {},
+    /** The term the switch for the current term's class table starts at ([DataCache.currentSemesterCode]). */
+    private val currentTerm: () -> String = { "" },
+    /** Told after each list read: the people, the received requests the list names (null when it had not changed), and for whom. */
+    private val listRead: suspend (List<ImportedPerson>, List<String>?, SignIn) -> Unit = { _, _, _ -> },
 ) : AccountScoped {
     @Inject constructor(
         store: ImportedClassTableStore,
@@ -73,9 +78,17 @@ class PenPalRefresh internal constructor(
         lookups: PenPalCourseLookups,
         // Lazy: the widgets are drawn only after a conversion, not as the read loop is built.
         widgets: dagger.Lazy<WidgetUpdater>,
+        dataCache: DataCache,
+        requests: PenPalRequestStore,
+        news: PenPalNews,
     ) : this(
         store, { withContext(io) { preferences.get() } }, backend, gate, documents::requestSync, AppClock::instant, scope, lookups,
-        { widgets.get().followReplaced(it) },
+        { widgets.get().followReplaced(it) }, dataCache::currentSemesterCode,
+        { people, ids, signIn ->
+            news.notePenPals(people, signIn)
+            // The requests' own read is newer than the list, which may not name one that came since.
+            if (!requests.listed(people, ids, signIn) && ids != null) news.keepRequests(ids, signIn)
+        },
     )
 
     /** A pen pal's assignments as last read, with the version their answer named; "" for the demo's. */
@@ -95,12 +108,6 @@ class PenPalRefresh internal constructor(
     /** The sign-in the next run is for, set by each call; null once a run took it. */
     private val wanted = AtomicReference<SignIn?>(null)
 
-    /** A nickname given to a pen pal the list does not hold yet, under the sign-in it was given with. */
-    private class HeldName(val signIn: SignIn, val name: String)
-
-    // Held in memory, as on iOS: quitting before a read lists the pen pal loses the nickname.
-    private val heldNames = ConcurrentHashMap<String, HeldName>()
-
     /** Reads the list and what changed, for [signIn] while it may read ([PenPalGate.mayRead]). */
     suspend fun refresh(signIn: SignIn) {
         if (!gate.mayRead(signIn)) return
@@ -119,30 +126,14 @@ class PenPalRefresh internal constructor(
         scope.launch { refresh(signIn) }
     }
 
-    /**
-     * Names the pen pal [id], just paired: at once when the list holds them, else held until the
-     * read that lists them, which this starts. A blank [nickname] is none.
-     */
-    suspend fun name(id: String, nickname: String, signIn: SignIn) {
-        val name = nickname.trim()
-        if (!signIn.isCurrent || name.isEmpty()) return
-        val pairing = PenPalsDocument.key(id)
-        val held = HeldName(signIn, name)
-        // Held before the rename looks, so a read that lists them meanwhile, on another thread, gives it;
-        // and only while the sign-in stands, so a sign-out's forgetAccount never misses it.
-        signIn.ifCurrent { heldNames[pairing] = held } ?: return
-        if (rename(pairing, name, signIn) == ImportedClassTableChange.SKIPPED) refresh(signIn) else heldNames.remove(pairing, held)
-    }
-
     /** Shows [items] as the pen pal [id]'s assignments, as read: the demo's, which nothing reads. */
     fun show(items: List<PenPalAssignment>, id: String) {
         _assignments.update { it + (id to HeldAssignments("", items.toList())) }
     }
 
-    /** At the school's sign-out: the assignments, the nicknames held and which terms were looked up. */
+    /** At the school's sign-out: the assignments and which terms were looked up. */
     override fun forgetAccount() {
         _assignments.value = emptyMap()
-        heldNames.clear()
         lookups?.forget()
     }
 
@@ -151,6 +142,7 @@ class PenPalRefresh internal constructor(
         try {
             val read = backend.list(store.load().penPalsETag, signIn)
             if (read != null && !take(read, signIn)) return
+            listRead(store.load().people, read?.value?.receivedRequests, signIn)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -173,6 +165,7 @@ class PenPalRefresh internal constructor(
         val preferences = preferences()
         val penPals = read.value.penPals
         var replaced: Map<String, String> = emptyMap()
+        var narrowed: Set<String> = emptySet()
         var stamped = false
         val change = preferences.editingList {
             if (!gate.mayRead(signIn)) return@editingList ImportedClassTableChange.SKIPPED
@@ -180,8 +173,9 @@ class PenPalRefresh internal constructor(
             // the same step as the write, so a pick made meanwhile stands (iOS PenPalRefresh.swift:123-125).
             // TigerSync is asked again under the store's lock, as it may have gone off while the write waited.
             store.update(signIn, ETagChange.Set(read.etag), renamed = { replaced }, allowed = { gate.mayRead(signIn) }) { people ->
-                val taken = people.taking(penPals, now().truncatedTo(ChronoUnit.MILLIS))
+                val taken = people.taking(penPals, now().truncatedTo(ChronoUnit.MILLIS), currentTerm())
                 replaced = taken.replaced
+                narrowed = taken.narrowed
                 if (taken.replaced.isNotEmpty()) stamped = preferences.keepImports(taken.replaced.values, taken.people, signIn)
                 preferences.stored.value.appliedTo(taken.people)
             }
@@ -192,37 +186,8 @@ class PenPalRefresh internal constructor(
         val moved = replaced
         if (moved.isNotEmpty()) scope.launch { peopleReplaced(moved) }
         // Before anything that suspends: a run called off from here on has dropped what the list no longer allows.
-        signIn.ifCurrent { _assignments.update { held -> held.filterKeys { record(it)?.mayRead(PenPalShared.ASSIGNMENTS) == true } } }
-        giveHeldNames(penPals.mapTo(HashSet()) { it.id }, signIn)
+        signIn.ifCurrent { _assignments.update { held -> held.filterKeys { it !in narrowed && record(it)?.mayRead(PenPalShared.ASSIGNMENTS) == true } } }
         return true
-    }
-
-    private suspend fun giveHeldNames(listed: Set<String>, signIn: SignIn) {
-        for ((id, held) in heldNames) {
-            if (id !in listed || held.signIn !== signIn) continue
-            rename(id, held.name, signIn)
-            heldNames.remove(id, held)
-        }
-    }
-
-    /**
-     * Renames [id] in the list and records it in the `pen_pals` document, asking for its sync once
-     * it changed, as a rename in the list does. SKIPPED when the list does not hold [id].
-     */
-    private suspend fun rename(id: String, name: String, signIn: SignIn): ImportedClassTableChange {
-        val preferences = preferences()
-        var recorded = false
-        val change = preferences.editingList {
-            if (store.load().people.none { it.id == id }) return@editingList ImportedClassTableChange.SKIPPED
-            var renamed: List<ImportedPerson> = emptyList()
-            val saved = store.update(signIn) { people ->
-                people.map { if (it.id == id) it.copy(nickname = name) else it }.also { renamed = it }
-            }
-            if (saved == ImportedClassTableChange.SAVED) recorded = preferences.recordList(renamed, signIn)
-            saved
-        }
-        if (recorded) requestDocumentSync(signIn)
-        return change
     }
 
     private fun record(id: String): PenPalRecord? = store.tables.value.people.firstOrNull { it.id == id }?.penPal
@@ -293,24 +258,33 @@ class PenPalRefresh internal constructor(
     }
 }
 
-/** The list as a list answer leaves it, and the imported class tables that became pen pals, each id to its pairing's. */
-private class Taken(val people: List<ImportedPerson>, val replaced: Map<String, String>)
+/**
+ * The list as a list answer leaves it, the imported class tables that became pen pals, each id to
+ * its pairing's, and the pen pals who share fewer terms than before, whose assignments are read again.
+ */
+private class Taken(val people: List<ImportedPerson>, val replaced: Map<String, String>, val narrowed: Set<String>)
 
 /**
  * These people as [penPals] list them (iOS PenPalRefresh.swift:97-120): imported class tables and
- * the pen pals still listed stay, each pen pal known takes what the list says, an imported class
+ * the pen pals still listed stay, each pen pal known takes what the list says and lets go of the
+ * class tables no longer shared, as of [currentTerm], an imported class
  * table of a pen pal's student turns into the pen pal in its place, keeping its nickname, import
  * time, terms and placement, and anyone else joins at the end with the default nickname, at [now].
  */
-private fun List<ImportedPerson>.taking(penPals: List<ListedPenPal>, now: Instant): Taken {
+private fun List<ImportedPerson>.taking(penPals: List<ListedPenPal>, now: Instant, currentTerm: String): Taken {
     val listed = penPals.mapTo(HashSet()) { it.id }
     val people = filter { it.penPal == null || it.id in listed }.toMutableList()
     val replaced = LinkedHashMap<String, String>()
+    val narrowed = HashSet<String>()
     for (penPal in penPals) {
         val known = people.indexOfFirst { it.id == penPal.id }
         val copy = people.indexOfFirst { it.penPal == null && it.studentId == penPal.studentId }
         when {
-            known >= 0 -> people[known] = people[known].let { it.copy(penPal = it.penPal?.took(penPal)) }
+            known >= 0 -> people[known] = people[known].let { person ->
+                val before = person.penPal?.allowsMe
+                if (before != null && penPal.allowsMe.sharesFewerTerms(before)) narrowed += penPal.id
+                person.copy(penPal = person.penPal?.took(penPal)).withoutUnsharedClassTables(before, currentTerm)
+            }
             copy >= 0 -> {
                 replaced[people[copy].id] = penPal.id
                 people[copy] = people[copy].copy(id = penPal.id, penPal = PenPalRecord.of(penPal).copy(tableFromCode = true))
@@ -321,7 +295,7 @@ private fun List<ImportedPerson>.taking(penPals: List<ListedPenPal>, now: Instan
             }
         }
     }
-    return Taken(people, replaced)
+    return Taken(people, replaced, narrowed)
 }
 
 /**

@@ -29,9 +29,15 @@ class PenPalChanges internal constructor(
     private val store: ImportedClassTableStore,
     /** Reads the pen pals again, on the application's scope ([PenPalTriggers.requestRead]). */
     private val readListAgain: (SignIn) -> Unit,
+    private val demoBlocks: DemoPenPalBlocks = DemoPenPalBlocks(),
 ) {
-    @Inject constructor(backend: PenPalBackend, demo: DemoPenPals, store: ImportedClassTableStore, triggers: PenPalTriggers) :
-        this(backend, demo::covers, store, triggers::requestRead)
+    @Inject constructor(
+        backend: PenPalBackend,
+        demo: DemoPenPals,
+        store: ImportedClassTableStore,
+        triggers: PenPalTriggers,
+        demoBlocks: DemoPenPalBlocks,
+    ) : this(backend, demo::covers, store, triggers::requestRead, demoBlocks)
 
     /**
      * Held by each change from its request to its write, so a second one, as from the page left
@@ -40,14 +46,14 @@ class PenPalChanges internal constructor(
     private val order = Mutex()
 
     /**
-     * Sets the student's own switch [shared] for the pen pal [id] to [value]: the switch alone is
+     * Sets the student's own [switch] for the pen pal [id] to [value]: the switch alone is
      * sent, and the list keeps `i_allow` as the backend answers it. A pairing the backend no longer
      * has leaves the list. Throws when the switch was not sent, the list unchanged, or the list
      * could not keep it.
      */
-    suspend fun allow(shared: PenPalShared, value: Boolean, id: String, signIn: SignIn) = order.withLock {
+    suspend fun allow(switch: PenPalSwitch, value: Boolean, id: String, signIn: SignIn) = order.withLock {
         val answered = try {
-            if (covers(signIn)) null else backend.allow(PenPalAllowChange.of(shared, value), id, signIn).iAllow
+            if (covers(signIn)) null else backend.allow(PenPalAllowChange.of(switch, value), id, signIn).iAllow
         } catch (e: PenPalRefusedException) {
             if (e.refusal != PenPalRefusal.PEN_PAL_NOT_FOUND) throw e
             return@withLock remove(id, signIn)
@@ -55,7 +61,7 @@ class PenPalChanges internal constructor(
         edit(signIn) { people ->
             people.map { person ->
                 val record = person.penPal?.takeIf { person.id == id } ?: return@map person
-                person.copy(penPal = record.copy(iAllow = answered ?: record.iAllow.with(shared, value)))
+                person.copy(penPal = record.copy(iAllow = answered ?: record.iAllow.with(switch, value)))
             }
         }
     }
@@ -80,17 +86,25 @@ class PenPalChanges internal constructor(
     }
 
     /**
-     * Ends the pairing with the pen pal [id], who then leaves the list; one the other student or
-     * another device ended first leaves it too. Throws when the end was not sent, the pen pal kept,
-     * or the list could not drop them.
+     * Ends the pairing with [person], as the student saw them: the list may have dropped them
+     * since. They then leave the list; one the other student or another device ended first leaves it
+     * too. [blocking] blocks the other student as well. Throws when the end or the block was not
+     * sent, or the list could not drop them.
      */
-    suspend fun end(id: String, signIn: SignIn) = order.withLock {
+    suspend fun end(person: ImportedPerson, blocking: Boolean, signIn: SignIn) = order.withLock {
+        val demo = covers(signIn)
         try {
-            if (!covers(signIn)) backend.end(id, signIn)
+            if (!demo) backend.end(person.id, blocking, signIn)
         } catch (e: PenPalRefusedException) {
             if (e.refusal != PenPalRefusal.PEN_PAL_NOT_FOUND) throw e
         }
-        remove(id, signIn)
+        // The backend says nothing of a block it passed over, as the other student had ended the pairing.
+        val studentId = person.studentId
+        if (blocking && studentId != null) {
+            if (demo) demoBlocks.add(PenPalBlock(studentId, person.penPal?.name), signIn)
+            else backend.refuseRequest(studentId, blocking = true, signIn)
+        }
+        remove(person.id, signIn)
     }
 
     private suspend fun remove(id: String, signIn: SignIn) = edit(signIn) { people ->

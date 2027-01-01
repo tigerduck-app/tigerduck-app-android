@@ -10,12 +10,13 @@ import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * The backend's pen pal routes, relative to its base (`…/v4`), for [PenPalClient]. `Authorization`
- * is the Bearer header the client resolves before the call. An [id] is a pairing's or a code's, in
- * lower case, and Retrofit encodes it as one segment. A pairing code goes only in a JSON body, never
- * in a path, since request paths are logged. A DELETE carries an empty body
+ * is the Bearer header the client resolves before the call. An [id] is a pairing's or a request's,
+ * in lower case, and Retrofit encodes it as one segment. A pairing code and a student ID go only in
+ * a JSON body, never in a path, since request paths are logged. A DELETE carries an empty body
  * ([org.ntust.app.tigerduck.network.EmptyBody]), as the other clients' do.
  */
 @JvmSuppressWildcards
@@ -38,22 +39,43 @@ internal interface PenPalRoutes {
     @PATCH("pen-pals/{id}")
     fun allow(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: JsonObject): Call
 
+    /** [block] is `true` to block the other student too, else left out. */
     @HTTP(method = "DELETE", path = "pen-pals/{id}", hasBody = true)
-    fun end(@Header("Authorization") auth: String, @Path("id") id: String, @Body empty: RequestBody): Call
+    fun end(@Header("Authorization") auth: String, @Path("id") id: String, @Query("block") block: Boolean?, @Body empty: RequestBody): Call
 
-    @POST("pen-pals/codes")
-    fun issueCode(@Header("Authorization") auth: String): Call
+    @GET("pen-pals/link")
+    fun link(@Header("Authorization") auth: String): Call
 
-    @GET("pen-pals/codes/{id}")
-    fun code(@Header("Authorization") auth: String, @Path("id") id: String): Call
+    @POST("pen-pals/link/reset")
+    fun resetLink(@Header("Authorization") auth: String): Call
 
-    @POST("pen-pals/codes/{id}/accept")
-    fun accept(@Header("Authorization") auth: String, @Path("id") id: String): Call
+    @GET("pen-pals/requests")
+    fun requests(@Header("Authorization") auth: String): Call
 
-    @HTTP(method = "DELETE", path = "pen-pals/codes/{id}", hasBody = true)
-    fun takeBack(@Header("Authorization") auth: String, @Path("id") id: String, @Body empty: RequestBody): Call
+    /** [body] is `{"student_id": …}`, as for the other routes that name a student. */
+    @POST("pen-pals/requests")
+    fun request(@Header("Authorization") auth: String, @Body body: JsonObject): Call
 
-    /** [body] is `{"code": …}`, as for [ask], [withdraw] and [inviter]. */
+    @POST("pen-pals/requests/withdraw")
+    fun withdrawRequest(@Header("Authorization") auth: String, @Body body: JsonObject): Call
+
+    @POST("pen-pals/requests/{id}/accept")
+    fun acceptRequest(@Header("Authorization") auth: String, @Path("id") id: String): Call
+
+    /** [body] may say `"block": true`, which blocks the student whether or not a request of theirs waits. */
+    @POST("pen-pals/requests/refuse")
+    fun refuseRequest(@Header("Authorization") auth: String, @Body body: JsonObject): Call
+
+    @GET("pen-pals/blocks")
+    fun blocks(@Header("Authorization") auth: String): Call
+
+    @POST("pen-pals/blocks/remove")
+    fun unblock(@Header("Authorization") auth: String, @Body body: JsonObject): Call
+
+    @POST("pen-pals/reports")
+    fun report(@Header("Authorization") auth: String, @Body body: JsonObject): Call
+
+    /** [body] is `{"code": …}`, as for [ask] and [withdraw]. */
     @POST("pen-pals/codes/look")
     fun look(@Header("Authorization") auth: String, @Body body: JsonObject): Call
 
@@ -62,8 +84,4 @@ internal interface PenPalRoutes {
 
     @POST("pen-pals/codes/withdraw")
     fun withdraw(@Header("Authorization") auth: String, @Body body: JsonObject): Call
-
-    /** The code's owner, for the share page; the backend takes it without a session. */
-    @POST("pen-pals/codes/inviter")
-    fun inviter(@Body body: JsonObject): Call
 }

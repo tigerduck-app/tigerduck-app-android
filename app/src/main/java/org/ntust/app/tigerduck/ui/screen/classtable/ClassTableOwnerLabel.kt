@@ -1,5 +1,5 @@
-// Whose class table the page shows, beside the term picker: the owner and the credits, or a pen
-// pal's mark in their place, and the class table switcher's menu once anyone's class table is
+// Whose class table the page shows, beside the term picker: the owner and the credits, or that a pen
+// pal is paused in their place, and the class table switcher's menu once anyone's class table is
 // in the list.
 
 package org.ntust.app.tigerduck.ui.screen.classtable
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -29,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -38,25 +36,17 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
-import org.ntust.app.tigerduck.penpal.PenPalMark
-import org.ntust.app.tigerduck.shared.clock.AppClock
-import org.ntust.app.tigerduck.shared.time.DateText
-import org.ntust.app.tigerduck.shared.time.TaipeiClock
-import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.choose
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.formatCredits
-import org.ntust.app.tigerduck.util.replaceIosArg
-import java.util.Locale
 
 /**
  * "B11315000 · 20 credits", the [owner] leading so a shared screenshot shows whose it is; dropped
- * rather than left as a stray separator when there is none. On a pen pal's class table, its [mark]
+ * rather than left as a stray separator when there is none. On a [paused] pen pal's class table, that
  * takes the credits' place, as on the iPhone (ClassTableSemesterBar.swift): a class table the
  * backend serves no more is not the owner's current one, so its credits would add up to nothing.
  * Plain text until someone's class table is drawn, then the class table switcher's menu: the tab's
@@ -66,19 +56,20 @@ import java.util.Locale
 internal fun ClassTableOwnerLabel(
     owner: String?,
     credits: Float,
-    mark: PenPalMark?,
+    paused: Boolean,
     tables: ImportedClassTables,
     userName: String,
     onImport: () -> Unit,
     onShow: (personId: String?) -> Unit,
 ) {
     val name = owner?.takeIf { it.isNotBlank() }
-    val locale = LocalConfiguration.current.locales[0]
-    val day = mark?.day()
-    val spoken = listOfNotNull(name, mark?.spoken(mark.spokenDay(locale)) ?: stringResource(R.string.class_table_total_credits_value, credits.formatCredits()))
-        .joinToString(" · ")
+    val spoken = listOfNotNull(
+        name,
+        if (paused) stringResource(R.string.a11y_pen_pal_paused)
+        else stringResource(R.string.class_table_total_credits_value, credits.formatCredits()),
+    ).joinToString(" · ")
     if (!tables.hasPeople) {
-        OwnerText(name, mark, day, MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY), spoken)
+        OwnerText(name, paused, MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY), spoken)
         return
     }
     var expanded by remember { mutableStateOf(false) }
@@ -96,7 +87,7 @@ internal fun ClassTableOwnerLabel(
                 .clickable { expanded = true }
                 .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
         ) {
-            OwnerText(name, mark, day, MaterialTheme.colorScheme.primary, spoken, speaks = false)
+            OwnerText(name, paused, MaterialTheme.colorScheme.primary, spoken, speaks = false)
             Icon(
                 imageVector = Icons.Filled.UnfoldMore,
                 contentDescription = null,
@@ -118,14 +109,13 @@ internal fun ClassTableOwnerLabel(
 }
 
 /**
- * [text], or with a [mark] and a [name], "name · ", the mark's symbol and the [day] of a frozen
- * class table, which TalkBack reads as [text] where it [speaks] (iOS ClassTableOwnerLabel); in the
- * switcher, which says it itself, as nothing.
+ * [text], or with a [name] while [paused], "name · " and the pause symbol, which TalkBack reads as
+ * [text] where it [speaks] (iOS ClassTableOwnerLabel); in the switcher, which says it itself, as nothing.
  */
 @Composable
-private fun OwnerText(name: String?, mark: PenPalMark?, day: String?, color: Color, text: String, speaks: Boolean = true) {
+private fun OwnerText(name: String?, paused: Boolean, color: Color, text: String, speaks: Boolean = true) {
     val style = MaterialTheme.typography.bodySmall
-    if (mark == null || name == null) {
+    if (!paused || name == null) {
         Text(text = text, style = style, color = color)
         return
     }
@@ -135,30 +125,9 @@ private fun OwnerText(name: String?, mark: PenPalMark?, day: String?, color: Col
         modifier = Modifier.clearAndSetSemantics { if (speaks) contentDescription = text },
     ) {
         Text(text = "$name ·", style = style, color = color)
-        Icon(mark.icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        if (day != null) Text(text = day, style = style, color = color)
+        Icon(PausedPenPalIcon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
     }
 }
 
-/** A pen pal's mark's symbol: a pause, or a snowflake for a class table as last read (iOS ClassTableListMark.symbol). */
-internal val PenPalMark.icon: ImageVector
-    get() = when (this) {
-        PenPalMark.Paused -> Icons.Outlined.PauseCircle
-        is PenPalMark.Frozen -> Icons.Outlined.AcUnit
-    }
-
-/** The day in Taipei a frozen class table was last read; null for any other mark. */
-private val PenPalMark.since: LocalDate? get() = (this as? PenPalMark.Frozen)?.since?.atZone(TaipeiClock.zone)?.toLocalDate()
-
-/** That day as drawn, `12/3`, with the year in another one (iOS `shortDateString`). */
-internal fun PenPalMark.day(): String? = since?.let { DateText.shortDate(it, AppClock.localDateTime().toLocalDate()) }
-
-/** What TalkBack says for [day]. */
-internal fun PenPalMark.spokenDay(locale: Locale): String? = since?.let { SpokenDates.shortDate(it, AppClock.localDateTime().toLocalDate(), locale) }
-
-/** What TalkBack reads for a pen pal's mark, with the [day] a frozen one carries ([PenPalMark.day]). */
-@Composable
-internal fun PenPalMark.spoken(day: String?): String = when (this) {
-    PenPalMark.Paused -> stringResource(R.string.a11y_pen_pal_paused)
-    is PenPalMark.Frozen -> stringResource(R.string.a11y_pen_pal_frozen).replaceIosArg(1, day.orEmpty())
-}
+/** The symbol of a pen pal whose class table is paused (iOS PausedPenPalMark.symbol). */
+internal val PausedPenPalIcon: ImageVector get() = Icons.Outlined.PauseCircle

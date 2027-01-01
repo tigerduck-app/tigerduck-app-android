@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Icon
@@ -81,7 +83,7 @@ private fun InboxText(item: InboxItem, courseName: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                item.title,
+                item.content.sentence?.let { stringResource(it, item.title) } ?: item.title,
                 Modifier.weight(1f).alignByBaseline(),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (item.isRead) FontWeight.Normal else FontWeight.SemiBold),
                 color = colors.onSurface,
@@ -98,7 +100,7 @@ private fun InboxText(item: InboxItem, courseName: String?) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                listOfNotNull(stringResource(item.content.nameRes), courseName, item.detail).filter { it.isNotEmpty() }.joinToString(" · "),
+                listOfNotNull(item.content.nameRes?.let { stringResource(it) }, courseName, item.detail).filter { it.isNotEmpty() }.joinToString(" · "),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
@@ -121,6 +123,14 @@ private fun KindIcon(content: InboxContent) {
     }
 }
 
+/** What news of a pen pal says, around the other student's name. */
+private val InboxContent.sentence: Int?
+    get() = when (this) {
+        is InboxContent.PenPalRequest -> R.string.notification_pen_pal_request
+        is InboxContent.PenPalPaired -> R.string.notification_pen_pal_paired
+        else -> null
+    }
+
 /** The iPhone's tints for the kinds. */
 private val InboxContent.mark: Pair<ImageVector, Color>
     get() = when (this) {
@@ -128,4 +138,6 @@ private val InboxContent.mark: Pair<ImageVector, Color>
         is InboxContent.NewAssignment -> Icons.AutoMirrored.Filled.MenuBook to Color(0xFFFF9500)
         is InboxContent.Graded -> Icons.Filled.Verified to Color(0xFF34C759)
         is InboxContent.TermGrade -> Icons.Filled.School to Color(0xFFAF52DE)
+        is InboxContent.PenPalRequest -> Icons.Filled.PersonAdd to Color(0xFF32ADE6)
+        is InboxContent.PenPalPaired -> Icons.Filled.People to Color(0xFF32ADE6)
     }

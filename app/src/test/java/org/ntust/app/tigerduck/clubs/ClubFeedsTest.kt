@@ -72,7 +72,7 @@ class ClubFeedsTest {
     private fun penPalSharingClubs(paused: Boolean = false) = ImportedClassTableStore(
         { File(context.noBackupFilesDir, "imported_class_tables.json") }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused },
     ).also { people ->
-        val switches = PenPalAllows(liveClassTable = true, clubs = true, assignments = false)
+        val switches = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = false)
         val lin = ImportedPerson(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin", importedAt = Instant.EPOCH,
             sharedAt = null, terms = emptyList(),

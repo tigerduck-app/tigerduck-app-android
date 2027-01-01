@@ -40,7 +40,8 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.penpal.PenPalBackend
 import org.ntust.app.tigerduck.penpal.PenPalClient
-import org.ntust.app.tigerduck.penpal.PenPalCodeModel
+import org.ntust.app.tigerduck.penpal.PenPalLinkModel
+import org.ntust.app.tigerduck.penpal.PenPalLinkStore
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel.Step
 import org.ntust.app.tigerduck.penpal.PenPalRequests
@@ -52,7 +53,6 @@ import org.ntust.app.tigerduck.util.set
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -60,9 +60,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The school's sign-out ends the pairing code on screen and the request under way, both held at
- * the activity, and no request of either reaches the backend after it: not the code's take-back or
+ * the activity, and no request of either reaches the backend after it: not a read of the link, nor
  * the request's withdrawal, which the backend would answer for an account no longer signed in, nor
- * a poll of either. Against the real [PenPalClient], with every request answered by an interceptor
+ * a poll of it. Against the real [PenPalClient], with every request answered by an interceptor
  * here, so nothing leaves the JVM.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -110,10 +110,7 @@ class PenPalSignOutTest {
             }
         }
 
-        override suspend fun issueCode(signIn: SignIn) = call("issue") { inner.issueCode(signIn) }
-        override suspend fun owner(code: String, signIn: SignIn) = call("owner") { inner.owner(code, signIn) }
-        override suspend fun code(id: String, signIn: SignIn) = call("code") { inner.code(id, signIn) }
-        override suspend fun takeBack(id: String, signIn: SignIn) = call("take-back") { inner.takeBack(id, signIn) }
+        override suspend fun link(signIn: SignIn) = call("link") { inner.link(signIn) }
         override suspend fun look(code: String, signIn: SignIn) = call("look") { inner.look(code, signIn) }
         override suspend fun ask(code: String, signIn: SignIn) = call("ask") { inner.ask(code, signIn) }
         override suspend fun withdraw(code: String, signIn: SignIn) = call("withdraw") { inner.withdraw(code, signIn) }
@@ -121,6 +118,7 @@ class PenPalSignOutTest {
 
     private lateinit var sessions: AccountSessions
     private lateinit var backend: Counting
+    private lateinit var links: PenPalLinkStore
     private lateinit var codes: PenPalCodeViewModel
     private lateinit var imports: ClassTableImportViewModel
 
@@ -136,17 +134,13 @@ class PenPalSignOutTest {
 
         sessions = testSessions(context)
         sessions.school.signedInFrom(MutableStateFlow(true))
+        links = PenPalLinkStore(context.getSharedPreferences("pen_pal_link_sign_out_test", 0), backend, scope)
         codes = PenPalCodeViewModel(
             buildPairs = { true },
-            newModel = {
-                PenPalCodeModel(
-                    sessions.school.signIns.current, ACCOUNT, backend, { null }, demoAccount = false, refresh = {},
-                    naming = { _, _, _ -> }, clock = Instant::now, scope = scope,
-                )
-            },
+            newModel = { PenPalLinkModel(sessions.school.signIns.current, ACCOUNT, links, { false }, { null }) },
             schoolChanges = sessions.school.changes,
             launcherIcon = flowOf(AppIcon.DEFAULT),
-            scope = scope,
+            save = { _, _, _ -> true },
         )
         val credentials = CredentialManager(context.getSharedPreferences("credentials-pen-pal-sign-out-test", 0))
         credentials.ntustStudentId = ACCOUNT
@@ -155,7 +149,7 @@ class PenPalSignOutTest {
             it.set("credentials", credentials)
         }
         val requests = PenPalRequests(
-            { PenPalRequestModel(backend, blocked = { null }, refresh = {}, naming = { _, _, _ -> }, scope = scope) },
+            { PenPalRequestModel(backend, blocked = { null }, refresh = {}, scope = scope) },
             scope,
         )
         imports = ClassTableImportViewModel(
@@ -194,24 +188,20 @@ class PenPalSignOutTest {
     }
 
     @Test
-    fun `a sign-out ends the code on screen, and neither its take-back nor a poll reaches the backend`() = runBlocking {
-        answers += 201 to """{"id": "$CODE_ID", "code": "$CODE", "link": "$LINK", "expires_at": "2026-12-09T01:55:00+00:00"}"""
-        answers += 200 to """{"student": {"student_id": "$ACCOUNT", "name": "王小華"}}"""
+    fun `a sign-out closes the code on screen, and no read of the link reaches the backend after it`() = runBlocking {
+        answers += 200 to """{"link": "$LINK", "student": {"student_id": "$ACCOUNT", "name": "王小華"}}"""
         codes.open()
         val model = codes.model.value!!
-        model.poll()
-        assertEquals(CODE_ID, model.state.value.code?.id)
-        assertEquals(listOf("POST pen-pals/codes", "POST pen-pals/codes/inviter"), sent)
+        model.load()
+        assertEquals(LINK, model.state.value.link)
+        assertEquals(listOf("GET pen-pals/link"), sent)
 
         signOut()
 
         assertNull(codes.model.value)
-        // Whatever the close sent for, once it has settled.
+        model.load()
         eventually { backend.out.get() == 0 }
-        val before = backend.made.size
-        model.poll()
-        assertEquals("the sign-out closed the model: a poll asks nothing", before, backend.made.size)
-        assertEquals("nothing after the sign-out", 2, sent.size)
+        assertEquals("nothing after the sign-out", 1, sent.size)
     }
 
     @Test
@@ -238,7 +228,6 @@ class PenPalSignOutTest {
 
     private companion object {
         const val ACCOUNT = "B11300000"
-        const val CODE_ID = "5d1c9a62-3b0e-4f4a-8a51-7c2d9e0f1a2b"
         const val CODE = "7K2M9XQ4T8RWN6C3HVPJ5YDA0B"
         const val LINK = "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$CODE"
     }

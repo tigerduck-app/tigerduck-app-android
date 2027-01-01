@@ -8,7 +8,10 @@ import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
+import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalClub
+import org.ntust.app.tigerduck.penpal.PenPalRequestLists
+import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.time.Instant
@@ -63,22 +66,38 @@ data class DemoFixture(
      * page, [LANG_ZH] and [LANG_EN] both whatever language is read: the page searches the other too.
      */
     val informationSystem: Map<String, List<PortalLink>>? = null,
-    /** The demo account's pen pal, paired on this device alone; see [DemoPenPals]. */
-    val penPal: PenPal? = null,
+    /** The demo account's pen pals, paired on this device alone; see [DemoPenPals]. */
+    val penPals: List<PenPal>? = null,
+    /** The pen pal requests that wait on either side, on no backend; see [DemoAccount]. */
+    val penPalRequests: PenPalRequestLists? = null,
+    /** The student's name, as their transcript has it. */
+    val name: String? = null,
 ) {
     data class Classmate(val studentId: String, val nickname: String, val courses: List<Course>)
 
     /**
      * A made-up pen pal (iOS `DemoFixture.PenPal`): the school's [name] for them, the class table
      * they share, each course in its owner's color ([Course.customColorHex]), the clubs they share
-     * and their assignments, all as the backend would serve them.
+     * and their assignments, all as the backend would serve them. Null [courses] share no class
+     * table, and null allows are every switch on.
      */
     data class PenPal(
         val studentId: String,
         val name: String,
-        val courses: List<Course>,
+        /** The name the demo student gave them; null for the default one. */
+        val nickname: String?,
+        /** Where the switcher lists their class table, by the names the class table list keeps. */
+        val placement: String?,
+        val pairedAt: Instant?,
+        /** Who paused it, as the backend says it; null while nobody did. */
+        val pausedBy: String?,
+        val allowsMe: PenPalAllows?,
+        val iAllow: PenPalAllows?,
+        val courses: List<Course>?,
         val clubs: List<PenPalClub>,
         val assignments: List<Assignment>,
+        /** Whether the demo student's own step made the pairing; null where the file does not say. */
+        val pairedByMe: Boolean? = null,
     ) {
         /** [due] is null for a time the file writes in no form [parseLocal] reads. */
         data class Assignment(val id: Long, val courseNo: String, val title: String, val due: Instant?, val description: String)
@@ -141,7 +160,9 @@ data class DemoFixture(
                 informationSystem = root.arr("informationSystem")?.let {
                     listOf(LANG_ZH, LANG_EN).associateWith { page -> root.list("informationSystem") { o, _ -> parsePortalLink(o, page) }.orEmpty() }
                 },
-                penPal = root.obj("penPal")?.let { parsePenPal(it, lang) },
+                penPals = root.list("penPals") { o, _ -> parsePenPal(o, lang) },
+                penPalRequests = root.obj("penPalRequests")?.let { parsePenPalRequests(it, lang) },
+                name = root.obj("scores")?.let { localized(it, "student", lang) }?.ifBlank { null },
             )
         }
 
@@ -185,13 +206,13 @@ data class DemoFixture(
         }
 
         /**
-         * One service on the portal's page in [lang]: its category by name, its name and its
+         * One service on the portal's page in [lang]: its category by the portal's id, its name and its
          * address, either one a `{"zh", "en"}` pair where the two pages differ. Skipped without a
          * category the portal has, a name or an address.
          */
         private fun parsePortalLink(json: JsonObject, lang: String): PortalLink? {
             val category = json.str("category")
-                ?.let { name -> PortalCategory.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+                ?.let(PortalCategory::fromServiceId)
                 ?: return null
             val name = localized(json, "name", lang).ifBlank { return null }
             val url = localized(json, "url", lang).ifBlank { return null }
@@ -213,11 +234,42 @@ data class DemoFixture(
             return PenPal(
                 studentId = studentId,
                 name = name,
-                courses = json.list("courses") { o, _ -> parseCourse(o, lang) }.orEmpty(),
+                nickname = localized(json, "nickname", lang).ifBlank { null },
+                placement = json.str("placement"),
+                pairedAt = parseLocal(json.str("pairedAt").orEmpty())?.toInstant(),
+                pausedBy = json.str("pausedBy"),
+                allowsMe = json.obj("allowsMe")?.let(::parseAllows),
+                iAllow = json.obj("iAllow")?.let(::parseAllows),
+                courses = json.list("courses") { o, _ -> parseCourse(o, lang) },
                 clubs = json.list("clubs") { o, _ ->
                     o.long("id")?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.let { PenPalClub(it.toInt(), o.str("colorHex")) }
                 }.orEmpty(),
                 assignments = json.list("assignments") { o, _ -> parsePenPalAssignment(o, lang) }.orEmpty(),
+                pairedByMe = if (json.has("pairedByMe")) json.bool("pairedByMe", false) else null,
+            )
+        }
+
+        /** As the backend names the switches. */
+        private fun parseAllows(json: JsonObject) = PenPalAllows(
+            latestClassTable = json.bool("latest_class_table", false),
+            pastClassTables = json.bool("past_class_tables", false),
+            clubs = json.bool("clubs", false),
+            assignments = json.bool("assignments", false),
+        )
+
+        /** A request without a student ID or a time is skipped. */
+        private fun parsePenPalRequests(json: JsonObject, lang: String): PenPalRequestLists {
+            fun student(o: JsonObject) = o.str("studentId")?.trim()?.uppercase()
+                ?.let { PenPalStudent(it, localized(o, "name", lang).ifBlank { null }) }
+            fun date(o: JsonObject) = parseLocal(o.str("date").orEmpty())?.toInstant()
+            return PenPalRequestLists(
+                received = json.list("received") { o, _ ->
+                    val (from, at) = (student(o) ?: return@list null) to (date(o) ?: return@list null)
+                    PenPalRequestLists.Received(DemoPenPals.requestId(from.studentId), from, at, o.bool("withdrawn", false))
+                }.orEmpty(),
+                sent = json.list("sent") { o, _ ->
+                    PenPalRequestLists.Sent(student(o) ?: return@list null, date(o) ?: return@list null)
+                }.orEmpty(),
             )
         }
 

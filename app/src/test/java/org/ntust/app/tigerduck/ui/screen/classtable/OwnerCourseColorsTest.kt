@@ -44,7 +44,7 @@ class OwnerCourseColorsTest {
     )
 
     private fun penPal(colors: Map<String, String>): ImportedPerson {
-        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val switches = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
         return ImportedPerson(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300003", nickname = "Lin",
             importedAt = Instant.EPOCH, sharedAt = null, terms = emptyList(),

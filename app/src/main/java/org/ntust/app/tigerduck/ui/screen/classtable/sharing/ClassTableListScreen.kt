@@ -38,13 +38,13 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
-import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PersonRemovalPrompts
+import org.ntust.app.tigerduck.ui.screen.penpals.PersonRemovalPrompts
 
 /**
  * The Class tables list, opened from the class table's settings: imported class tables and pen
  * pals alike under the double tap's rotation, the long-press menu and Other, each pen pal with
- * their mark. A tap renames, a swipe to the start removes anyone, asked first, a pen pal's
- * row opens their page ([onOpenPenPal] with their pairing id), and a handle drags anyone within
+ * whether they are paused. A tap renames an import and opens a pen pal's page ([onOpenPenPal] with
+ * their pairing id), a swipe to the start removes anyone, asked first, and a handle drags anyone within
  * and between sections. The user's own class table, [ownName], stays first, and renames the own
  * nickname, once read, while it has a name, that is while signed in, with the [studentId] as its
  * placeholder.

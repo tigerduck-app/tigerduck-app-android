@@ -67,7 +67,7 @@ class ShownPersonActionsTest {
         edits = edits,
     )
 
-    private val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+    private val switches = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
 
     private fun person(id: String, courseNos: List<String>, penPal: Boolean, importedAt: Instant = Instant.EPOCH) = ImportedPerson(
         id = id, studentId = "B1130000${id.length}", nickname = id, importedAt = importedAt, sharedAt = null,

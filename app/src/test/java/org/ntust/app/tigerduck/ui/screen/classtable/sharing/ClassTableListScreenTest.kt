@@ -8,23 +8,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -32,6 +29,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -41,10 +39,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 import org.ntust.app.tigerduck.penpal.PenPalAllows
-import org.ntust.app.tigerduck.penpal.PenPalMark
 import org.ntust.app.tigerduck.penpal.PenPalRecord
-import org.ntust.app.tigerduck.ui.screen.classtable.spokenDay
-import org.ntust.app.tigerduck.util.replaceIosArg
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
@@ -66,9 +61,9 @@ class ClassTableListScreenTest {
     private val wen = person("Wen")
     private val hua = person("Hua", Placement.OTHER)
 
-    /** A pen pal the school names [name], with their live class table on unless [live] says otherwise. */
+    /** A pen pal the school names [name], who shares their class tables unless [live] says otherwise. */
     private fun penPal(name: String, live: Boolean = true): ImportedPerson {
-        val allows = PenPalAllows(liveClassTable = live, clubs = false, assignments = false)
+        val allows = PenPalAllows(latestClassTable = live, pastClassTables = live, clubs = false, assignments = false)
         return person(name).copy(
             studentId = "B11300009",
             terms = listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList())),
@@ -401,19 +396,7 @@ class ClassTableListScreenTest {
     }
 
     @Test
-    fun `only a pen pal's row carries the settings button, which opens their page`() {
-        showList(listOf(ming, lin, hua))
-
-        composeRule.onAllNodesWithContentDescription(string(R.string.a11y_pen_pal_settings))
-            .assertCountEquals(1)
-            .onFirst()
-            .performClick()
-
-        assertEquals(listOf("open Lin"), done)
-    }
-
-    @Test
-    fun `a tap on a pen pal's name renames them, beside it opens their page, and a swipe asks to remove them`() {
+    fun `a tap anywhere on a pen pal's row opens their page, and a swipe asks to remove them`() {
         showList(listOf(ming, lin, hua))
         val name = composeRule.onNodeWithText("Lin", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val row = composeRule.onNodeWithText("Lin")
@@ -428,61 +411,38 @@ class ClassTableListScreenTest {
         }
         composeRule.waitForIdle()
 
-        assertEquals(listOf("rename Lin", "open Lin", "delete Lin"), done)
+        assertEquals(listOf("open Lin", "open Lin", "delete Lin"), done)
         // Asked about, not gone: the row is back.
         composeRule.onNodeWithText("Lin").assertIsDisplayed()
     }
 
     @Test
-    fun `a touch on a pen pal's name that never became a tap leaves TalkBack's click opening their page`() {
-        showList(listOf(ming, lin, hua))
-        val name = composeRule.onNodeWithText("Lin", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val row = composeRule.onNodeWithText("Lin")
-        val rowLeft = row.fetchSemanticsNode().boundsInRoot.left
-
-        row.performTouchInput {
-            down(Offset(name.center.x - rowLeft, centerY))
-            cancel()
-        }
-        composeRule.waitForIdle()
-        val _ = row.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke()
-
-        assertEquals(listOf("open Lin"), done)
-    }
-
-    @Test
-    fun `TalkBack opens a pen pal's page from the row, and offers a rename, the moves and the end of the pairing`() {
+    fun `TalkBack opens a pen pal's page from the row, and offers the moves and the end of the pairing`() {
         showList(listOf(ming, lin, hua))
         val actions = talkBackActions("Lin")
         assertEquals(
             listOf(
-                string(R.string.class_table_rename_title),
                 string(R.string.class_table_list_section_long_press),
                 string(R.string.class_table_list_section_other),
                 string(R.string.pen_pal_end),
             ),
             actions.map { it.label },
         )
-        val click = composeRule.onNodeWithText("Lin").fetchSemanticsNode().config[SemanticsActions.OnClick]
-        assertEquals(string(R.string.a11y_pen_pal_settings), click.label)
+        val _ = composeRule.onNodeWithText("Lin").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke()
+        val _ = actions[2].action()
 
-        val _ = click.action!!.invoke()
-        val _ = actions[0].action()
-        val _ = actions[3].action()
-
-        assertEquals(listOf("open Lin", "rename Lin", "delete Lin"), done)
+        assertEquals(listOf("open Lin", "delete Lin"), done)
     }
 
     @Test
-    fun `a pen pal's mark is read with their name, and the device's own sync pauses every pen pal`() {
+    fun `a paused pen pal is read so with their name, and the device's own sync pauses every pen pal`() {
         val yun = penPal("Yun", live = false)
         var paused by mutableStateOf(false)
         composeRule.setContent { MaterialTheme { ClassTableList(listOf(lin, yun, ming), "B11300000", ClassTableListActions({}, {}, { _, _, _ -> }), paused) } }
         fun spoken(text: String) = composeRule.onNodeWithText(text).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-        val day = PenPalMark.Frozen(yun.importedAt).spokenDay(composeRule.activity.resources.configuration.locales[0])!!
 
         assertEquals(emptyList<String>(), spoken("Lin"))
-        assertEquals(listOf(string(R.string.a11y_pen_pal_frozen).replaceIosArg(1, day)), spoken("Yun"))
+        assertEquals(emptyList<String>(), spoken("Yun"))
 
         paused = true
         composeRule.waitForIdle()

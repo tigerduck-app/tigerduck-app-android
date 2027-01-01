@@ -82,8 +82,8 @@ import java.util.Date
  * Presents the import [viewModel] holds, over whichever page is showing: the iOS scanner page
  * mapped to Material 3 (the camera, and the flashlight, Choose from photos and Enter link below
  * it), the confirm dialog, and the prompts. The page stays up behind them, so a refused code can
- * be followed by another; it closes once the person is saved or a pairing code read, which
- * [onImported] hears, when the user closes it, or for Share ([onShare], null with nothing to share).
+ * be followed by another; it closes once the person is saved, which [onImported] hears, or a
+ * pairing code read, when the user closes it, or for Share ([onShare], null with nothing to share).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,8 +104,8 @@ fun ClassTableImportHost(
         onClose = viewModel::end,
         onFinished = {
             viewModel.finished(model)
-            // Not for one a link left while it was being written: the link's page stays on screen.
-            if (!model.state.value.leftForLink) latestOnImported()
+            // Not for one a link left while it was being written, whose page stays, nor for a pairing code, which ends elsewhere.
+            if (!model.state.value.let { it.leftForLink || it.isPairing }) latestOnImported()
         },
         onPickPicture = {
             pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

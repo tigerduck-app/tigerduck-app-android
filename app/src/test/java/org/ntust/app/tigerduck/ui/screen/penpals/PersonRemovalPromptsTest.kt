@@ -1,4 +1,4 @@
-package org.ntust.app.tigerduck.ui.screen.classtable.penpal
+package org.ntust.app.tigerduck.ui.screen.penpals
 
 import android.app.Application
 import android.content.Context
@@ -93,6 +93,17 @@ class PersonRemovalPromptsTest {
     }
 
     @Test
+    fun `Remove and block blocks the student too`() {
+        backend.answer("end $MING blocking") { }
+        backend.answer("refuse B11300009 blocking") { }
+        show()
+        composeRule.onNodeWithText(string(R.string.pen_pal_end_and_block)).performClick()
+
+        assertHeld()
+        composeRule.runOnIdle { assertEquals(listOf("end $MING blocking", "refuse B11300009 blocking"), backend.requests) }
+    }
+
+    @Test
     fun `an end that did not go through keeps the pen pal and says why`() {
         backend.answer("end $MING") { throw UnknownHostException("Unable to resolve host") }
         show()
@@ -135,8 +146,8 @@ class PersonRemovalPromptsTest {
         show()
         runBlocking { list.update(signIn) { listOf(penPal(MING), penPal("other")) } }
         composeRule.runOnIdle {
-            assertNotNull(viewModel.end(MING))
-            assertNull(viewModel.end(MING))
+            assertNotNull(viewModel.end(penPal(MING), blocking = false))
+            assertNull(viewModel.end(penPal(MING), blocking = false))
         }
         asking = penPal("other", nickname = "小華")
         composeRule.onNodeWithText(string(R.string.action_remove)).performClick()

@@ -14,9 +14,13 @@ import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.moodle.MoodleNotification
+import org.ntust.app.tigerduck.penpal.PenPalRequestLists
+import org.ntust.app.tigerduck.penpal.PenPalStudent
+import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.penPal
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
@@ -154,6 +158,50 @@ class InboxStoreTest {
         val post = InboxItem(InboxContent.Announcement(1), "Midterm", course, atMs = 3)
         assertEquals(InboxNotice("Midterm", listOf("kind · 資料結構"), "announcement/1"), InboxNotice.of(listOf(post)) { "kind" })
         assertEquals(InboxNotice(null, listOf("Midterm", "Calculus"), null), InboxNotice.of(listOf(grade, post)) { "kind" })
+    }
+
+    private fun request(id: String, name: String? = "王小明", withdrawn: Boolean = false) =
+        PenPalRequestLists.Received(id, PenPalStudent("B11300001", name), Instant.ofEpochMilli(5), withdrawn)
+
+    @Test
+    fun `a request that waits is unread news from the first read, told by its push alone, and leaves once answered`() = runTest {
+        val news = PenPalNews(store)
+        store.holdingNews(signIn) { news.noteRequests(listOf(request("a"), request("b", name = null), request("c", withdrawn = true)), signIn) }
+
+        val items = store.document.value.items
+        assertEquals(setOf("penPalRequest/a" to "王小明", "penPalRequest/b" to "B11300001"), items.map { it.key to it.title }.toSet())
+        assertTrue(items.none { it.isRead })
+        assertEquals(emptyList<List<String>>(), told)
+
+        store.setRead(true, signIn) { it.content == InboxContent.PenPalRequest("a") }
+        news.noteRequests(listOf(request("a")), signIn)
+        assertEquals(listOf("penPalRequest/a" to true), store.document.value.items.map { it.key to it.isRead })
+        assertEquals("kept over a restart", store.document.value, InboxStore(prefs, notices).document.value)
+
+        news.keepRequests(listOf("a"), signIn)
+        assertEquals(listOf("penPalRequest/a"), keys)
+        news.keepRequests(emptyList(), signIn)
+        assertEquals("gone with the list alone, its own read failed", emptyList<String>(), keys)
+        news.noteRequests(listOf(request("a")), signIn)
+        assertEquals("it waits after all, newer than that list", listOf("penPalRequest/a"), keys)
+        news.noteRequests(emptyList(), signIn)
+        assertEquals(emptyList<String>(), keys)
+    }
+
+    @Test
+    fun `a pairing is listed only for the student whose step did not make it, and leaves with the pen pal`() {
+        val news = PenPalNews(store)
+        fun person(id: String, byMe: Boolean?) = penPal(id, nickname = "阿明", pairedAt = Instant.ofEpochMilli(5))
+            .let { it.copy(penPal = it.penPal?.copy(pairedByMe = byMe)) }
+        val earlier = person("a", byMe = false)
+        news.notePenPals(listOf(earlier), signIn)
+        assertEquals("one from before the page is no news", listOf("penPalPaired/a" to true), store.document.value.items.map { it.key to it.isRead })
+
+        news.notePenPals(listOf(earlier, person("b", byMe = false), person("c", byMe = true), person("d", byMe = null)), signIn)
+        assertEquals(listOf("penPalPaired/b"), store.document.value.items.filter { !it.isRead }.map { it.key })
+
+        news.notePenPals(listOf(earlier), signIn)
+        assertEquals(listOf("penPalPaired/a"), keys)
     }
 
     @Test

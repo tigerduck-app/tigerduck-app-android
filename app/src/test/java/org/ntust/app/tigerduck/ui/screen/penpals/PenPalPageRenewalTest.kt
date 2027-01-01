@@ -1,10 +1,11 @@
-package org.ntust.app.tigerduck.ui.screen.classtable.penpal
+package org.ntust.app.tigerduck.ui.screen.penpals
 
 import android.content.Context
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,10 +26,10 @@ import org.ntust.app.tigerduck.mail.cancelAndJoinAllBlocking
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.penpal.PenPalChanges
 import org.ntust.app.tigerduck.penpal.PenPalClient
-import org.ntust.app.tigerduck.penpal.PenPalShared
+import org.ntust.app.tigerduck.penpal.PenPalSwitch
 import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.penPal
-import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalSwitchesViewModel.Failure
+import org.ntust.app.tigerduck.penpal.quietListEdits
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
 import java.net.InetAddress
@@ -42,7 +43,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * A renewal that never reached the backend is the network's failure; one the backend answered is
  * the change's own.
  */
-class PenPalSwitchesRenewalTest {
+class PenPalPageRenewalTest {
 
     @get:Rule
     val main = MainDispatcherRule()
@@ -81,7 +82,7 @@ class PenPalSwitchesRenewalTest {
      * no answer, is followed by a sign-in through `login`, as StoredAccountSignIn's. Its changes
      * run on [changes], as the app's on its application scope.
      */
-    private fun page(baseUrl: String, client: OkHttpClient, changes: CoroutineScope): PenPalSwitchesViewModel {
+    private fun page(baseUrl: String, client: OkHttpClient, changes: CoroutineScope): PenPalPageViewModel {
         val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = baseUrl }
         // Never the real backend.
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
@@ -95,25 +96,25 @@ class PenPalSwitchesRenewalTest {
         val signIn = manager.session.signIns.current
         runBlocking { list.update(signIn) { listOf(penPal(MING)) } }
         val penPals = PenPalChanges(PenPalClient(client, prefs, manager) { false }, covers = { false }, store = list, readListAgain = {})
-        return PenPalSwitchesViewModel(MING, list, penPals, { signIn }, { true }, changes)
+        return PenPalPageViewModel(MING, list, penPals, quietListEdits(list), MutableStateFlow(emptyMap()), { signIn }, { true }, changes)
     }
 
     /** A switch or an end, each made on a page of its own, so each renews the session itself. */
-    private enum class Change(val failed: Failure) { SWITCH(Failure.CHANGE), END(Failure.END) }
+    private enum class Change(val failed: PenPalChangeFailure) { SWITCH(PenPalChangeFailure.CHANGE), END(PenPalChangeFailure.END) }
 
     /**
      * Makes [change] on a fresh page whose backend is [client]'s at [baseUrl], with a token of its
      * own and no pause from an earlier change, and says how it failed; [asked] holds its requests.
      */
-    private fun failureOf(change: Change, baseUrl: String, client: OkHttpClient): Failure? {
+    private fun failureOf(change: Change, baseUrl: String, client: OkHttpClient): PenPalChangeFailure? {
         asked.clear()
         val changes = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val viewModel = page(baseUrl, client, changes)
         try {
             runBlocking {
                 when (change) {
-                    Change.SWITCH -> viewModel.set(PenPalShared.CLUBS, true)
-                    Change.END -> viewModel.end()
+                    Change.SWITCH -> viewModel.set(PenPalSwitch.CLUBS, true)
+                    Change.END -> viewModel.end(blocking = false)
                 }?.join()
             }
             assertFalse(viewModel.gone.value)
@@ -143,7 +144,7 @@ class PenPalSwitchesRenewalTest {
             .build()
 
         for (change in Change.entries) {
-            assertEquals("$change", Failure.OFFLINE, failureOf(change, "http://127.0.0.1:$port/api", client))
+            assertEquals("$change", PenPalChangeFailure.OFFLINE, failureOf(change, "http://127.0.0.1:$port/api", client))
             assertEquals("$change", listOf("auth/refresh"), routes())
         }
     }

@@ -2651,8 +2651,8 @@ class MailRepositoryTest {
     fun `the shipped demo mailbox's attachment downloads as a real PDF of its listed size`() = runTest {
         demo.box = DemoMailFixture.parse(java.io.File("src/main/assets/demo.json").readText(), "en")!!
         val repo = TestSetup(backgroundScope).signedIn(demo.box.studentId!!, demo.box.password!!)
-        val mail = demo.box.messages.single { it.body.attachments.isNotEmpty() }
-        val attachment = mail.body.attachments.single()
+        val mail = demo.box.messages.first { m -> m.folder == SpecialFolder.INBOX && m.body.attachments.any { it.contentType == "application/pdf" } }
+        val attachment = mail.body.attachments.first { it.contentType == "application/pdf" }
 
         val out = java.io.ByteArrayOutputStream()
         repo.writeAttachment("INBOX", mail.summary.uid, attachment.partId, out)

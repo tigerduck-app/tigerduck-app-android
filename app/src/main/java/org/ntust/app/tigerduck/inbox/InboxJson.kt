@@ -58,6 +58,14 @@ internal object InboxJson {
                 addProperty("term", content.term)
                 addProperty("courseNo", content.courseNo)
             }
+            is InboxContent.PenPalRequest -> {
+                addProperty("kind", "penPalRequest")
+                addProperty("id", content.id)
+            }
+            is InboxContent.PenPalPaired -> {
+                addProperty("kind", "penPalPaired")
+                addProperty("id", content.id)
+            }
         }
         addProperty("title", item.title)
         item.course?.let { add("course", course(it)) }
@@ -78,6 +86,8 @@ internal object InboxJson {
             "assignment" -> InboxContent.NewAssignment(item["id"].asInt, item["cmid"].asInt)
             "graded" -> InboxContent.Graded(item["id"].asInt, item["cmid"].asInt)
             "termGrade" -> InboxContent.TermGrade(item["term"].asString, item["courseNo"].asString)
+            "penPalRequest" -> InboxContent.PenPalRequest(item["id"].asString)
+            "penPalPaired" -> InboxContent.PenPalPaired(item["id"].asString)
             else -> return null
         }
         return InboxItem(

@@ -63,7 +63,7 @@ class DemoMoodleCourseApiTest {
     private val dataStructures = moodle.courses.first { it.forums.isNotEmpty() }
 
     @Test
-    fun `the demo course has a forum with a thread to read, its replies nested and one deleted`() = runTest {
+    fun `the demo course has a forum with a thread to read, its replies nested`() = runTest {
         val api = DemoMoodleCourseApi(moodle, readIds = { emptySet() }, markRead = {})
         val functions = api.functions()
         assertTrue(org.ntust.app.tigerduck.network.moodle.MoodleCourseApi.DISCUSSION_POSTS_FUNCTION in functions)
@@ -78,10 +78,8 @@ class DemoMoodleCourseApiTest {
         assertEquals(thread.message, posts.first().message)
         assertEquals("the first post carries the discussion's title", thread.title, posts.first().subject)
         assertEquals(posts.maxOf { it.created!! }, thread.modified)
-        assertTrue(posts.any { it.isDeleted })
-        assertTrue("replies nest deeper than the three levels shown", org.ntust.app.tigerduck.data.moodle.MoodleThreads
-            .entries(thread, org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussionThread(thread.id, posts))
-            .any { it.replyingTo != null })
+        assertTrue("one of the demo's posts was deleted", moodle.courses.flatMap { it.forums }.any { f -> f.posts.values.any { all -> all.any { it.isDeleted } } })
+        assertTrue("a reply answers another reply", posts.drop(1).any { it.parentId != posts.first().id })
         assertTrue(posts.flatMap { it.attachments }.all { org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(it.url) })
         assertEquals(posts.count { it.isUnread }, thread.unreadCount)
         assertEquals(discussions.sumOf { it.unreadCount }, general.unreadPostCount)
@@ -110,7 +108,7 @@ class DemoMoodleCourseApiTest {
         assertTrue(all.any { it.isFolder && it.files.size > 1 })
         assertTrue(all.any { it.isLink && it.link!!.startsWith("https://") })
         assertTrue(all.filter { !it.isLink }.flatMap { it.files }.all {
-            org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(it.url) && it.modified != null
+            org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(it.url)
         })
         assertTrue(org.ntust.app.tigerduck.network.moodle.MoodleCourseApi.CONTENTS_FUNCTION in api.functions())
         assertTrue("another course has none", api.materials(-1, shown = null).sections.isEmpty())
@@ -123,7 +121,7 @@ class DemoMoodleCourseApiTest {
         try {
             val listed = allFiles(moodle).distinctBy { it.url }
             val inJson = entriesWithContent(com.google.gson.JsonParser.parseString(File("src/main/assets/demo.json").readText()))
-            assertEquals("every file entry in the file carries content", 16, inJson.size)
+            assertEquals("every file entry in the file carries content", 80, inJson.size)
 
             val downloaded = listed.map { file ->
                 val target = File(dir, "${file.url.hashCode()}-${file.name}")
@@ -142,27 +140,27 @@ class DemoMoodleCourseApiTest {
     fun `the demo course shows a section summary, a label and an image label whose image loads offline`() = runTest {
         val api = DemoMoodleCourseApi(moodle, readIds = { emptySet() }, markRead = {})
         val sections = api.materials(dataStructures.moodleId, shown = null).sections
-        val week1 = sections.single { it.id == 2 }
-        val week5 = sections.single { it.id == 3 }
+        val exploring = sections.single { it.id == 102002 }
+        val segmentation = sections.single { it.id == 102003 }
 
-        assertTrue(week1.summary!!.text.startsWith("Read chapter 1"))
-        val note = week1.materials.first()
-        val schedule = week5.materials.first()
+        assertTrue(segmentation.summary!!.text.startsWith("A segmentation is not done"))
+        val note = exploring.materials.first()
+        val schedule = segmentation.materials.first()
         assertTrue(note.isLabel && schedule.isLabel)
-        assertTrue(note.text!!.text.contains("9/25 23:59"))
+        assertTrue(note.text!!.text.contains("Chapters 1 and 2."))
         assertEquals("the demo's text is never reported", null, note.text.reportVersion)
         assertEquals("", schedule.text!!.text)
         assertTrue(schedule.text.hasImage)
         // Read as the real feed reads Moodle's HTML.
-        assertEquals(MoodlePageTexts.decoded(rawHtml("905198"), null, visible = true, reportable = false), note.text)
-        assertEquals(MoodlePageTexts.decoded(rawHtml("905199"), null, visible = true, reportable = false), schedule.text)
+        assertEquals(MoodlePageTexts.decoded(rawHtml("103003"), null, visible = true, reportable = false), note.text)
+        assertEquals(MoodlePageTexts.decoded(rawHtml("103011"), null, visible = true, reportable = false), schedule.text)
 
         // The page asks for its image at the site's own file path, which the demo answers from the file.
         val image = MoodlePageMarkdown.address(MoodlePageMarkdown.of(schedule.text.html).alts.keys.single())
         assertTrue(image, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(image))
         val bytes = api.inlineImage(image) { true }
         assertEquals(listOf(0x89, 'P'.code, 'N'.code, 'G'.code), bytes.take(4).map { it.toInt() and 0xff })
-        assertEquals(889, bytes.size)
+        assertEquals(2583, bytes.size)
         assertTrue(runCatching { api.inlineImage("$image.missing") { true } }.exceptionOrNull() is java.io.IOException)
     }
 

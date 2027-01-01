@@ -1,10 +1,11 @@
-package org.ntust.app.tigerduck.ui.screen.classtable.penpal
+package org.ntust.app.tigerduck.ui.screen.penpals
 
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,14 +22,17 @@ import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
 import org.ntust.app.tigerduck.penpal.ListedPenPal
 import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalChanges
+import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.PenPalRefusal
 import org.ntust.app.tigerduck.penpal.PenPalRefusedException
-import org.ntust.app.tigerduck.penpal.PenPalShared
+import org.ntust.app.tigerduck.penpal.PenPalSwitch
+import org.ntust.app.tigerduck.penpal.PenPalVersions
 import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.penPal
+import org.ntust.app.tigerduck.penpal.quietListEdits
 import org.ntust.app.tigerduck.shared.account.SignInSeries
-import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalSwitchesViewModel.Failure
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
 import java.io.IOException
@@ -37,10 +41,10 @@ import java.net.UnknownHostException
 import java.time.Instant
 
 /**
- * A pen pal's page, as iOS's PenPalSwitchesModel: one change at a time, shown while it is sent, and
+ * A pen pal's page, as iOS's PenPalPage: one change at a time, shown while it is sent, and
  * one that did not go through told as the network's only when the backend was never reached.
  */
-class PenPalSwitchesViewModelTest {
+class PenPalPageViewModelTest {
 
     @get:Rule
     val main = MainDispatcherRule()
@@ -56,8 +60,13 @@ class PenPalSwitchesViewModelTest {
     /** Whether the device has a network, as NetworkChecker says when a change fails. */
     private var network = true
 
+    private val assignments = MutableStateFlow<Map<String, PenPalRefresh.HeldAssignments>>(emptyMap())
+
     private val viewModel by lazy {
-        PenPalSwitchesViewModel(MING, list, changes, { signIn }, { network }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        PenPalPageViewModel(
+            MING, list, changes, quietListEdits(list), assignments, { signIn }, { network },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
     }
 
     private fun holding(vararg people: ImportedPerson) = runBlocking { list.update(signIn) { people.toList() } }
@@ -75,14 +84,14 @@ class PenPalSwitchesViewModelTest {
         val answer = CompletableDeferred<ListedPenPal>()
         backend.answer("allow $MING") { answer.await() }
 
-        viewModel.set(PenPalShared.CLUBS, true)
+        viewModel.set(PenPalSwitch.CLUBS, true)
 
-        assertEquals(stored.with(PenPalShared.CLUBS, true), viewModel.shownAllows.value)
+        assertEquals(stored.with(PenPalSwitch.CLUBS, true), viewModel.shownAllows.value)
         assertTrue(viewModel.isBusy.value)
-        assertNull("one change at a time", viewModel.set(PenPalShared.ASSIGNMENTS, true))
-        assertNull(viewModel.end())
+        assertNull("one change at a time", viewModel.set(PenPalSwitch.ASSIGNMENTS, true))
+        assertNull(viewModel.end(blocking = false))
 
-        val held = stored.with(PenPalShared.CLUBS, true)
+        val held = stored.with(PenPalSwitch.CLUBS, true)
         answer.complete(answered(held))
 
         assertFalse(viewModel.isBusy.value)
@@ -96,9 +105,9 @@ class PenPalSwitchesViewModelTest {
         holding(penPal(MING))
         backend.answer("allow $MING") { throw UnknownHostException("Unable to resolve host") }
 
-        viewModel.set(PenPalShared.ASSIGNMENTS, true)
+        viewModel.set(PenPalSwitch.ASSIGNMENTS, true)
 
-        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        assertEquals(PenPalChangeFailure.OFFLINE, viewModel.failure.value)
         assertFalse(viewModel.isBusy.value)
         assertEquals(stored, viewModel.shownAllows.value)
 
@@ -111,9 +120,9 @@ class PenPalSwitchesViewModelTest {
         holding(penPal(MING))
         backend.answer("end $MING") { throw SocketTimeoutException("timeout") }
 
-        viewModel.end()
+        viewModel.end(blocking = false)
 
-        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        assertEquals(PenPalChangeFailure.OFFLINE, viewModel.failure.value)
         assertFalse(viewModel.isBusy.value)
         assertFalse(viewModel.gone.value)
     }
@@ -125,9 +134,9 @@ class PenPalSwitchesViewModelTest {
         listOf(refused(400, "bad_request"), refused(401, "session_revoked"), refused(503, null)).forEach { refusal ->
             backend.answer("allow $MING") { throw refusal }
 
-            viewModel.set(PenPalShared.CLUBS, true)
+            viewModel.set(PenPalSwitch.CLUBS, true)
 
-            assertEquals("${refusal.message}", Failure.CHANGE, viewModel.failure.value)
+            assertEquals("${refusal.message}", PenPalChangeFailure.CHANGE, viewModel.failure.value)
             assertEquals(stored, viewModel.shownAllows.value)
             viewModel.dismissFailed()
         }
@@ -139,9 +148,9 @@ class PenPalSwitchesViewModelTest {
         listOf(refused(400, "bad_request"), PenPalRefusedException(PenPalRefusal.NOT_ALLOWED, 403)).forEach { refusal ->
             backend.answer("end $MING") { throw refusal }
 
-            viewModel.end()
+            viewModel.end(blocking = false)
 
-            assertEquals("${refusal.message}", Failure.END, viewModel.failure.value)
+            assertEquals("${refusal.message}", PenPalChangeFailure.END, viewModel.failure.value)
             assertFalse(viewModel.gone.value)
             assertEquals(MING, viewModel.person.value?.id)
             viewModel.dismissFailed()
@@ -152,13 +161,13 @@ class PenPalSwitchesViewModelTest {
     fun `a switch or an end the list could not keep says the change failed, not the network`() {
         holding(penPal(MING))
         backend.answer("allow $MING") { throw IOException("pen pals: the class table list could not be saved") }
-        viewModel.set(PenPalShared.CLUBS, true)
-        assertEquals(Failure.CHANGE, viewModel.failure.value)
+        viewModel.set(PenPalSwitch.CLUBS, true)
+        assertEquals(PenPalChangeFailure.CHANGE, viewModel.failure.value)
 
         viewModel.dismissFailed()
         backend.answer("end $MING") { throw IOException("pen pals: the class table list could not be saved") }
-        viewModel.end()
-        assertEquals(Failure.END, viewModel.failure.value)
+        viewModel.end(blocking = false)
+        assertEquals(PenPalChangeFailure.END, viewModel.failure.value)
     }
 
     /**
@@ -170,14 +179,14 @@ class PenPalSwitchesViewModelTest {
         holding(penPal(MING))
         network = false
         backend.answer("allow $MING") { throw NotSignedInException() }
-        viewModel.set(PenPalShared.CLUBS, true)
-        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        viewModel.set(PenPalSwitch.CLUBS, true)
+        assertEquals(PenPalChangeFailure.OFFLINE, viewModel.failure.value)
         assertEquals(stored, viewModel.shownAllows.value)
 
         viewModel.dismissFailed()
         backend.answer("end $MING") { throw NotSignedInException() }
-        viewModel.end()
-        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        viewModel.end(blocking = false)
+        assertEquals(PenPalChangeFailure.OFFLINE, viewModel.failure.value)
         assertFalse(viewModel.gone.value)
     }
 
@@ -185,19 +194,19 @@ class PenPalSwitchesViewModelTest {
     fun `no session with the network up, or an answer with it gone since, says what failed`() {
         holding(penPal(MING))
         backend.answer("allow $MING") { throw NotSignedInException() }
-        viewModel.set(PenPalShared.CLUBS, true)
-        assertEquals(Failure.CHANGE, viewModel.failure.value)
+        viewModel.set(PenPalSwitch.CLUBS, true)
+        assertEquals(PenPalChangeFailure.CHANGE, viewModel.failure.value)
 
         viewModel.dismissFailed()
         backend.answer("end $MING") { throw NotSignedInException() }
-        viewModel.end()
-        assertEquals(Failure.END, viewModel.failure.value)
+        viewModel.end(blocking = false)
+        assertEquals(PenPalChangeFailure.END, viewModel.failure.value)
 
         viewModel.dismissFailed()
         network = false
         backend.answer("allow $MING") { throw refused(400, "bad_request") }
-        viewModel.set(PenPalShared.CLUBS, true)
-        assertEquals(Failure.CHANGE, viewModel.failure.value)
+        viewModel.set(PenPalSwitch.CLUBS, true)
+        assertEquals(PenPalChangeFailure.CHANGE, viewModel.failure.value)
     }
 
     @Test
@@ -206,7 +215,7 @@ class PenPalSwitchesViewModelTest {
         assertFalse(viewModel.gone.value)
         backend.answer("end $MING") { }
 
-        viewModel.end()
+        viewModel.end(blocking = false)
 
         assertNull(viewModel.person.value)
         assertTrue(viewModel.gone.value)
@@ -219,5 +228,60 @@ class PenPalSwitchesViewModelTest {
 
         assertNull(viewModel.shownAllows.value)
         assertTrue(viewModel.gone.value)
+    }
+
+    /** What they share is read while the pairing is not paused and their switches allow it. */
+    private fun sharing(allows: PenPalAllows, paused: Boolean = false) = penPal(MING).let {
+        it.copy(penPal = it.penPal!!.copy(allowsMe = allows, paused = paused, listed = PenPalVersions("a", "b", "c")))
+    }
+
+    private val all = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = true)
+
+    private fun homework(id: Long, done: Boolean = false) =
+        PenPalAssignment(id, "1151", "CS1010001", "HW $id", Instant.ofEpochSecond(1_796_000_000 - id), null, "", done)
+
+    @Test
+    fun `the class table and the unfinished assignments show while they may be read, by due date`() {
+        holding(sharing(all))
+        assertTrue(viewModel.showsClassTable.value)
+        assertNull("none read yet", viewModel.assignments.value)
+
+        assignments.value = mapOf(MING to PenPalRefresh.HeldAssignments("c", listOf(homework(1), homework(2), homework(3, done = true))))
+
+        val shown = viewModel.assignments.value!!
+        assertEquals(listOf("HW 2", "HW 1"), shown.listed.map { it.title })
+        assertEquals(listOf(2L, 1L), shown.listed.map { shown.opened(it)?.id })
+        assertEquals(1L, shown.find(1, "1151", "CS1010001")?.id)
+        assertNull("a finished one's page closes", shown.find(3, "1151", "CS1010001"))
+
+        for (hidden in listOf(sharing(all.copy(latestClassTable = false, pastClassTables = false)), sharing(all, paused = true))) {
+            holding(hidden)
+            assertFalse(viewModel.showsClassTable.value)
+            assertNull(viewModel.assignments.value)
+        }
+    }
+
+    @Test
+    fun `a new nickname is kept in the list, and a blank one leaves it`() {
+        holding(penPal(MING, nickname = "阿明"))
+
+        viewModel.rename("  小明 ")
+        assertEquals("小明", viewModel.person.value?.nickname)
+
+        viewModel.rename(" ")
+        assertEquals("小明", viewModel.person.value?.nickname)
+        assertNull(viewModel.failure.value)
+    }
+
+    @Test
+    fun `an end that blocks sends the block too`() {
+        holding(penPal(MING))
+        backend.answer("end $MING blocking") { }
+        backend.answer("refuse B11300009 blocking") { }
+
+        viewModel.end(blocking = true)
+
+        assertTrue(viewModel.gone.value)
+        assertEquals(listOf("end $MING blocking", "refuse B11300009 blocking"), backend.requests)
     }
 }

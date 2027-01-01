@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalRequestPrompts
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
+import org.ntust.app.tigerduck.ui.screen.penpals.PenPalRoutes
 import org.ntust.app.tigerduck.ui.screen.settings.ClassTableExportRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 
@@ -152,8 +153,8 @@ internal fun rememberClassTableSheets(classTable: ClassTableViewModel, codes: Pe
  * Over every page: the class table import, which the tab's menu or a link can start from any of
  * them, the share its QR button hands over to ([ClassTableSheets.scannerShare]), the pairing code
  * ([sheets]), and the dialogs of a pairing code the import read, which stand over the class table
- * once the scanner has closed. [onImported] hears a person saved or a pairing code read, and
- * opens the class table. Go to settings opens TigerSync's page with [navController], and on the way
+ * once the scanner has closed. [onImported] hears a person saved, and opens the
+ * class table; a request sent or a pairing made opens its page of the pen pals ([openRoute]). Go to settings opens TigerSync's page with [navController], and on the way
  * back from it the pairing code shows again, but not a request's dialog, as on iOS.
  */
 @Composable
@@ -163,6 +164,7 @@ internal fun ClassTableOverlays(
     imports: ClassTableImportViewModel,
     signedIn: Boolean,
     navController: NavController,
+    openRoute: (String) -> Unit,
     onImported: () -> Unit,
 ) {
     // What a build that cannot pair shares from the scanner, read again as the class table's courses load.
@@ -195,13 +197,23 @@ internal fun ClassTableOverlays(
         sheets.codes.tripStarted(navController.startSyncSettingsTrip())
     }
     EndsSyncSettingsTrip(navController, sheets.codes)
-    request?.let { PairingRequest(it, imports) { navController.openSettings(SettingsLink.CLOUD_SYNC) } }
+    request?.let { PairingRequest(it, imports, openRoute) { navController.openSettings(SettingsLink.CLOUD_SYNC) } }
 }
 
 /** The dialogs of [request], the pairing code the import read last ([ClassTableImportViewModel.pairing]). */
 @Composable
-private fun PairingRequest(request: PenPalRequestModel, imports: ClassTableImportViewModel, onOpenSyncSettings: () -> Unit) {
+private fun PairingRequest(
+    request: PenPalRequestModel,
+    imports: ClassTableImportViewModel,
+    openRoute: (String) -> Unit,
+    onOpenSyncSettings: () -> Unit,
+) {
     key(request) {
+        val step by request.step.collectAsStateWithLifecycle()
+        LaunchedEffect(step) {
+            val route = step?.endsAt
+            if (route != null && imports.pairingEnded(request)) openRoute(route)
+        }
         PenPalRequestPrompts(request) { answer ->
             // As the code sheet's: TigerSync's page opens in the dialog's place, unless a newer
             // pairing has taken it.
@@ -209,6 +221,14 @@ private fun PairingRequest(request: PenPalRequestModel, imports: ClassTableImpor
         }
     }
 }
+
+/** The page that shows what the request became, as on the iPhone; null while it goes on. */
+private val PenPalRequestModel.Step.endsAt: String?
+    get() = when (this) {
+        PenPalRequestModel.Step.Sent -> PenPalRoutes.REQUESTS
+        PenPalRequestModel.Step.Paired -> Screen.PenPals.route
+        else -> null
+    }
 
 /**
  * The pairing code [codes] shows. An import opened over it, as a share link opens one, closes it,
@@ -228,10 +248,10 @@ private fun PairingCode(codes: PenPalCodeViewModel, importOpen: Boolean, onScan:
         PenPalCodeSheet(
             model = shown,
             icon = icon,
-            onAnswer = codes::answer,
             onDismiss = codes::dismiss,
             onScan = onScan,
             onOpenSyncSettings = onOpenSyncSettings,
+            onSave = codes::savePicture,
         )
     }
 }

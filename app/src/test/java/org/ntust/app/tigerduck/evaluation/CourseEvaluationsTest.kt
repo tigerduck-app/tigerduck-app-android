@@ -495,8 +495,9 @@ class CourseEvaluationsTest {
         val shipped = java.io.File("src/main/assets/demo.json").readText()
         for (lang in listOf("zh", "en")) {
             val demo = DemoEvaluations.parse(shipped, lang)!!
-            assertEquals(3, demo.courses.size)
-            assertEquals(1, demo.courses.count { it.done })
+            assertEquals(9, demo.courses.size)
+            assertEquals(3, demo.courses.count { it.done })
+            assertEquals(listOf("BA4409701"), demo.list(emptySet()).courses.filter { it.isWithdrawn }.map { it.courseNo })
             val form = demo.form(demo.list(emptySet()).courses.first())
             assertTrue(form.hasBestAnswers && form.unknown.isEmpty())
         }

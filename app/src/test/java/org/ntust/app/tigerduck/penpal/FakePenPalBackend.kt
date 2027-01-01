@@ -10,10 +10,12 @@ import java.time.Instant
 
 /**
  * The pen pal routes for a test: each read answers with what a test queued for it, in order, and
- * every request is recorded by name, such as `list`, `class-table <id>`, the code owner's `issue`,
- * `owner`, `code <id>`, `accept <id>` and `take-back <id>`, the requester's `look <code>`,
- * `ask <code>` and `withdraw <code>`, or a pen pal's page's `allow <id>` and `end <id>`. A request
- * with nothing queued fails the test.
+ * every request is recorded by name: `list`, `class-table <id>`, the own link's `link` and
+ * `reset-link`, the requests' `requests`, `request <student ID>`, `withdraw-request <student ID>`,
+ * `accept <id>` and `refuse <student ID>`, `blocks`, `unblock <student ID>`, `report <student ID>`,
+ * a scanned code's `look <code>`, `ask <code>` and `withdraw <code>`, or a pen pal's page's
+ * `allow <id>` and `end <id>`; an end or a refusal that blocks ends in ` blocking`. A request with
+ * nothing queued fails the test.
  */
 internal class FakePenPalBackend : PenPalBackend {
     /** Every request made, in order. */
@@ -24,6 +26,9 @@ internal class FakePenPalBackend : PenPalBackend {
 
     /** The switches each `allow` sent. */
     val allowChanges: MutableList<PenPalAllowChange> = mutableListOf()
+
+    /** The reports sent. */
+    val reports: MutableList<PenPalReport> = mutableListOf()
 
     private val answers = HashMap<String, ArrayDeque<suspend () -> Any?>>()
 
@@ -57,17 +62,33 @@ internal class FakePenPalBackend : PenPalBackend {
         return answered("allow $id")
     }
 
-    override suspend fun end(id: String, signIn: SignIn) = answered<Unit>("end $id")
+    override suspend fun end(id: String, blocking: Boolean, signIn: SignIn) = answered<Unit>(blocking("end $id", blocking))
 
-    override suspend fun issueCode(signIn: SignIn): IssuedPenPalCode = answered("issue")
+    override suspend fun link(signIn: SignIn): OwnPenPalLink = answered("link")
 
-    override suspend fun owner(code: String, signIn: SignIn): PenPalStudent = answered("owner")
+    override suspend fun resetLink(signIn: SignIn): OwnPenPalLink = answered("reset-link")
 
-    override suspend fun code(id: String, signIn: SignIn): PenPalCodeState = answered("code $id")
+    override suspend fun requests(signIn: SignIn): PenPalRequestLists = answered("requests")
 
-    override suspend fun accept(id: String, signIn: SignIn): ListedPenPal = answered("accept $id")
+    override suspend fun request(studentId: String, signIn: SignIn): ListedPenPal? = answered("request $studentId")
 
-    override suspend fun takeBack(id: String, signIn: SignIn) = answered<Unit>("take-back $id")
+    override suspend fun withdrawRequest(studentId: String, signIn: SignIn) = answered<Unit>("withdraw-request $studentId")
+
+    override suspend fun acceptRequest(id: String, signIn: SignIn): ListedPenPal = answered("accept $id")
+
+    override suspend fun refuseRequest(studentId: String, blocking: Boolean, signIn: SignIn) =
+        answered<Unit>(blocking("refuse $studentId", blocking))
+
+    override suspend fun blocks(signIn: SignIn): List<PenPalBlock> = answered("blocks")
+
+    override suspend fun unblock(studentId: String, signIn: SignIn) = answered<Unit>("unblock $studentId")
+
+    override suspend fun report(report: PenPalReport, signIn: SignIn) {
+        synchronized(reports) { reports += report }
+        answered<Unit>("report ${report.studentId}")
+    }
+
+    private fun blocking(request: String, blocking: Boolean) = if (blocking) "$request blocking" else request
 
     override suspend fun look(code: String, signIn: SignIn): PenPalCodeState = answered("look $code")
 
@@ -88,6 +109,17 @@ internal fun quietPenPalRefresh(store: ImportedClassTableStore, preferences: Pen
     requestDocumentSync = {},
     now = Instant::now,
     scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+)
+
+/** The pen pal requests and the student's own link, which ask nothing, for a test about something else. */
+internal fun quietPenPalRequests(context: android.content.Context): PenPalRequestStore = PenPalRequestStore(
+    context.getSharedPreferences("pen_pal_requests", android.content.Context.MODE_PRIVATE), FakePenPalBackend(), DemoPenPalBlocks(),
+    covers = { it.isDemo }, blocked = { null }, refreshPenPals = {},
+)
+
+internal fun quietPenPalLink(context: android.content.Context): PenPalLinkStore = PenPalLinkStore(
+    context.getSharedPreferences("pen_pal_link", android.content.Context.MODE_PRIVATE), FakePenPalBackend(),
+    CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
 )
 
 /** The gate of a build with pen pals, Play's, with TigerSync off, as in the demo; for a test about something else. */

@@ -33,16 +33,17 @@ data class InboxDocument(
     /**
      * Lists what [source] found and had not told before. What its first read finds is no news to
      * the student, so it comes read. [item] gives null for what is not to be listed, which counts
-     * as told all the same; its `lastRead` is null on the first read. The unread ones it added are
-     * to be told ([untold]).
+     * as told all the same; its `lastRead` is null on the first read, which [firstIsNews] makes news
+     * all the same. The unread ones it added are to be told ([untold]).
      */
     fun <T> taking(
-        found: List<T>, source: InboxSource, nowMs: Long, key: (T) -> String, item: (found: T, lastRead: Long?) -> InboxItem?,
+        found: List<T>, source: InboxSource, nowMs: Long, key: (T) -> String, firstIsNews: Boolean = false,
+        item: (found: T, lastRead: Long?) -> InboxItem?,
     ): InboxDocument {
         val last = reads[source]
         val new = found.filter { last == null || key(it) !in last.seen }
         val told = copy(reads = reads + (source to Read(nowMs, last?.seen.orEmpty() + new.map(key))))
-        return told.adding(new.mapNotNull { item(it, last?.atMs)?.let { item -> if (last == null) item.copy(isRead = true) else item } })
+        return told.adding(new.mapNotNull { item(it, last?.atMs)?.let { item -> if (last == null && !firstIsNews) item.copy(isRead = true) else item } })
     }
 
     /**
@@ -62,6 +63,8 @@ data class InboxDocument(
         val read = items.filter { it.isRead }.mapTo(HashSet()) { it.key }
         return copy(items = shown.map { if (it.key in read) it.copy(isRead = true) else it }.sortedAndTrimmed())
     }
+
+    fun without(matches: (InboxItem) -> Boolean): InboxDocument = copy(items = items.filterNot(matches))
 
     fun marking(isRead: Boolean, matches: (InboxItem) -> Boolean): InboxDocument =
         copy(items = items.map { if (it.isRead != isRead && matches(it)) it.copy(isRead = isRead) else it })

@@ -9,9 +9,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -22,13 +19,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.appicon.AppIcon
-import org.ntust.app.tigerduck.penpal.FakePenPalBackend
-import org.ntust.app.tigerduck.penpal.PenPalCodeModel
+import org.ntust.app.tigerduck.penpal.PenPalLinkModel
+import org.ntust.app.tigerduck.penpal.quietPenPalLink
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalCodeViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.Instant
 
 /** The pairing code comes back from TigerSync's page, as iOS's sheet stands under the settings. */
 @RunWith(RobolectricTestRunner::class)
@@ -42,18 +38,12 @@ class SyncSettingsTripTest {
     private lateinit var navController: NavHostController
     private val signIn = SignInSeries().current
     private val codes by lazy {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         PenPalCodeViewModel(
             buildPairs = { true },
-            newModel = {
-                PenPalCodeModel(
-                    signIn, "B11300000", FakePenPalBackend(), { null }, demoAccount = false, refresh = {}, naming = { _, _, _ -> },
-                    clock = { Instant.EPOCH }, scope = scope,
-                )
-            },
+            newModel = { PenPalLinkModel(signIn, "B11300000", quietPenPalLink(composeRule.activity), { false }, { null }) },
             schoolChanges = MutableStateFlow(true),
             launcherIcon = flowOf(AppIcon.DEFAULT),
-            scope = scope,
+            save = { _, _, _ -> true },
         )
     }
 

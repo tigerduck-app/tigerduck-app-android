@@ -1,7 +1,16 @@
-package org.ntust.app.tigerduck.ui.screen.classtable.penpal
+package org.ntust.app.tigerduck.ui.screen.penpals
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -14,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
@@ -21,8 +31,9 @@ import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.penpal.PenPalChanges
 import org.ntust.app.tigerduck.shared.account.SignIn
-import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalSwitchesViewModel.Failure
+import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonDeleteDialog
+import org.ntust.app.tigerduck.util.replaceIosArg
 import javax.inject.Inject
 
 /**
@@ -48,24 +59,24 @@ class PenPalEndViewModel internal constructor(
     ) : this(changes, { sessions.school.current }, network::isAvailable, scope)
 
     private val ending = mutableSetOf<String>()
-    private val _failure = MutableStateFlow<Failure?>(null)
+    private val _failure = MutableStateFlow<PenPalChangeFailure?>(null)
 
     /** An end that did not go through, told until dismissed. */
-    val failure: StateFlow<Failure?> = _failure.asStateFlow()
+    val failure: StateFlow<PenPalChangeFailure?> = _failure.asStateFlow()
 
-    /** Ends the pairing with the pen pal [id]; null, with nothing sent, while theirs is out already. */
-    fun end(id: String): Job? {
-        if (!ending.add(id)) return null
+    /** Ends the pairing with [person], [blocking] them too; null, with nothing sent, while theirs is out already. */
+    fun end(person: ImportedPerson, blocking: Boolean): Job? {
+        if (!ending.add(person.id)) return null
         val signIn = signIn()
         return scope.launch(Dispatchers.Main.immediate) {
             try {
-                changes.end(id, signIn)
+                changes.end(person, blocking, signIn)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _failure.value = penPalFailure(e, Failure.END, hasNetwork)
+                _failure.value = PenPalChangeFailure.of(e, PenPalChangeFailure.END, hasNetwork)
             } finally {
-                ending -= id
+                ending -= person.id
             }
         }
     }
@@ -88,9 +99,32 @@ internal fun PersonRemovalPrompts(
 ) {
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     if (asking?.penPal != null) {
-        PenPalEndDialog(asking.nickname, onEnd = { val _ = viewModel.end(asking.id); onDone() }, onDismiss = onDone)
+        PenPalEndDialog(asking.nickname, onEnd = { blocking -> val _ = viewModel.end(asking, blocking); onDone() }, onDismiss = onDone)
     } else if (asking != null) {
         ImportedPersonDeleteDialog(asking, onDelete = { onDelete(asking); onDone() }, onDismiss = onDone)
     }
-    failure?.let { PenPalFailedDialog(it, onDismiss = viewModel::dismissFailed) }
+    failure?.let { PenPalChangeFailedDialog(it, onDismiss = viewModel::dismissFailed) }
+}
+
+/**
+ * Asks before the pairing with [nickname] ends, or ends and blocks them, which [onEnd] is told
+ * (iOS ClassTablePersonDialogs).
+ */
+@Composable
+internal fun PenPalEndDialog(nickname: String, onEnd: (blocking: Boolean) -> Unit, onDismiss: () -> Unit) {
+    TigerDuckDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.pen_pal_end_confirm).replaceIosArg(1, nickname),
+        message = stringResource(R.string.pen_pal_end_message),
+        dismissText = stringResource(R.string.action_cancel),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onEnd(false) }, colors = errorButtonColors(), modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.action_remove))
+            }
+            Button(onClick = { onEnd(true) }, colors = errorButtonColors(), modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.pen_pal_end_and_block), textAlign = TextAlign.Center)
+            }
+        }
+    }
 }

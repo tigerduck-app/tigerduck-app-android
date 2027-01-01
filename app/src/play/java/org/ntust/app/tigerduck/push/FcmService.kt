@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.NotificationChannels
 import org.ntust.app.tigerduck.notification.NotificationGroup
 import org.ntust.app.tigerduck.notification.brandedNotification
+import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.serverpush.ServerPushIntentToken
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
@@ -40,6 +41,8 @@ class FcmService : FirebaseMessagingService() {
     lateinit var notificationChannels: NotificationChannelRegistrar
     @Inject
     lateinit var authService: AuthService
+    @Inject
+    lateinit var penPals: PenPalTriggers
 
     // Deprecated in firebase-messaging 25.1.2 with no replacement callback —
     // see the note in FcmBootstrap.start(). Suppressed rather than marked
@@ -95,6 +98,11 @@ class FcmService : FirebaseMessagingService() {
                 val title = data["title"].orEmpty()
                 val body = data["body"].orEmpty()
                 showServerPopupNotification(nid, title, body, forceRing)
+            }
+            in PenPalPush.KINDS -> {
+                // The open pages show it too, without a pull to refresh.
+                penPals.pushArrived()
+                PenPalPush.of(data)?.let { showPenPalNotification(it) }
             }
             "reauth_required" -> {
                 val title = data["title"].orEmpty()
@@ -280,12 +288,41 @@ class FcmService : FirebaseMessagingService() {
             .onFailure { Log.w(TAG, "notify failed for reauth: ${it.logSummary()}") }
     }
 
+    /** Under the pairing's own tag, so a request accepted takes its request's place in the shade. */
+    // Checked: areNotificationsEnabled() returns early, which lint does not count.
+    @SuppressLint("MissingPermission")
+    private fun showPenPalNotification(push: PenPalPush) {
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            push.tag.hashCode(),
+            penPalIntent(push),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+        notificationChannels.ensureRegistered()
+        val notification = brandedNotification(NotificationChannels.SYSTEM, withLargeIcon = true)
+            .setContentTitle(push.title)
+            .setContentText(push.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(push.body))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setGroup(NotificationGroup.OTHER.key)
+            .build()
+        runCatching { manager.notify(push.tag, NOTIFY_ID_PEN_PAL, notification) }
+            .onSuccess { NotificationGroup.OTHER.postSummary(this) }
+            .onFailure { Log.w(TAG, "notify failed for a pen pal push: ${it.logSummary()}") }
+    }
+
     companion object {
         const val CHANNEL_ID = NotificationChannels.BULLETINS
         private const val TAG = "FcmService"
         // Fixed notify() id paired with per-popup tag (notificationId) so
         // the (tag, id) pair stays unique without hashing collision risk.
         private const val NOTIFY_ID_SERVER_POPUP = 1
+        // Paired with [PenPalPush.tag], as the popups' is with theirs.
+        private const val NOTIFY_ID_PEN_PAL = 2
         // Negative so it can never collide with the bulletin namespace, which
         // is keyed by positive `bulletin_id` values.
         private const val REAUTH_NOTIFICATION_ID = -1001

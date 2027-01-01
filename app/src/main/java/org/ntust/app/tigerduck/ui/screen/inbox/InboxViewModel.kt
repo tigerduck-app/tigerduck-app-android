@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.inbox.InboxContent
 import org.ntust.app.tigerduck.inbox.InboxItem
 import org.ntust.app.tigerduck.inbox.InboxNotifier
@@ -33,6 +34,13 @@ internal sealed interface InboxPlace {
     data class AssignmentOnMoodle(val cmid: Int) : InboxPlace
 
     data object Scores : InboxPlace
+
+    data object PenPalRequests : InboxPlace
+
+    data class PenPal(val id: String) : InboxPlace
+
+    /** The pen pals, one of whom has left since. */
+    data object PenPals : InboxPlace
 }
 
 internal data class InboxState(
@@ -56,6 +64,7 @@ class InboxViewModel @Inject constructor(
     private val notifier: InboxNotifier,
     private val session: AccountSession,
     private val dataCache: DataCache,
+    private val people: ImportedClassTableStore,
     private val network: NetworkChecker,
 ) : ViewModel() {
     private val courseNames = dataCache.backgroundSyncVersion.map { _ ->
@@ -123,6 +132,9 @@ class InboxViewModel @Inject constructor(
             is InboxContent.NewAssignment -> assignment(content.id, content.cmid)
             is InboxContent.Graded -> assignment(content.id, content.cmid)
             is InboxContent.TermGrade -> InboxPlace.Scores
+            is InboxContent.PenPalRequest -> InboxPlace.PenPalRequests
+            is InboxContent.PenPalPaired ->
+                if (people.load().people.any { it.id == content.id && it.penPal != null }) InboxPlace.PenPal(content.id) else InboxPlace.PenPals
         }
     }
 

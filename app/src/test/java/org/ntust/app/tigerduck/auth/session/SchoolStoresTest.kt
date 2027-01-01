@@ -26,10 +26,15 @@ import org.ntust.app.tigerduck.inbox.InboxStore
 import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalAssignment
+import org.ntust.app.tigerduck.penpal.PenPalLinkStore
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.penpal.PenPalRequestStore
+import org.ntust.app.tigerduck.penpal.PenPalsPageOrder
+import org.ntust.app.tigerduck.penpal.quietPenPalLink
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
+import org.ntust.app.tigerduck.penpal.quietPenPalRequests
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
@@ -67,6 +72,9 @@ class SchoolStoresTest {
         counted("cache") { DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs)) },
         counted("crash reports") { testCrashReports(context) },
         counted("course evaluations") { EvaluationMemory(context) },
+        counted("pen pals page") { PenPalsPageOrder(context, DemoPenPals()) },
+        counted("pen pal requests") { quietPenPalRequests(context) },
+        counted("pen pal link") { quietPenPalLink(context) },
         counted("inbox") { quietInbox(context) },
     )
 
@@ -79,7 +87,7 @@ class SchoolStoresTest {
         assertEquals(
             listOf(
                 "read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports",
-                "course evaluations", "inbox",
+                "course evaluations", "pen pals page", "pen pal requests", "pen pal link", "inbox",
             ),
             built,
         )
@@ -87,7 +95,7 @@ class SchoolStoresTest {
         assertEquals(
             listOf(
                 "read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports",
-                "course evaluations", "inbox", "imported", "outbox", "cache",
+                "course evaluations", "pen pals page", "pen pal requests", "pen pal link", "inbox", "imported", "outbox", "cache",
             ),
             built,
         )
@@ -99,7 +107,8 @@ class SchoolStoresTest {
             listOf(
                 BulletinReadStateStore::class, AppPreferences::class, InMemoryStoredPasswordLatch::class,
                 ClubSubscriptions::class, ClubActivities::class, CourseChangeStore::class, PenPalPreferences::class,
-                PenPalRefresh::class, CrashReports::class, EvaluationMemory::class, InboxStore::class,
+                PenPalRefresh::class, CrashReports::class, EvaluationMemory::class, PenPalsPageOrder::class,
+                PenPalRequestStore::class, PenPalLinkStore::class, InboxStore::class,
             ),
             stores().atOnce.map { it::class },
         )
@@ -153,7 +162,7 @@ class SchoolStoresTest {
 
     @Test
     fun `the school's late list drops the pen pals and the pen pal list's ETag with the imported class tables`() = runBlocking {
-        val allows = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val allows = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
         val lin = ImportedPerson(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
             importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),

@@ -95,7 +95,7 @@ class BulletinPushSectionTest {
     private fun holdNextPatch(): CountDownLatch = CountDownLatch(1).also { heldPatch = it; holds += it }
 
     // Every hold, let go after the test: one a failed test left would keep the switch's process-wide
-    // lock (bulletinPushWrites) from the tests after it.
+    // lock (devicePushWrites) from the tests after it.
     private val holds = CopyOnWriteArrayList<CountDownLatch>()
 
     @After

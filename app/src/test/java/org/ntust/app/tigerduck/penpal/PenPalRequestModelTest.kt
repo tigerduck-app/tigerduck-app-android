@@ -18,7 +18,6 @@ import org.ntust.app.tigerduck.penpal.PenPalCodeState.Status
 import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.NOW
 import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.listed
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel.Step
-import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.robolectric.RobolectricTestRunner
@@ -33,7 +32,6 @@ class PenPalRequestModelTest {
     private val backend = FakePenPalBackend()
     private var blocked: PenPalPairingFailure? = null
     private val refreshed = mutableListOf<SignIn>()
-    private val named = mutableListOf<Triple<String, String, SignIn>>()
     private val series = SignInSeries()
     private val signIn = series.current
 
@@ -41,7 +39,6 @@ class PenPalRequestModelTest {
         backend = backend,
         blocked = { blocked },
         refresh = { refreshed += it },
-        naming = { id, nickname, by -> named += Triple(id, nickname, by) },
         scope = scope,
     )
 
@@ -194,7 +191,7 @@ class PenPalRequestModelTest {
     }
 
     @Test
-    fun `the wait reads the request until it pairs, then the list is read and the nickname names the pen pal`() = test {
+    fun `the wait reads the request until it pairs, then the list is read`() = test {
         val request = waiting()
 
         looking(Status.ASKED)
@@ -207,17 +204,13 @@ class PenPalRequestModelTest {
 
         looking(Status.PAIRED, OWNER, listed())
         request.poll()
-        assertEquals(Step.Paired(PairedPenPal(MING, OWNER)), request.step.value)
+        assertEquals(Step.Paired, request.step.value)
         assertEquals(listOf(signIn), refreshed)
-
-        request.name("小明")
-        assertEquals(listOf(Triple(MING, "小明", signIn)), named)
-        assertTrue(request.isIdle)
         assertEquals(0, backend.count("withdraw $CODE"))
     }
 
     @Test
-    fun `leaving while the pen pal is being named keeps the pairing, which the list was read for`() = test {
+    fun `leaving once paired keeps the pairing, which the list was read for`() = test {
         val request = waiting()
         looking(Status.PAIRED, OWNER, listed())
         request.poll()
@@ -226,7 +219,6 @@ class PenPalRequestModelTest {
 
         assertTrue(request.isIdle)
         assertEquals(listOf(signIn), refreshed)
-        assertTrue(named.isEmpty())
         assertEquals(0, backend.count("withdraw $CODE"))
     }
 
@@ -345,6 +337,87 @@ class PenPalRequestModelTest {
         assertEquals(1, backend.count("withdraw $CODE"))
     }
 
+    // --- A student's link, which stays until they reset it (tigerduck-app#1342) ---
+
+    private fun linked(status: Status, student: PenPalStudent? = null, penPal: ListedPenPal? = null) =
+        PenPalCodeState(status, expiresAt = null, student, penPal, persistent = true)
+
+    private fun lookingAtLink(status: Status, student: PenPalStudent? = null, penPal: ListedPenPal? = null) =
+        backend.answer("look $CODE") { linked(status, student, penPal) }
+
+    /** A request with a link whose owner was shown; its ask is answered with [then] at the look after it. */
+    private suspend fun TestScope.invitingByLink(then: suspend () -> PenPalCodeState): PenPalRequestModel {
+        lookingAtLink(Status.WAITING, OWNER)
+        val request = request(this).also { it.opened(CODE, signIn) }
+        backend.answer("ask $CODE") { linked(Status.ASKED) }
+        backend.answer("look $CODE", then)
+        request.invite()
+        return request
+    }
+
+    @Test
+    fun `an ask by link leaves the request behind, waits for nobody and takes nothing back`() = test {
+        val request = invitingByLink { linked(Status.ASKED) }
+
+        assertEquals(Step.Sent, request.step.value)
+        request.poll()
+        request.cancel()
+
+        assertEquals(listOf("look $CODE", "ask $CODE", "look $CODE"), backend.requests)
+        assertTrue(refreshed.isEmpty())
+    }
+
+    @Test
+    fun `an ask by link of a student who had asked too pairs at once, and the list is read`() = test {
+        val request = invitingByLink { linked(Status.PAIRED, OWNER, listed()) }
+
+        assertEquals(Step.Paired, request.step.value)
+        assertEquals(listOf(signIn), refreshed)
+    }
+
+    @Test
+    fun `an ask by link whose second look fails was sent all the same`() = test {
+        assertEquals(Step.Sent, invitingByLink { throw IOException("offline") }.step.value)
+    }
+
+    @Test
+    fun `a link read over a request that stands shows its owner again, as asking again tells them again`() = test {
+        lookingAtLink(Status.ASKED, OWNER)
+        val request = request(this)
+
+        request.opened(CODE, signIn)
+
+        assertEquals(Step.Confirm(OWNER), request.step.value)
+    }
+
+    @Test
+    fun `a link of a pen pal says they are one already, never that it paired them now`() = test {
+        lookingAtLink(Status.PAIRED, OWNER, listed())
+        val request = request(this)
+
+        request.opened(CODE, signIn)
+
+        assertEquals(Step.Failed(PenPalPairingFailure.ALREADY), request.step.value)
+        assertTrue(refreshed.isEmpty())
+    }
+
+    @Test
+    fun `an ask by link the student left while it was under way is not taken back`() = test {
+        lookingAtLink(Status.WAITING, OWNER)
+        val request = request(this).also { it.opened(CODE, signIn) }
+        val late = CompletableDeferred<PenPalCodeState>()
+        backend.answer("ask $CODE") { late.await() }
+        backend.answer("look $CODE") { linked(Status.ASKED) }
+        val inviting = launch { request.invite() }
+
+        request.cancel()
+        late.complete(linked(Status.ASKED))
+        inviting.join()
+
+        assertTrue(request.isIdle)
+        assertEquals(0, backend.count("withdraw $CODE"))
+    }
+
     internal companion object {
         const val CODE = "0123456789ABCDEFGHJKMNPQRS"
         val OWNER = PenPalStudent("B11300009", "王小明")
@@ -360,7 +433,7 @@ class PenPalRequestLogTest {
     fun `a failed read or take-back logs the failure's class, never the code`() = runTest(UnconfinedTestDispatcher()) {
         val code = PenPalRequestModelTest.CODE
         val backend = FakePenPalBackend()
-        val request = PenPalRequestModel(backend, { null }, {}, { _, _, _ -> }, this)
+        val request = PenPalRequestModel(backend, { null }, {}, this)
         backend.answer("look $code") { PenPalCodeState(Status.WAITING, NOW, PenPalRequestModelTest.OWNER, null) }
         backend.answer("ask $code") { PenPalCodeState(Status.ASKED, NOW, null, null) }
         request.opened(code, SignInSeries().current)

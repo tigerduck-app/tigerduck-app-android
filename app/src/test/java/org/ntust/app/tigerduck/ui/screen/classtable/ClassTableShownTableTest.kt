@@ -270,6 +270,6 @@ class ClassTableShownTableTest {
 
     private companion object {
         const val LIN = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51"
-        val shares = PenPalAllows(liveClassTable = true, clubs = true, assignments = false)
+        val shares = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = false)
     }
 }

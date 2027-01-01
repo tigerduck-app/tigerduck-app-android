@@ -184,6 +184,7 @@ class PushApiClient @Inject constructor(
         notificationPermission: String? = null,
         locale: String? = null,
         bulletinPushEnabled: Boolean? = null,
+        penPalPushEnabled: Boolean? = null,
     ): DevicePreferencesResponse = updateDevicePreferences(
         deviceId, signIn,
         UpdateDevicePreferencesRequest(
@@ -198,6 +199,7 @@ class PushApiClient @Inject constructor(
             notificationPermission = notificationPermission,
             locale = locale,
             bulletinPushEnabled = bulletinPushEnabled,
+            penPalPushEnabled = penPalPushEnabled,
         ),
     )
 
@@ -342,7 +344,8 @@ internal fun preferencesPatchBlockedOnFdroid(
         request.syncAssignments != null ||
         request.syncAssignmentReminders != null ||
         request.syncLiveActivity != null ||
-        request.bulletinPushEnabled != null
+        request.bulletinPushEnabled != null ||
+        request.penPalPushEnabled != null
     return changesAPreference && flavor.equals("fdroid", ignoreCase = true)
 }
 

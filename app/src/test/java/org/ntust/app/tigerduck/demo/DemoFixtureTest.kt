@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.data.sharing.ClassTableShare
+import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.browser.SchoolBrowserSignIn
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
@@ -127,7 +129,7 @@ class DemoFixtureTest {
     @Test
     fun `the pen pal is read with their courses, clubs and assignments, skipping malformed entries`() {
         val json = """
-            {"penPal": {
+            {"penPals": [{
               "studentId": " b11308966 ",
               "name": {"zh": "林小虎", "en": "Lin Hsiao-Hu"},
               "courses": [
@@ -143,14 +145,14 @@ class DemoFixtureTest {
                 {"courseNo": "CS3005301", "title": "no id", "due": "2026-10-15T23:59"},
                 {"id": 910003, "title": "no course", "due": "2026-10-15T23:59"}
               ]
-            }}
+            }]}
         """.trimIndent()
 
-        val penPal = DemoFixture.parse(json, DemoFixture.LANG_EN).penPal!!
+        val penPal = DemoFixture.parse(json, DemoFixture.LANG_EN).penPals!!.single()
 
         assertEquals("B11308966", penPal.studentId)
         assertEquals("Lin Hsiao-Hu", penPal.name)
-        assertEquals(listOf("Data Structures"), penPal.courses.map { it.courseName })
+        assertEquals(listOf("Data Structures"), penPal.courses!!.map { it.courseName })
         assertEquals("#4DB6AC", penPal.courses.single().customColorHex)
         assertEquals(listOf(PenPalClub(990002, "#4DD0E1"), PenPalClub(990003, null)), penPal.clubs)
         assertEquals(listOf(910001L, 910002L), penPal.assignments.map { it.id })
@@ -162,35 +164,35 @@ class DemoFixtureTest {
         assertNull("a due time that does not read is none", lab.due)
         assertEquals("", lab.description)
 
-        val zh = DemoFixture.parse(json, DemoFixture.LANG_ZH).penPal!!
+        val zh = DemoFixture.parse(json, DemoFixture.LANG_ZH).penPals!!.single()
         assertEquals("林小虎", zh.name)
         assertEquals("作業三", zh.assignments.first().title)
-        assertEquals("資料結構", zh.courses.single().courseName)
+        assertEquals("資料結構", zh.courses!!.single().courseName)
     }
 
     @Test
     fun `a pen pal without a student ID or a name is none`() {
-        assertNull(DemoFixture.parse("""{"penPal": {"name": "Lin"}}""", DemoFixture.LANG_EN).penPal)
-        assertNull(DemoFixture.parse("""{"penPal": {"studentId": "B11308966"}}""", DemoFixture.LANG_EN).penPal)
-        assertNull(DemoFixture.parse("{}", DemoFixture.LANG_EN).penPal)
+        assertEquals(emptyList<Any>(), DemoFixture.parse("""{"penPals": [{"name": "Lin"}]}""", DemoFixture.LANG_EN).penPals)
+        assertEquals(emptyList<Any>(), DemoFixture.parse("""{"penPals": [{"studentId": "B11308966"}]}""", DemoFixture.LANG_EN).penPals)
+        assertNull(DemoFixture.parse("{}", DemoFixture.LANG_EN).penPals)
     }
 
     /** As the iPhone's DemoTime.date reads the shared file: an ISO 8601 instant is that instant, a time without a zone Taipei's. */
     @Test
     fun `a due time with a zone or an offset reads as that instant`() {
         val json = """
-            {"penPal": {"studentId": "B11308966", "name": "Lin", "assignments": [
+            {"penPals": [{"studentId": "B11308966", "name": "Lin", "assignments": [
                 {"id": 910001, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T15:59:00Z"},
                 {"id": 910002, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59:00+08:00"},
                 {"id": 910003, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"},
-                {"id": 910004, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59:00+0800"}]},
+                {"id": 910004, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59:00+0800"}]}],
              "assignments": [{"id": "900001", "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T15:59:00Z"}]}
         """.trimIndent()
 
         val fixture = DemoFixture.parse(json, DemoFixture.LANG_EN)
 
         val due = Instant.parse("2026-10-15T15:59:00Z")
-        assertEquals(listOf(due, due, due, due), fixture.penPal!!.assignments.map { it.due })
+        assertEquals(listOf(due, due, due, due), fixture.penPals!!.single().assignments.map { it.due })
         assertEquals(due.toEpochMilli(), fixture.assignments!!.single().dueDate!!.time)
     }
 
@@ -198,14 +200,14 @@ class DemoFixtureTest {
     @Test
     fun `a pen pal's club or assignment whose id is not a whole number is skipped`() {
         val json = """
-            {"penPal": {"studentId": "B11308966", "name": "Lin",
+            {"penPals": [{"studentId": "B11308966", "name": "Lin",
                 "clubs": [{"id": 990002.9}, {"id": 4294967298}, {"id": 990003.0}],
                 "assignments": [
                     {"id": 910001.5, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"},
-                    {"id": 910002, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"}]}}
+                    {"id": 910002, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"}]}]}
         """.trimIndent()
 
-        val penPal = DemoFixture.parse(json, DemoFixture.LANG_EN).penPal!!
+        val penPal = DemoFixture.parse(json, DemoFixture.LANG_EN).penPals!!.single()
 
         assertEquals(listOf(PenPalClub(990003, null)), penPal.clubs)
         assertEquals(listOf(910002L), penPal.assignments.map { it.id })
@@ -326,11 +328,11 @@ class DemoFixtureTest {
     fun `the Information System's services are read for both of the portal's pages, whatever the language`() {
         val json = """
             { "informationSystem": [
-              { "category": "Curriculum", "name": { "zh": "選課系統", "en": "Course Selection" }, "url": "https://courseselection.ntust.edu.tw/" },
-              { "category": "resources", "name": "Software",
+              { "category": "service-1", "name": { "zh": "選課系統", "en": "Course Selection" }, "url": "https://courseselection.ntust.edu.tw/" },
+              { "category": "service-6", "name": "Software",
                 "url": { "zh": "https://software.ntust.edu.tw/?lang=zh-tw", "en": "https://software.ntust.edu.tw/?lang=en" } },
-              { "category": "no such category", "name": "Lost", "url": "https://lost.ntust.edu.tw/" },
-              { "category": "resources", "url": "https://nameless.ntust.edu.tw/" }
+              { "category": "service-9", "name": "Lost", "url": "https://lost.ntust.edu.tw/" },
+              { "category": "service-6", "url": "https://nameless.ntust.edu.tw/" }
             ] }
         """.trimIndent()
 
@@ -375,14 +377,14 @@ class DemoFixtureTest {
         val json = File("src/main/assets/demo.json").readText()
         for (lang in listOf(DemoFixture.LANG_EN, DemoFixture.LANG_ZH)) {
             val fixture = DemoFixture.parse(json, lang)
-            assertEquals(5, fixture.courses!!.size)
-            assertEquals(5, fixture.assignments!!.size)
-            assertEquals(2, fixture.bulletins!!.size)
-            assertEquals(3, fixture.calendar!!.size)
+            assertEquals(8, fixture.courses!!.size)
+            assertEquals(24, fixture.assignments!!.size)
+            assertEquals(12, fixture.bulletins!!.size)
+            assertEquals(25, fixture.calendar!!.size)
             assertTrue(fixture.libraryFakeSignedIn)
             assertTrue(fixture.courses.all { it.courseName.isNotBlank() })
             val moodle = fixture.moodle!!
-            assertEquals(3, moodle.courses.size)
+            assertEquals(8, moodle.courses.size)
             val courseNos = fixture.courses.map { it.courseNo }
             assertTrue("every Moodle course is a course on the timetable", moodle.courses.all { it.courseNo in courseNos })
             val pages = moodle.courses.flatMap { it.assignments }
@@ -398,22 +400,30 @@ class DemoFixtureTest {
             assertTrue(moodle.courses.all { c -> c.announcements.all { it.title.isNotBlank() && it.created > 0 } })
             assertTrue("the student is among each course's members",
                 moodle.courses.all { c -> c.members.any { it.id == moodle.ownMemberId } })
-            val classmate = fixture.classmates!!.single()
-            assertEquals(5, classmate.courses.size)
-            // A share code names the classmate and carries each course, so the import is real.
-            assertTrue(org.ntust.app.tigerduck.data.sharing.ClassTableShare.canName(classmate.studentId))
-            assertTrue(classmate.courses.all { org.ntust.app.tigerduck.network.CourseService.isCourseNo(it.courseNo) })
-            assertTrue(classmate.studentId != root().get("studentId").asString.uppercase())
-            // The pen pal as the iPhone's demo has them: a class table in their own colors, a club, two assignments.
-            val penPal = fixture.penPal!!
-            assertEquals(if (lang == DemoFixture.LANG_ZH) "林小虎" else "Lin Hsiao-Hu", penPal.name)
-            assertTrue(org.ntust.app.tigerduck.data.sharing.ClassTableShare.canName(penPal.studentId))
-            assertTrue("the pen pal is no classmate", penPal.studentId != classmate.studentId)
-            assertEquals(3, penPal.courses.size)
-            assertTrue(penPal.courses.all { org.ntust.app.tigerduck.network.CourseService.isCourseNo(it.courseNo) && it.customColorHex != null })
-            assertTrue("each club they share is a club of the directory", penPal.clubs.all { c -> fixture.clubs!!.any { it.id == c.id } })
-            assertEquals(2, penPal.assignments.size)
-            assertTrue(penPal.assignments.all { a -> a.due != null && a.description.isNotBlank() && penPal.courses.any { it.courseNo == a.courseNo } })
+            val classmates = fixture.classmates!!
+            assertEquals(2, classmates.size)
+            // A share code names each classmate and carries each course, so the import is real.
+            assertTrue(classmates.all { ClassTableShare.canName(it.studentId) })
+            assertTrue(classmates.flatMap { it.courses }.all { CourseService.isCourseNo(it.courseNo) })
+            assertTrue(classmates.none { it.studentId == root().get("studentId").asString.uppercase() })
+            // The pen pals as the iPhone's demo has them, each a case of the page: everything shared,
+            // some switches off, paused, no class table shared, and no assignment left.
+            val penPals = fixture.penPals!!
+            assertEquals(5, penPals.size)
+            assertEquals(if (lang == DemoFixture.LANG_ZH) "林小虎" else "Lin Hsiao-Hu", penPals.first().name)
+            assertEquals(if (lang == DemoFixture.LANG_ZH) "小虎" else "Hsiao-Hu", penPals.first().nickname)
+            assertTrue(penPals.all { ClassTableShare.canName(it.studentId) && it.pairedAt != null })
+            assertTrue("no pen pal is a classmate", penPals.none { p -> classmates.any { it.studentId == p.studentId } })
+            assertEquals(1, penPals.count { it.pausedBy == "them" })
+            assertEquals(1, penPals.count { it.courses == null })
+            assertTrue(penPals.flatMap { it.courses.orEmpty() }.all { CourseService.isCourseNo(it.courseNo) && it.customColorHex != null })
+            assertTrue(
+                "each club they share is a club of the directory",
+                penPals.flatMap { it.clubs }.all { c -> fixture.clubs!!.any { it.id == c.id } },
+            )
+            assertTrue(penPals.all { p ->
+                p.assignments.all { a -> a.due != null && a.description.isNotBlank() && p.courses!!.any { it.courseNo == a.courseNo } }
+            })
         }
         // Read back from the file rather than repeated here, so a new
         // password there needs no edit to this test.
@@ -428,8 +438,8 @@ class DemoFixtureTest {
     fun `a grade that names its assignment opens that assignment in Moodle`() {
         val course = DemoFixture.parse(File("src/main/assets/demo.json").readText(), DemoFixture.LANG_EN).moodle!!.courses.first()
 
-        assertEquals(listOf(950004, 950005, 950001), course.grades.filter { it.module == "assign" }.map { it.cmid })
-        assertTrue(course.assignments.map { it.cmid }.containsAll(listOf(950004, 950005, 950001)))
+        assertEquals(listOf(950101, 950102, 950103, 950104), course.grades.filter { it.module == "assign" }.map { it.cmid })
+        assertTrue(course.assignments.map { it.cmid }.containsAll(listOf(950101, 950102, 950103, 950104)))
         assertNull("the total is no activity", course.grades.single { it.type == "course" }.cmid)
     }
 }

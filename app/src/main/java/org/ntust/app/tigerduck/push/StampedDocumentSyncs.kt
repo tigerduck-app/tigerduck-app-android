@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.penpal.PenPalsPageSyncer
 import org.ntust.app.tigerduck.penpal.PenPalsSyncer
 import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
@@ -12,7 +13,7 @@ import javax.inject.Singleton
 /**
  * The syncs of the settings documents whose values each carry the time they were set, run together
  * after every full sync and at a revision poll, as iOS's `StampedDocumentSyncs`: the club
- * subscriptions, then the pen pals. Each document's own edits ask its syncer
+ * subscriptions, then the pen pals and their page's order. Each document's own edits ask its syncer
  * ([StampedDocumentSyncing.requestSync]).
  */
 @Singleton
@@ -23,8 +24,9 @@ class StampedDocumentSyncs internal constructor(
     @Inject constructor(
         clubs: ClubSubscriptionsSyncer,
         penPals: PenPalsSyncer,
+        penPalsPage: PenPalsPageSyncer,
         @ApplicationScope scope: CoroutineScope,
-    ) : this(listOf(clubs, penPals), scope)
+    ) : this(listOf(clubs, penPals, penPalsPage), scope)
 
     /** Whether any document's run failed, reading or writing, since its last one that landed. */
     val owesRun: Boolean get() = syncers.any { it.owesRun }

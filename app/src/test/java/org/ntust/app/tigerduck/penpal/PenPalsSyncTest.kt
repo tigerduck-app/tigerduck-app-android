@@ -189,7 +189,7 @@ class PenPalsSyncTest {
             tigerSyncOn = { true },
             scope = scope,
         )
-        val documents = StampedDocumentSyncs(clubs, syncer, scope)
+        val documents = StampedDocumentSyncs(listOf(clubs, syncer), scope)
         server.failReads = 1
 
         documents.afterFullSync(signIn, revision = 1).join()

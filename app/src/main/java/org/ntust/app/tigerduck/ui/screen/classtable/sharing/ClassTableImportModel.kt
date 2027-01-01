@@ -104,6 +104,8 @@ class ClassTableImportModel(
         val isReadingImage: Boolean = false,
         /** Set once the person is saved, or once the account signed out meanwhile; the import closes then. */
         val isFinished: Boolean = false,
+        /** Finished by a pairing code, which the request reads on. */
+        val isPairing: Boolean = false,
         val fromLink: Boolean = false,
         /** Set once a code was taken, so a link's page is not done before its code is read. */
         val tookCode: Boolean = false,
@@ -250,7 +252,7 @@ class ClassTableImportModel(
     /** A pairing code goes to the request, and the import is done with. */
     private fun pair(code: String) {
         onPairing(code)
-        _state.update { it.copy(isFinished = true) }
+        _state.update { it.copy(isFinished = true, isPairing = true) }
     }
 
     // --- Importing ---

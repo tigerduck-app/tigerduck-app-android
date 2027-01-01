@@ -122,8 +122,8 @@ class DemoInformationSystemTest {
 
         assertListsTheDemoServices(page.shown())
         // The English page's names find the Chinese page's services too.
-        page.setSearch("Dormitory")
-        assertEquals(listOf("宿舍申請 (Dormitory)"), page.state.value.displayed.map { it.name })
+        page.setSearch("Scholarships")
+        assertEquals(listOf("獎助學金 (Scholarships)"), page.state.value.displayed.map { it.name })
     }
 
     @Test

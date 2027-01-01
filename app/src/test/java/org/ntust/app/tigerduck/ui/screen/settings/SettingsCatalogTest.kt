@@ -97,7 +97,7 @@ class SettingsCatalogTest {
                     SettingsRow.NOTIFICATION_LIVE_ACTIVITY to null, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to null,
                     SettingsRow.NOTIFICATION_BULLETINS to schoolGate,
                     SettingsRow.NOTIFICATION_MAIL to mailGate, SettingsRow.NOTIFICATION_COURSES to schoolGate,
-                    SettingsRow.NOTIFICATION_MOODLE to schoolGate,
+                    SettingsRow.NOTIFICATION_MOODLE to schoolGate, SettingsRow.NOTIFICATION_PEN_PALS to schoolGate,
                 ),
                 subPage(SettingsSubPage.NOTIFICATION_SWITCHES).map { it to it.closedReason(state) },
             )
@@ -129,7 +129,7 @@ class SettingsCatalogTest {
 
     @Test
     fun `a row its gate closes is still shown, and says why`() {
-        val closed = SettingsState(hasFlipToLibrary = true, hasMoodleNotifications = true)
+        val closed = SettingsState(hasFlipToLibrary = true, hasMoodleNotifications = true, pairsPenPals = true)
         for (row in SettingsRow.entries.filter { it.gate != null }) {
             assertTrue("$row", row.isShown(closed))
             assertEquals("$row", row.gate?.reason, row.closedReason(closed))
@@ -144,7 +144,7 @@ class SettingsCatalogTest {
             SettingsRow.FLIP_TO_LIBRARY, SettingsRow.WHATS_NEW, SettingsRow.MOODLE_OPEN_IN,
             SettingsRow.CHECK_FOR_UPDATES, SettingsRow.ACCENT_GRADIENT_ON_WATCH, SettingsRow.ACCENT_GRADIENT_ON_LIVE_ACTIVITIES,
             SettingsRow.ENGLISH_COURSE_NAMES, SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES,
-            SettingsRow.CLASS_TABLE_LIST, SettingsRow.PEN_PAL_LIST, SettingsRow.MOODLE_NOTIFICATIONS, SettingsRow.NOTIFICATION_MOODLE,
+            SettingsRow.CLASS_TABLE_LIST, SettingsRow.NOTIFICATION_PEN_PALS, SettingsRow.MOODLE_NOTIFICATIONS, SettingsRow.NOTIFICATION_MOODLE,
         ).forEach { assertFalse("$it", it.isShown(bare)) }
         // The class tables' list, first on the class table's page, while anyone is imported.
         assertEquals(SettingsRow.CLASS_TABLE_LIST, PageSettings.CLASS_TABLE.rows.first { it.isShown(SettingsState(hasImportedClassTables = true)) })
@@ -169,8 +169,8 @@ class SettingsCatalogTest {
         assertTrue(row.isShown(SettingsState(schoolSignedIn = true)))
         assertNull(row.closedReason(SettingsState(schoolSignedIn = true)))
         assertEquals(
-            listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.PEN_PAL_LIST, SettingsRow.CLASS_TABLE_EXPORT),
-            PageSettings.CLASS_TABLE.rows.filter { it.isShown(SettingsState(schoolSignedIn = true, hasImportedClassTables = true, pairsPenPals = true)) }.take(3),
+            listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT),
+            PageSettings.CLASS_TABLE.rows.filter { it.isShown(SettingsState(schoolSignedIn = true, hasImportedClassTables = true, pairsPenPals = true)) }.take(2),
         )
     }
 
@@ -268,7 +268,7 @@ class SettingsCatalogTest {
             listOf(
                 SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS,
                 SettingsRow.NOTIFICATION_BULLETINS, SettingsRow.NOTIFICATION_MAIL, SettingsRow.NOTIFICATION_COURSES,
-                SettingsRow.NOTIFICATION_MOODLE,
+                SettingsRow.NOTIFICATION_MOODLE, SettingsRow.NOTIFICATION_PEN_PALS,
             ),
             subPage(SettingsSubPage.NOTIFICATION_SWITCHES),
         )

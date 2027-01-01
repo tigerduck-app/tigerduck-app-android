@@ -106,14 +106,16 @@ internal data class InboxNotice(
 
 /** The kind and the course, by [courseName], the name the class table shows; not the grade. */
 internal fun InboxItem.subtitle(courseName: String?, text: (Int) -> String): String =
-    listOfNotNull(text(content.nameRes), courseName?.takeIf { it.isNotEmpty() }).joinToString(" · ")
+    listOfNotNull(content.nameRes?.let(text), courseName?.takeIf { it.isNotEmpty() }).joinToString(" · ")
 
-internal val InboxContent.nameRes: Int
+/** What the page calls the kind; null for news of a pen pal, whose title says it. */
+internal val InboxContent.nameRes: Int?
     get() = when (this) {
         is InboxContent.Announcement -> R.string.inbox_kind_announcement
         is InboxContent.NewAssignment -> R.string.inbox_kind_assignment
         is InboxContent.Graded -> R.string.inbox_kind_graded
         is InboxContent.TermGrade -> R.string.inbox_kind_term_grade
+        is InboxContent.PenPalRequest, is InboxContent.PenPalPaired -> null
     }
 
 /** The notifications page's routes. */

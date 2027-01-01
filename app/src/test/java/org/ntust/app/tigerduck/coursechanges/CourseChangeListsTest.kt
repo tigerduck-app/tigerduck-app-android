@@ -130,6 +130,6 @@ class CourseChangeListsTest {
     }
 
     private companion object {
-        val ALLOWS = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val ALLOWS = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
     }
 }

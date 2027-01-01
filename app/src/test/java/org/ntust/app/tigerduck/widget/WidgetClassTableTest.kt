@@ -138,7 +138,7 @@ class WidgetClassTableTest {
 
     @Test
     fun `a pen pal's courses take the colors they gave them, and the palette's where they gave none`() {
-        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val switches = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
         val lin = ming.copy(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", nickname = "Lin",
             penPal = PenPalRecord("Lin", Instant.EPOCH, switches, switches, colors = mapOf("1151" to mapOf("ZZ3003301" to "#D35400"))),
@@ -204,7 +204,7 @@ class WidgetClassTableTest {
         val store = ImportedClassTableStore(
             { ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = paused,
         )
-        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val switches = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
         val lin = ming.copy(id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
             penPal = PenPalRecord("Lin", Instant.EPOCH, switches, switches))
         runBlocking { store.update(SignInSeries().current) { listOf(lin) } }

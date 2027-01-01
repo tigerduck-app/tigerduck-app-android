@@ -56,15 +56,17 @@ class SettingsSubPagesTest {
         composeRule.setContent {
             Column {
                 NotificationSwitchRows(
-                    SettingsState(schoolSignedIn = true, mailSignedIn = true, hasMoodleNotifications = true), { links += it }, { pages += it },
-                ) { Text(text(R.string.inbox_notifications_title)) }
+                    SettingsState(schoolSignedIn = true, mailSignedIn = true, hasMoodleNotifications = true, pairsPenPals = true),
+                    { links += it }, { pages += it },
+                    courseNews = { Text(text(R.string.inbox_notifications_title)) }, penPals = { Text(text(R.string.settings_pen_pal_notifications)) },
+                )
             }
         }
 
         val titles = listOf(
             R.string.live_activity_channel_name, R.string.settings_assignment_due_reminder,
             R.string.bulletin_notifications_title, R.string.school_mail_settings_notifications, R.string.inbox_notifications_title,
-            R.string.moodle_notification_settings_title,
+            R.string.moodle_notification_settings_title, R.string.settings_pen_pal_notifications,
         )
         assertTrue(titles.zipWithNext().all { (a, b) -> top(a) < top(b) })
         titles.forEach(::tap)

@@ -14,6 +14,7 @@ fun AppFeature.toRoute(): String = when (this) {
     AppFeature.INFORMATION_SYSTEM -> Screen.InformationSystem.route
     AppFeature.COURSE_EVALUATION -> Screen.CourseEvaluation.route
     AppFeature.EMPTY_CLASSROOM -> Screen.EmptyClassroom.route
+    AppFeature.PEN_PALS -> Screen.PenPals.route
     AppFeature.MORE -> Screen.More.route
     AppFeature.SETTINGS -> Screen.Settings.route
     else -> "placeholder/$id"

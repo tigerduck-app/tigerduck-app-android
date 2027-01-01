@@ -101,6 +101,7 @@ class PushApiModelsTest {
                 "locale" to "locale",
                 "notificationPermission" to "notification_permission",
                 "bulletinPushEnabled" to "bulletin_push_enabled",
+                "penPalPushEnabled" to "pen_pal_push_enabled",
             ),
             DevicePreferencesResponse::class to mapOf(
                 "deviceId" to "device_id",
@@ -113,6 +114,7 @@ class PushApiModelsTest {
                 "syncLiveActivity" to "sync_live_activity",
                 "cloudSyncEnabled" to "cloud_sync_enabled",
                 "bulletinPushEnabled" to "bulletin_push_enabled",
+                "penPalPushEnabled" to "pen_pal_push_enabled",
             ),
         )
 
@@ -252,6 +254,16 @@ class PushApiModelsTest {
     fun `a response without bulletin_push_enabled reads it as null`() {
         assertEquals(null, gson.fromJson("""{"device_id":"abc"}""", DevicePreferencesResponse::class.java).bulletinPushEnabled)
         assertEquals(false, gson.fromJson("""{"bulletin_push_enabled":false}""", DevicePreferencesResponse::class.java).bulletinPushEnabled)
+    }
+
+    /** The pen pals' goes and reads as the bulletins' does: unset it is not sent, and left out it was not taken. */
+    @Test
+    fun `pen pal push goes as pen_pal_push_enabled, and reads as null when left out`() {
+        assertEquals(true, jsonOf(DeviceRegisterRequest("device-1", penPalPushEnabled = true)).get("pen_pal_push_enabled").asBoolean)
+        assertEquals(setOf("pen_pal_push_enabled"), jsonOf(UpdateDevicePreferencesRequest(penPalPushEnabled = false)).keySet())
+        assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("pen_pal_push_enabled"))
+        assertEquals(null, gson.fromJson("{}", DevicePreferencesResponse::class.java).penPalPushEnabled)
+        assertEquals(false, gson.fromJson("""{"pen_pal_push_enabled":false}""", DevicePreferencesResponse::class.java).penPalPushEnabled)
     }
 
     /** The build number goes as `app_build`, the text of the version code, and not at all when unset. */

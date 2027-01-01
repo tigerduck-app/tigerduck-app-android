@@ -162,7 +162,7 @@ class ClassTableImportPageTest {
     @Test
     fun `a pen pal's code says they are pen pals already, and its Confirm ends the import on their class table`() {
         val penPals = ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { "B11300000" }, Dispatchers.Unconfined)
-        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val switches = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
         val lin = ImportedPerson(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
             importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),

@@ -61,7 +61,7 @@ class DemoDatesTest {
     }
 
     @Test
-    fun `with its anchor on today the shipped file has work due today, in five days and five days ago`() {
+    fun `with its anchor on today the shipped file has work due today, later and earlier, and mail from the last weeks`() {
         val file = File("src/main/assets/demo.json").readText()
         assertEquals("2026-10-15", JsonParser.parseString(file).asJsonObject.get("anchor").asString)
         val today = LocalDate.parse("2026-11-23")
@@ -69,13 +69,16 @@ class DemoDatesTest {
         val due = fixture.assignments!!.map {
             LocalDateTime.ofInstant(it.dueDate!!.toInstant(), TaipeiClock.zone).toLocalDate()
         }
-        assertEquals(listOf(today, today.plusDays(5), today.minusDays(5)), due.take(3))
-        assertTrue("the earlier ones, which Moodle's grades are for, are further back", due.drop(3).all { it < today.minusDays(5) })
-        assertTrue("the past ones were handed in", fixture.assignments.drop(2).all { it.isCompleted })
+        assertEquals(1, due.count { it == today })
+        assertTrue("work ahead, the next due tomorrow", due.filter { it > today }.min() == today.plusDays(1))
+        assertEquals(
+            "of the past ones, one was not handed in", 1,
+            fixture.assignments.zip(due).count { (assignment, day) -> day < today && !assignment.isCompleted },
+        )
         val mail = DemoMailFixture.parse(DemoDates.shifted(file, today), "en")!!
-        assertTrue("the mail is from the last three days", mail.messages.isNotEmpty() && mail.messages.all {
+        assertTrue("the mail is from the five weeks before today", mail.messages.isNotEmpty() && mail.messages.all {
             val day = it.summary.receivedAt!!.atZone(TaipeiClock.zone).toLocalDate()
-            !day.isAfter(today) && !day.isBefore(today.minusDays(3))
+            !day.isAfter(today) && !day.isBefore(today.minusDays(35))
         })
     }
 }

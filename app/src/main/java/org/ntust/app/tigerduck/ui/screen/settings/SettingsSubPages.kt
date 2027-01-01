@@ -46,7 +46,8 @@ internal fun SubPageSettingsScreen(
                 Column {
                     when (subPage) {
                         SettingsSubPage.GRADIENT_USAGE -> GradientUsageRows(viewModel.appState, state)
-                        SettingsSubPage.NOTIFICATION_SWITCHES -> NotificationSwitchRows(state, open, openPage) { CourseNewsSwitchRow(state) }
+                        SettingsSubPage.NOTIFICATION_SWITCHES ->
+                            NotificationSwitchRows(state, open, openPage, courseNews = { CourseNewsSwitchRow(state) }, penPals = { PenPalNotificationsRow(state) })
                         SettingsSubPage.OTHER_SETTINGS -> OtherSettings(viewModel, open)
                         SettingsSubPage.ABOUT_OTHERS -> AboutOthersRows(viewModel.appState.browserPreference, open)
                     }
@@ -77,7 +78,8 @@ private fun GradientUsageRows(appState: AppState, state: SettingsState) {
  * assignment reminders, the bulletins' page, whose settings are their push rules, School Mail's
  * notifications and Moodle's own; and the notifications page's switch, [courseNews], which has no
  * page. The bulletins', the mail's, the switch and Moodle's are dimmed signed out, as on their
- * pages, and say what they need.
+ * pages, and say what they need. Last, where this build can have pen pals, their notifications' own
+ * switch ([penPals]), which has no page either.
  */
 @Composable
 internal fun NotificationSwitchRows(
@@ -85,6 +87,7 @@ internal fun NotificationSwitchRows(
     open: (SettingsLink) -> Unit,
     openPage: (PageSettings) -> Unit,
     courseNews: @Composable () -> Unit = {},
+    penPals: @Composable () -> Unit = {},
 ) {
     val rows = listOf<Pair<SettingsRow, () -> Unit>>(
         SettingsRow.NOTIFICATION_LIVE_ACTIVITY to { open(SettingsLink.LIVE_ACTIVITY) },
@@ -99,6 +102,10 @@ internal fun NotificationSwitchRows(
             rows.forEachIndexed { index, (row, onClick) ->
                 if (index > 0) HorizontalDivider()
                 if (row == SettingsRow.NOTIFICATION_COURSES) courseNews() else PageLinkRow(row, state, onClick = onClick)
+            }
+            if (SettingsRow.NOTIFICATION_PEN_PALS.isShown(state)) {
+                HorizontalDivider()
+                penPals()
             }
         }
     }
