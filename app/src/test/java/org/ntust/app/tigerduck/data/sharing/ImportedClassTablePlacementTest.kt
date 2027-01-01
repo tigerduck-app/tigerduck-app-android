@@ -136,7 +136,7 @@ class ImportedClassTablePlacementTest {
 
     // --- Pen pals while the device's own sync pauses them ---
 
-    private val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+    private val switches = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
 
     private fun penPal(studentId: String) = ImportedPerson(
         id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b5a", studentId = studentId, nickname = "Lin",

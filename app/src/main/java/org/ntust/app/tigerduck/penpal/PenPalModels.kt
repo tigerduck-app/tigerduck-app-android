@@ -7,42 +7,64 @@ package org.ntust.app.tigerduck.penpal
 import java.io.IOException
 import java.time.Instant
 
-/** What one student shares with a pen pal, each behind its own switch. */
+/** What is read of a pen pal. */
 enum class PenPalShared { CLASS_TABLE, CLUBS, ASSIGNMENTS }
 
-/** A side's three switches: `allows_me` (the other student's) or `i_allow` (the caller's own). */
-data class PenPalAllows(val liveClassTable: Boolean, val clubs: Boolean, val assignments: Boolean) {
-    operator fun get(shared: PenPalShared): Boolean = when (shared) {
-        PenPalShared.CLASS_TABLE -> liveClassTable
-        PenPalShared.CLUBS -> clubs
-        PenPalShared.ASSIGNMENTS -> assignments
+/** What one student lets a pen pal see, each behind its own switch, in the order their page shows them. */
+enum class PenPalSwitch { LATEST_CLASS_TABLE, PAST_CLASS_TABLES, CLUBS, ASSIGNMENTS }
+
+/** A side's four switches: `allows_me` (the other student's) or `i_allow` (the caller's own). */
+data class PenPalAllows(
+    /** The class table of the current term and later ones. */
+    val latestClassTable: Boolean,
+    val pastClassTables: Boolean,
+    val clubs: Boolean,
+    val assignments: Boolean,
+) {
+    val sharesClassTables: Boolean get() = latestClassTable || pastClassTables
+
+    operator fun get(switch: PenPalSwitch): Boolean = when (switch) {
+        PenPalSwitch.LATEST_CLASS_TABLE -> latestClassTable
+        PenPalSwitch.PAST_CLASS_TABLES -> pastClassTables
+        PenPalSwitch.CLUBS -> clubs
+        PenPalSwitch.ASSIGNMENTS -> assignments
     }
 
-    fun with(shared: PenPalShared, value: Boolean): PenPalAllows = when (shared) {
-        PenPalShared.CLASS_TABLE -> copy(liveClassTable = value)
-        PenPalShared.CLUBS -> copy(clubs = value)
-        PenPalShared.ASSIGNMENTS -> copy(assignments = value)
+    fun with(switch: PenPalSwitch, value: Boolean): PenPalAllows = when (switch) {
+        PenPalSwitch.LATEST_CLASS_TABLE -> copy(latestClassTable = value)
+        PenPalSwitch.PAST_CLASS_TABLES -> copy(pastClassTables = value)
+        PenPalSwitch.CLUBS -> copy(clubs = value)
+        PenPalSwitch.ASSIGNMENTS -> copy(assignments = value)
     }
+
+    /** Whether a term [before] shared is no longer. */
+    fun sharesFewerTerms(before: PenPalAllows): Boolean =
+        (before.latestClassTable && !latestClassTable) || (before.pastClassTables && !pastClassTables)
 }
 
 /** The caller's own switches a `PATCH` sets; one left null stays as it is, and is not sent. */
 data class PenPalAllowChange(
-    val liveClassTable: Boolean? = null,
+    val latestClassTable: Boolean? = null,
+    val pastClassTables: Boolean? = null,
     val clubs: Boolean? = null,
     val assignments: Boolean? = null,
 ) {
     companion object {
-        /** A change of [shared] alone. */
-        fun of(shared: PenPalShared, value: Boolean): PenPalAllowChange = when (shared) {
-            PenPalShared.CLASS_TABLE -> PenPalAllowChange(liveClassTable = value)
-            PenPalShared.CLUBS -> PenPalAllowChange(clubs = value)
-            PenPalShared.ASSIGNMENTS -> PenPalAllowChange(assignments = value)
+        /** A change of [switch] alone. */
+        fun of(switch: PenPalSwitch, value: Boolean): PenPalAllowChange = when (switch) {
+            PenPalSwitch.LATEST_CLASS_TABLE -> PenPalAllowChange(latestClassTable = value)
+            PenPalSwitch.PAST_CLASS_TABLES -> PenPalAllowChange(pastClassTables = value)
+            PenPalSwitch.CLUBS -> PenPalAllowChange(clubs = value)
+            PenPalSwitch.ASSIGNMENTS -> PenPalAllowChange(assignments = value)
         }
     }
 }
 
-/** A student as a pairing code names them: the student ID, and the school's name when it has one. */
-data class PenPalStudent(val studentId: String, val name: String?) {
+/**
+ * A student as a pairing code or a request names them: the student ID, the school's name when it
+ * has one, and their Moodle user, whose picture is public, when the backend knows it.
+ */
+data class PenPalStudent(val studentId: String, val name: String?, val moodleUserId: Int? = null) {
     /** "name studentId", or the student ID alone without a name. */
     val label: String get() = listOfNotNull(name?.takeIf { it.isNotEmpty() }, studentId).joinToString(" ")
 
@@ -94,13 +116,22 @@ data class ListedPenPal(
     val paused: Boolean,
     val pausedBy: PausedBy?,
     val versions: PenPalVersions?,
+    val moodleUserId: Int? = null,
+    /** Whether the pairing is no news to the caller, whose own step made it; null from a backend that does not say. */
+    val pairedByMe: Boolean? = null,
 )
 
 /**
  * `GET pen-pals`, oldest pairing first. [lastSharingDevice] is whether this device alone has
  * TigerSync and course sync both on, as the backend holds them; null when the backend does not say.
+ * [receivedRequests] are the ids of the requests that wait for the caller's answer.
  */
-data class PenPalList(val penPals: List<ListedPenPal>, val lastSharingDevice: Boolean?, val version: String)
+data class PenPalList(
+    val penPals: List<ListedPenPal>,
+    val lastSharingDevice: Boolean?,
+    val version: String,
+    val receivedRequests: List<String> = emptyList(),
+)
 
 /** A pen pal's class table: course numbers by term, each with the owner's color, `#RRGGBB` or null. */
 data class PenPalClassTable(val terms: List<Term>, val version: String) {
@@ -128,22 +159,18 @@ data class PenPalAssignment(
 
 data class PenPalAssignments(val assignments: List<PenPalAssignment>, val version: String)
 
-/** A pairing code the caller was issued: [id] (lower case) is for its owner alone, [code] and [link] are the secret. */
-data class IssuedPenPalCode(val id: String, val code: String, val link: String, val expiresAt: Instant) {
-    // The code is a secret for its 10 minutes: never in a log line or a crash report.
-    override fun toString(): String = "IssuedPenPalCode(expiresAt=$expiresAt)"
-}
-
 /**
- * A pairing code as its owner or the student who asked with it reads it. [student] is the other
+ * A pairing code as the student who asks with it reads it. [student] is the other
  * side while there is one to show, and [penPal] the pairing once made, null again after that
- * pairing ended.
+ * pairing ended. A [persistent] one is a student's link rather than a one-time code: asking with it
+ * leaves a request behind, and nobody waits at the other end.
  */
 data class PenPalCodeState(
     val status: Status,
     val expiresAt: Instant?,
     val student: PenPalStudent?,
     val penPal: ListedPenPal?,
+    val persistent: Boolean = false,
 ) {
     enum class Status(val wire: String) {
         WAITING("waiting"),
@@ -173,6 +200,14 @@ enum class PenPalRefusal(val code: String) {
     CLASS_TABLE_FROZEN("class_table_frozen"),
     NOT_ALLOWED("not_allowed"),
     TOO_MANY_CODES("too_many_pen_pal_codes"),
+    SUSPENDED("suspended"),
+    BLOCKED_BY_ME("blocked_by_me"),
+    REQUEST_LIMIT("request_limit"),
+    REQUEST_NOT_FOUND("request_not_found"),
+    REQUEST_UNAVAILABLE("request_unavailable"),
+    TOO_MANY_REQUESTS("too_many_pen_pal_requests"),
+    STUDENT_NOT_FOUND("student_not_found"),
+    TOO_MANY_REPORTS("too_many_pen_pal_reports"),
     ;
 
     companion object {

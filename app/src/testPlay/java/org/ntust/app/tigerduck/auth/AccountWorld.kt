@@ -4,10 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import dagger.Lazy
 import kotlinx.coroutines.CoroutineScope
-import org.ntust.app.tigerduck.crash.CrashReports
-import org.ntust.app.tigerduck.crash.CrashSender
-import org.ntust.app.tigerduck.crash.RecordingCrashSender
-import org.ntust.app.tigerduck.crash.testCrashReports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -25,8 +21,8 @@ import org.ntust.app.tigerduck.auth.session.AccountPlan
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.SchoolSignOut
 import org.ntust.app.tigerduck.auth.session.SchoolStores
-import org.ntust.app.tigerduck.auth.session.SignOutPlans
 import org.ntust.app.tigerduck.auth.session.SignOutOwed
+import org.ntust.app.tigerduck.auth.session.SignOutPlans
 import org.ntust.app.tigerduck.browser.BrowserCleanup
 import org.ntust.app.tigerduck.browser.BrowserDataCleaner
 import org.ntust.app.tigerduck.browser.BrowserDownloads
@@ -38,6 +34,10 @@ import org.ntust.app.tigerduck.clubs.ClubDirectory
 import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.crash.CrashReports
+import org.ntust.app.tigerduck.crash.CrashSender
+import org.ntust.app.tigerduck.crash.RecordingCrashSender
+import org.ntust.app.tigerduck.crash.testCrashReports
 import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -50,9 +50,9 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.demo.DemoPenPals
-import org.ntust.app.tigerduck.evaluation.EvaluationMemory
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
+import org.ntust.app.tigerduck.evaluation.EvaluationMemory
 import org.ntust.app.tigerduck.liveactivity.LiveActivityBoundaryScheduler
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
@@ -70,13 +70,16 @@ import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.penpal.PenPalsPageOrder
 import org.ntust.app.tigerduck.penpal.playPenPalGate
+import org.ntust.app.tigerduck.penpal.quietPenPalLink
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
+import org.ntust.app.tigerduck.penpal.quietPenPalRequests
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
+import org.ntust.app.tigerduck.push.NotificationPermissionReport
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.OwedUnregister
 import org.ntust.app.tigerduck.push.PushApiClient
-import org.ntust.app.tigerduck.push.NotificationPermissionReport
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.push.PushRegistrationService
 import org.ntust.app.tigerduck.push.SettingsDocumentApiClient
@@ -174,6 +177,8 @@ internal fun accountWorld(
 
     /** One read loop, as the app's: the demo shows its pen pal's assignments in it, and the sign-out forgets them. */
     val penPalRefresh by lazy { quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals())) }
+    val penPalRequests = quietPenPalRequests(context)
+    val penPalLink = quietPenPalLink(context)
     val crashReports = testCrashReports(context, crashSender, credentials.v3Tokens, secret = crashSecret)
     val demoShows = DemoShows(
         CourseChangeStore(prefs("course_changes"), refusing, { "https://api.example.test/v3" }, { true }),
@@ -186,7 +191,7 @@ internal fun accountWorld(
             context, fixtures, dataCache, bulletinCache, appPrefs, imported, sessions,
             { courseChanges }, { clubDirectory },
             ClubStores({ clubSubscriptions }, { clubActivities }, { clubDirectory }, Dispatchers.Unconfined), portalLinksCache,
-            { penPalRefresh }, playPenPalGate(),
+            { penPalRefresh }, playPenPalGate(), { penPalRequests }, { penPalLink },
         )
     }
     val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school, credentials = network?.let { Lazy { credentials } })
@@ -274,6 +279,7 @@ internal fun accountWorld(
                 { demoShows.clubActivities }, { demoShows.courseChanges }, { PenPalPreferences(context, imported, DemoPenPals()) },
                 { penPalRefresh }, { imported }, { outbox },
                 { dataCache }, { crashReports }, { EvaluationMemory(context) },
+                { PenPalsPageOrder(context, DemoPenPals()) }, { penPalRequests }, { penPalLink },
             ),
             pushRegistration = pushRegistration,
             demoAccount = demoAccount,

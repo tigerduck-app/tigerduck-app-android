@@ -10,8 +10,11 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.evaluation.EvaluationMemory
+import org.ntust.app.tigerduck.penpal.PenPalLinkStore
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.penpal.PenPalRequestStore
+import org.ntust.app.tigerduck.penpal.PenPalsPageOrder
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import javax.inject.Inject
 
@@ -38,19 +41,23 @@ class SchoolStores @Inject constructor(
     private val dataCache: dagger.Lazy<DataCache>,
     private val crashReports: dagger.Lazy<CrashReports>,
     private val courseEvaluations: dagger.Lazy<EvaluationMemory>,
+    private val penPalsPageOrder: dagger.Lazy<PenPalsPageOrder>,
+    private val penPalRequests: dagger.Lazy<PenPalRequestStore>,
+    private val penPalLink: dagger.Lazy<PenPalLinkStore>,
 ) {
     /**
      * Cleared at once, each a step of its own, before the account shows as signed out: the club
      * subscriptions with their unsent mark, the club feed fetched for them, the course changes of
      * the account's class tables with the request out, the `pen_pals` document with its unsent mark,
-     * the pen pals' assignments and the nicknames held in memory, and the crash reports not sent yet
+     * the pen pals' assignments held in memory, and the crash reports not sent yet
      * (none on F-Droid), which the next start's owed sign-out clears before they start, and the
-     * course evaluation's last check and unsure courses.
+     * course evaluation's last check and unsure courses; then the order of the pen pals page, the
+     * pen pal requests and the student's own pairing link.
      */
     val atOnce: List<AccountScoped>
         get() = listOf(bulletinReadStateStore.get(), prefs.get(), storedPasswordLatch.get(), clubSubscriptions.get(),
             clubActivities.get(), courseChanges.get(), penPalPreferences.get(), penPalRefresh.get(), crashReports.get(),
-            courseEvaluations.get())
+            courseEvaluations.get(), penPalsPageOrder.get(), penPalRequests.get(), penPalLink.get())
 
     /**
      * Cleared after, one by one, on the application scope; the widgets are drawn again once they are

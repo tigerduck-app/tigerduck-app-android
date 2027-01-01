@@ -31,6 +31,7 @@ internal object PenPalWire {
             penPals = root.objects("pen_pals").map(::penPal),
             lastSharingDevice = root.optionalBoolean("last_sharing_device"),
             version = root.string("version"),
+            receivedRequests = root.optionalStrings("received_requests")?.map { if (isId(it)) it.lowercase() else unreadable("received_requests") }.orEmpty(),
         )
     }
 
@@ -71,27 +72,41 @@ internal object PenPalWire {
         )
     }
 
-    fun issuedCode(body: String): IssuedPenPalCode = read(body) { root ->
-        IssuedPenPalCode(root.uuid("id"), root.string("code"), root.string("link"), root.instant("expires_at"))
-    }
-
-    /** The owner's read of a code, and the requester's `look` and `ask`. */
+    /** The requester's `look` and `ask`. */
     fun codeState(body: String): PenPalCodeState = read(body) { root ->
         PenPalCodeState(
             status = PenPalCodeState.Status.of(root.string("status")) ?: unreadable("status"),
             expiresAt = root.optionalInstant("expires_at"),
             student = root.optionalObject("student")?.let(::student),
             penPal = root.optionalObject("pen_pal")?.let(::penPal),
+            persistent = root.optionalBoolean("persistent") ?: false,
         )
     }
 
-    /** `codes/inviter`: the code's owner. */
-    fun inviter(body: String): PenPalStudent = read(body) { root -> student(root.obj("student")) }
+    /** `pen-pals/link`, and the answer to its reset. */
+    fun ownLink(body: String): OwnPenPalLink = read(body) { root -> OwnPenPalLink(root.string("link"), student(root.obj("student"))) }
+
+    fun requests(body: String): PenPalRequestLists = read(body) { root ->
+        PenPalRequestLists(
+            received = root.objects("received").map {
+                PenPalRequestLists.Received(it.uuid("id"), student(it), it.instant("received_at"), it.boolean("withdrawn"))
+            },
+            sent = root.objects("sent").map { PenPalRequestLists.Sent(student(it), it.instant("sent_at")) },
+        )
+    }
+
+    /** The answer to a request by student ID: the pairing, when the other student had asked too. */
+    fun sentRequest(body: String): ListedPenPal? = read(body) { root -> root.optionalObject("pen_pal")?.let(::penPal) }
+
+    fun blocks(body: String): List<PenPalBlock> = read(body) { root ->
+        root.objects("blocks").map { PenPalBlock(it.string("student_id"), it.optionalString("name")) }
+    }
 
     /** `{"allow": {…}}`, naming only the switches [change] sets. */
     fun allowBody(change: PenPalAllowChange): JsonObject {
         val allow = JsonObject()
-        change.liveClassTable?.let { allow.addProperty(LIVE_CLASS_TABLE, it) }
+        change.latestClassTable?.let { allow.addProperty(LATEST_CLASS_TABLE, it) }
+        change.pastClassTables?.let { allow.addProperty(PAST_CLASS_TABLES, it) }
         change.clubs?.let { allow.addProperty(CLUBS, it) }
         change.assignments?.let { allow.addProperty(ASSIGNMENTS, it) }
         return JsonObject().apply { add("allow", allow) }
@@ -99,6 +114,18 @@ internal object PenPalWire {
 
     /** `{"code": …}`: a code travels only in a body. */
     fun codeBody(code: String): JsonObject = JsonObject().apply { addProperty("code", code) }
+
+    /** `{"student_id": …}`: a student ID travels only in a body too. [block] is sent when given. */
+    fun studentBody(studentId: String, block: Boolean? = null): JsonObject = JsonObject().apply {
+        addProperty("student_id", studentId)
+        block?.let { addProperty("block", it) }
+    }
+
+    fun reportBody(report: PenPalReport): JsonObject = studentBody(report.studentId).apply {
+        addProperty("reason", report.reason.wire)
+        addProperty("details", report.details)
+        addProperty("block", report.block)
+    }
 
     private fun penPal(json: JsonObject) = ListedPenPal(
         id = json.uuid("id"),
@@ -113,14 +140,27 @@ internal object PenPalWire {
         versions = json.optionalObject("versions")?.let {
             PenPalVersions(it.string("class_table"), it.string(CLUBS), it.string(ASSIGNMENTS))
         },
+        moodleUserId = json.optionalInt("moodle_user_id"),
+        pairedByMe = json.optionalBoolean("paired_by_me"),
     )
 
-    private fun allows(json: JsonObject) =
-        PenPalAllows(json.boolean(LIVE_CLASS_TABLE), json.boolean(CLUBS), json.boolean(ASSIGNMENTS))
+    /** A backend before 4.27.0 holds a single switch that shares every term. */
+    private fun allows(json: JsonObject): PenPalAllows {
+        val everyTerm = json.optionalBoolean(LIVE_CLASS_TABLE) ?: false
+        return PenPalAllows(
+            latestClassTable = json.optionalBoolean(LATEST_CLASS_TABLE) ?: everyTerm,
+            pastClassTables = json.optionalBoolean(PAST_CLASS_TABLES) ?: everyTerm,
+            clubs = json.boolean(CLUBS),
+            assignments = json.boolean(ASSIGNMENTS),
+        )
+    }
 
-    private fun student(json: JsonObject) = PenPalStudent(json.string("student_id"), json.optionalString("name"))
+    private fun student(json: JsonObject) =
+        PenPalStudent(json.string("student_id"), json.optionalString("name"), json.optionalInt("moodle_user_id"))
 
     private const val LIVE_CLASS_TABLE = "live_class_table"
+    private const val LATEST_CLASS_TABLE = "latest_class_table"
+    private const val PAST_CLASS_TABLES = "past_class_tables"
     private const val CLUBS = "clubs"
     private const val ASSIGNMENTS = "assignments"
 
@@ -181,6 +221,13 @@ internal object PenPalWire {
     }
 
     private fun JsonObject.int(key: String): Int = runCatching { number(key).intValueExact() }.getOrNull() ?: unreadable(key)
+
+    private fun JsonObject.optionalInt(key: String): Int? = present(key)?.let { int(key) }
+
+    private fun JsonObject.optionalStrings(key: String): List<String>? = present(key)?.let { value ->
+        if (!value.isJsonArray) unreadable(key)
+        value.asJsonArray.map { if (it.isString()) it.asString else unreadable(key) }
+    }
 
     private fun JsonObject.long(key: String): Long = runCatching { number(key).longValueExact() }.getOrNull() ?: unreadable(key)
 

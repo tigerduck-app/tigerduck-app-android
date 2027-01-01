@@ -31,7 +31,7 @@ class PenPalsDocumentTest {
             section = section?.let { Stamped(it, at(sectionAt)) },
         )
 
-        private val liveOnly = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        private val liveOnly = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
 
         /** A pen pal the school names 王小明, shown under that name unless [nickname] says otherwise. */
         fun penPal(

@@ -119,6 +119,8 @@ internal class ImportedClassTableFile(private val appVersion: Int, locate: () ->
             addProperty("paused", record.paused)
             record.pausedBy?.let { addProperty("pausedBy", it.wire) }
             if (record.tableFromCode) addProperty("tableFromCode", true)
+            record.moodleUserId?.let { addProperty("moodleUserId", it) }
+            record.pairedByMe?.let { addProperty("pairedByMe", it) }
             record.listed?.let { listed ->
                 add("listed", JsonObject().apply {
                     addProperty("classTable", listed.classTable)
@@ -175,20 +177,30 @@ internal class ImportedClassTableFile(private val appVersion: Int, locate: () ->
                 clubs = clubs.orEmpty(),
                 colors = colors.orEmpty(),
                 tableFromCode = json.boolean("tableFromCode") ?: false,
+                moodleUserId = json.primitive("moodleUserId")?.takeIf { it.isNumber }?.asString?.toIntOrNull(),
+                pairedByMe = json.boolean("pairedByMe"),
             )
         }
 
         private fun allowsJson(allows: PenPalAllows) = JsonObject().apply {
-            addProperty("liveClassTable", allows.liveClassTable)
+            addProperty("latestClassTable", allows.latestClassTable)
+            addProperty("pastClassTables", allows.pastClassTables)
+            // What a build before the two reads, which drops the whole file without it.
+            addProperty("liveClassTable", allows.sharesClassTables)
             addProperty("clubs", allows.clubs)
             addProperty("assignments", allows.assignments)
         }
 
-        private fun JsonObject.allows(): PenPalAllows? = PenPalAllows(
-            liveClassTable = boolean("liveClassTable") ?: return null,
-            clubs = boolean("clubs") ?: return null,
-            assignments = boolean("assignments") ?: return null,
-        )
+        /** A file of an earlier build holds one switch that shares every term. */
+        private fun JsonObject.allows(): PenPalAllows? {
+            val everyTerm = boolean("liveClassTable")
+            return PenPalAllows(
+                latestClassTable = boolean("latestClassTable") ?: everyTerm ?: return null,
+                pastClassTables = boolean("pastClassTables") ?: everyTerm ?: return null,
+                clubs = boolean("clubs") ?: return null,
+                assignments = boolean("assignments") ?: return null,
+            )
+        }
 
         private fun JsonObject.versions(): PenPalVersions? = PenPalVersions(
             classTable = string("classTable") ?: return null,

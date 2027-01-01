@@ -40,7 +40,8 @@ class PenPalChangesTest {
     private val list = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined)
     private val backend = FakePenPalBackend()
     private val reads = mutableListOf<SignIn>()
-    private val changes = PenPalChanges(backend, covers = { it.isDemo }, store = list, readListAgain = { reads += it })
+    private val demoBlocks = DemoPenPalBlocks()
+    private val changes = PenPalChanges(backend, covers = { it.isDemo }, store = list, readListAgain = { reads += it }, demoBlocks = demoBlocks)
     private val signIn = testSignIn()
     private val demo = SignInSeries(demo = true).current
 
@@ -61,10 +62,10 @@ class PenPalChangesTest {
     @Test
     fun `a switch sends itself alone, and the list keeps i_allow as the answer gives it, then is read again`() = runTest {
         holding(penPal(MING), penPal(HUA))
-        val held = PenPalAllows(liveClassTable = true, clubs = true, assignments = false)
+        val held = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = false)
         backend.answer("allow $MING") { answered(MING, held) }
 
-        changes.allow(PenPalShared.CLUBS, true, MING, signIn)
+        changes.allow(PenPalSwitch.CLUBS, true, MING, signIn)
 
         assertEquals(listOf(PenPalAllowChange(clubs = true)), backend.allowChanges)
         assertEquals(held, iAllow(MING))
@@ -79,7 +80,7 @@ class PenPalChangesTest {
         holding(lin, penPal(MING))
         backend.answer("allow $MING") { throw PenPalRefusedException(PenPalRefusal.PEN_PAL_NOT_FOUND, 404) }
 
-        changes.allow(PenPalShared.ASSIGNMENTS, true, MING, signIn)
+        changes.allow(PenPalSwitch.ASSIGNMENTS, true, MING, signIn)
 
         assertEquals(listOf(lin.id), people.map { it.id })
         assertNull(list.tables.value.penPalsETag)
@@ -91,7 +92,7 @@ class PenPalChangesTest {
         holding(penPal(MING))
         backend.answer("allow $MING") { throw IOException("offline") }
 
-        assertThrows(IOException::class.java) { runBlocking { changes.allow(PenPalShared.CLUBS, true, MING, signIn) } }
+        assertThrows(IOException::class.java) { runBlocking { changes.allow(PenPalSwitch.CLUBS, true, MING, signIn) } }
 
         assertEquals(penPal(MING).penPal!!.iAllow, iAllow(MING))
         assertEquals("\"v1\"", list.tables.value.penPalsETag)
@@ -105,9 +106,9 @@ class PenPalChangesTest {
         backend.answer("end $MING") { }
         backend.answer("end $HUA") { throw PenPalRefusedException(PenPalRefusal.PEN_PAL_NOT_FOUND, 404) }
 
-        changes.end(MING, signIn)
+        changes.end(penPal(MING), blocking = false, signIn)
         assertNull(list.tables.value.penPalsETag)
-        changes.end(HUA, signIn)
+        changes.end(penPal(HUA), blocking = false, signIn)
 
         assertEquals(listOf(lin.id), people.map { it.id })
         assertEquals(listOf("end $MING", "end $HUA"), backend.requests)
@@ -119,10 +120,42 @@ class PenPalChangesTest {
         holding(penPal(MING))
         backend.answer("end $MING") { throw IOException("offline") }
 
-        assertThrows(IOException::class.java) { runBlocking { changes.end(MING, signIn) } }
+        assertThrows(IOException::class.java) { runBlocking { changes.end(penPal(MING), blocking = false, signIn) } }
 
         assertEquals(listOf(MING), people.map { it.id })
         assertEquals(emptyList<SignIn>(), reads)
+    }
+
+    /**
+     * The backend passes over the block of an end when the other student had ended the pairing first,
+     * so the block goes by a request of its own, which needs no pairing.
+     */
+    @Test
+    fun `an end that blocks blocks the student by a request of its own, also once the pairing was gone`() = runTest {
+        holding(penPal(MING), penPal(HUA))
+        val (ming, hua) = people
+        backend.answer("end $MING blocking") { }
+        backend.answer("refuse ${ming.studentId} blocking") { }
+        backend.answer("end $HUA blocking") { throw PenPalRefusedException(PenPalRefusal.PEN_PAL_NOT_FOUND, 404) }
+        backend.answer("refuse ${hua.studentId} blocking") { throw IOException("offline") }
+
+        changes.end(ming, blocking = true, signIn)
+        assertEquals(listOf(HUA), people.map { it.id })
+
+        assertThrows(IOException::class.java) { runBlocking { changes.end(hua, blocking = true, signIn) } }
+        assertEquals("a block not taken keeps the pen pal, so the student can try again", listOf(HUA), people.map { it.id })
+    }
+
+    @Test
+    fun `the demo's block is kept beside its list, newest first`() = runTest {
+        runBlocking { list.update(demo) { listOf(penPal(MING), penPal(HUA).copy(studentId = "B11300010")) } }
+        val (ming, hua) = people
+
+        changes.end(ming, blocking = true, demo)
+        changes.end(hua, blocking = true, demo)
+
+        assertEquals(listOf(hua.studentId, ming.studentId), demoBlocks.blocks.map { it.studentId })
+        assertEquals(emptyList<String>(), backend.requests)
     }
 
     @Test
@@ -131,7 +164,7 @@ class PenPalChangesTest {
         holding(lin)
         backend.answer("end ${lin.id}") { }
 
-        changes.end(lin.id, signIn)
+        changes.end(lin, blocking = false, signIn)
 
         assertEquals(listOf(lin.id), people.map { it.id })
     }
@@ -140,10 +173,10 @@ class PenPalChangesTest {
     fun `the demo's pen pal changes on this device alone, and nothing is asked or read`() = runTest {
         runBlocking { list.update(demo) { listOf(penPal(MING), penPal(HUA)) } }
 
-        changes.allow(PenPalShared.ASSIGNMENTS, true, MING, demo)
-        changes.end(HUA, demo)
+        changes.allow(PenPalSwitch.ASSIGNMENTS, true, MING, demo)
+        changes.end(penPal(HUA), blocking = false, demo)
 
-        assertEquals(penPal(MING).penPal!!.iAllow.with(PenPalShared.ASSIGNMENTS, true), iAllow(MING))
+        assertEquals(penPal(MING).penPal!!.iAllow.with(PenPalSwitch.ASSIGNMENTS, true), iAllow(MING))
         assertEquals(listOf(MING), people.map { it.id })
         assertEquals(emptyList<String>(), backend.requests)
         assertEquals(emptyList<SignIn>(), reads)
@@ -153,13 +186,13 @@ class PenPalChangesTest {
     fun `a second change waits for the one out, so the answers land in the order they were sent`() = runBlocking {
         holding(penPal(MING))
         val first = CompletableDeferred<ListedPenPal>()
-        val clubsOn = penPal(MING).penPal!!.iAllow.with(PenPalShared.CLUBS, true)
-        val both = clubsOn.with(PenPalShared.ASSIGNMENTS, true)
+        val clubsOn = penPal(MING).penPal!!.iAllow.with(PenPalSwitch.CLUBS, true)
+        val both = clubsOn.with(PenPalSwitch.ASSIGNMENTS, true)
         backend.answer("allow $MING") { first.await() }
         backend.answer("allow $MING") { answered(MING, both) }
 
-        val sending = launch(Dispatchers.Unconfined) { changes.allow(PenPalShared.CLUBS, true, MING, signIn) }
-        val next = launch(Dispatchers.Unconfined) { changes.allow(PenPalShared.ASSIGNMENTS, true, MING, signIn) }
+        val sending = launch(Dispatchers.Unconfined) { changes.allow(PenPalSwitch.CLUBS, true, MING, signIn) }
+        val next = launch(Dispatchers.Unconfined) { changes.allow(PenPalSwitch.ASSIGNMENTS, true, MING, signIn) }
 
         assertEquals("the second is not sent while the first is out", 1, backend.allowChanges.size)
         first.complete(answered(MING, clubsOn))
@@ -178,8 +211,8 @@ class PenPalChangesTest {
         assertTrue(file.delete())
         assertTrue(File(file, "kept").apply { parentFile!!.mkdirs() }.createNewFile())
 
-        assertThrows(IOException::class.java) { runBlocking { changes.end(MING, signIn) } }
-        assertThrows(IOException::class.java) { runBlocking { changes.end(MING, demo) } }
+        assertThrows(IOException::class.java) { runBlocking { changes.end(penPal(MING), blocking = false, signIn) } }
+        assertThrows(IOException::class.java) { runBlocking { changes.end(penPal(MING), blocking = false, demo) } }
 
         assertEquals(listOf(MING), people.map { it.id })
         assertEquals("the demo's list is read by nothing", listOf(signIn), reads)

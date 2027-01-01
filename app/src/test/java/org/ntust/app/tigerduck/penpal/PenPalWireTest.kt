@@ -29,8 +29,8 @@ class PenPalWireTest {
             "student_id" to "\"B11234568\"",
             "name" to "\"王小明\"",
             "paired_at" to "\"2026-12-09T01:45:00.123456+00:00\"",
-            "allows_me" to """{"live_class_table": true, "clubs": false, "assignments": false}""",
-            "i_allow" to """{"live_class_table": true, "clubs": true, "assignments": false}""",
+            "allows_me" to """{"latest_class_table": true, "past_class_tables": false, "clubs": false, "assignments": false}""",
+            "i_allow" to """{"latest_class_table": true, "past_class_tables": true, "clubs": true, "assignments": false}""",
         )
         leaveOut?.let(fields::remove)
         return fields.entries.joinToString(", ", "{", "$extra}") { (key, value) -> "\"$key\": $value" }
@@ -51,8 +51,8 @@ class PenPalWireTest {
                         studentId = "B11234568",
                         name = "王小明",
                         pairedAt = Instant.parse("2026-12-09T01:45:00.123456Z"),
-                        allowsMe = PenPalAllows(liveClassTable = true, clubs = false, assignments = false),
-                        iAllow = PenPalAllows(liveClassTable = true, clubs = true, assignments = false),
+                        allowsMe = PenPalAllows(latestClassTable = true, pastClassTables = false, clubs = false, assignments = false),
+                        iAllow = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = false),
                         paused = true,
                         pausedBy = PausedBy.THEM,
                         versions = PenPalVersions("a1", PenPalVersions.REFUSED, PenPalVersions.REFUSED),
@@ -220,18 +220,93 @@ class PenPalWireTest {
         )
     }
 
+    /** A backend before 4.27.0 has one switch for every term, which both of this build's read as. */
     @Test
-    fun `an issued code reads, and never prints its code`() {
-        val issued = PenPalWire.issuedCode(
-            """{"id": "${pairing.uppercase()}", "code": "$code", "link": "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$code",
-                "expires_at": "2026-12-09T01:55:00.000001+00:00"}""",
+    fun `an older backend's one class table switch counts for every term`() {
+        for (live in listOf(true, false)) {
+            val body = penPal().replace(Regex("\"latest_class_table\": \\w+, \"past_class_tables\": \\w+"), "\"live_class_table\": $live")
+
+            val read = PenPalWire.penPal(body).iAllow
+
+            assertEquals(PenPalAllows(latestClassTable = live, pastClassTables = live, clubs = true, assignments = false), read)
+        }
+    }
+
+    @Test
+    fun `the list names the requests that wait, in lower case, and none when it does not say`() {
+        val waiting = PenPalWire.list(list(tail = """, "received_requests": ["${pairing.uppercase()}"]"""))
+
+        assertEquals(listOf(pairing), waiting.receivedRequests)
+        assertEquals(emptyList<String>(), PenPalWire.list(list()).receivedRequests)
+        assertThrows(PenPalUnreadableException::class.java) { PenPalWire.list(list(tail = """, "received_requests": ["x"]""")) }
+    }
+
+    @Test
+    fun `a pen pal's Moodle user and who made the pairing read when the backend says`() {
+        val read = PenPalWire.penPal(penPal(extra = """, "moodle_user_id": 4711, "paired_by_me": false"""))
+
+        assertEquals(4711, read.moodleUserId)
+        assertEquals(false, read.pairedByMe)
+        assertNull(PenPalWire.penPal(penPal()).moodleUserId)
+        assertNull(PenPalWire.penPal(penPal()).pairedByMe)
+    }
+
+    @Test
+    fun `the own link reads with its student, and never prints itself`() {
+        val own = PenPalWire.ownLink(
+            """{"link": "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$code", "student": {"student_id": "B11300000", "name": "陳怡君", "moodle_user_id": 12}}""",
         )
 
-        assertEquals(
-            IssuedPenPalCode(pairing, code, "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$code", Instant.parse("2026-12-09T01:55:00.000001Z")),
-            issued,
+        assertEquals(OwnPenPalLink("HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$code", PenPalStudent("B11300000", "陳怡君", 12)), own)
+        assertFalse(own.toString().contains(code))
+        assertThrows(PenPalUnreadableException::class.java) { PenPalWire.ownLink("""{"link": "L"}""") }
+    }
+
+    @Test
+    fun `the requests read on both sides, and a withdrawn one no longer waits`() {
+        val read = PenPalWire.requests(
+            """{"received": [
+                 {"id": "${pairing.uppercase()}", "student_id": "B11234567", "name": "王小明", "moodle_user_id": null, "received_at": "2026-12-09T01:45:00+00:00", "withdrawn": false},
+                 {"id": "5d1c9a62-3b0e-4f4a-8a51-7c2d9e0f1a2b", "student_id": "B11234569", "name": null, "received_at": "2026-12-08T01:45:00+00:00", "withdrawn": true}],
+               "sent": [{"student_id": "B11234570", "name": null, "sent_at": "2026-12-09T02:45:00+00:00"}]}""",
         )
-        assertFalse(issued.toString().contains(code))
+
+        val first = PenPalRequestLists.Received(pairing, PenPalStudent("B11234567", "王小明"), Instant.parse("2026-12-09T01:45:00Z"), withdrawn = false)
+        assertEquals(first, read.received.first())
+        assertEquals(listOf(first), read.waiting)
+        assertEquals(listOf(PenPalRequestLists.Sent(PenPalStudent("B11234570", null), Instant.parse("2026-12-09T02:45:00Z"))), read.sent)
+    }
+
+    @Test
+    fun `a request by student ID answers with the pairing only when it made one`() {
+        assertNull(PenPalWire.sentRequest("""{"pen_pal": null}"""))
+        assertEquals(pairing, PenPalWire.sentRequest("""{"pen_pal": ${penPal(extra = "")}}""")?.id)
+    }
+
+    @Test
+    fun `the blocked students read, with or without a name`() {
+        assertEquals(
+            listOf(PenPalBlock("B11234567", "王小明"), PenPalBlock("B11234568", null)),
+            PenPalWire.blocks("""{"blocks": [{"student_id": "B11234567", "name": "王小明"}, {"student_id": "B11234568", "name": null}]}"""),
+        )
+    }
+
+    @Test
+    fun `a student ID goes in a body, with the block only where it is asked`() {
+        assertEquals("""{"student_id":"B11234567"}""", PenPalWire.studentBody("B11234567").toString())
+        assertEquals("""{"student_id":"B11234567","block":true}""", PenPalWire.studentBody("B11234567", block = true).toString())
+        assertEquals(
+            """{"student_id":"B11234567","reason":"harassment","details":"d","block":false}""",
+            PenPalWire.reportBody(PenPalReport("B11234567", PenPalReportReason.HARASSMENT, "d", block = false)).toString(),
+        )
+    }
+
+    /** One emoji can hold several code points, and one code point two UTF-16 units: none is cut in half. */
+    @Test
+    fun `a report's details are cut at 500 code points, as the backend counts them`() {
+        assertEquals("short", PenPalReport.limited("short"))
+        assertEquals("字".repeat(500), PenPalReport.limited("字".repeat(501)))
+        assertEquals("😀".repeat(500), PenPalReport.limited("😀".repeat(600)))
     }
 
     @Test
@@ -262,23 +337,21 @@ class PenPalWireTest {
     }
 
     @Test
-    fun `the inviter answer is the code's owner`() {
-        assertEquals(
-            PenPalStudent("B11300000", "陳怡君"),
-            PenPalWire.inviter("""{"student": {"student_id": "B11300000", "name": "陳怡君"}}"""),
-        )
+    fun `a student's link says it stays, a one-time code does not`() {
+        assertTrue(PenPalWire.codeState("""{"status": "asked", "persistent": true}""").persistent)
+        assertFalse(PenPalWire.codeState("""{"status": "asked"}""").persistent)
     }
 
     @Test
     fun `a switch change names only the switch it sets`() {
-        assertEquals("""{"allow":{"clubs":true}}""", PenPalWire.allowBody(PenPalAllowChange.of(PenPalShared.CLUBS, true)).toString())
+        assertEquals("""{"allow":{"clubs":true}}""", PenPalWire.allowBody(PenPalAllowChange.of(PenPalSwitch.CLUBS, true)).toString())
         assertEquals(
-            """{"allow":{"live_class_table":false}}""",
-            PenPalWire.allowBody(PenPalAllowChange.of(PenPalShared.CLASS_TABLE, false)).toString(),
+            """{"allow":{"latest_class_table":false}}""",
+            PenPalWire.allowBody(PenPalAllowChange.of(PenPalSwitch.LATEST_CLASS_TABLE, false)).toString(),
         )
         assertEquals(
-            """{"allow":{"live_class_table":true,"clubs":false,"assignments":true}}""",
-            PenPalWire.allowBody(PenPalAllowChange(liveClassTable = true, clubs = false, assignments = true)).toString(),
+            """{"allow":{"latest_class_table":true,"past_class_tables":true,"clubs":false,"assignments":true}}""",
+            PenPalWire.allowBody(PenPalAllowChange(latestClassTable = true, pastClassTables = true, clubs = false, assignments = true)).toString(),
         )
     }
 
@@ -289,13 +362,14 @@ class PenPalWireTest {
 
     @Test
     fun `the switches and versions answer by what is shared`() {
-        val allows = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val allows = PenPalAllows(latestClassTable = true, pastClassTables = false, clubs = false, assignments = false)
         val versions = PenPalVersions("a", "b", "c")
 
-        assertTrue(allows[PenPalShared.CLASS_TABLE])
-        assertEquals(allows.copy(assignments = true), allows.with(PenPalShared.ASSIGNMENTS, true))
+        assertEquals(listOf(true, false, false, false), PenPalSwitch.entries.map { allows[it] })
+        assertEquals(allows.copy(assignments = true), allows.with(PenPalSwitch.ASSIGNMENTS, true))
+        assertTrue(PenPalSwitch.entries.all { allows.with(it, true)[it] })
         assertEquals(listOf("a", "b", "c"), PenPalShared.entries.map { versions[it] })
-        assertEquals(PenPalAllowChange(assignments = false), PenPalAllowChange.of(PenPalShared.ASSIGNMENTS, false))
+        assertEquals(PenPalAllowChange(assignments = false), PenPalAllowChange.of(PenPalSwitch.ASSIGNMENTS, false))
     }
 
     @Test

@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,18 +29,22 @@ import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.penpal.DemoPenPalBlocks
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
 import org.ntust.app.tigerduck.penpal.PausedBy
-import org.ntust.app.tigerduck.penpal.PenPalShared
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalClub
-import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalGate
 import org.ntust.app.tigerduck.penpal.PenPalLink
+import org.ntust.app.tigerduck.penpal.PenPalLinkModel
+import org.ntust.app.tigerduck.penpal.PenPalLinkStore
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.penpal.PenPalRequestLists
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
+import org.ntust.app.tigerduck.penpal.PenPalRequestStore
+import org.ntust.app.tigerduck.penpal.PenPalShared
 import org.ntust.app.tigerduck.penpal.PenPalVersions
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncCategory
@@ -104,6 +109,10 @@ class DemoPenPalTest {
         ClubDirectory(prefs("club_directory"), ClubApiClient(OkHttpClient()), { false }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined))
     }
 
+    private val demoBlocks = DemoPenPalBlocks()
+    private val requests = PenPalRequestStore(prefs("pen_pal_requests"), backend, demoBlocks, demoPenPals::covers, { gate.blocked(it, true) }, {})
+    private val links = PenPalLinkStore(prefs("pen_pal_link"), backend, scope)
+
     private val demo = DemoAccount(
         context, DebugFixtureStore(context), dataCache, BulletinCache(context), prefs, store, sessions,
         courseChanges = { CourseChangeStore(prefs("course_changes"), OkHttpClient(), { "http://127.0.0.1:9/" }, { true }) },
@@ -117,6 +126,8 @@ class DemoPenPalTest {
         portalLinks = PortalLinksCache(context),
         penPals = { refresh },
         penPalGate = gate,
+        penPalRequests = { requests },
+        penPalLink = { links },
     )
 
     @After
@@ -144,7 +155,7 @@ class DemoPenPalTest {
         assertEquals(5, penPals.size)
         val person = penPals.first()
         val record = person.penPal!!
-        val all = PenPalAllows(liveClassTable = true, clubs = true, assignments = true)
+        val all = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = true)
         assertEquals(DemoPenPals.id(person.studentId!!), person.id)
         assertEquals(all, record.allowsMe)
         assertEquals(all, record.iAllow)
@@ -249,12 +260,32 @@ class DemoPenPalTest {
         val signIn = signedIn()
 
         assertEquals(PenPalPairingFailure.DEMO, gate.blocked(signIn, signedIn = true))
-        val owner = PenPalCodeModel(signIn, null, backend, gate, refresh, demoPenPals, { true }, Instant::now, scope)
-        owner.poll()
-        assertEquals(PenPalLink.DEMO, owner.state.value.code?.link)
+        val own = PenPalLinkModel(signIn, null, links, demoPenPals::covers) { gate.blocked(it, true) }
+        own.load()
+        assertEquals(PenPalLink.DEMO, own.state.value.link)
+        assertEquals(PenPalPairingFailure.UNAVAILABLE_IN_DEMO, own.reset())
         val requester = PenPalRequestModel(backend, gate, refresh, scope) { true }
         requester.opened("0".repeat(26), signIn)
         assertEquals(PenPalRequestModel.Step.Failed(PenPalPairingFailure.DEMO), requester.step.value)
+        assertEquals(emptyList<String>(), backend.requests)
+    }
+
+    /** The demo's requests are on no backend: an answer only drops them, and a block lasts while the app runs. */
+    @Test
+    fun `the demo's requests are refused, blocked and withdrawn on this phone alone, and never accepted`() = runBlocking {
+        val signIn = signedIn()
+        val file = DemoFixture.parse(DemoDates.read(context), DemoFixture.LANG_EN).penPalRequests!!
+        assertEquals(file, requests.state.value.requests)
+        assertEquals(file.waiting.size, requests.state.value.waiting)
+
+        val received = file.waiting.first()
+        assertEquals(PenPalPairingFailure.UNAVAILABLE_IN_DEMO, requests.accept(received, signIn))
+        assertNull(requests.refuse(received, blocking = true, signIn))
+        file.sent.forEach { assertNull(requests.withdraw(it, signIn)) }
+
+        assertEquals(file.received - received, requests.state.value.requests!!.received)
+        assertEquals(emptyList<PenPalRequestLists.Sent>(), requests.state.value.requests!!.sent)
+        assertEquals(listOf(received.student.studentId), demoBlocks.blocks.map { it.studentId })
         assertEquals(emptyList<String>(), backend.requests)
     }
 }

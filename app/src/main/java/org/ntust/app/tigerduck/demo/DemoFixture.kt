@@ -10,6 +10,8 @@ import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalClub
+import org.ntust.app.tigerduck.penpal.PenPalRequestLists
+import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.time.Instant
@@ -66,6 +68,10 @@ data class DemoFixture(
     val informationSystem: Map<String, List<PortalLink>>? = null,
     /** The demo account's pen pals, paired on this device alone; see [DemoPenPals]. */
     val penPals: List<PenPal>? = null,
+    /** The pen pal requests that wait on either side, on no backend; see [DemoAccount]. */
+    val penPalRequests: PenPalRequestLists? = null,
+    /** The student's name, as their transcript has it. */
+    val name: String? = null,
 ) {
     data class Classmate(val studentId: String, val nickname: String, val courses: List<Course>)
 
@@ -153,6 +159,8 @@ data class DemoFixture(
                     listOf(LANG_ZH, LANG_EN).associateWith { page -> root.list("informationSystem") { o, _ -> parsePortalLink(o, page) }.orEmpty() }
                 },
                 penPals = root.list("penPals") { o, _ -> parsePenPal(o, lang) },
+                penPalRequests = root.obj("penPalRequests")?.let { parsePenPalRequests(it, lang) },
+                name = root.obj("scores")?.let { localized(it, "student", lang) }?.ifBlank { null },
             )
         }
 
@@ -240,10 +248,27 @@ data class DemoFixture(
 
         /** As the backend names the switches. */
         private fun parseAllows(json: JsonObject) = PenPalAllows(
-            liveClassTable = json.bool("latest_class_table", false),
+            latestClassTable = json.bool("latest_class_table", false),
+            pastClassTables = json.bool("past_class_tables", false),
             clubs = json.bool("clubs", false),
             assignments = json.bool("assignments", false),
         )
+
+        /** A request without a student ID or a time is skipped. */
+        private fun parsePenPalRequests(json: JsonObject, lang: String): PenPalRequestLists {
+            fun student(o: JsonObject) = o.str("studentId")?.trim()?.uppercase()
+                ?.let { PenPalStudent(it, localized(o, "name", lang).ifBlank { null }) }
+            fun date(o: JsonObject) = parseLocal(o.str("date").orEmpty())?.toInstant()
+            return PenPalRequestLists(
+                received = json.list("received") { o, _ ->
+                    val (from, at) = (student(o) ?: return@list null) to (date(o) ?: return@list null)
+                    PenPalRequestLists.Received(DemoPenPals.requestId(from.studentId), from, at, o.bool("withdrawn", false))
+                }.orEmpty(),
+                sent = json.list("sent") { o, _ ->
+                    PenPalRequestLists.Sent(student(o) ?: return@list null, date(o) ?: return@list null)
+                }.orEmpty(),
+            )
+        }
 
         private fun parsePenPalAssignment(json: JsonObject, lang: String): PenPal.Assignment? = PenPal.Assignment(
             id = json.long("id") ?: return null,

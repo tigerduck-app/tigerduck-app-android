@@ -26,11 +26,11 @@ import javax.inject.Singleton
 
 /**
  * The backend's pen pal routes (`docs/api-v4.md` on tigerduck-backend, "Pen pals"), as iOS's
- * `PenPalClient`. Every request but [owner] goes with [SignIn]'s session, and none goes once that
+ * `PenPalClient`. Every request goes with [SignIn]'s session, and none goes once that
  * sign-in has ended ([NotSignedInException]). A refusal the backend names that a screen tells apart
  * is thrown as a [PenPalRefusedException]; any other refusal as a [BackendException] with its status
  * and code; an answer of the wrong shape as a [PenPalUnreadableException]. An id is a pairing's or a
- * code's; a pairing code travels only in a body.
+ * request's; a pairing code and a student ID travel only in a body.
  */
 interface PenPalBackend {
     /** The list with its ETag, or null on a 304: still the list [etag] came with. */
@@ -45,25 +45,36 @@ interface PenPalBackend {
     /** Sets the caller's own switches [change] names; the answer holds all of them. */
     suspend fun allow(change: PenPalAllowChange, id: String, signIn: SignIn): ListedPenPal
 
-    /** Ends the pairing, for both students; also fine for one that already ended. */
-    suspend fun end(id: String, signIn: SignIn)
+    /** Ends the pairing, for both students; also fine for one that already ended. [blocking] blocks the other one too. */
+    suspend fun end(id: String, blocking: Boolean, signIn: SignIn)
 
-    suspend fun issueCode(signIn: SignIn): IssuedPenPalCode
+    /** The caller's own link, made at the first ask. */
+    suspend fun link(signIn: SignIn): OwnPenPalLink
+
+    /** Another link in place of the caller's, whose old one then pairs with no one. */
+    suspend fun resetLink(signIn: SignIn): OwnPenPalLink
+
+    suspend fun requests(signIn: SignIn): PenPalRequestLists
 
     /**
-     * The owner of a live [code], as the share page reads it: the one route that tells a student the
-     * name the school holds for them. The backend takes it without a session, so it goes without
-     * one, but not once [signIn] has ended.
+     * Asks the student with [studentId]; the pairing, when they had asked the caller too. The
+     * backend answers the same whether or not there is such a student.
      */
-    suspend fun owner(code: String, signIn: SignIn): PenPalStudent
+    suspend fun request(studentId: String, signIn: SignIn): ListedPenPal?
 
-    /** The caller's own code, by the id it was issued with. */
-    suspend fun code(id: String, signIn: SignIn): PenPalCodeState
+    suspend fun withdrawRequest(studentId: String, signIn: SignIn)
 
-    suspend fun accept(id: String, signIn: SignIn): ListedPenPal
+    suspend fun acceptRequest(id: String, signIn: SignIn): ListedPenPal
 
-    /** Takes the caller's own code back, or refuses the request it holds. */
-    suspend fun takeBack(id: String, signIn: SignIn)
+    /** Refuses [studentId]'s request, or clears a withdrawn one; [blocking] blocks them, request or none. */
+    suspend fun refuseRequest(studentId: String, blocking: Boolean, signIn: SignIn)
+
+    /** The students the caller blocked, newest first. */
+    suspend fun blocks(signIn: SignIn): List<PenPalBlock>
+
+    suspend fun unblock(studentId: String, signIn: SignIn)
+
+    suspend fun report(report: PenPalReport, signIn: SignIn)
 
     suspend fun look(code: String, signIn: SignIn): PenPalCodeState
 
@@ -96,8 +107,7 @@ class PenPalClient internal constructor(
 
     // Past any HTTP cache, which could answer the list's revalidation itself and hide the 304. No
     // redirect is followed, as by the course-change store: a 307 or 308 to another host would take
-    // a POST's pairing code there. OkHttp drops the session's header on the way, and the session
-    // guard checks only a request that carries one, as the code's owner never does. A 3xx fails.
+    // a POST's pairing code there. A 3xx fails.
     private val client = baseClient.newBuilder()
         .cache(null)
         .followRedirects(false)
@@ -131,28 +141,38 @@ class PenPalClient internal constructor(
     override suspend fun allow(change: PenPalAllowChange, id: String, signIn: SignIn): ListedPenPal =
         byId(signIn, "pen pal switches", id, { auth, path -> allow(auth, path, PenPalWire.allowBody(change)) }, PenPalWire::penPal)
 
-    override suspend fun end(id: String, signIn: SignIn) =
-        byId(signIn, "pen pal end", id, { auth, path -> end(auth, path, EmptyBody) }) { }
+    override suspend fun end(id: String, blocking: Boolean, signIn: SignIn) =
+        byId(signIn, "pen pal end", id, { auth, path -> end(auth, path, true.takeIf { blocking }, EmptyBody) }) { }
 
-    override suspend fun issueCode(signIn: SignIn): IssuedPenPalCode =
-        read(signIn, "pen pal code issue", { issueCode(it) }, PenPalWire::issuedCode)
+    override suspend fun link(signIn: SignIn): OwnPenPalLink =
+        read(signIn, "pen pal link", { link(it) }, PenPalWire::ownLink)
 
-    override suspend fun owner(code: String, signIn: SignIn): PenPalStudent =
-        withContext(Dispatchers.IO) {
-            val call = routes.at(baseUrl).inviter(PenPalWire.codeBody(code))
-            // Asked here, with nothing left to suspend on before the request goes.
-            if (!signIn.isCurrent) throw NotSignedInException()
-            call.execute().use { response -> PenPalWire.inviter(answer(response, "pen pal code owner")) }
-        }
+    override suspend fun resetLink(signIn: SignIn): OwnPenPalLink =
+        read(signIn, "pen pal link reset", { resetLink(it) }, PenPalWire::ownLink)
 
-    override suspend fun code(id: String, signIn: SignIn): PenPalCodeState =
-        byId(signIn, "pen pal code read", id, PenPalRoutes::code, PenPalWire::codeState)
+    override suspend fun requests(signIn: SignIn): PenPalRequestLists =
+        read(signIn, "pen pal requests", { requests(it) }, PenPalWire::requests)
 
-    override suspend fun accept(id: String, signIn: SignIn): ListedPenPal =
-        byId(signIn, "pen pal code accept", id, PenPalRoutes::accept, PenPalWire::penPal)
+    override suspend fun request(studentId: String, signIn: SignIn): ListedPenPal? =
+        read(signIn, "pen pal request", { request(it, PenPalWire.studentBody(studentId)) }, PenPalWire::sentRequest)
 
-    override suspend fun takeBack(id: String, signIn: SignIn) =
-        byId(signIn, "pen pal code take-back", id, { auth, path -> takeBack(auth, path, EmptyBody) }) { }
+    override suspend fun withdrawRequest(studentId: String, signIn: SignIn) =
+        read(signIn, "pen pal request withdraw", { withdrawRequest(it, PenPalWire.studentBody(studentId)) }) { }
+
+    override suspend fun acceptRequest(id: String, signIn: SignIn): ListedPenPal =
+        byId(signIn, "pen pal request accept", id, PenPalRoutes::acceptRequest, PenPalWire::penPal)
+
+    override suspend fun refuseRequest(studentId: String, blocking: Boolean, signIn: SignIn) =
+        read(signIn, "pen pal request refuse", { refuseRequest(it, PenPalWire.studentBody(studentId, blocking)) }) { }
+
+    override suspend fun blocks(signIn: SignIn): List<PenPalBlock> =
+        read(signIn, "pen pal blocks", { blocks(it) }, PenPalWire::blocks)
+
+    override suspend fun unblock(studentId: String, signIn: SignIn) =
+        read(signIn, "pen pal unblock", { unblock(it, PenPalWire.studentBody(studentId)) }) { }
+
+    override suspend fun report(report: PenPalReport, signIn: SignIn) =
+        read(signIn, "pen pal report", { report(it, PenPalWire.reportBody(report)) }) { }
 
     override suspend fun look(code: String, signIn: SignIn): PenPalCodeState =
         read(signIn, "pen pal code look", { look(it, PenPalWire.codeBody(code)) }, PenPalWire::codeState)
@@ -204,7 +224,7 @@ class PenPalClient internal constructor(
          * request, so a code never reaches an address; the message does not quote it.
          */
         fun path(id: String): String {
-            require(PenPalWire.isId(id)) { "not a pen pal or code id" }
+            require(PenPalWire.isId(id)) { "not a pen pal or request id" }
             return id.lowercase()
         }
 

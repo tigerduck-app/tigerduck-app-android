@@ -194,7 +194,7 @@ class SignOutConfirmationTest {
 
     @Test
     fun `a share code's class table kept for a pen pal who is not live is named`() = runTest {
-        val off = SHARES.copy(liveClassTable = false)
+        val off = SHARES.copy(latestClassTable = false, pastClassTables = false)
         val penPal = ImportedPerson(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
             importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
@@ -469,6 +469,6 @@ class SignOutConfirmationTest {
     }
 
     private companion object {
-        val SHARES = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val SHARES = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
     }
 }

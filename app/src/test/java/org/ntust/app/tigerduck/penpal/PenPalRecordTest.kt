@@ -14,8 +14,8 @@ import java.time.Instant
  */
 class PenPalRecordTest {
 
-    private val all = PenPalAllows(liveClassTable = true, clubs = true, assignments = true)
-    private val none = PenPalAllows(liveClassTable = false, clubs = false, assignments = false)
+    private val all = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = true)
+    private val none = PenPalAllows(latestClassTable = false, pastClassTables = false, clubs = false, assignments = false)
     private val versions = PenPalVersions(classTable = "3", clubs = "5", assignments = "8")
 
     private fun record(
@@ -33,9 +33,16 @@ class PenPalRecordTest {
         pairedAt: Instant = Instant.ofEpochSecond(1_791_000_000),
     ) = ListedPenPal(
         id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b5a", studentId = "B11300001", name = "Lin", pairedAt = pairedAt,
-        allowsMe = allowsMe, iAllow = all.with(PenPalShared.ASSIGNMENTS, false), paused = false,
+        allowsMe = allowsMe, iAllow = all.with(PenPalSwitch.ASSIGNMENTS, false), paused = false,
         pausedBy = PausedBy.ME, versions = versions,
     )
+
+    /** Every switch but the ones that share [shared]. */
+    private fun without(shared: PenPalShared) = when (shared) {
+        PenPalShared.CLASS_TABLE -> all.copy(latestClassTable = false, pastClassTables = false)
+        PenPalShared.CLUBS -> all.copy(clubs = false)
+        PenPalShared.ASSIGNMENTS -> all.copy(assignments = false)
+    }
 
     private fun person(penPal: PenPalRecord?, terms: List<ImportedPerson.Term> = listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList()))) =
         ImportedPerson(
@@ -52,7 +59,7 @@ class PenPalRecordTest {
             assertFalse(shared.name, record(paused = true).mayRead(shared))
             // Before a list named any version, as after a pairing's own answer.
             assertFalse(shared.name, record(listed = null).mayRead(shared))
-            assertFalse(shared.name, record(allowsMe = all.with(shared, false)).mayRead(shared))
+            assertFalse(shared.name, record(allowsMe = without(shared)).mayRead(shared))
             val refused = PenPalVersions(
                 classTable = if (shared == PenPalShared.CLASS_TABLE) PenPalVersions.REFUSED else "3",
                 clubs = if (shared == PenPalShared.CLUBS) PenPalVersions.REFUSED else "5",
@@ -64,7 +71,7 @@ class PenPalRecordTest {
 
     @Test
     fun `assignments need the live class table too, and clubs do not`() {
-        val frozen = record(allowsMe = all.with(PenPalShared.CLASS_TABLE, false))
+        val frozen = record(allowsMe = all.copy(latestClassTable = false, pastClassTables = false))
 
         assertFalse(frozen.mayRead(PenPalShared.CLASS_TABLE))
         assertFalse(frozen.mayRead(PenPalShared.ASSIGNMENTS))
@@ -91,7 +98,7 @@ class PenPalRecordTest {
         assertEquals("Lin", record.name)
         assertEquals(Instant.parse("2026-12-01T08:00:00.123Z"), record.pairedAt)
         assertEquals(all, record.allowsMe)
-        assertEquals(all.with(PenPalShared.ASSIGNMENTS, false), record.iAllow)
+        assertEquals(all.with(PenPalSwitch.ASSIGNMENTS, false), record.iAllow)
         assertFalse(record.paused)
         assertEquals(PausedBy.ME, record.pausedBy)
         assertEquals(versions, record.listed)
@@ -126,7 +133,7 @@ class PenPalRecordTest {
         )
 
         for (list in listOf(
-            listed(allowsMe = all.with(PenPalShared.CLUBS, false)),
+            listed(allowsMe = all.with(PenPalSwitch.CLUBS, false)),
             listed(versions = versions.copy(clubs = PenPalVersions.REFUSED)),
             listed(versions = null),
             listed().copy(paused = true),
@@ -151,26 +158,62 @@ class PenPalRecordTest {
     // --- What a person shows ---
 
     @Test
-    fun `the list marks a paused pen pal, or every pen pal while the device's own sync is off`() {
-        assertEquals(PenPalMark.Paused, person(record(paused = true)).listMark(ownSyncOff = false))
-        assertEquals(PenPalMark.Paused, person(record()).listMark(ownSyncOff = true))
-        assertNull(person(record()).listMark(ownSyncOff = false))
+    fun `a pen pal is paused while the pairing is, or while the device's own sync is off, and an import never`() {
+        assertTrue(person(record(paused = true)).isPaused(ownSyncOff = false))
+        assertTrue(person(record()).isPaused(ownSyncOff = true))
+        assertFalse(person(record()).isPaused(ownSyncOff = false))
+        assertFalse(person(null).isPaused(ownSyncOff = true))
+    }
+
+    // --- The class tables no longer shared ---
+
+    private fun term(semester: String) = ImportedPerson.Term(semester, listOf("CS1010001"), emptyList())
+
+    /** Three terms read, the middle one the current one. */
+    private fun holding(allowsMe: PenPalAllows) = person(
+        record(allowsMe = allowsMe).copy(
+            applied = PenPalRecord.Applied(classTable = "3", clubs = "5"),
+            colors = listOf("1152", "1151", "1142").associateWith { mapOf("CS1010001" to "#FF0000") },
+        ),
+        terms = listOf(term("1152"), term("1151"), term("1142")),
+    )
+
+    @Test
+    fun `a switch turned off takes the class tables it shared, those of this term on or the earlier ones`() {
+        val past = holding(all.copy(latestClassTable = false)).withoutUnsharedClassTables(all, "1151")
+        assertEquals(listOf("1142"), past.terms.map { it.semester })
+        assertEquals(setOf("1142"), past.penPal!!.colors.keys)
+        assertNull("the rest is read again", past.penPal!!.applied.classTable)
+        assertEquals("5", past.penPal!!.applied.clubs)
+
+        val latest = holding(all.copy(pastClassTables = false)).withoutUnsharedClassTables(all, "1151")
+        assertEquals(listOf("1152", "1151"), latest.terms.map { it.semester })
     }
 
     @Test
-    fun `a pen pal without the live class table is frozen since the last read, unless never read`() {
-        val frozen = person(record(allowsMe = all.with(PenPalShared.CLASS_TABLE, false)))
-
-        assertEquals(PenPalMark.Frozen(Instant.ofEpochSecond(1_791_500_000)), frozen.listMark(ownSyncOff = false))
-        assertNull(frozen.copy(terms = emptyList()).listMark(ownSyncOff = false))
-        // Paused comes first.
-        assertEquals(PenPalMark.Paused, frozen.listMark(ownSyncOff = true))
+    fun `no class table shared leaves none, whatever was shared before`() {
+        for (before in listOf(all, none, null)) {
+            val person = holding(none).withoutUnsharedClassTables(before, "1151")
+            assertTrue(person.terms.isEmpty())
+            assertTrue(person.penPal!!.colors.isEmpty())
+        }
     }
 
     @Test
-    fun `an imported class table carries no mark`() {
-        assertNull(person(null).listMark(ownSyncOff = true))
-        assertNull(person(null, terms = emptyList()).listMark(ownSyncOff = false))
+    fun `a switch turned on, or one that took nothing held, leaves the person as they are`() {
+        val person = holding(all)
+        assertEquals(person, person.withoutUnsharedClassTables(none, "1151"))
+        assertEquals(person, person.withoutUnsharedClassTables(all, "1151"))
+        val onlyLatest = holding(all.copy(pastClassTables = false)).copy(terms = listOf(term("1151")))
+        assertEquals(onlyLatest, onlyLatest.withoutUnsharedClassTables(all, "1151"))
+    }
+
+    /** The student was given the share code apart from the pairing. */
+    @Test
+    fun `a class table from a share code stays with every switch off`() {
+        val imported = holding(none).let { it.copy(penPal = it.penPal!!.copy(tableFromCode = true)) }
+        assertEquals(imported, imported.withoutUnsharedClassTables(all, "1151"))
+        assertEquals(person(null), person(null).withoutUnsharedClassTables(null, "1151"))
     }
 
     @Test

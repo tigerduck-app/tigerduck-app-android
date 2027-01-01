@@ -7,8 +7,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -270,27 +268,61 @@ class PenPalRefreshTest {
         assertEquals(listOf("list", "class-table $MING", "clubs $MING", "assignments $MING", "list"), backend.requests)
     }
 
+    /** tigerduck-app#1342: what a pen pal stopped sharing goes, where it stayed as last read before. */
     @Test
-    fun `frozen keeps the class table, marked, drops the assignments and keeps the clubs while they are allowed`() {
-        val frozen = allows(live = false, clubs = true, assignments = true)
+    fun `no class table shared drops the class tables and the assignments, and keeps the clubs while they are allowed`() {
+        val off = allows(live = false, clubs = true, assignments = true)
         readingAll(allows(clubs = true, assignments = true))
 
-        listing("\"v2\"", listed(allowsMe = frozen, versions = versions(classTable = "0", clubs = "b1", assignments = "0")))
+        listing("\"v2\"", listed(allowsMe = off, versions = versions(classTable = "0", clubs = "b1", assignments = "0")))
         refreshed()
 
-        assertEquals(listOf("CS1010001", "MA1010001"), people.single().terms.single().courseNos)
-        assertEquals(PenPalMark.Frozen(NOW), people.single().listMark(ownSyncOff = false))
+        assertTrue(people.single().terms.isEmpty())
+        assertTrue(record.colors.isEmpty())
         assertEquals(listOf(93), record.clubs.map { it.id })
         assertTrue(refresh.assignments.value.isEmpty())
         assertEquals(1, backend.count("class-table $MING"))
         assertEquals(1, backend.count("clubs $MING"))
 
-        listing("\"v3\"", listed(allowsMe = frozen, versions = versions(classTable = "0", clubs = "b2", assignments = "0")))
+        listing("\"v3\"", listed(allowsMe = off, versions = versions(classTable = "0", clubs = "b2", assignments = "0")))
         backend.answer("clubs $MING") { throw PenPalRefusedException(PenPalRefusal.NOT_ALLOWED, 403) }
         refreshed()
 
         assertTrue(record.clubs.isEmpty())
         assertNull(record.applied.clubs)
+    }
+
+    @Test
+    fun `a pen pal who shares fewer terms has the class table and the assignments read again, at the same versions too`() {
+        readingAll(allows(clubs = true, assignments = true))
+        val past = allows(clubs = true, assignments = true).copy(latestClassTable = false)
+        listing("\"v2\"", listed(allowsMe = past, versions = versions("a1", "b1", "c1")))
+        backend.answer("class-table $MING") { PenPalClassTable(emptyList(), "a1") }
+        backend.answer("assignments $MING") { PenPalAssignments(emptyList(), "c1") }
+
+        refreshed()
+
+        assertEquals(2, backend.count("class-table $MING"))
+        assertEquals(2, backend.count("assignments $MING"))
+        assertEquals(1, backend.count("clubs $MING"))
+        assertTrue(people.single().terms.isEmpty())
+    }
+
+    @Test
+    fun `each list read tells the people, the waiting requests it names, none when unchanged, and for whom`() {
+        val told = mutableListOf<Triple<List<String>, List<String>?, SignIn>>()
+        val telling = PenPalRefresh(
+            list, { preferences }, backend, gate, {}, { clock }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            listRead = { people, requests, by -> told += Triple(people.map { it.id }, requests, by) },
+        )
+        backend.answer("list") { ETagged(PenPalList(listOf(listed()), lastSharingDevice = null, version = "v", receivedRequests = listOf(HUA)), "\"v1\"") }
+        backend.answer("class-table $MING") { classTable() }
+        unchanged()
+        backend.answer("list") { throw IOException("offline") }
+
+        runBlocking { repeat(3) { telling.refresh(signIn) } }
+
+        assertEquals(listOf(Triple(listOf(MING), listOf(HUA), signIn), Triple(listOf(MING), null, signIn)), told)
     }
 
     @Test
@@ -347,7 +379,7 @@ class PenPalRefreshTest {
     fun `an imported class table that became a pen pal stays the phone's alone until the live one is read`() {
         val copy = imported("B11234567", "阿明")
         holding(copy)
-        listing("\"v1\"", listed(studentId = "B11234567", allowsMe = PenPalAllows(liveClassTable = false, clubs = false, assignments = false)))
+        listing("\"v1\"", listed(studentId = "B11234567", allowsMe = allows(live = false)))
         refreshed()
 
         assertEquals(copy.terms, people.single().terms)
@@ -378,31 +410,6 @@ class PenPalRefreshTest {
         listing("\"v2\"", listed(studentId = "B11234567"))
         refreshed()
         assertEquals(1, replacedPeople.size)
-    }
-
-    @Test
-    fun `a nickname given before the list holds the pen pal is given by the read that lists them`() = runBlocking {
-        backend.answer("list") { throw IOException("HTTP 500") }
-        refresh.name(MING, "  阿明 ", signIn)
-        assertTrue(people.isEmpty())
-
-        listing("\"v1\"", listed(), listed(HUA, studentId = "B11300010"))
-        backend.answer("class-table $MING") { classTable() }
-        backend.answer("class-table $HUA") { classTable() }
-        refresh.refresh(signIn)
-
-        assertEquals(listOf("阿明", "王小明"), people.map { it.nickname })
-        assertEquals("阿明", preferences.stored.value.penPals[MING]?.nickname?.value)
-        assertEquals(listOf(signIn), documentSyncs)
-
-        val reads = backend.count("list")
-        refresh.name(HUA, "小華", signIn)
-        refresh.name(HUA, "  ", signIn)
-
-        assertEquals("a pen pal the list holds is named at once", listOf("阿明", "小華"), people.map { it.nickname })
-        assertEquals("小華", preferences.stored.value.penPals[HUA]?.nickname?.value)
-        assertEquals(reads, backend.count("list"))
-        assertEquals(listOf(signIn, signIn), documentSyncs)
     }
 
     @Test
@@ -478,20 +485,14 @@ class PenPalRefreshTest {
     }
 
     @Test
-    fun `the assignments are held in memory, and the account's sign-out drops them with the nicknames held`() = runBlocking {
+    fun `the assignments are held in memory, and the account's sign-out drops them`() = runBlocking {
         readingAll(allows(clubs = true, assignments = true))
         assertEquals(listOf(4411L), refresh.assignments.value[MING]?.items?.map { it.id })
         assertEquals("c1", refresh.assignments.value[MING]?.version)
-        backend.answer("list") { throw IOException("HTTP 500") }
-        refresh.name(HUA, "小華", signIn)
 
         refresh.forgetAccount()
 
         assertTrue(refresh.assignments.value.isEmpty())
-        listing("\"v2\"", listed(), listed(HUA, studentId = "B11300010"))
-        backend.answer("class-table $HUA") { classTable() }
-        refresh.refresh(signIn)
-        assertEquals("王小明", people.single { it.id == HUA }.nickname)
     }
 
     @Test
@@ -548,7 +549,7 @@ class PenPalRefreshTest {
         val PAIRED: Instant = Instant.parse("2026-12-09T01:45:00.123456Z")
 
         fun allows(live: Boolean = true, clubs: Boolean = false, assignments: Boolean = false) =
-            PenPalAllows(liveClassTable = live, clubs = clubs, assignments = assignments)
+            PenPalAllows(latestClassTable = live, pastClassTables = live, clubs = clubs, assignments = assignments)
 
         fun versions(classTable: String = "a1", clubs: String = "0", assignments: String = "0") =
             PenPalVersions(classTable, clubs, assignments)
@@ -601,31 +602,6 @@ class PenPalRefreshTest {
         looking.refresh(signIn)
 
         assertEquals(2, asked.size)
-    }
-
-    @Test
-    fun `a run called off while it gives a held nickname has already dropped the assignments the list no longer allows`() = runBlocking {
-        var calls = 0
-        var holdAt = Int.MAX_VALUE
-        val holding = PenPalRefresh(
-            list, { if (++calls == holdAt) awaitCancellation(); preferences }, backend, gate, {}, { clock },
-            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-        )
-        listing("\"v1\"", listed(allowsMe = allows(assignments = true), versions = versions(assignments = "c1")))
-        backend.answer("class-table $MING") { classTable() }
-        backend.answer("assignments $MING") { PenPalAssignments(listOf(assignment(4411, "CS1010001", "1151")), "c1") }
-        holding.refresh(signIn)
-        assertEquals(listOf(4411L), holding.assignments.value[MING]?.items?.map { it.id })
-        backend.answer("list") { throw IOException("HTTP 500") }
-        holding.name(HUA, "小華", signIn)
-
-        // The take asks for the preferences once; the held nickname's rename asks next, and is called off there.
-        holdAt = calls + 2
-        listing("\"v2\"", listed(), listed(HUA, studentId = "B11300010"))
-        launch(start = CoroutineStart.UNDISPATCHED) { holding.refresh(signIn) }.cancelAndJoin()
-
-        assertEquals(listOf(MING, HUA), people.map { it.id })
-        assertTrue(holding.assignments.value.isEmpty())
     }
 
     @Test
@@ -734,14 +710,5 @@ class PenPalRefreshTest {
 
         assertEquals(listOf(MING), people.map { it.id })
         assertNull(list.tables.value.shownPersonId)
-    }
-
-    @Test
-    fun `a nickname is never held for a sign-in that ended`() = runBlocking {
-        val ended = SignInSeries().apply { end() }.current
-        refresh.name(MING, "阿明", ended)
-
-        assertEquals(emptyList<String>(), backend.requests)
-        assertFalse(people.any { it.nickname == "阿明" })
     }
 }

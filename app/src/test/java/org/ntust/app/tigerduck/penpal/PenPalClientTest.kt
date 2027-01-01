@@ -96,7 +96,6 @@ class PenPalClientTest {
     @Test
     fun `each route goes by its method and path, an id in lower case`() = runTest {
         val upper = pairing.uppercase()
-        val upperCode = codeId.uppercase()
         val signIn = testSignIn()
         answers += Answer(200, """{"pen_pals": [], "version": "v1"}""")
         answers += Answer(200, """{"terms": [], "version": "a1"}""")
@@ -104,9 +103,6 @@ class PenPalClientTest {
         answers += Answer(200, """{"assignments": [], "version": "c1"}""")
         answers += Answer(200, penPal())
         answers += Answer(204)
-        answers += Answer(201, """{"id": "$codeId", "code": "$code", "link": "L", "expires_at": "2026-12-09T01:55:00+00:00"}""")
-        answers += Answer(200, state)
-        answers += Answer(200, penPal())
         answers += Answer(204)
 
         client.list(null, signIn)
@@ -114,11 +110,8 @@ class PenPalClientTest {
         client.clubs(upper, signIn)
         client.assignments(upper, signIn)
         client.allow(PenPalAllowChange(clubs = true), upper, signIn)
-        client.end(upper, signIn)
-        assertEquals(codeId, client.issueCode(signIn).id)
-        client.code(upperCode, signIn)
-        client.accept(upperCode, signIn)
-        client.takeBack(upperCode, signIn)
+        client.end(upper, blocking = false, signIn)
+        client.end(upper, blocking = true, signIn)
 
         assertEquals(
             listOf(
@@ -128,15 +121,51 @@ class PenPalClientTest {
                 "GET pen-pals/$pairing/assignments",
                 "PATCH pen-pals/$pairing",
                 "DELETE pen-pals/$pairing",
-                "POST pen-pals/codes",
-                "GET pen-pals/codes/$codeId",
-                "POST pen-pals/codes/$codeId/accept",
-                "DELETE pen-pals/codes/$codeId",
+                "DELETE pen-pals/$pairing",
             ),
             sent.map { it.route() },
         )
+        assertEquals(listOf(null, "block=true"), sent.takeLast(2).map { it.url.query })
         assertTrue(sent.all { it.header("Authorization") == "Bearer access" })
         assertEquals("""{"allow":{"clubs":true}}""", bodies[4])
+    }
+
+    @Test
+    fun `the own link, the requests, the blocks and a report go by their routes`() = runTest {
+        val signIn = testSignIn()
+        val link = """{"link": "L", "student": {"student_id": "B11300000", "name": null}}"""
+        answers += Answer(200, link)
+        answers += Answer(200, link)
+        answers += Answer(200, """{"received": [], "sent": []}""")
+        answers += Answer(200, """{"pen_pal": null}""")
+        answers += Answer(204)
+        answers += Answer(200, penPal())
+        answers += Answer(204)
+        answers += Answer(200, """{"blocks": []}""")
+        answers += Answer(204)
+        answers += Answer(204)
+
+        client.link(signIn)
+        client.resetLink(signIn)
+        client.requests(signIn)
+        client.request("B11234568", signIn)
+        client.withdrawRequest("B11234568", signIn)
+        client.acceptRequest(codeId.uppercase(), signIn)
+        client.refuseRequest("B11234568", blocking = true, signIn)
+        client.blocks(signIn)
+        client.unblock("B11234568", signIn)
+        client.report(PenPalReport("B11234568", PenPalReportReason.OTHER, "", block = true), signIn)
+
+        assertEquals(
+            listOf(
+                "GET pen-pals/link", "POST pen-pals/link/reset", "GET pen-pals/requests", "POST pen-pals/requests",
+                "POST pen-pals/requests/withdraw", "POST pen-pals/requests/$codeId/accept", "POST pen-pals/requests/refuse",
+                "GET pen-pals/blocks", "POST pen-pals/blocks/remove", "POST pen-pals/reports",
+            ),
+            sent.map { it.route() },
+        )
+        assertTrue("a student ID travels only in a body", sent.none { "B11234568" in it.url.toString() })
+        assertEquals("""{"student_id":"B11234568","block":true}""", bodies[6])
     }
 
     @Test
@@ -144,31 +173,19 @@ class PenPalClientTest {
         answers += Answer(200, """{"status": "waiting", "student": {"student_id": "B11234567", "name": null}}""")
         answers += Answer(200, state)
         answers += Answer(204)
-        answers += Answer(200, """{"student": {"student_id": "B11234567", "name": "陳怡君"}}""")
 
         val seen = client.look(code, testSignIn())
         val asked = client.ask(code, testSignIn())
         client.withdraw(code, testSignIn())
-        val owner = client.owner(code, testSignIn())
 
         assertEquals(PenPalStudent("B11234567", null), seen.student)
         assertEquals(PenPalCodeState.Status.ASKED, asked.status)
-        assertEquals(PenPalStudent("B11234567", "陳怡君"), owner)
         assertEquals(
-            listOf("POST pen-pals/codes/look", "POST pen-pals/codes/ask", "POST pen-pals/codes/withdraw", "POST pen-pals/codes/inviter"),
+            listOf("POST pen-pals/codes/look", "POST pen-pals/codes/ask", "POST pen-pals/codes/withdraw"),
             sent.map { it.route() },
         )
-        assertEquals(List(4) { """{"code":"$code"}""" }, bodies)
+        assertEquals(List(3) { """{"code":"$code"}""" }, bodies)
         assertTrue(sent.none { code in it.url.toString() || code.lowercase() in it.url.toString() })
-    }
-
-    @Test
-    fun `the code's owner is asked without the session`() = runTest {
-        answers += Answer(200, """{"student": {"student_id": "B11300000", "name": null}}""")
-
-        client.owner(code, testSignIn())
-
-        assertNull(sent.single().header("Authorization"))
     }
 
     @Test
@@ -200,15 +217,6 @@ class PenPalClientTest {
     }
 
     @Test
-    fun `a refusal the backend names on an unsessioned read comes as its own too`() = runTest {
-        answers += Answer(429, """{"error": "too_many_pen_pal_codes", "message": "slow down"}""")
-
-        val failure = runCatching { client.owner(code, testSignIn()) }.exceptionOrNull()
-
-        assertEquals(PenPalRefusal.TOO_MANY_CODES, (failure as? PenPalRefusedException)?.refusal)
-    }
-
-    @Test
     fun `any other failure carries the backend's status`() = runTest {
         answers += Answer(500, """{"error": "internal_error", "message": "?"}""")
         answers += Answer(404, """{"error": "not_found", "message": "?"}""")
@@ -231,11 +239,11 @@ class PenPalClientTest {
 
         val refused = listOf(
             runCatching { client.allow(PenPalAllowChange(clubs = true), pairing, signIn) }.exceptionOrNull(),
-            runCatching { client.end(pairing, signIn) }.exceptionOrNull(),
+            runCatching { client.end(pairing, blocking = false, signIn) }.exceptionOrNull(),
         )
         val unreached = listOf(
             runCatching { client.allow(PenPalAllowChange(clubs = true), pairing, signIn) }.exceptionOrNull(),
-            runCatching { client.end(pairing, signIn) }.exceptionOrNull(),
+            runCatching { client.end(pairing, blocking = false, signIn) }.exceptionOrNull(),
         )
 
         assertEquals(listOf(400, 401), refused.map { (it as? BackendException)?.error?.status })
@@ -245,9 +253,9 @@ class PenPalClientTest {
 
     @Test
     fun `an answer of the wrong shape is unreadable, and names no code`() = runTest {
-        answers += Answer(201, """{"id": "$codeId", "code": "$code", "link": "L"}""")
+        answers += Answer(200, """{"link": "https://share.tigerduck.app/PENPAL/$code"}""")
 
-        val failure = runCatching { client.issueCode(testSignIn()) }.exceptionOrNull()
+        val failure = runCatching { client.link(testSignIn()) }.exceptionOrNull()
 
         assertTrue(failure.toString(), failure is PenPalUnreadableException)
         assertFalse(failure.toString().contains(code))
@@ -282,10 +290,8 @@ class PenPalClientTest {
             { client.clubs(it, signIn) },
             { client.assignments(it, signIn) },
             { client.allow(PenPalAllowChange(clubs = true), it, signIn) },
-            { client.end(it, signIn) },
-            { client.code(it, signIn) },
-            { client.accept(it, signIn) },
-            { client.takeBack(it, signIn) },
+            { client.end(it, blocking = false, signIn) },
+            { client.acceptRequest(it, signIn) },
         )
 
         for (route in byId) {
@@ -306,10 +312,10 @@ class PenPalClientTest {
         series.end()
 
         val list = runCatching { client.list(null, ended) }.exceptionOrNull()
-        val owner = runCatching { client.owner(code, ended) }.exceptionOrNull()
+        val link = runCatching { client.link(ended) }.exceptionOrNull()
 
         assertTrue(list.toString(), list is NotSignedInException)
-        assertTrue(owner.toString(), owner is NotSignedInException)
+        assertTrue(link.toString(), link is NotSignedInException)
         assertTrue(sent.isEmpty())
     }
 }

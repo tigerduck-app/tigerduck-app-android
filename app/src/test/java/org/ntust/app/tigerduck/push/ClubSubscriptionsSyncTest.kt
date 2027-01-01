@@ -226,7 +226,7 @@ class ClubSubscriptionsSyncTest {
         val penPals = PenPalsSyncer(
             { error("no pen pal request") }, { PenPalPreferences(context.getSharedPreferences("pen_pals", 0), list, { false }) }, { false }, scope,
         )
-        val documents = StampedDocumentSyncs(syncer, penPals, scope)
+        val documents = StampedDocumentSyncs(listOf(syncer, penPals), scope)
         val signIn = testSignIn()
         server.failReads = 1
 

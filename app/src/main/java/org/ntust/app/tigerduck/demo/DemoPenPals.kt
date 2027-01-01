@@ -53,6 +53,9 @@ class DemoPenPals internal constructor(
         /** The pairing id of the demo pen pal with [studentId], the iPhone's, which the backend never issues. */
         fun id(studentId: String): String = "de300000-0000-4000-8000-0000" + studentId.takeLast(8).lowercase()
 
+        /** The id of a demo request from the student with [studentId], the iPhone's. */
+        fun requestId(studentId: String): String = "de310000-0000-4000-8000-0000" + studentId.takeLast(8).lowercase()
+
         /**
          * [penPal] as the list holds a pen pal read in full, on [semester], paired at [now] where the
          * file names no time (iOS DemoFixtureModels.swift): listed and read at one version so no read
@@ -64,7 +67,7 @@ class DemoPenPals internal constructor(
             val courses = penPal.courses?.filter { CourseService.isCourseNo(it.courseNo) }
             val colors = LinkedHashMap<String, String>()
             for (course in courses.orEmpty()) course.customColorHex?.let { colors.putIfAbsent(course.courseNo, it) }
-            val all = PenPalAllows(liveClassTable = true, clubs = true, assignments = true)
+            val all = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = true, assignments = true)
             val record = PenPalRecord(
                 name = penPal.name, pairedAt = at, allowsMe = penPal.allowsMe ?: all, iAllow = penPal.iAllow ?: all,
                 paused = penPal.pausedBy != null,

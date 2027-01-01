@@ -23,8 +23,7 @@ import kotlin.concurrent.thread
 /**
  * The pen pal client follows no redirect, as the course-change store does not
  * (CourseChangeRedirectTest): a 307 or 308 to another host would resend a POST's body, the pairing
- * code, there. OkHttp drops the session's header on the way, so the session guard never sees it, and
- * the code's owner goes without one anyway. Two servers on 127.0.0.1 stand for the backend and the
+ * code, there. OkHttp drops the session's header on the way, so the session guard never sees it. Two servers on 127.0.0.1 stand for the backend and the
  * host a redirect names (`localhost`), as the project has no MockWebServer.
  */
 class PenPalRedirectTest {
@@ -64,12 +63,12 @@ class PenPalRedirectTest {
 
     private val code = "7K2M9XQ4T8RWN6C3HVPJ5YDA0B"
 
-    private val elsewhere = Server { ok("""{"student": {"student_id": "B11300000", "name": null}}""") }
+    private val elsewhere = Server { ok("""{"status": "waiting", "student": {"student_id": "B11300000", "name": null}}""") }
 
     /** The redirect each request the backend takes answers with, in order: 307 or 308, which keep the body. */
     private val statuses = ConcurrentLinkedQueue<Int>()
     private val backend = Server {
-        "HTTP/1.1 ${statuses.poll()} Redirect\r\nLocation: http://localhost:${elsewhere.port}/api/pen-pals/codes/inviter\r\n" +
+        "HTTP/1.1 ${statuses.poll()} Redirect\r\nLocation: http://localhost:${elsewhere.port}/api/pen-pals/codes/look\r\n" +
             "Content-Length: 0\r\nConnection: close\r\n\r\n"
     }
 
@@ -87,20 +86,6 @@ class PenPalRedirectTest {
     fun tearDown() {
         elsewhere.close()
         backend.close()
-    }
-
-    @Test
-    fun `a redirect of the code's owner to another host fails, and the code goes nowhere else`() = runBlocking {
-        for (status in REDIRECTS) {
-            statuses += status
-            val failure = runCatching { client.owner(code, testSignIn()) }.exceptionOrNull()
-
-            assertEquals("a $status took the code elsewhere", 0, elsewhere.requests.get())
-            assertTrue("a $status is not an answer", failure != null)
-        }
-        assertEquals(REDIRECTS.size, backend.requests.get())
-        assertEquals(0, elsewhere.requests.get())
-        assertTrue(elsewhere.bodies.none { code in it })
     }
 
     @Test

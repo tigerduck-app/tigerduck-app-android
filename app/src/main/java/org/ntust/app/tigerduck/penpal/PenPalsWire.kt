@@ -35,23 +35,25 @@ object PenPalsWire {
             val other = penPals[key]
             penPals[key] = Entry(nickname = later(read.nickname, other?.nickname), section = later(read.section, other?.section))
         }
-        val order = root.get("order")?.objectOrNull()?.let { order ->
-            val ids = order.get("ids")?.takeIf { it.isJsonArray }?.asJsonArray?.let(::texts)
-            val at = order.stamp("at")
-            if (ids != null && at != null) Stamped(ids.map(PenPalsDocument::key), at) else null
-        }
         val own = root.get("own")?.objectOrNull()?.let { own -> stamped(own, "nickname", "nickname_at") }
-        return PenPalsDocument(penPals, order, own)
+        return PenPalsDocument(penPals, order(root), own)
+    }
+
+    /** The `order` both pen pal documents hold: pairing ids, whole with the time it was set. */
+    internal fun order(root: JsonObject): Stamped<List<String>>? = root.get("order")?.objectOrNull()?.let { order ->
+        val ids = order.get("ids")?.takeIf { it.isJsonArray }?.asJsonArray?.let(::texts)
+        val at = order.stamp("at")
+        if (ids != null && at != null) Stamped(ids.map(PenPalsDocument::key), at) else null
+    }
+
+    internal fun orderJson(order: Stamped<List<String>>): JsonObject = JsonObject().apply {
+        addProperty("at", order.at.text)
+        add("ids", JsonArray().apply { order.value.forEach { add(it) } })
     }
 
     /** The document as written, keys sorted. */
     fun json(document: PenPalsDocument): JsonObject = JsonObject().apply {
-        document.order?.let { order ->
-            add("order", JsonObject().apply {
-                addProperty("at", order.at.text)
-                add("ids", JsonArray().apply { order.value.forEach { add(it) } })
-            })
-        }
+        document.order?.let { add("order", orderJson(it)) }
         document.ownNickname?.let { own ->
             add("own", JsonObject().apply { addProperty("nickname", own.value); addProperty("nickname_at", own.at.text) })
         }

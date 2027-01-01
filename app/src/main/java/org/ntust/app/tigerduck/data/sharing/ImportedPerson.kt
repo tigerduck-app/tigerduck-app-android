@@ -4,7 +4,7 @@ import org.ntust.app.tigerduck.clubs.ClubColors
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.ImportedPersonDto
 import org.ntust.app.tigerduck.data.model.ImportedTermDto
-import org.ntust.app.tigerduck.penpal.PenPalMark
+import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.Course
@@ -74,15 +74,30 @@ data class ImportedPerson(
     /** The name shown where the nickname is blank: the school's name for a pen pal, else the student ID. */
     val defaultNickname: String get() = PenPalStudent.defaultNickname(penPal?.name, studentId)
 
+    /** Whether either student's course sync, or this device's own ([ownSyncOff]), pauses the pairing with this pen pal. */
+    fun isPaused(ownSyncOff: Boolean): Boolean = penPal != null && (penPal.paused || ownSyncOff)
+
     /**
-     * A pen pal's mark in the class table list: paused while either student's course sync, or
-     * [ownSyncOff], pauses the pairing; else frozen since the last read while the live class
-     * table is off. One never read has nothing to be out of date (iOS ClassTableListMark.swift).
+     * Without the class tables the pen pal shared [before] and no longer does, those of
+     * [currentTerm] and later by one switch and earlier ones by the other (iOS PenPalRecord.swift).
+     * The version read no longer fits what is left, so the rest is read again. One imported from a
+     * share code stays.
      */
-    fun listMark(ownSyncOff: Boolean): PenPalMark? {
-        val penPal = penPal ?: return null
-        if (penPal.paused || ownSyncOff) return PenPalMark.Paused
-        return if (penPal.allowsMe.liveClassTable || terms.isEmpty()) null else PenPalMark.Frozen(importedAt)
+    fun withoutUnsharedClassTables(before: PenPalAllows?, currentTerm: String): ImportedPerson {
+        val record = penPal?.takeUnless { it.tableFromCode } ?: return this
+        val unread = record.applied.copy(classTable = null)
+        val allows = record.allowsMe
+        if (!allows.sharesClassTables) {
+            return if (terms.isEmpty() && record.colors.isEmpty()) this
+            else copy(terms = emptyList(), penPal = record.copy(colors = emptyMap(), applied = unread))
+        }
+        if (before == null || !allows.sharesFewerTerms(before)) return this
+        val ended = semesters.filter { semester ->
+            if (AcademicTerm.newestFirst.compare(semester, currentTerm) > 0) before.pastClassTables && !allows.pastClassTables
+            else before.latestClassTable && !allows.latestClassTable
+        }.toSet()
+        if (ended.isEmpty()) return this
+        return copy(terms = terms.filterNot { it.semester in ended }, penPal = record.copy(colors = record.colors - ended, applied = unread))
     }
 
     /** A pen pal's own course colors in [semester] as `0xRRGGBB`, by course number; empty for anyone else. */

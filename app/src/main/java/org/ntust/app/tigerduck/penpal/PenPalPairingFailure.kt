@@ -39,11 +39,26 @@ enum class PenPalPairingFailure {
     /** Too many codes asked for or tried in a while, which the backend refuses for the rest of it. */
     TOO_MANY_TRIES,
 
+    /** The caller may send no requests, as reports of them stopped it. */
+    SUSPENDED,
+
+    /** This student has blocked the other one. */
+    BLOCKED_BY_ME,
+
+    /** As many requests by student ID wait as the backend allows. */
+    REQUEST_LIMIT,
+
+    /** The request cannot be accepted now, such as when its sender's sync is off. */
+    REQUEST_UNAVAILABLE,
+
+    /** What the demo account, which reaches no backend, cannot do. */
+    UNAVAILABLE_IN_DEMO,
+
     /** No answer, or one this build cannot tell apart. */
     UNREACHABLE,
     ;
 
-    /** Whether trying again later may do: the code sheet says so in the code's place and goes on polling. */
+    /** Whether trying again later may do: the code page says so in the code's place and goes on trying. */
     val mayPassByItself: Boolean get() = this == TOO_MANY_TRIES || this == UNREACHABLE
 
     companion object {
@@ -60,15 +75,12 @@ enum class PenPalPairingFailure {
             PenPalRefusal.ALREADY_PEN_PALS -> ALREADY
             PenPalRefusal.PEN_PAL_LIMIT -> LIMIT
             PenPalRefusal.OWN_CODE -> OWN_CODE
-            PenPalRefusal.TOO_MANY_CODES -> TOO_MANY_TRIES
+            PenPalRefusal.TOO_MANY_CODES, PenPalRefusal.TOO_MANY_REQUESTS, PenPalRefusal.TOO_MANY_REPORTS -> TOO_MANY_TRIES
+            PenPalRefusal.SUSPENDED -> SUSPENDED
+            PenPalRefusal.BLOCKED_BY_ME -> BLOCKED_BY_ME
+            PenPalRefusal.REQUEST_LIMIT -> REQUEST_LIMIT
+            PenPalRefusal.REQUEST_UNAVAILABLE -> REQUEST_UNAVAILABLE
             else -> UNREACHABLE
         }
-    }
-}
-
-/** A pairing just made: the pairing's [id], the same for both students, and the other student. */
-data class PairedPenPal(val id: String, val student: PenPalStudent) {
-    companion object {
-        fun of(penPal: ListedPenPal): PairedPenPal = PairedPenPal(penPal.id, PenPalStudent(penPal.studentId, penPal.name))
     }
 }

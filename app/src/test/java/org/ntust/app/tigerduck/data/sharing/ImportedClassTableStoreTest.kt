@@ -573,7 +573,7 @@ class ImportedClassTableStoreTest {
     // --- Pen pals ---
 
     private val signIn = SignInSeries().current
-    private val liveOnly = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+    private val liveOnly = PenPalAllows(latestClassTable = true, pastClassTables = true, clubs = false, assignments = false)
 
     /** A pen pal as the list's read would add one; [id] is the pairing's. */
     private fun penPal(studentId: String, id: String = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b5${studentId.last()}") =
@@ -615,6 +615,22 @@ class ImportedClassTableStoreTest {
         assertEquals(fileBeforePenPals, file.readText())
         assertEquals(ImportedClassTableChange.SAVED, store.rename(people.first().id, "Hua", signIn))
         assertEquals(fileBeforePenPals, file.readText())
+    }
+
+    /** An earlier build kept one switch for every term, and drops the whole file when it is missing. */
+    @Test
+    fun `a pen pal kept with one class table switch reads as sharing every term, and the switch is still written`() = runTest {
+        val frozen = penPal("B11300002").withPenPal { copy(allowsMe = allowsMe.copy(latestClassTable = false, pastClassTables = false)) }
+        store().run { load(); update(signIn) { listOf(penPal("B11300001"), frozen) } }
+        val written = file.readText()
+        val before = written.replace(Regex("\"(latestClassTable|pastClassTables)\":(true|false),"), "")
+        assertTrue(before != written && "liveClassTable" in before)
+        file.writeText(before)
+
+        val people = store().load().people
+
+        assertEquals(listOf(liveOnly, liveOnly.copy(latestClassTable = false, pastClassTables = false)), people.map { it.penPal!!.allowsMe })
+        assertEquals(listOf(liveOnly, liveOnly), people.map { it.penPal!!.iAllow })
     }
 
     @Test
@@ -749,7 +765,7 @@ class ImportedClassTableStoreTest {
             copy(listed = PenPalVersions("3", "5", ""), applied = PenPalRecord.Applied("3", "5"))
         }
         val notLive = listOf(
-            read.withPenPal { copy(allowsMe = allowsMe.copy(liveClassTable = false)) },
+            read.withPenPal { copy(allowsMe = allowsMe.copy(latestClassTable = false, pastClassTables = false)) },
             read.withPenPal { copy(paused = true) },
             read.withPenPal { copy(listed = PenPalVersions(PenPalVersions.REFUSED, "5", "")) },
         )
@@ -775,7 +791,7 @@ class ImportedClassTableStoreTest {
 
     @Test
     fun `no pen pal takes a share code while the device's own sync hides them`() = runTest {
-        val person = penPal("B11300001").withPenPal { copy(allowsMe = allowsMe.copy(liveClassTable = false)) }
+        val person = penPal("B11300001").withPenPal { copy(allowsMe = allowsMe.copy(latestClassTable = false, pastClassTables = false)) }
         val hidden = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined) { true }
         assertFalse(hidden.takesShareCode(person))
         assertTrue(hidden.takesShareCode(person.copy(penPal = null)))

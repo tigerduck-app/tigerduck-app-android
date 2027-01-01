@@ -14,15 +14,17 @@ import javax.inject.Inject
 
 /**
  * The student who scanned a pairing code or opened its link (iOS PenPalRequest, PenPalPairing.swift:
- * 224-331). [opened] reads whose the code is without asking ([Step.Confirm]); [invite] asks, and
- * [Step.Waiting] stands while the code's owner answers on their phone, which the host reads with
- * [poll] every 2 s while the app is in the foreground; then [Step.Paired], whose nickname [name]
- * keeps, or [Step.Failed]. [cancel] leaves at any step, and takes back a request that is waiting;
- * going to the background is no leaving.
+ * PenPalPairing.swift). [opened] reads whose the code is without asking ([Step.Confirm]), and
+ * [invite] asks. A student's link leaves a request behind, and nobody waits at its other end:
+ * [Step.Sent], or [Step.Paired] when its owner had asked too. A one-time code, as released apps
+ * still show, has its owner there: [Step.Waiting] stands while they answer on their phone, which
+ * the host reads with [poll] every 2 s while the app is in the foreground, then [Step.Paired].
+ * [Step.Failed] says why not. [cancel] leaves at any step, and takes back a request that is
+ * waiting; going to the background is no leaving.
  *
  * Every request goes under the sign-in the code was [opened] under. An answer that lands after the
- * student left, or once that sign-in has ended, changes nothing. The code is a secret for its 10
- * minutes: nothing here logs it.
+ * student left, or once that sign-in has ended, changes nothing. Whoever has the code may ask with
+ * it: nothing here logs it.
  */
 class PenPalRequestModel internal constructor(
     private val backend: PenPalBackend,
@@ -30,8 +32,6 @@ class PenPalRequestModel internal constructor(
     private val blocked: (SignIn) -> PenPalPairingFailure?,
     /** Reads the pen pal list once a pairing is made ([PenPalRefresh.refresh]). */
     private val refresh: suspend (SignIn) -> Unit,
-    /** Names the pen pal just paired ([PenPalRefresh.name]). */
-    private val naming: suspend (id: String, nickname: String, signIn: SignIn) -> Unit,
     /** Where a withdrawal and the read after a pairing run, past the dialogs' own life. */
     private val scope: CoroutineScope,
 ) {
@@ -42,7 +42,7 @@ class PenPalRequestModel internal constructor(
         scope: CoroutineScope,
         /** Whether anyone is signed in to the school account now. */
         signedIn: () -> Boolean,
-    ) : this(backend, { gate.blocked(it, signedIn()) }, refresh::refresh, refresh::name, scope)
+    ) : this(backend, { gate.blocked(it, signedIn()) }, refresh::refresh, scope)
 
     /** Where the request stands: the dialog it shows. */
     sealed interface Step {
@@ -50,19 +50,25 @@ class PenPalRequestModel internal constructor(
         data class Confirm(val owner: PenPalStudent) : Step
 
         /**
-         * Asked: the code's owner accepts or refuses on their phone. [owner] is null for a request
+         * Asked with a one-time code: its owner accepts or refuses on their phone. [owner] is null for a request
          * this student had made before the code was read here, which the backend names no one for.
          */
         data class Waiting(val owner: PenPalStudent?) : Step
 
-        data class Paired(val penPal: PairedPenPal) : Step
+        /** Asked with a link: the request stands, and needs no wait. */
+        data object Sent : Step
+
+        data object Paired : Step
 
         data class Failed(val failure: PenPalPairingFailure) : Step
     }
 
     /** The code read, and the sign-in it was read under. */
     private class Asked(val code: String, val signIn: SignIn) {
-        // The code is a secret for its 10 minutes: never in a log line.
+        /** Whether the code is a student's link, as the look said. */
+        @Volatile var isLink = false
+
+        // Whoever has the code may ask with it: never in a log line.
         override fun toString(): String = "Asked"
     }
 
@@ -108,7 +114,7 @@ class PenPalRequestModel internal constructor(
             _isBusy.value = true
             departures
         }
-        answer(asked, departed, owner = null, asking = false) { backend.look(code, signIn) }
+        answer(asked, departed, owner = null, asking = false) { backend.look(code, signIn).also { asked.isLink = it.persistent } }
     }
 
     /** Asks to pair, from the confirmation; once, while nothing else is under way. */
@@ -122,7 +128,24 @@ class PenPalRequestModel internal constructor(
             _isBusy.value = true
             departures
         }
-        answer(asked, departed, owner, asking = true) { backend.ask(asked.code, asked.signIn) }
+        answer(asked, departed, owner, asking = true) { ask(asked) }
+    }
+
+    /**
+     * Asks with [asked]'s code. Asking by a link answers the same whether it paired the two or not,
+     * so it is looked at again. The request is sent either way, so a look that fails takes nothing back.
+     */
+    private suspend fun ask(asked: Asked): PenPalCodeState {
+        val answer = backend.ask(asked.code, asked.signIn)
+        if (!answer.persistent) return answer
+        return try {
+            backend.look(asked.code, asked.signIn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "pen pal request not read back: ${e.logSummary()}")
+            answer
+        }
     }
 
     /**
@@ -130,7 +153,7 @@ class PenPalRequestModel internal constructor(
      * unless the student left since. [owner] is the student the confirmation named, which the wait
      * goes on naming. A sign-in ended meanwhile leaves.
      *
-     * An ask the student left while it was under way, by a newer code or link, may stand on the
+     * An ask with a one-time code the student left while it was under way, by a newer code or link, may stand on the
      * backend all the same, where the other student could accept it unseen: it is taken back once
      * it has landed, as leaving the wait takes one back. iOS leaves it to lapse.
      */
@@ -151,7 +174,7 @@ class PenPalRequestModel internal constructor(
         }
         val paired = synchronized(lock) {
             if (departed != departures) {
-                if (asking && asked.signIn.isCurrent) withdraw(asked)
+                if (asking && !asked.isLink && asked.signIn.isCurrent) withdraw(asked)
                 return
             }
             _isBusy.value = false
@@ -161,7 +184,7 @@ class PenPalRequestModel internal constructor(
                 return
             }
             answer.fold(
-                onSuccess = { showLocked(it, owner) },
+                onSuccess = { if (it.persistent && !asking) showLinkLocked(it) else showLocked(it, owner) },
                 onFailure = {
                     _step.value = Step.Failed(PenPalPairingFailure.of(it))
                     false
@@ -223,17 +246,17 @@ class PenPalRequestModel internal constructor(
         return waiting
     }
 
-    /** Names the pen pal just paired; a blank [nickname] keeps the default. The request is done with. */
-    suspend fun name(nickname: String) {
-        lateinit var asked: Asked
-        val paired = synchronized(lock) {
-            val paired = (_step.value as? Step.Paired)?.penPal ?: return
-            asked = this.asked ?: return
-            _step.value = null
-            this.asked = null
-            paired
-        }
-        naming(paired.id, nickname, asked.signIn)
+    /**
+     * The step a look at a link shows: its owner each time, also over a request that stands, as
+     * asking again tells them again. Never a pairing made here. Under the lock.
+     */
+    private fun showLinkLocked(state: PenPalCodeState): Boolean {
+        _step.value = when (state.status) {
+            PenPalCodeState.Status.WAITING, PenPalCodeState.Status.ASKED -> state.student?.let(Step::Confirm)
+            PenPalCodeState.Status.PAIRED -> Step.Failed(PenPalPairingFailure.ALREADY)
+            PenPalCodeState.Status.GONE, PenPalCodeState.Status.REFUSED -> null
+        } ?: Step.Failed(PenPalPairingFailure.CODE_GONE)
+        return false
     }
 
     /** The step [state] shows (iOS PenPalRequest.show); true when it paired. Under the lock. */
@@ -244,14 +267,14 @@ class PenPalRequestModel internal constructor(
             // To the student who asked, the backend names no one: a request this student had made
             // before, as on another of their phones, is waited on all the same, since the read
             // keeps it standing for the owner to accept (iOS says the code is gone).
-            PenPalCodeState.Status.ASKED -> Step.Waiting(owner ?: state.student)
+            PenPalCodeState.Status.ASKED -> if (state.persistent) Step.Sent else Step.Waiting(owner ?: state.student)
             // A pairing that has ended since names no pen pal.
-            PenPalCodeState.Status.PAIRED -> state.penPal?.let { Step.Paired(PairedPenPal.of(it)) } ?: gone
+            PenPalCodeState.Status.PAIRED -> if (state.penPal != null) Step.Paired else gone
             PenPalCodeState.Status.REFUSED -> Step.Failed(PenPalPairingFailure.REFUSED)
             PenPalCodeState.Status.GONE -> gone
         }
         _step.value = step
-        return step is Step.Paired
+        return step == Step.Paired
     }
 
     private fun withdraw(asked: Asked) {
