@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,10 +35,10 @@ class ClassTableOwnerLabelTest {
 
     private val ming = ImportedPerson("ming", "B11300001", "Ming", Instant.EPOCH, null, emptyList())
 
-    private fun show(owner: String?, paused: Boolean, tables: ImportedClassTables = ImportedClassTables()) {
+    private fun show(owner: String?, paused: Boolean, tables: ImportedClassTables = ImportedClassTables(), credits: Float? = 20f) {
         composeRule.setContent {
             MaterialTheme {
-                ClassTableOwnerLabel(owner, credits = 20f, paused = paused, tables = tables, userName = "Duck", onImport = {}, onShow = {})
+                ClassTableOwnerLabel(owner, credits = credits, paused = paused, tables = tables, userName = "Duck", onImport = {}, onShow = {})
             }
         }
     }
@@ -57,5 +58,22 @@ class ClassTableOwnerLabelTest {
 
         composeRule.onAllNodesWithText(string(R.string.class_table_total_credits_value, "20"), substring = true).assertCountEquals(0)
         composeRule.onNode(hasStateDescription("Ming · Paused"), useUnmergedTree = true).assertExists()
+    }
+
+    /** A pen pal who shares only clubs has no term, whose place stays (tigerduck-app#1360). */
+    @Test
+    fun `without credits the owner stands alone, and without terms the picker says nothing`() {
+        composeRule.setContent {
+            MaterialTheme {
+                ClassTableOwnerLabel("Ming", credits = null, paused = false, tables = ImportedClassTables(), userName = "Duck", onImport = {}, onShow = {})
+                SemesterPicker("1151", options = emptyList(), labelFor = { "Fall" }, onPick = {})
+            }
+        }
+
+        composeRule.onNodeWithText("Ming").assertExists()
+        composeRule.onNodeWithText("Fall").assertDoesNotExist()
+        val person = ShownClassTable(ming, "1151", emptyList(), emptyList(), 0, true)
+        assertEquals(false, person.hasTerms)
+        assertEquals(true, person.copy(person = null).hasTerms)
     }
 }

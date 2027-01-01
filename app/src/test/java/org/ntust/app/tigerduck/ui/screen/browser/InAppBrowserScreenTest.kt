@@ -78,6 +78,7 @@ class InAppBrowserScreenTest {
             calls += listOfNotNull("dialog", dialog.message, "$confirmed", value).joinToString(" ")
         }
         override fun openDownload(download: BrowserDownload) { calls += "open ${download.fileName}" }
+        override fun deleteDownload(download: BrowserDownload) { calls += "delete ${download.fileName}" }
         override fun endFind() { calls += "endFind" }
         override fun setFindMode(mode: FindMode) { calls += "findMode $mode" }
     }
@@ -716,6 +717,21 @@ class InAppBrowserScreenTest {
         composeRule.onNodeWithText(string(R.string.browser_download_open)).performClick()
 
         assertEquals(listOf("open week3.pdf"), calls)
+    }
+
+    @Test
+    fun `a finished download held in the list offers to delete it, and one that failed does not`() {
+        val done = BrowserDownload(1, "week3.pdf", "application/pdf", bytes = 2048, total = 2048, state = BrowserDownload.State.DONE)
+        val failed = BrowserDownload(2, "week4.pdf", "application/pdf", state = BrowserDownload.State.FAILED)
+        composeRule.setContent { TigerDuckTheme { BrowserDownloadsPage(listOf(done, failed), actions, onBack = null) } }
+
+        composeRule.onNodeWithText("week4.pdf").performTouchInput { longClick() }
+        composeRule.onNodeWithText(string(R.string.action_delete)).assertDoesNotExist()
+        composeRule.onNodeWithText("week3.pdf").performTouchInput { longClick() }
+        composeRule.onNodeWithText(string(R.string.action_delete)).performClick()
+
+        assertEquals(listOf("delete week3.pdf"), calls)
+        composeRule.onNodeWithText(string(R.string.action_delete)).assertDoesNotExist()
     }
 
     @Test

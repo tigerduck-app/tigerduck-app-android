@@ -4,6 +4,7 @@ import kotlinx.coroutines.cancelAndJoin
 import okio.buffer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -547,6 +548,7 @@ class MoodleWebserviceTest {
 
     @Test
     fun `what loads ahead goes with the stored token alone, and a refused one starts no sign-in`() = runTest {
+        val tokens = Tokens("dead")
         val webservice = MoodleWebservice({ answering(ok("""{"errorcode":"invalidtoken"}""")) }, tokens)
         val asked = mutableListOf<String>()
 
@@ -556,6 +558,6 @@ class MoodleWebserviceTest {
 
         assertTrue("$failure", failure is MoodleWebserviceError.InvalidToken)
         assertEquals(1, asked.size)
-        assertEquals(emptyList<String?>(), renewed)
+        assertEquals(emptyList<String?>(), tokens.renewed)
     }
 }

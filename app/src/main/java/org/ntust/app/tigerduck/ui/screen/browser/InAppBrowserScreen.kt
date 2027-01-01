@@ -101,6 +101,7 @@ open class BrowserActions {
     open fun copyCertificate(text: String) {}
     open fun cancelDownload(id: Long) {}
     open fun openDownload(download: BrowserDownload) {}
+    open fun deleteDownload(download: BrowserDownload) {}
     open fun retry() {}
     open fun leaveFor(url: String) {}
     open fun stayHere() {}

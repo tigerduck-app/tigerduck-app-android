@@ -63,6 +63,8 @@ import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.ServerKind
+import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
@@ -112,6 +114,7 @@ fun PenPalsScreen(
     PageScaffold(
         title = stringResource(R.string.feature_pen_pals),
         headerPosition = PageHeaderPosition.InContent,
+        syncDot = { SyncStatusDot(servers = listOf(ServerKind.BACKEND), isLoading = refreshing) },
         actions = {
             if (signedIn) {
                 if (waiting > 0) RequestsButton(waiting, navigation.openRequests)
