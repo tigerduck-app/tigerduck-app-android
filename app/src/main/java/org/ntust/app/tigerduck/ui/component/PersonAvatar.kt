@@ -80,12 +80,15 @@ internal object PersonInitials {
         val whole = Normalizer.normalize(name, Normalizer.Form.NFC)
         val characters = whole.codePoints().toArray()
         val ideographs = characters.filter(Character::isIdeographic)
-        if (ideographs.isNotEmpty()) return (if (short) ideographs.take(1) else ideographs.takeLast(2)).joinToString("", transform = Character::toString)
+        if (ideographs.isNotEmpty()) return (if (short) ideographs.take(1) else ideographs.takeLast(2)).joinToString("", transform = ::character)
         val words = whole.split(NEITHER_LETTER_NOR_DIGIT).filter { it.isNotEmpty() }
         val first = words.firstOrNull() ?: return null
         val letters = if (short || words.size == 1) listOf(first) else listOf(first, words.last())
-        return letters.joinToString("") { Character.toString(it.codePointAt(0)) }.uppercase()
+        return letters.joinToString("") { character(it.codePointAt(0)) }.uppercase()
     }
+
+    /** [codePoint] as text, without `Character.toString(int)`, which Android has from 13 on. */
+    private fun character(codePoint: Int): String = String(Character.toChars(codePoint))
 
     private val NEITHER_LETTER_NOR_DIGIT = Regex("[^\\p{L}\\p{M}\\p{N}]+")
 }
