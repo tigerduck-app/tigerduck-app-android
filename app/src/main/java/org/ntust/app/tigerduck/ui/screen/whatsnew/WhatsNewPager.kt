@@ -27,7 +27,7 @@ internal const val WHATS_NEW_PAGES_TAG = "whats new pages"
  * [WhatsNewFlow.steps] as pages that turn with a swipe either way or with their buttons, under a row
  * with the way back and the page dots; the last page's button runs [onFinish]. The system back
  * gesture goes a page back, and on the first page does nothing: the last page's button is the only
- * way out, for an update's flow and one opened again from Settings alike.
+ * way out of an update's flow. One looked back at from Settings closes there ([WhatsNewFlow.isHistory]).
  *
  * A question ([holdsSwipe]) holds the swipe forward until it is answered in this run: the pages after
  * it are not there to swipe to. Once answered, going back and swiping on past it is fine.
@@ -60,7 +60,12 @@ internal fun WhatsNewFlowContent(
         }
     }
     val current = pager.currentPage
-    BackHandler { if (current > 0) go(current - 1) }
+    BackHandler {
+        when {
+            current > 0 -> go(current - 1)
+            flow.isHistory -> onFinish()
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         WhatsNewTopBar(flow, current, onBack = { go(current - 1) })

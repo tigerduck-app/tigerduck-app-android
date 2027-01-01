@@ -485,6 +485,25 @@ class PullChromeConnectionTest {
     }
 
     @Test
+    fun `a pull refused is not felt as it goes back and on`() = runTest {
+        val rig = Rig(this)
+        repeat(5) { pullAndRelease(rig) }
+        rig.newTouch()
+        while (rig.dragY.value < rig.thresholdPx) {
+            rig.pull(rig.thresholdPx / 10)
+            advanceUntilIdle()
+        }
+        assertEquals(1, rig.limit.refusals.value)
+        val felt = rig.stepCalls
+
+        rig.scroll(-rig.thresholdPx / 2)
+        advanceUntilIdle()
+        rig.pull(rig.thresholdPx / 4)
+        advanceUntilIdle()
+        assertEquals(felt, rig.stepCalls)
+    }
+
+    @Test
     fun `pulls while the page refreshes do not count`() = runTest {
         val rig = Rig(this)
         rig.refreshing = true

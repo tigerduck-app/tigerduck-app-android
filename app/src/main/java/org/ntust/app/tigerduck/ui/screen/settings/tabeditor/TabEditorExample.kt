@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -147,8 +150,11 @@ internal class TabEditorExample {
     }
 }
 
-/** Ends [example] at the first touch anywhere under this, which still goes on to what it touched. */
-internal fun Modifier.endsExampleOnTouch(example: TabEditorExample): Modifier = pointerInput(example) {
+/** Ends [example] at the first touch or key anywhere under this, which still goes on to what it was for. */
+internal fun Modifier.endsExampleOnTouch(example: TabEditorExample): Modifier = onPreviewKeyEvent {
+    if (it.type == KeyEventType.KeyDown) example.stop()
+    false
+}.pointerInput(example) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         example.stop()

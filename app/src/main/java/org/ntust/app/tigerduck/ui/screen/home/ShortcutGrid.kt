@@ -72,13 +72,13 @@ private val CardHeight = 88.dp
 
 /**
  * A drag of a shortcut card. [onMove] puts the card at a slot, as soon as it is the nearest one;
- * [order] is the cards' order as shown.
+ * [shown] is the cards' order as the page shows it.
  */
 @Stable
 private class ShortcutDrag(
     private val gap: Float,
     private val edges: EdgeScroll?,
-    private val order: () -> List<String>,
+    shown: () -> List<String>,
     private val onMove: (id: String, toIndex: Int) -> Unit,
     private val haptic: () -> Unit,
 ) {
@@ -92,29 +92,38 @@ private class ShortcutDrag(
     /** Every card's size, as all are the same: the last one measured. Until one is, a drag moves nothing. */
     var cell = IntSize.Zero
 
+    private val order = OrderWhileHeld(shown)
+
     /** The held card's slot when it was lifted. */
     private var startedAt = 0
 
     fun calls(card: String) = DragCalls(
         start = { at ->
-            id = card
-            offset = Offset.Zero
-            startedAt = order().indexOf(card)
-            edges?.start(at, ::shift)
-            haptic()
+            if (id == null && edges?.start(at, ::shift) != false) {
+                id = card
+                offset = Offset.Zero
+                order.start()
+                startedAt = order.now().indexOf(card)
+                haptic()
+            }
         },
-        move = { by ->
-            edges?.move(by)
-            shift(by)
+        move = { by, at ->
+            if (id == card) {
+                edges?.move(at)
+                shift(by)
+            }
         },
-        end = ::letGo,
+        end = { if (id == card) letGo() },
         cancel = {
-            if (id == card && order().indexOf(card) != startedAt) onMove(card, startedAt)
-            letGo()
+            if (id == card) {
+                if (order.now().indexOf(card) != startedAt) onMove(card, startedAt)
+                letGo()
+            }
         },
     )
 
     fun letGo() {
+        if (id == null) return
         id = null
         offset = Offset.Zero
         edges?.stop()
@@ -124,8 +133,9 @@ private class ShortcutDrag(
         val held = id ?: return
         offset += by
         if (cell == IntSize.Zero) return
-        val cards = order()
+        val cards = order.now()
         val from = cards.indexOf(held)
+        if (from < 0) return
         val pitchX = cell.width + gap
         val pitchY = cell.height + gap
         val to = ShortcutGridGeometry.targetIndex(
@@ -134,6 +144,7 @@ private class ShortcutDrag(
         )
         if (to == from) return
         onMove(held, to)
+        order.move(from, to)
         // The card now has a new resting slot; take that slot's distance
         // out of the offset so it stays under the finger instead of jumping.
         offset -= Offset(

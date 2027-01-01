@@ -21,9 +21,10 @@ sealed interface WhatsNewStep {
 
 /**
  * One run of What's New: the [steps] to go through, in order, opening on [firstStep].
- * Never empty — [from] and [history] return null instead.
+ * Never empty — [from] and [history] return null instead. [isHistory] is a look back that asks
+ * nothing, so back leaves it from its first page.
  */
-class WhatsNewFlow(val steps: List<WhatsNewStep>, val firstStep: Int = 0) {
+class WhatsNewFlow(val steps: List<WhatsNewStep>, val firstStep: Int = 0, val isHistory: Boolean = false) {
     /** One release's [pages], then its [summary] if there is one. */
     constructor(pages: List<WhatsNewPage>, summary: WhatsNewSummary?) :
         this(pages.map(WhatsNewStep::Page) + listOfNotNull(summary?.let(WhatsNewStep::Summary)))
@@ -45,7 +46,7 @@ class WhatsNewFlow(val steps: List<WhatsNewStep>, val firstStep: Int = 0) {
          */
         fun history(summaries: Map<Int, WhatsNewSummary>, upTo: Int): WhatsNewFlow? {
             val reached = summaries.filterKeys { it <= upTo }.toSortedMap().values.map(WhatsNewStep::Summary)
-            return if (reached.isEmpty()) null else WhatsNewFlow(reached, firstStep = reached.lastIndex)
+            return if (reached.isEmpty()) null else WhatsNewFlow(reached, firstStep = reached.lastIndex, isHistory = true)
         }
 
         /**
