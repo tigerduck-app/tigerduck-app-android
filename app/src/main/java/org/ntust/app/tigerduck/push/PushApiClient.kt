@@ -42,6 +42,7 @@ class PushApiClient @Inject constructor(
     floors: dagger.Lazy<EditFloors>? = null,
     private val dataCache: org.ntust.app.tigerduck.data.cache.DataCache? = null, // whose courses withdrawn from go with a term's upload; none in tests
     assignmentNews: dagger.Lazy<AssignmentUploadListener>? = null,
+    private val registrationMark: RegistrationMark? = null,
 ) {
     // Whether a write goes, as the switches stand at each read; the re-enable hold is the callers'.
     private val policies = SyncPolicies(prefs)
@@ -222,6 +223,7 @@ class PushApiClient @Inject constructor(
         service.devicePreferences(authHeader(signIn), deviceId, payload).execute().use { response ->
             val text = response.body.string()
             if (!response.isSuccessful) {
+                registrationMark?.noteAnswer(response.code) // No row of this device's: the next start registers it (#1051).
                 throw PushApiException("updateDevicePreferences failed: HTTP ${response.code} $text")
             }
             if (text.isBlank()) throw PushApiException("updateDevicePreferences: empty body")

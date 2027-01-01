@@ -423,6 +423,8 @@ into `library_password_refusals` when it opens.
 | push_diagnostics | `last_error` | device | |
 | push_diagnostics | `pen_pal_push_enabled` | device | |
 | push_diagnostics | `registered` | device | |
+| push_diagnostics | `registered_at` | device | |
+| push_diagnostics | `registered_content` | device | |
 | push_diagnostics | `reported_build` | device | |
 | push_diagnostics | `server_push_user_opt_out` | device | |
 | push_diagnostics | `sync_preferences_owed` | device | |
@@ -496,6 +498,10 @@ them whose answer was lost may have been taken or not, so the next full registra
 device with an account that lands sends them again, in this process or a later one, whoever that
 account is. A registration with no account, or one that reports the version alone, leaves them
 owed. Schema 9 (4.2.0) sets it once on an install with a switch off, as what one off means changed.
+
+`registered_content` and `registered_at` are the last registration that landed, as a digest, and when
+(`RegistrationMark`): one that would say the same within a day is skipped. Both go at a sign-in and a
+sign-out, and when the backend answers a request about the device 401 or 404.
 `reported_build` is the last build a registration of this device carried and the backend
 took, a report of the version alone included (`VersionReport`); while it is not this build,
 each start tries to report it, which goes only with a backend session. A sign-in carries the

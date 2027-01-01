@@ -85,3 +85,40 @@ internal fun registrationRetryBackoffMillis(consecutiveFailures: Int): Long = wh
     consecutiveFailures == 2 -> 5 * 60_000L
     else -> 30 * 60_000L
 }
+
+/**
+ * One pass through the registration path: whether it [landed], and whether it
+ * went [withAccount], registering the signed-in account, with the TigerSync
+ * switch as [syncOn], as well as announcing the device.
+ */
+internal data class RegistrationPass(
+    val landed: Boolean,
+    val withAccount: Boolean = false,
+    val syncOn: Boolean = false,
+)
+
+/**
+ * Whether this pass already did what a registration asked for while it ran
+ * would do, so that none follows it: it landed, [sentToken] is still the
+ * token held, and it registered the account with the TigerSync switch as it
+ * is now if one is signed in now. A pass made signed out lands with the
+ * device announced alone.
+ */
+internal fun RegistrationPass.covers(
+    sentToken: String?,
+    tokenNow: String?,
+    signedInNow: Boolean,
+    cloudSyncNow: Boolean,
+): Boolean = landed && sentToken == tokenNow &&
+    (if (withAccount) syncOn == cloudSyncNow else !signedInNow)
+
+/**
+ * Whether this pass, ended, left the server holding a TigerSync switch other
+ * than the one this phone has now ([cloudSyncNow]): it registered the account
+ * with the switch as it read it when it was sent, and the switch was flipped
+ * while it was out. Its request may have reached the server after the
+ * switch's own PATCH and undone it, so the registration goes again with the
+ * switch as it is now (tigerduck-app-android#200).
+ */
+internal fun RegistrationPass.leftSwitchBehind(cloudSyncNow: Boolean): Boolean =
+    landed && withAccount && syncOn != cloudSyncNow
