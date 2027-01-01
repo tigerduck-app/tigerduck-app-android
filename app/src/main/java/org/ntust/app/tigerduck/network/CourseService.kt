@@ -11,7 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -150,6 +152,8 @@ class CourseService @Inject constructor(
         return client.newCall(request).execute().use(CourseSelectionLists::answerOf)
     }
 
+    private val lookupSlots = Semaphore(10) // Lookups at the school at once, whichever terms they are of (#1061).
+
     /** [fresh] asks QueryCourse even when the cache holds a recent answer. */
     suspend fun lookupCourse(
         semester: String,
@@ -171,7 +175,7 @@ class CourseService @Inject constructor(
             }
 
             val answer = lookupsInFlight.get(key) {
-                withContext(Dispatchers.IO) { fetchLookup(key, semester, courseNo, language) }
+                withContext(Dispatchers.IO) { lookupSlots.withPermit { fetchLookup(key, semester, courseNo, language) } }
             }
             applyAbbreviations(answer, language)
         }
@@ -182,12 +186,7 @@ class CourseService @Inject constructor(
      * is read here, where the request starts.
      */
     @OptIn(StartsAccountWork::class)
-    private suspend fun fetchLookup(
-        key: String,
-        semester: String,
-        courseNo: String,
-        language: String,
-    ): List<CourseSearchResult> {
+    private suspend fun fetchLookup(key: String, semester: String, courseNo: String, language: String): List<CourseSearchResult> {
         val signIn = sessions.school.current
         val requestBody =
             gson.toJson(CourseSearchRequest.forCourseNo(courseNo, semester, language))

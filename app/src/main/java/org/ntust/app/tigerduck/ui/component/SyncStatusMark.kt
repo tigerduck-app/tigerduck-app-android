@@ -17,6 +17,7 @@ import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 private const val RING_SPIN_MS = 600
+private const val SECOND_MS = 1_000L
+private val WAIT_RING_COLOR = Color(0xFFFF9500)
 
 /** The iPhone's `.easeOut(duration: 0.35)` on the dot's removal. */
 internal const val MARK_HIDE_MS = 350
@@ -80,7 +84,7 @@ private val PULL_RING_STROKE = 2.dp
 /** Below this the arc is a speck, and a round cap would draw it as a smudge. */
 internal const val PULL_RING_MIN = 0.02f
 
-private enum class Mark { SPINNER, FAILED, DONE, NONE }
+private enum class Mark { SPINNER, HELD, FAILED, DONE, NONE }
 
 /**
  * The spinner while [isLoading], else the red dot if [failed], else the dot of a fetch that just
@@ -90,9 +94,11 @@ private enum class Mark { SPINNER, FAILED, DONE, NONE }
  * readable while the gesture is in flight. None is drawn during a fetch: a second pull cannot
  * trigger anything, and an arc that fills without doing something is a promise the gesture does
  * not keep.
+ *
+ * After a refresh one too many, a ring that runs out at [heldUntilMs] is in their place ([RefreshLimit]).
  */
 @Composable
-internal fun SyncStatusMark(isLoading: Boolean, failed: Boolean, color: Color, pullProgress: State<Float>) {
+internal fun SyncStatusMark(isLoading: Boolean, failed: Boolean, color: Color, pullProgress: State<Float>, heldUntilMs: Long? = null) {
     // Set in the frame the fetch ends, so the slot is never empty between the spinner and the dot.
     var loading by remember { mutableStateOf(isLoading) }
     var done by remember { mutableStateOf(false) }
@@ -107,6 +113,7 @@ internal fun SyncStatusMark(isLoading: Boolean, failed: Boolean, color: Color, p
     }
     val mark = when {
         isLoading -> Mark.SPINNER
+        heldUntilMs != null -> Mark.HELD
         failed -> Mark.FAILED
         done -> Mark.DONE
         else -> Mark.NONE
@@ -125,6 +132,7 @@ internal fun SyncStatusMark(isLoading: Boolean, failed: Boolean, color: Color, p
     ) { shown ->
         when (shown) {
             Mark.SPINNER -> SpinningRing(color)
+            Mark.HELD -> WaitRing(heldUntilMs)
             // Red whatever the status has turned to, while it fades out.
             Mark.FAILED -> PulledDot(statusColor(ServerStatus.FAILED), reveal = null, pullProgress)
             Mark.DONE -> PulledDot(color, reveal = null, pullProgress)
@@ -154,6 +162,22 @@ private fun Dot(color: Color, reveal: State<Float>? = null) {
 
 /** How much of a hidden dot a pull at [progress] shows: none before its ring starts, all at the threshold. */
 internal fun pullReveal(progress: Float): Float = if (progress < PULL_RING_MIN) 0f else progress.coerceAtMost(1f)
+
+/** What is left of the wait after a refresh one too many, running out counterclockwise, a second at a time. */
+@Composable
+private fun WaitRing(untilMs: Long?) {
+    val limit = LocalRefreshLimit.current ?: return
+    // The wait as it was, while the ring fades out.
+    val until = remember { untilMs } ?: return
+    val left by produceState(limit.heldFraction(until), until) {
+        while (true) {
+            delay(SECOND_MS)
+            value = limit.heldFraction(until)
+        }
+    }
+    val drawn = animateFloatAsState(left, tween(SECOND_MS.toInt(), easing = LinearEasing), label = "refresh_wait")
+    PullRing(WAIT_RING_COLOR, drawn)
+}
 
 @Composable
 private fun SpinningRing(color: Color) {

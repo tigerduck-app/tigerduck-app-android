@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -237,16 +238,14 @@ fun SchoolMailMessageScreen(
         },
     ) { padding ->
         when (val content = state.content) {
-            Content.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            Content.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             is Content.Failed -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 EmptyStateView(
                     icon = Icons.Filled.WarningAmber,
                     title = stringResource(R.string.school_mail_load_failed_title),
                     message = stringResource(content.error.messageRes()),
                     actionLabel = stringResource(R.string.action_retry),
-                    onAction = viewModel::load,
+                    onAction = countedRefresh(viewModel::load),
                 )
             }
             is Content.LoadingBody -> Column(Modifier.fillMaxSize().padding(padding)) {
@@ -341,7 +340,7 @@ fun SchoolMailMessageScreen(
                                         title = stringResource(R.string.school_mail_source_failed),
                                         message = stringResource(sourceError.messageRes()),
                                         actionLabel = stringResource(R.string.action_retry),
-                                        onAction = viewModel::retrySource,
+                                        onAction = countedRefresh(viewModel::retrySource),
                                     )
                                 }
                             } else if (source == null || chunks == null) {

@@ -14,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -61,6 +60,7 @@ import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.AppProcessingHost
 import org.ntust.app.tigerduck.ui.component.PinMismatchHost
+import org.ntust.app.tigerduck.ui.component.RefreshLimited
 import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptController
 import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptHost
 import org.ntust.app.tigerduck.ui.firsttrigger.firstTriggerPromptMayShow
@@ -291,15 +291,14 @@ class MainActivityHost : AppCompatActivity() {
             Surface(modifier = Modifier.fillMaxSize()) {
                 // Nothing of the app is composed while this version must be updated (#611).
                 RequiredUpdateWall {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    RefreshLimited {
                         AppNavigation(
                             appState = appState,
                             analyticsLogger = analyticsLogger,
                             widgetStartRoute = widgetStartRoute.value,
                             onStartRouteConsumed = {
                                 widgetStartRoute.value = null
-                                // Clear the deep-link payload so a later onCreate (e.g. after
-                                // rotation) doesn't re-navigate to the route the user already consumed.
+                                // Cleared, so a later onCreate (after rotation) doesn't navigate there again.
                                 intent?.let {
                                     it.data = null
                                     it.removeExtra(StartRoute.EXTRA)
@@ -308,8 +307,7 @@ class MainActivityHost : AppCompatActivity() {
                             },
                         )
 
-                        // "Your build is too old", by a self-hosted backend or a 410 with no code. What is
-                        // inside waits for it, and for the wizard or the privacy page shown again.
+                        // "Your build is too old": what is inside waits for it, and for the wizard or the privacy page.
                         val tooOld = tooOldOutsideDemo(accountSession)
                         UpdatePrompts(tooOld, setupPageShowing = appState.showsSetupPage) {
                             // "An update is available": Update now, Later (7-day same-version cooldown)

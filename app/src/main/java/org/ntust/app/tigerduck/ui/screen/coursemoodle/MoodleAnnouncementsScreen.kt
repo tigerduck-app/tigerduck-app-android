@@ -64,6 +64,7 @@ import org.ntust.app.tigerduck.data.moodle.MoodleDiscussions
 import org.ntust.app.tigerduck.data.moodle.MoodlePersonName
 import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.text.NumberFormat
 
@@ -215,7 +216,7 @@ private fun PageRetry(failure: Throwable, onRetry: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             textAlign = TextAlign.Center,
         )
-        OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+        OutlinedButton(onClick = countedRefresh(onRetry)) { Text(stringResource(R.string.action_retry)) }
     }
 }
 

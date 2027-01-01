@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 
 /**
  * The row that stands in for an empty bulletin list ([bulletinPlaceholder]). [fill] sizes it to the
@@ -42,7 +43,7 @@ internal fun LazyListScope.bulletinPlaceholderRow(
                 title = stringResource(R.string.bulletin_load_failed_title),
                 message = (state.loadState as? AnnouncementsViewModel.LoadState.Failed)?.message,
                 actionLabel = stringResource(R.string.action_retry),
-                onAction = onRetry,
+                onAction = countedRefresh(onRetry),
             )
         }
 

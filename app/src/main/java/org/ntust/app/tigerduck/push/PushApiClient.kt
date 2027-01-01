@@ -42,6 +42,7 @@ class PushApiClient @Inject constructor(
     floors: dagger.Lazy<EditFloors>? = null,
     private val dataCache: org.ntust.app.tigerduck.data.cache.DataCache? = null, // whose courses withdrawn from go with a term's upload; none in tests
     assignmentNews: dagger.Lazy<AssignmentUploadListener>? = null,
+    private val registrationMark: RegistrationMark? = null,
 ) {
     // Whether a write goes, as the switches stand at each read; the re-enable hold is the callers'.
     private val policies = SyncPolicies(prefs)
@@ -218,16 +219,20 @@ class PushApiClient @Inject constructor(
         if (preferencesPatchBlockedOnFdroid(payload)) {
             throw PushApiException("updateDevicePreferences refused: fdroid cannot change sync or push preferences")
         }
-        val service = api.at(baseUrl)
-        service.devicePreferences(authHeader(signIn), deviceId, payload).execute().use { response ->
-            val text = response.body.string()
-            if (!response.isSuccessful) {
-                throw PushApiException("updateDevicePreferences failed: HTTP ${response.code} $text")
-            }
-            if (text.isBlank()) throw PushApiException("updateDevicePreferences: empty body")
-            gson.fromJson(text, DevicePreferencesResponse::class.java)
-                ?: throw PushApiException("updateDevicePreferences: empty body")
+        val call = api.at(baseUrl).devicePreferences(authHeader(signIn), deviceId, payload)
+        val (answer, text) = try {
+            call.execute().use { it to it.body.string() }
+        } catch (e: java.io.IOException) {
+            registrationMark?.lapse() // The backend may have taken it (#1051).
+            throw e
         }
+        if (!answer.isSuccessful) {
+            registrationMark?.lapse()
+            throw PushApiException("updateDevicePreferences failed: HTTP ${answer.code} $text")
+        }
+        if (text.isBlank()) throw PushApiException("updateDevicePreferences: empty body")
+        gson.fromJson(text, DevicePreferencesResponse::class.java)
+            ?: throw PushApiException("updateDevicePreferences: empty body")
     }
 
     suspend fun updateCredentials(

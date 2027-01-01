@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.network.model.localizedTagLabel
 import org.ntust.app.tigerduck.network.model.orgLabel
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.openLink
@@ -130,7 +131,7 @@ private fun DetailContent(
                 ) {
                     Text(stringResource(R.string.bulletin_body_load_failed))
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onRetry) {
+                    TextButton(onClick = countedRefresh(onRetry)) {
                         Text(stringResource(R.string.action_retry))
                     }
                 }
@@ -269,7 +270,7 @@ private fun DetailBody(
                         color = MaterialTheme.colorScheme.outline,
                     )
                     Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = bodyState.onRetry) {
+                    TextButton(onClick = countedRefresh(bodyState.onRetry)) {
                         Text(stringResource(R.string.action_retry))
                     }
                 }
