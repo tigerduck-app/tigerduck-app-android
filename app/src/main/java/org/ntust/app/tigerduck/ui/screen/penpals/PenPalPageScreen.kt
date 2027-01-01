@@ -152,7 +152,7 @@ internal fun PenPalPageContent(
     actions: PenPalPageActions,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)) {
         item(key = "header") { PenPalHeader(person, actions.rename) }
         actions.showClassTable?.let { show ->
             item(key = "classTable") {
