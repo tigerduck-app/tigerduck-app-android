@@ -28,8 +28,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.util.PageZoom
 
 /**
- * The text size row at the top of a page's ⋮, a mail's (tigerduck-app#1047) and a text file's
- * (tigerduck-app#1238), as the iPhone's: smaller, the percentage, which puts it back to 100%, and
+ * The text size row at the top of a page's ⋮, a mail's (tigerduck-app#1047), as the iPhone's: smaller, the percentage, which puts it back to 100%, and
  * larger, in [PageZoom]'s steps. None of them closes the menu, so the text behind it shows each
  * size as it is picked.
  */
