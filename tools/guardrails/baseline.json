@@ -998,12 +998,6 @@
     "count": 2
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/CourseNameSizeSettingsScreen.kt",
-    "kind": "long-function",
-    "name": "CourseNameSizeContent(Float, (Float)->Unit, ()->Unit, ()->Unit)",
-    "lines": 130
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/DisplaySizeSettingsScreen.kt",
     "kind": "long-function",
     "name": "DisplaySizeContent(Map<DisplayScale,Float>, Float, (DisplayScale,Float)->Unit, ()->Unit, ()->Unit, ()->Unit)",

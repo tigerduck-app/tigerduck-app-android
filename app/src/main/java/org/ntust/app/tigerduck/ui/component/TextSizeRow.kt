@@ -28,27 +28,44 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.util.PageZoom
 
 /**
- * The text size row at the top of a page's ⋮, a mail's (tigerduck-app#1047), as the iPhone's: smaller, the percentage, which puts it back to 100%, and
- * larger, in [PageZoom]'s steps. None of them closes the menu, so the text behind it shows each
- * size as it is picked.
+ * The text size row at the top of a page's ⋮, a mail's (tigerduck-app#1047), as the iPhone's. None
+ * of its buttons closes the menu, so the text behind it shows each size as it is picked.
  */
 @Composable
 internal fun TextSizeRow(percent: Int, onChange: (Int) -> Unit) {
-    val locale = LocalConfiguration.current.locales[0]
-    val label = remember(percent, locale) { PageZoom.label(percent, locale) }
-    val reset = stringResource(R.string.text_size_reset)
-    Row(
+    TextSizeButtons(
+        percent,
+        onChange,
         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = { onChange(PageZoom.zoomOut(percent)) }, enabled = PageZoom.canZoomOut(percent)) {
+    )
+    HorizontalDivider()
+}
+
+/**
+ * Smaller, the percentage, which puts the size back to 100% and is read as [reset], and larger, in
+ * [PageZoom]'s steps within [range].
+ */
+@Composable
+internal fun TextSizeButtons(
+    percent: Int,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    range: IntRange = PageZoom.RANGE,
+    reset: String = stringResource(R.string.text_size_reset),
+    resetModifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val label = remember(percent, locale) { PageZoom.label(percent, locale) }
+    Row(modifier, horizontalArrangement, Alignment.CenterVertically) {
+        IconButton(onClick = { onChange(PageZoom.zoomOut(percent, range)) }, enabled = PageZoom.canZoomOut(percent, range)) {
             Icon(Icons.Filled.TextDecrease, contentDescription = stringResource(R.string.text_size_smaller))
         }
         // Read as what a tap does, then the size it is at.
         TextButton(
             onClick = { onChange(PageZoom.DEFAULT) },
-            modifier = Modifier.semantics {
+            modifier = resetModifier.semantics {
                 contentDescription = reset
                 stateDescription = label
             },
@@ -56,9 +73,8 @@ internal fun TextSizeRow(percent: Int, onChange: (Int) -> Unit) {
             // No narrower than 48dp, so the row stays put from 50% to 200%.
             Text(label, modifier = Modifier.widthIn(min = 48.dp), maxLines = 1, textAlign = TextAlign.Center)
         }
-        IconButton(onClick = { onChange(PageZoom.zoomIn(percent)) }, enabled = PageZoom.canZoomIn(percent)) {
+        IconButton(onClick = { onChange(PageZoom.zoomIn(percent, range)) }, enabled = PageZoom.canZoomIn(percent, range)) {
             Icon(Icons.Filled.TextIncrease, contentDescription = stringResource(R.string.text_size_larger))
         }
     }
-    HorizontalDivider()
 }

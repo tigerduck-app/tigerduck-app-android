@@ -147,10 +147,7 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
         R.string.settings_open_source_licenses, R.string.settings_view_source_code,
     )
     SettingsLink.CLASS_TABLE_LIST -> ImportedPerson.Placement.entries.map { it.title }
-    SettingsLink.COURSE_NAME_SIZE -> listOf(
-        R.string.settings_font_size_preview_section, R.string.settings_font_size_picker_section,
-        R.string.settings_font_size_reset_button,
-    )
+    SettingsLink.COURSE_NAME_SIZE -> listOf(R.string.settings_font_size_picker_section, R.string.settings_font_size_reset_button)
     SettingsLink.GRADIENT_USAGE, SettingsLink.NOTIFICATION_SWITCHES, SettingsLink.OTHER_SETTINGS, SettingsLink.LICENSES,
     SettingsLink.MOODLE_NOTIFICATIONS,
     SettingsLink.SOURCE_CODE, SettingsLink.DEBUG_TIME, SettingsLink.DEBUG_NOTIFICATION, SettingsLink.DEBUG_TRIGGERS,
