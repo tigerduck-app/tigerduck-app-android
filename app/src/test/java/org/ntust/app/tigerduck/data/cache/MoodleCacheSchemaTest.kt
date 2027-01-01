@@ -53,14 +53,14 @@ class MoodleCacheSchemaTest {
 
     @Test
     fun `the cache schema moves with the shape of what it keeps`() {
-        assertEquals(8, DataCache.MOODLE_CACHE_SCHEMA)
-        assertEquals(SHAPE_AT_SCHEMA_8, shape())
+        assertEquals(9, DataCache.MOODLE_CACHE_SCHEMA)
+        assertEquals(SHAPE_AT_SCHEMA_9, shape())
     }
 
     private companion object {
         val PACKAGE = Regex("""\b(?:[a-z]\w*\.)+""")
 
-        val SHAPE_AT_SCHEMA_8 = """
+        val SHAPE_AT_SCHEMA_9 = """
             MoodleAssignmentGrade(feedback: String, grade: String, gradedAt: Long)
             MoodleAssignmentRecord(allowSubmissionsFrom: long, assignId: int, cmid: int, courseId: int, cutoffDate: long, dueDate: long, intro: String, introAttachments: List<MoodleFile>, modified: Long, name: String, noSubmissions: boolean, teamSubmission: boolean)
             MoodleAssignmentSubmission(comments: List<MoodleSubmissionComment>, extensionDue: Long, files: List<MoodleFile>, grade: MoodleAssignmentGrade, groupId: Integer, groupName: String, id: Integer, modified: Long, onlineText: String, status: String, takesComments: boolean)
@@ -72,7 +72,7 @@ class MoodleCacheSchemaTest {
             MoodleDiscussionThread(discussionId: int, posts: List<MoodlePost>)
             MoodleFile(digest: String, mimeType: String, modified: Long, name: String, path: String, size: long, url: String)
             MoodleForum(cmid: int, courseId: int, discussionCount: int, id: int, intro: String, name: String, type: String, unreadPostCount: int)
-            MoodleGradeItem(cmid: Integer, feedback: String, grade: String, id: int, isHidden: boolean, maxGrade: Double, module: String, name: String, type: String)
+            MoodleGradeItem(cmid: Integer, feedback: String, grade: String, id: int, isHidden: boolean, itemNumber: int, maxGrade: Double, module: String, name: String, type: String)
             MoodleMaterial(files: List<MoodleFile>, id: int, instance: int, link: String, module: String, name: String, text: MoodlePageText)
             MoodleMaterialSection(id: int, materials: List<MoodleMaterial>, name: String, number: Integer, summary: MoodlePageText)
             MoodleMember(description: String, email: String, fields: List<MoodleMemberField>, fullName: String, groups: List<String>, id: int, idNumber: String, interests: List<String>, pictureUrl: String, roles: List<MoodleMemberRole>)

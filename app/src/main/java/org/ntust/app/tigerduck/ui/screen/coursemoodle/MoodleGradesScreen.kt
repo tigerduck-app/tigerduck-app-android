@@ -59,6 +59,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
+import org.ntust.app.tigerduck.ui.component.spokenGrade
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -313,12 +314,4 @@ private fun gradeIcon(item: MoodleGradeItem): ImageVector = when (item.module) {
     "assign" -> Icons.Outlined.Description
     "quiz" -> Icons.Outlined.Checklist
     else -> Icons.Outlined.Numbers
-}
-
-/** "95, out of 100" for a number, the grade alone otherwise. */
-@Composable
-private fun spokenGrade(item: MoodleGradeItem): String {
-    val grade = MoodleGrades.shownGrade(item) ?: return ""
-    val max = MoodleGrades.maxText(item) ?: return grade
-    return "$grade, " + stringResource(R.string.course_moodle_grade_out_of, max)
 }

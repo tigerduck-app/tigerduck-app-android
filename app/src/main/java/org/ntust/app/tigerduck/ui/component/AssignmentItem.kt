@@ -2,6 +2,9 @@ package org.ntust.app.tigerduck.ui.component
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +33,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +40,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
+import org.ntust.app.tigerduck.data.moodle.MoodleGrades
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.DateText
@@ -48,25 +52,7 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
 
-// iOS-matched semantic colors so a row's state reads the same on both
-// platforms regardless of Material theme tint: iOS's green, orange and red.
-private val DueGreen = Color(0xFF34C759)
-private val DueOrange = Color(0xFFFF9500)
-private val DueRed = Color(0xFFFF3B30)
-
-/**
- * [tone]'s color, [primary] being the title's and [secondary] the course line's, which an ignored
- * row's time and title take, as iOS's secondary text color.
- */
-internal fun dueTimeColor(tone: DueTimeTone, primary: Color, secondary: Color): Color = when (tone) {
-    DueTimeTone.PRIMARY -> primary
-    DueTimeTone.GREEN -> DueGreen
-    DueTimeTone.ORANGE -> DueOrange
-    DueTimeTone.RED, DueTimeTone.RED_BOLD -> DueRed
-    DueTimeTone.GRAY -> secondary
-}
-
-/** The course line's color, and an ignored row's title's and time's. */
+/** The course line's color, the date's, and an ignored row's title's. */
 @Composable
 private fun secondaryTextColor(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
 
@@ -78,9 +64,10 @@ private fun secondaryTextColor(): Color = MaterialTheme.colorScheme.onSurface.co
 internal const val STACKED_ROW_FONT_SCALE = 1.5f
 
 /**
- * A Home assignment row (tigerduck-app-android#930): its title and course, and its time, whose
- * color says its state ([AssignmentRowState]), as no word does any more. [isIgnored] is
- * the assignment's own mark, [isCourseIgnored] its course's ignore. A long press is [onLongClick]'s, which Home opens the row's menu on.
+ * A Home assignment row (tigerduck-app-android#930): its title and course, and its time, with a
+ * ribbon in its corner that says its state ([AssignmentRowState]), as no word does. [isIgnored] is
+ * the assignment's own mark, [isCourseIgnored] its course's ignore. One [isGraded] has a star on
+ * its ribbon, and [shownGrade] beside its date when there is one. A long press is [onLongClick]'s, which Home opens the row's menu on.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -90,6 +77,8 @@ fun AssignmentItem(
     course: Course? = null,
     isIgnored: Boolean = false,
     isCourseIgnored: Boolean = false,
+    isGraded: Boolean = false,
+    shownGrade: MoodleGradeItem? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -103,15 +92,14 @@ fun AssignmentItem(
         AssignmentRowState.of(assignment, isIgnored, isCourseIgnored, now)
     }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
-    val time = rowTime(assignment, state, now)
-    // Both times, as iOS's 899e3976: the time left beside the title, the date beside the course.
-    val paired = !stacked && time.lines.size == 2
+    val time = rowTime(assignment, state, now, isGraded, shownGrade)
     // What TalkBack says a long press does: the row's menu.
     val longPressLabel = onLongClick?.let { stringResource(R.string.action_more_actions) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .assignmentRibbon(AssignmentRibbon.of(state, isGraded), isDark = TigerDuckTheme.isDarkMode)
             // Without a tap the row still reads to TalkBack as one element,
             // as the click merges it, so the actions a caller puts on
             // [modifier] stay with its text.
@@ -137,25 +125,18 @@ fun AssignmentItem(
         Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            if (paired) {
-                PairedTimes(
+            if (stacked) {
+                RowTitle(assignment, state, stacked = true)
+                RowCourseLine(assignment, course, stacked = true)
+                Spacer(Modifier.height(4.dp))
+                StackedTimes(time)
+            } else {
+                LineTimes(
                     time,
                     title = { RowTitle(assignment, state, stacked = false, it) },
                     courseLine = { RowCourseLine(assignment, course, stacked = false, it) },
                 )
-            } else {
-                RowTitle(assignment, state, stacked)
-                RowCourseLine(assignment, course, stacked)
             }
-            if (stacked) {
-                Spacer(Modifier.height(4.dp))
-                TimeColumn(time, Alignment.Start)
-            }
-        }
-
-        if (!stacked && !paired) {
-            Spacer(Modifier.width(8.dp))
-            TimeColumn(time, Alignment.End)
         }
     }
 }
@@ -166,7 +147,6 @@ private fun RowTitle(assignment: Assignment, state: AssignmentRowState, stacked:
     text = assignment.title,
     modifier = modifier,
     style = MaterialTheme.typography.bodyMedium,
-    // An ignored one grays its title with its time.
     color = if (state.isIgnored) secondaryTextColor() else MaterialTheme.colorScheme.onSurface,
     overflow = TextOverflow.Ellipsis,
     maxLines = if (stacked) Int.MAX_VALUE else 2,
@@ -184,77 +164,111 @@ private fun RowCourseLine(assignment: Assignment, course: Course?, stacked: Bool
 )
 
 /**
- * The row's time ([DueLabel]) as drawn: how long until it over when it is, when it was, or a
- * dash; each [lines] in the state's [color] and [style], with a `*` for a state set by hand.
- * TalkBack reads [spoken] as iOS's VoiceOver does: the times without their `*` and the dash,
- * then the state in words ([spokenWords]).
+ * The row's time ([DueLabel]) as drawn: [left], how long until it over when it is, none once it is
+ * past; [at], when it was or is, or a dash; and the [score] with its color. TalkBack reads [spoken]
+ * as iOS's VoiceOver does: the times without the dash, the state in words ([spokenWords]), the score.
  */
-private class RowTime(val lines: List<String>, val spoken: String, val color: Color, val style: TextStyle)
+private class RowTime(val left: String?, val at: String, val score: String?, val scoreColor: Color, val spoken: String) {
+    val hasLongScore: Boolean get() = (score?.length ?: 0) > LONGEST_SCORE_BESIDE_DATE
+}
+
+/** As "92.5 / 100" and a little more. */
+private const val LONGEST_SCORE_BESIDE_DATE = 12
 
 @Composable
-private fun rowTime(assignment: Assignment, state: AssignmentRowState, now: Date): RowTime {
+private fun rowTime(assignment: Assignment, state: AssignmentRowState, now: Date, isGraded: Boolean, grade: MoodleGradeItem?): RowTime {
     val label = DueLabel.of(assignment, now)
     val at = when (label) {
         is DueLabel.Upcoming -> label.at.toInstant()
         is DueLabel.At -> label.at.toInstant()
         DueLabel.None -> null
     }
-    val left = if (label is DueLabel.Upcoming) listOf(formatRelative(label.relative)) else emptyList()
-    val lines = left + (at?.let { DateText.dateTime(it, now.toInstant()) } ?: NO_DUE_DATE)
-    val tone = state.dueTimeTone
+    val left = (label as? DueLabel.Upcoming)?.let { formatRelative(it.relative) }
     val locale = LocalConfiguration.current.locales[0]
-    val times = left + listOfNotNull(at?.let { SpokenDates.dateTime(it, now.toInstant(), locale) })
+    val times = listOfNotNull(left, at?.let { SpokenDates.dateTime(it, now.toInstant(), locale) })
+    val words = state.spokenWords(assignment, now, isGraded).map { stringResource(it) }
     return RowTime(
-        lines = lines.map { withHandMark(it, state) },
-        spoken = (times + state.spokenWords(assignment, now).map { stringResource(it) }).joinToString(", "),
-        color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface, secondaryTextColor()),
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
-        ),
+        left = left,
+        at = at?.let { DateText.dateTime(it, now.toInstant()) } ?: NO_DUE_DATE,
+        score = grade?.let(MoodleGrades::shownGrade),
+        scoreColor = scoreColor(state, TigerDuckTheme.isDarkMode),
+        spoken = (times + words + listOfNotNull(grade?.let { spokenGrade(it) }?.ifEmpty { null })).joinToString(", "),
     )
 }
 
-/** [time]'s lines in a column, at [alignment]: beside the title and course, or under them. */
+/** A score's color, as iOS's: its state's, legible as text, green where that says nothing of a hand-in. */
+private fun scoreColor(state: AssignmentRowState, isDark: Boolean): Color = when (state) {
+    AssignmentRowState.SUBMITTED_LATE -> if (isDark) Color(0xFFE67E22) else Color(0xFF9C4900)
+    AssignmentRowState.OVERDUE, AssignmentRowState.CLOSED -> if (isDark) Color(0xFFFF7A72) else Color(0xFFD70015)
+    else -> if (isDark) Color(0xFF2ECC71) else Color(0xFF196F3D)
+}
+
+/** "95, out of 100" for a number, the grade alone otherwise. */
 @Composable
-private fun TimeColumn(time: RowTime, alignment: Alignment.Horizontal) {
-    Column(
-        modifier = Modifier.clearAndSetSemantics { if (time.spoken.isNotEmpty()) text = AnnotatedString(time.spoken) },
-        horizontalAlignment = alignment,
-    ) {
-        time.lines.forEach { line -> Text(text = line, style = time.style, color = time.color) }
+internal fun spokenGrade(item: MoodleGradeItem): String {
+    val grade = MoodleGrades.shownGrade(item) ?: return ""
+    val max = MoodleGrades.maxText(item) ?: return grade
+    return "$grade, " + stringResource(R.string.course_moodle_grade_out_of, max)
+}
+
+@Composable
+private fun TimeText(text: String, color: Color, maxLines: Int = 1) =
+    Text(text, style = MaterialTheme.typography.labelSmall, color = color, maxLines = maxLines, softWrap = maxLines > 1)
+
+@Composable
+private fun ScoreText(time: RowTime, maxLines: Int = 1) {
+    val score = time.score ?: return
+    Text(
+        text = score,
+        modifier = Modifier.border(1.dp, time.scoreColor, CircleShape).padding(horizontal = 6.dp),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+        color = time.scoreColor,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private fun Modifier.speaking(time: RowTime) = clearAndSetSemantics { if (time.spoken.isNotEmpty()) text = AnnotatedString(time.spoken) }
+
+/** The times and the score under the title and course, at the largest text sizes. */
+@Composable
+private fun StackedTimes(time: RowTime) {
+    Column(Modifier.speaking(time), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        time.left?.let { TimeText(it, MaterialTheme.colorScheme.onSurface, Int.MAX_VALUE) }
+        TimeText(time.at, secondaryTextColor(), Int.MAX_VALUE)
+        ScoreText(time, Int.MAX_VALUE)
     }
 }
 
 /**
- * A row with both times, as iOS's 899e3976: the time left at the end of the title's line, centred
- * on the title, in the state's color; the date at the end of the course's line, on its baseline, in
- * the course line's color and size. TalkBack reads the title, the course, then [time]'s words.
+ * The title's line with the time left at its end, centered on the title, and the course's line with
+ * the score and the date at its end, on its baseline, in its color, as iOS's. TalkBack reads the
+ * title, the course, then [time]'s words.
  */
 @Composable
-private fun PairedTimes(
+private fun LineTimes(
     time: RowTime,
     title: @Composable (Modifier) -> Unit,
     courseLine: @Composable (Modifier) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         title(Modifier.weight(1f))
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.clearAndSetSemantics {}) {
-            Text(text = time.lines[0], style = time.style, color = time.color, maxLines = 1, softWrap = false)
+        time.left?.let {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.clearAndSetSemantics {}) { TimeText(it, MaterialTheme.colorScheme.onSurface) }
         }
     }
     Row {
         courseLine(Modifier.weight(1f).alignByBaseline())
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.alignByBaseline().clearAndSetSemantics { text = AnnotatedString(time.spoken) }) {
-            Text(
-                text = time.lines[1],
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryTextColor(),
-                maxLines = 1,
-                softWrap = false,
-            )
+        Row(Modifier.alignByBaseline().speaking(time), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!time.hasLongScore) Box(Modifier.alignByBaseline()) { ScoreText(time) }
+            Box(Modifier.alignByBaseline()) { TimeText(time.at, secondaryTextColor()) }
         }
+    }
+    // A scale's words would leave the course's name no room: they take a line of their own.
+    if (time.hasLongScore) {
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp).clearAndSetSemantics {}, contentAlignment = Alignment.CenterEnd) { ScoreText(time, maxLines = 2) }
     }
 }
 

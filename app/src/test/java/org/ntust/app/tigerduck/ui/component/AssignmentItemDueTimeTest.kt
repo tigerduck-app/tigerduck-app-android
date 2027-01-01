@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
@@ -18,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.VisualPreset
@@ -56,6 +56,8 @@ class AssignmentItemDueTimeTest {
         ignored: Boolean = false,
         courseIgnored: Boolean = false,
         roster: Course? = null,
+        isGraded: Boolean = false,
+        grade: MoodleGradeItem? = null,
     ) {
         composeRule.setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
@@ -65,6 +67,8 @@ class AssignmentItemDueTimeTest {
                         course = roster,
                         isIgnored = ignored,
                         isCourseIgnored = courseIgnored,
+                        isGraded = isGraded,
+                        shownGrade = grade,
                         onClick = {},
                     )
                 }
@@ -86,10 +90,10 @@ class AssignmentItemDueTimeTest {
 
     private val course = listOf("Homework 1", "Calculus")
 
-    /** The relative line as drawn, without its star: the one node of it, not the times' spoken whole. */
+    /** The relative line as drawn: the one node of it, not the times' spoken whole. */
     private fun drawnRelative(): String = composeRule.onAllNodesWithText(later, substring = true, useUnmergedTree = true)
         .fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text }
-        .single { ", " !in it }.removeSuffix(HAND_SET_MARK)
+        .single { ", " !in it }
 
     @Test
     fun `an overdue assignment shows only its due date and time`() {
@@ -111,17 +115,16 @@ class AssignmentItemDueTimeTest {
     }
 
     @Test
-    fun `a submitted assignment shows no status word, only its time, with no star`() {
+    fun `a submitted assignment shows no status word, only its time`() {
         show(assignment(past, submitted = true, submittedAt = past), ignored = true)
 
         composeRule.onNodeWithText(drawnDue(past), useUnmergedTree = true).assertExists()
-        composeRule.onAllNodesWithText(HAND_SET_MARK, substring = true, useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText(text(R.string.assignment_status_submitted), useUnmergedTree = true).assertCountEquals(0)
         assertEquals(course + "${spokenDue(past)}, ${text(R.string.assignment_status_submitted)}", spoken())
     }
 
     @Test
-    fun `an ignored assignment says so after its times, which TalkBack hears without the star`() {
+    fun `an ignored assignment says so after its times`() {
         show(assignment(future), ignored = true)
 
         val relative = drawnRelative()
@@ -129,9 +132,9 @@ class AssignmentItemDueTimeTest {
             course + "$relative, ${spokenDue(future)}, ${text(R.string.assignment_filter_ignored)}",
             spoken(),
         )
-        // Drawn with the star on both lines, and no word.
-        composeRule.onNodeWithText(drawnDue(future) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText(relative + HAND_SET_MARK, useUnmergedTree = true).assertExists()
+        // Drawn with no word: its ribbon says it.
+        composeRule.onNodeWithText(drawnDue(future), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(relative, useUnmergedTree = true).assertExists()
         composeRule.onAllNodesWithText(text(R.string.assignment_filter_ignored), useUnmergedTree = true).assertCountEquals(0)
     }
 
@@ -139,7 +142,7 @@ class AssignmentItemDueTimeTest {
     fun `an assignment ignored with its course says it is ignored`() {
         show(assignment(past), courseIgnored = true)
 
-        composeRule.onNodeWithText(drawnDue(past) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(drawnDue(past), useUnmergedTree = true).assertExists()
         assertEquals(
             course + listOf(spokenDue(past), text(R.string.assignment_filter_ignored), text(R.string.assignment_status_overdue))
                 .joinToString(", "),
@@ -158,7 +161,7 @@ class AssignmentItemDueTimeTest {
     fun `an undated assignment's dash is left out of what TalkBack reads, its state kept`() {
         show(assignment(due = null), ignored = true)
 
-        composeRule.onNodeWithText(NO_DUE_DATE + HAND_SET_MARK, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(NO_DUE_DATE, useUnmergedTree = true).assertExists()
         assertEquals(course + text(R.string.assignment_filter_ignored), spoken())
     }
 
@@ -177,16 +180,17 @@ class AssignmentItemDueTimeTest {
         assertEquals("Calc", spoken()[1])
     }
 
-    /** As iOS's: an ignored row's gray is the course line's secondary text color, not a gray of its own. */
+    /** The score stands beside the date, and TalkBack hears it last. */
     @Test
-    fun `each tone has its color, the primary one the title's and the gray one the course line's`() {
-        val primary = Color(0xFF101010)
-        val secondary = Color(0x99101010)
-        assertEquals(primary, dueTimeColor(DueTimeTone.PRIMARY, primary, secondary))
-        assertEquals(Color(0xFF34C759), dueTimeColor(DueTimeTone.GREEN, primary, secondary))
-        assertEquals(Color(0xFFFF9500), dueTimeColor(DueTimeTone.ORANGE, primary, secondary))
-        assertEquals(Color(0xFFFF3B30), dueTimeColor(DueTimeTone.RED, primary, secondary))
-        assertEquals(Color(0xFFFF3B30), dueTimeColor(DueTimeTone.RED_BOLD, primary, secondary))
-        assertEquals(secondary, dueTimeColor(DueTimeTone.GRAY, primary, secondary))
+    fun `a graded assignment says so, and its score with one to show`() {
+        val graded = MoodleGradeItem(1, "HW1", "mod", "assign", 31, "85.00", 100.0, false, "")
+        show(assignment(past, submitted = true, submittedAt = past), isGraded = true, grade = graded)
+
+        composeRule.onNodeWithText("85", useUnmergedTree = true).assertExists()
+        val words = listOf(
+            spokenDue(past), text(R.string.assignment_status_submitted), text(R.string.assignment_status_graded),
+            "85", composeRule.activity.getString(R.string.course_moodle_grade_out_of, "100"),
+        )
+        assertEquals(course + words.joinToString(", "), spoken())
     }
 }

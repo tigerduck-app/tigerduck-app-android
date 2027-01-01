@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network.model
 
+import java.util.Date
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
 
@@ -83,7 +84,11 @@ data class MoodleAssignmentNode(
     /** 1 for a team assignment, where a group hands in one submission. */
     val teamsubmission: Int = 0,
     val timemodified: Long? = null,
-)
+) {
+    /** When it opens for hand-ins, or else when its teacher last changed it, as iOS's `publishedAt`. */
+    val publishedAt: Date?
+        get() = (allowsubmissionsfromdate?.takeIf { it > 0 } ?: timemodified?.takeIf { it > 0 })?.let { Date(it * 1000) }
+}
 
 /** A file in a `mod_assign_get_assignments` answer, as Moodle's `external_files` lists it. */
 data class MoodleAssignmentFileNode(

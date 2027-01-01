@@ -10,7 +10,7 @@ import java.util.Date
  * Where a Home assignment row stands, as iOS shows it (tigerduck-app-android#930): Moodle's word on
  * a hand-in first, which nothing the user set outweighs, not even the course's ignore; then what
  * the user set by hand, the whole course's ignore over the assignment's own; then Moodle's dates.
- * The row's time tells it by its color ([dueTimeTone]), with a `*` for a state set by hand.
+ * The row's corner tells it ([AssignmentRibbon]).
  */
 internal enum class AssignmentRowState {
     /** Not submitted and nothing set by hand: its due time still to come, or none. */
@@ -36,10 +36,7 @@ internal enum class AssignmentRowState {
 
     val isSubmitted: Boolean get() = this == SUBMITTED || this == SUBMITTED_LATE
 
-    /** A state the user set: its time ends in a `*`. */
-    val isSetByHand: Boolean get() = isIgnored
-
-    /** Ignored, on its own or with its course: the title grays with the time. */
+    /** Ignored, on its own or with its course, which grays the title. */
     val isIgnored: Boolean get() = this == IGNORED || this == COURSE_IGNORED
 
     companion object {
@@ -67,25 +64,12 @@ internal enum class AssignmentRowState {
     }
 }
 
-/** The color a row's time takes, which says its state now that no word does. */
-internal enum class DueTimeTone { PRIMARY, GREEN, ORANGE, RED, RED_BOLD, GRAY }
-
-internal val AssignmentRowState.dueTimeTone: DueTimeTone
-    get() = when (this) {
-        AssignmentRowState.OPEN -> DueTimeTone.PRIMARY
-        AssignmentRowState.SUBMITTED -> DueTimeTone.GREEN
-        AssignmentRowState.SUBMITTED_LATE -> DueTimeTone.ORANGE
-        AssignmentRowState.OVERDUE -> DueTimeTone.RED
-        AssignmentRowState.CLOSED -> DueTimeTone.RED_BOLD
-        AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED -> DueTimeTone.GRAY
-    }
-
 /**
- * The words TalkBack says after the row's times in place of their color, as iOS's VoiceOver says
- * them: the state's word, none for an open one; then, for a state set by hand, whether
- * [assignment] is past due at [now], which its gray no longer shows.
+ * The words TalkBack says after the row's times in place of its ribbon, as iOS's VoiceOver says
+ * them: the state's word, none for an open one; then, for an ignored one, whether [assignment]
+ * is past due at [now], which its ribbon does not show; then that it [isGraded].
  */
-internal fun AssignmentRowState.spokenWords(assignment: Assignment, now: Date): List<Int> {
+internal fun AssignmentRowState.spokenWords(assignment: Assignment, now: Date, isGraded: Boolean = false): List<Int> {
     val word = when (this) {
         AssignmentRowState.OPEN -> null
         AssignmentRowState.OVERDUE -> R.string.assignment_status_overdue
@@ -94,12 +78,12 @@ internal fun AssignmentRowState.spokenWords(assignment: Assignment, now: Date): 
         AssignmentRowState.SUBMITTED_LATE -> R.string.assignment_status_submitted_late
         AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED -> R.string.assignment_filter_ignored
     }
-    val pastDue = when (assignment.status(now).takeIf { isSetByHand }) {
+    val pastDue = when (assignment.status(now).takeIf { isIgnored }) {
         AssignmentStatus.OVERDUE_REJECTED -> R.string.assignment_status_overdue_rejected
         AssignmentStatus.OVERDUE_ACCEPTABLE -> R.string.assignment_status_overdue
         else -> null
     }
-    return listOfNotNull(word, pastDue)
+    return listOfNotNull(word, pastDue, R.string.assignment_status_graded.takeIf { isGraded })
 }
 
 /**
@@ -131,10 +115,3 @@ internal sealed interface DueLabel {
         }
     }
 }
-
-/** [line] as the row shows it in [state]: with a `*` after it for a state set by hand. */
-internal fun withHandMark(line: String, state: AssignmentRowState): String =
-    if (state.isSetByHand) "$line$HAND_SET_MARK" else line
-
-/** What follows a row's time when the user set its state by hand, as iOS marks it. */
-internal const val HAND_SET_MARK = "*"

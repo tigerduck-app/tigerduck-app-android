@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.AppState
+import org.ntust.app.tigerduck.ui.screen.home.HomeGradesViewModel
 import org.ntust.app.tigerduck.ui.BrowserPreference
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -127,16 +128,20 @@ internal fun PageFootnote(text: String) {
 }
 
 /**
- * Home's: which way the time slider runs, then its reminders and Live Updates, which the phone
+ * Home's: which way the time slider runs and whether assignments show their scores, then its reminders and Live Updates, which the phone
  * runs itself, TigerSync on or off.
  */
 @Composable
 private fun HomePageSettings(appState: AppState, state: SettingsState, open: (SettingsLink) -> Unit) {
+    val scores = hiltViewModel<HomeGradesViewModel>().scores
+    val showsScores by scores.isOn.collectAsStateWithLifecycle()
     ContentCard {
         Column {
             SettingsToggleRow(SettingsRow.INVERT_SLIDER.label(), appState.invertSliderDirection) {
                 appState.invertSliderDirection = it
             }
+            HorizontalDivider()
+            SettingsToggleRow(SettingsRow.SHOW_ASSIGNMENT_SCORES.label(), showsScores) { scores.set(it) }
         }
     }
     PageGap()

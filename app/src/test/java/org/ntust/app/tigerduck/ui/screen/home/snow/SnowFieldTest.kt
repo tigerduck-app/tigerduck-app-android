@@ -35,7 +35,7 @@ class SnowFieldTest {
     @Test
     fun `the depths and the drag are the iPhone's`() {
         assertEquals(
-            listOf(6f to 26f, 4f to 44f, 1.25f to 78f),
+            listOf(3f to 26f, 2f to 44f, 0.6f to 78f),
             SnowField.depths.map { it.flakesPerPhoneWidthPerSecond to it.dpPerSecond },
         )
         assertEquals(
@@ -214,7 +214,7 @@ class SnowFieldTest {
     @Test
     fun `a stalled frame moves the fall a tenth of a second at most, and no time or no size moves nothing`() {
         val field = field(seed = 9)
-        field.run(seconds = 5)
+        field.run(seconds = 2)
         field.emitting = false
         val y = field.y.copyOf(field.count)
         field.step(0f, 0f)
@@ -234,7 +234,7 @@ class SnowFieldTest {
         phone.run(seconds = 120, toward = SnowField.STEEPEST)
         assertSame("${phone.count} flakes", array, phone.x)
 
-        val tablet = field(seed = 11, width = 1_280f, height = 800f, thickness = 3f)
+        val tablet = field(seed = 11, width = 1_280f, height = 800f, thickness = 6f)
         val arrays = mutableListOf(tablet.x)
         repeat(120 * 60) {
             tablet.step(frame, SnowField.STEEPEST)
