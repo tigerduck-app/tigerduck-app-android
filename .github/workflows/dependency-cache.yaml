@@ -68,7 +68,7 @@ jobs:
       - name: Fetch what ci.yaml's legs use
         run: |
           leg() {
-            ./gradlew -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx3g "$@"
+            ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx6g "$@"
             ./gradlew --stop
           }
           leg :shared:testDebugUnitTest --test-dry-run :app:testPlayDebugUnitTest --test-dry-run
