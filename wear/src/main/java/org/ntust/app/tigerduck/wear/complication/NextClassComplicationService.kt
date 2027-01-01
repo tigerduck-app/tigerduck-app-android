@@ -49,9 +49,9 @@ class NextClassComplicationService : SuspendingTimelineComplicationDataSourceSer
             ).setTitle(PlainComplicationText.Builder("14:30").build()).build()
 
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
-                text = PlainComplicationText.Builder("T2-103 · ${TimeRange.text("14:30", "15:20")}").build(),
+                text = PlainComplicationText.Builder("${TimeRange.text("14:30", "15:20")} · CN").build(),
                 contentDescription = description,
-            ).setTitle(PlainComplicationText.Builder("CN").build()).build()
+            ).setTitle(PlainComplicationText.Builder("T2-103").build()).build()
 
             ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(0.4f, 0f, 1f, description)
                 .setText(PlainComplicationText.Builder("T2-103").build()).build()
@@ -134,19 +134,18 @@ internal fun complicationAt(
             val (short, long) = ongoingTitles(words.getString(R.string.watch_now), r.course.displayName)
             classComplication(
                 words, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, daysAhead = 0,
-                weekday = r.weekday, shortTitle = short, longTitle = long, span = span,
+                weekday = r.weekday, shortTitle = short, ongoingTitle = long, span = span,
             )
         }
 
         is NextClassResult.NextToday -> classComplication(
             words, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, daysAhead = 0,
-            weekday = r.weekday, shortTitle = clockText(r.startMinute), longTitle = r.course.displayName,
+            weekday = r.weekday, shortTitle = clockText(r.startMinute),
         )
 
         is NextClassResult.NextFuture -> classComplication(
             words, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, r.daysAhead, r.weekday,
             shortTitle = laterDayTitle(words, r.daysAhead, r.weekday, clockText(r.startMinute)),
-            longTitle = r.course.displayName,
         )
 
         NextClassResult.Empty -> return NoDataComplicationData()

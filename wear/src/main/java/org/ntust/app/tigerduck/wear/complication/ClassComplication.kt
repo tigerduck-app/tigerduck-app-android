@@ -31,9 +31,10 @@ internal class ClassSpan(val realStart: Instant?, val seconds: Int, val elapsedS
 /**
  * What the complication shows of one class at one moment, before it is built for a type, as the
  * iPhone's complication families show it. The short and ranged value text is the room, or the
- * course's name with no room ([shortText]). The long text is iOS's rectangular: the name on top,
- * then the room before the range, with the day for a class on a later day. A screen reader hears
- * the range in words, with that day.
+ * course's name with no room ([shortText]). The long text is iOS's rectangular: for the class going
+ * on, the name on top, then the room before the range; for one to come, the room on top, then the
+ * range, with the day for a class on a later day, before the name. A screen reader hears the range
+ * in words, with that day.
  */
 internal class ClassComplication(
     val shortText: String,
@@ -92,7 +93,8 @@ internal class ClassComplication(
 
 /**
  * [course]'s class from [startMinute] to [endMinute], [daysAhead] from today on [weekday], in
- * [classroom] ([moved] there by the school). [shortTitle] and [longTitle] are the caller's.
+ * [classroom] ([moved] there by the school). [shortTitle] is the caller's, and so is [ongoingTitle],
+ * what heads the long text of the class going on; null for one to come, which its room heads.
  */
 internal fun classComplication(
     context: Context,
@@ -104,22 +106,21 @@ internal fun classComplication(
     daysAhead: Int,
     weekday: Int,
     shortTitle: String,
-    longTitle: String,
+    ongoingTitle: String? = null,
     span: ClassSpan? = null,
 ): ClassComplication {
     val name = course.displayName
     val room = classroom.takeIf { it.isNotBlank() }
     val spoken = dayCaption(context, daysAhead, weekday, spokenRange(context, startMinute, endMinute))
+    val marked = room?.let { roomText(it, moved) }
+    val range = dayCaption(context, daysAhead, weekday, rangeText(startMinute, endMinute))
     return ClassComplication(
         shortText = room ?: truncate(name, 7),
         shortTitle = shortTitle,
-        longTitle = longTitle,
-        longText = dotLine(
-            room?.let { roomText(it, moved) },
-            dayCaption(context, daysAhead, weekday, rangeText(startMinute, endMinute)),
-        ),
+        longTitle = ongoingTitle ?: marked ?: name,
+        longText = if (ongoingTitle != null) dotLine(marked, range) else dotLine(range, name.takeIf { room != null }),
         description = "${room ?: name}, $spoken",
-        longDescription = listOfNotNull(name, room, spoken).joinToString(", "),
+        longDescription = (if (ongoingTitle != null) listOfNotNull(name, room) else listOfNotNull(room, name)).plus(spoken).joinToString(", "),
         span = span,
     )
 }
