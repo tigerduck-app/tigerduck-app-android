@@ -87,6 +87,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -573,6 +574,7 @@ internal fun MailCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val unread = !message.flags.seen
+    val unreadLabel = stringResource(R.string.bulletin_unread_dot_label)
     val shape = RoundedCornerShape(12.dp)
     // [modifier] lands on the same layout node as the card's clickable, so semantics set on it
     // merge into the single card node an accessibility service focuses. Clipped ahead of the
@@ -590,7 +592,8 @@ internal fun MailCard(
                 onLongClickLabel = onLongClickLabel,
                 onLongClick = onLongClick,
                 onClick = onClick,
-            ),
+            )
+            .semantics { if (unread) stateDescription = unreadLabel },
     ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -610,14 +613,7 @@ internal fun MailCard(
                     )
                     if (MailWarnings.isExternalSender(message.from, message.returnPath, mailDomain)) {
                         Spacer(Modifier.width(6.dp))
-                        Surface(shape = RoundedCornerShape(50), color = MailOrange.copy(alpha = 0.18f)) {
-                            Text(
-                                stringResource(R.string.school_mail_external_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MailOrange,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
+                        ExternalBadge()
                     }
                 }
                 MailCardMarks(message)
