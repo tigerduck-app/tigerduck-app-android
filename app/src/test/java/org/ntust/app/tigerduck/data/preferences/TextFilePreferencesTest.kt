@@ -24,7 +24,7 @@ class TextFilePreferencesTest {
 
     @Test
     fun `source code is on the dark theme with line numbers until picked otherwise, whatever the app's theme`() {
-        val code = TextFileOptions(wrapsLines = true, showsLineNumbers = true, darkTheme = true, textZoom = 100)
+        val code = TextFileOptions(wrapsLines = true, showsLineNumbers = true, darkTheme = true)
         for (appIsDark in listOf(true, false)) assertEquals(code, AppPreferences(context).shown(appIsDark = appIsDark))
     }
 
@@ -33,7 +33,7 @@ class TextFilePreferencesTest {
         val prefs = AppPreferences(context)
         for (appIsDark in listOf(true, false)) {
             assertEquals(
-                TextFileOptions(wrapsLines = true, showsLineNumbers = false, darkTheme = appIsDark, textZoom = 100),
+                TextFileOptions(wrapsLines = true, showsLineNumbers = false, darkTheme = appIsDark),
                 prefs.shown(plain = true, appIsDark = appIsDark),
             )
         }
@@ -56,7 +56,7 @@ class TextFilePreferencesTest {
             val prefs = AppPreferences(context)
             val other = prefs.shown(plain = !isPlain)
             val before = prefs.shown(plain = isPlain)
-            val turned = TextFileOptions(!before.wrapsLines, !before.showsLineNumbers, !before.darkTheme, 150)
+            val turned = TextFileOptions(!before.wrapsLines, !before.showsLineNumbers, !before.darkTheme, !before.showsWhitespace, 16)
             prefs.textFile.change(isPlain, from = before, to = turned)
             assertEquals(turned, prefs.shown(plain = isPlain))
             prefs.textFile.change(isPlain, from = turned, to = before)
@@ -71,31 +71,31 @@ class TextFilePreferencesTest {
     @Test
     fun `a pick reaches the flow, is kept under its own key and survives a restart`() {
         val prefs = AppPreferences(context)
-        val picked = TextFileOptions(wrapsLines = false, showsLineNumbers = false, darkTheme = false, textZoom = 130)
+        val picked = TextFileOptions(wrapsLines = false, showsLineNumbers = false, darkTheme = false, showsWhitespace = true, fontSize = 18)
         prefs.textFile.change(isPlain = false, from = prefs.shown(), to = picked)
 
         assertEquals(picked, prefs.shown())
         assertEquals(picked, AppPreferences(context).shown())
         assertEquals(
-            listOf(false, false, false, 130),
-            listOf("textFileWrapsLines", "textFileShowsLineNumbers", "textFileDarkTheme", "textFileTextZoom").map(raw().all::get),
+            listOf(false, false, false, true, 18),
+            listOf("textFileWrapsLines", "textFileShowsLineNumbers", "textFileDarkTheme", "textFileShowsWhitespace", "textFileFontSize").map(raw().all::get),
         )
     }
 
     @Test
     fun `a size past the ends is held to them, and a value of another type is none`() {
         val prefs = AppPreferences(context)
-        prefs.textFile.change(isPlain = false, from = TextFileOptions(), to = TextFileOptions(textZoom = 900))
-        assertEquals(200, prefs.shown().textZoom)
+        prefs.textFile.change(isPlain = false, from = TextFileOptions(), to = TextFileOptions(fontSize = 900))
+        assertEquals(96, prefs.shown().fontSize)
 
-        raw().edit().putString("textFileDarkTheme", "no").putString("textFileTextZoom", "large").commit()
+        raw().edit().putString("textFileDarkTheme", "no").putString("textFileFontSize", "large").commit()
         assertEquals(TextFileChoices(), AppPreferences(context).textFile.flow(false).value)
     }
 
     @Test
     fun `a full reset forgets them`() {
         val prefs = AppPreferences(context)
-        prefs.textFile.change(isPlain = false, from = TextFileOptions(), to = TextFileOptions(darkTheme = false, textZoom = 150))
+        prefs.textFile.change(isPlain = false, from = TextFileOptions(), to = TextFileOptions(darkTheme = false, fontSize = 16))
 
         prefs.clearAllPrefs()
 
