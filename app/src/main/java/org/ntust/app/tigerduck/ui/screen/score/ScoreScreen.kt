@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +45,7 @@ import org.ntust.app.tigerduck.data.model.CreditSummary
 import org.ntust.app.tigerduck.data.model.GpaTrendPoint
 import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.GradeScaleButton
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.ServerKind
@@ -58,13 +58,15 @@ import org.ntust.app.tigerduck.util.formatCredits
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScoreScreen(
+internal fun ScoreScreen(
     viewModel: ScoreViewModel = hiltViewModel(),
     onOpenSignInSettings: () -> Unit = {},
     // A slot because its view model comes from Hilt, which a test of this page doesn't have.
     signInBanner: @Composable () -> Unit = { AutoSignInFailedBanner() },
     /** Opens a page on the school's site: the ⋮'s Open in Browser, for the transcript's. */
     onOpenWebPage: (String) -> Unit = {},
+    /** Where a tapped course goes, for its sheet over the app. */
+    courseSheet: ScoreCourseSheet = remember { ScoreCourseSheet() },
 ) {
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val syncedAtMs by viewModel.syncedAtMs.collectAsStateWithLifecycle()
@@ -81,7 +83,9 @@ fun ScoreScreen(
         }
     }
 
-    var selectedCourse by remember { mutableStateOf<CourseGrade?>(null) }
+    // The sheet's account has gone, and with it the grades it shows.
+    val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) courseSheet.pick = null }
 
     PageScaffold(
         title = stringResource(R.string.feature_score),
@@ -93,6 +97,7 @@ fun ScoreScreen(
                 syncedAtMs = syncedAtMs,
             )
         },
+        actions = { GradeScaleButton() },
         // Signed out too, as on the iPhone: the school's site has its own sign-in.
         menu = if (opensWebPage) pageWebMenu { onOpenWebPage(NtustScoreService.SCORE_ROOT_URL) } else null,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -115,22 +120,10 @@ fun ScoreScreen(
                     viewModel = viewModel,
                     isRefreshing = isRefreshing,
                     onOpenSignInSettings = onOpenSignInSettings,
-                    onCourseTap = { selectedCourse = it },
+                    onCourseTap = { courseSheet.pick = ScoreCourseSheet.Pick(it, viewModel) },
                 )
             }
         }
-    }
-
-    val report by viewModel.report.collectAsStateWithLifecycle()
-    selectedCourse?.let { selected ->
-        // As the report has it now: with a grade picked here, or one a refresh brought meanwhile.
-        val course = report.courses.firstOrNull { it.id == selected.id } ?: selected
-        CourseDetailDialog(
-            course = course,
-            lookupRoster = viewModel::rosterCourse,
-            onPickGrade = { viewModel.pickGrade(course, it) },
-            onDismiss = { selectedCourse = null },
-        )
     }
 }
 

@@ -567,7 +567,7 @@ internal fun MainNavigation(
                     leaveGuard = leaveGuard,
                 )
             }
-            schoolAccountPages(browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
+            schoolAccountPages(courseSheet, browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
             page(Screen.More.route) { MorePage(navController) }
             settingsPages(navController, classTableSheets.exportRow)
             if (BuildConfig.DEBUG) {

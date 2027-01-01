@@ -101,10 +101,10 @@ class ScoreHeaderTest {
     }
 
     @Test
-    fun `the demo account has no menu, and the dot ends the row`() {
+    fun `the demo account has no menu, and the grade scale ends the row`() {
         show(demo = true)
         menu().assertDoesNotExist()
-        composeRule.assertRowEndsWith(composeRule.onNodeWithTag(SYNC_STATUS_DOT_TAG), density)
+        composeRule.assertRowEndsWith(composeRule.onNodeWithContentDescription(text(R.string.score_grade_scale)), density)
     }
 
     @Test

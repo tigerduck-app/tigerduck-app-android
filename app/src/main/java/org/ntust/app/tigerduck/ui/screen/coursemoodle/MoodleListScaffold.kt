@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.GradeScaleButton
 import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageScope
@@ -43,6 +44,8 @@ internal fun MoodleListScaffold(
     menuItems: @Composable ColumnScope.(close: () -> Unit) -> Unit = {},
     load: MoodleLoad = MoodleLoad(),
     refresh: (suspend () -> Unit)? = null,
+    /** The school's grade scale in place of the ⋮, as iOS has it: on a list of graded work, whose ⋮ would hold Settings alone. */
+    showsGradeScale: Boolean = false,
     content: @Composable PageScope.(PaddingValues) -> Unit,
 ) {
     val pull = rememberMoodlePull()
@@ -55,8 +58,11 @@ internal fun MoodleListScaffold(
                 Box(Modifier.width(DOT_SLOT), contentAlignment = Alignment.Center) { MoodlePullDot(pull, load) }
             }
         },
-        actions = { OpenInMoodleAction(moodlePath, willOpenPage) },
-        menu = PageMenu(label = stringResource(R.string.action_more_actions)) { close ->
+        actions = {
+            if (showsGradeScale) GradeScaleButton()
+            OpenInMoodleAction(moodlePath, willOpenPage)
+        },
+        menu = if (showsGradeScale) null else PageMenu(label = stringResource(R.string.action_more_actions)) { close ->
             menuItems(close)
             PageSettingsItem(PageSettings.MOODLE, close)
         },

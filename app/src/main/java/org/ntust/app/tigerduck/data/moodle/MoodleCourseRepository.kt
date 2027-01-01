@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.moodle.LiveMoodleCourseApi
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
@@ -136,6 +137,9 @@ class MoodleCourseRepository internal constructor(
             languageChanges.collect { reloadDemo() }
         }
     }
+
+    /** The Moodle course of [courseNo] in [term], any term's; null for one not on Moodle. */
+    suspend fun courseIdOf(term: String, courseNo: String): Int? = idMap()[MoodleCourseIds.normalizedIdnumber(term + courseNo)]
 
     /**
      * The store for Moodle course [courseId], built on first use; null when signed out. [courseNo]

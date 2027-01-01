@@ -75,6 +75,11 @@ class MoodleCourseViewModel @Inject constructor(
         binding = viewModelScope.launch { _store.value = repository.store(courseId, courseNo) }
     }
 
+    /** [bind] for the course [courseNo] of [term], which may have passed. */
+    fun bind(term: String, courseNo: String) {
+        viewModelScope.launch { bind(repository.courseIdOf(term, courseNo), courseNo) }
+    }
+
     companion object {
         const val ARG_COURSE_ID = "courseId"
     }

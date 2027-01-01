@@ -15,10 +15,15 @@ import org.ntust.app.tigerduck.ui.screen.score.ScoreScreen
  * The pages that read the school account's own data: signed out, each shows the lock, whose tap
  * goes to [onOpenSignInSettings]. Each one's ⋮ opens the page on the school's site it reads.
  */
-internal fun NavGraphBuilder.schoolAccountPages(browserPreference: () -> String, onOpenSignInSettings: () -> Unit) {
-    page(Screen.Score.route) {
+internal fun NavGraphBuilder.schoolAccountPages(courseSheet: CourseSheet, browserPreference: () -> String, onOpenSignInSettings: () -> Unit) {
+    page(Screen.Score.route) { entry ->
         MarksGradesRead()
-        ScoreScreen(onOpenSignInSettings = onOpenSignInSettings, onOpenWebPage = schoolPageOpener(browserPreference))
+        ScoreScreen(
+            onOpenSignInSettings = onOpenSignInSettings,
+            onOpenWebPage = schoolPageOpener(browserPreference),
+            courseSheet = LocalScoreCourseSheet.current,
+        )
+        ScoreCourseSheetOn(courseSheet, entry)
     }
     page(Screen.InformationSystem.route) {
         val open = schoolPageOpener(browserPreference)
