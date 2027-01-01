@@ -24,7 +24,7 @@ class BoundaryTriggerTest {
     }
 
     @Test
-    fun `nothing ahead still gets the watchdog refresh`() {
+    fun `no boundary ahead at all still gets another look`() {
         assertEquals(now + 30 * 60_000L, boundaryTriggerAt(now, emptyList()))
         assertEquals(now + 30 * 60_000L, boundaryTriggerAt(now, listOf(now - sec(5))))
     }

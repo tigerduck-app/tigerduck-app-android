@@ -46,11 +46,14 @@ jobs:
       matrix:
         include:
           # Compiling each flavor's unit tests compiles its main sources first,
-          # so the test tasks cover the flavor compiles on their own.
+          # so the test tasks cover the flavor compiles on their own. Into dev,
+          # each leg runs half of the tests the flavors share, and all of its
+          # own and of those that speak of a flavor (app/build.gradle.kts).
+          # Into main, before a release, each runs everything.
           - leg: play
-            tasks: :shared:test :app:testPlayDebugUnitTest
+            tasks: ":shared:test :app:testPlayDebugUnitTest ${{ github.base_ref == 'dev' && '-PhalfOfCommonTests=0' || '' }}"
           - leg: fdroid
-            tasks: :app:testFdroidDebugUnitTest
+            tasks: ":app:testFdroidDebugUnitTest ${{ github.base_ref == 'dev' && '-PhalfOfCommonTests=1' || '' }}"
           # :wear's release build is minified with its own proguard-rules.pro,
           # and nothing else in the PR gate runs R8 over it — a keep-rule gap
           # would otherwise surface for the first time on release day, which is
@@ -104,7 +107,8 @@ jobs:
         # gradle.properties sizes the build for a laptop: a 2 GB heap, which
         # the Kotlin daemon copies. A runner has 16 GB; with 6 GB for the
         # build and 3 GB for the Kotlin daemon the release legs measured about
-        # half a minute faster. No --no-daemon: JVM settings unlike the
+        # half a minute faster. 6 GB for the Kotlin daemon made no difference.
+        # No --no-daemon: JVM settings unlike the
         # launcher's make Gradle fork a single-use daemon anyway, a second JVM
         # start. Not --parallel: it did not shorten the gate, and it runs a
         # leg's test tasks side by side.

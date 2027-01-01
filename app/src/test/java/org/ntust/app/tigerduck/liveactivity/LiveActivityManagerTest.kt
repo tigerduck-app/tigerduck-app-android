@@ -170,16 +170,19 @@ class LiveActivityManagerTest {
     }
 
     @Test
-    fun `a term change months away leaves the half-hourly refresh in place`() {
+    fun `a term change months away leaves the next class its wake`() {
         liveUpdate.isEnabled = true
 
-        // A Monday evening in term, its classes over and no deadline ahead:
-        // the next term change is the term's end, in January.
-        runBlocking { overTwoTerms(day = 12, hour = 20, month = 10).refreshAndWait() }
+        // A Monday evening in term, its classes over and no deadline ahead: the next term change
+        // is the term's end, in January, and the course meets again in a week.
+        val manager = overTwoTerms(day = 12, hour = 20, month = 10)
+        runBlocking {
+            dataCache.saveCourses(listOf(course), "1151", testSignIn())
+            manager.refreshAndWait()
+        }
 
-        val at = ZonedDateTime.of(2026, 10, 12, 20, 0, 0, 0, AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
-        val wake = refreshWakes().single()
-        assertTrue("woke at ${wake - at} ms", wake in at + 30 * 60_000L..at + 31 * 60_000L)
+        val next = ZonedDateTime.of(2026, 10, 19, 8, 55, 1, 0, AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
+        assertEquals(listOf(next), refreshWakes())
     }
 
     /** Withdrawn from (二次退選) with its Live Update up: the notification and its alarms go at the next refresh. */
@@ -205,7 +208,7 @@ class LiveActivityManagerTest {
         }
 
         assertEquals(0, notifications.size())
-        // Only the half-hourly look is left, no boundary of the class.
+        // Only the look at the next midnight is left, no boundary of the class.
         val at = ZonedDateTime.of(2026, 10, 12, 9, 30, 0, 0, AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
         assertTrue("armed $armed, left ${refreshWakes()}", refreshWakes().none { it in armed } && refreshWakes().all { it >= at + 30 * 60_000L })
     }
@@ -359,6 +362,17 @@ class LiveActivityManagerTest {
         awaitUntil { refreshWakes() == listOf(wake) }
 
         assertEquals(listOf(wake), refreshWakes())
+    }
+
+    @Test
+    fun `a holiday choice from another device brings a refresh of its own`() {
+        managerOn(AccountSession(SignInSeries(), liveScope))
+        liveDispatcher.scheduler.advanceUntilIdle()
+
+        calendar.applySyncedOverrides(setOf(1))
+        awaitUntil { signInStateReads == 1 }
+
+        assertEquals(1, signInStateReads)
     }
 
     // Greptile on #713: the manager reads the accent only as it refreshes, so a switch flipped
