@@ -110,8 +110,8 @@ jobs:
         # leg's test tasks side by side.
         run: >-
           ./gradlew
-          -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8"
-          -Pkotlin.daemon.jvmargs=-Xmx3g
+          -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
+          -Pkotlin.daemon.jvmargs=-Xmx6g
           $TASKS
 
       # The log names a failing test and its exception's type only. The XML reports hold the
