@@ -3,15 +3,17 @@ package org.ntust.app.tigerduck.data.preferences
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import org.ntust.app.tigerduck.util.PageZoom
+import org.ntust.app.tigerduck.files.TextFileSizes
 
 /** How the file viewer shows a text file, as its ⋮ sets it. The defaults are source code's, the iPhone's. */
 data class TextFileOptions(
     val wrapsLines: Boolean = true,
     val showsLineNumbers: Boolean = true,
     val darkTheme: Boolean = true,
-    /** The text size in percent, in [PageZoom]'s steps. */
-    val textZoom: Int = PageZoom.DEFAULT,
+    /** Whether each space and tab has a mark (tigerduck-app#1350). */
+    val showsWhitespace: Boolean = false,
+    /** The text size in dp, one of [TextFileSizes]; null for the phone's own until one is picked. */
+    val fontSize: Int? = null,
 )
 
 /** What was picked in the ⋮; null for what never was, which the file's own kind then decides. */
@@ -19,7 +21,8 @@ data class TextFileChoices(
     val wrapsLines: Boolean? = null,
     val showsLineNumbers: Boolean? = null,
     val darkTheme: Boolean? = null,
-    val textZoom: Int? = null,
+    val showsWhitespace: Boolean? = null,
+    val fontSize: Int? = null,
 ) {
     /**
      * How a file is shown. The iPhone's own viewer has source code and unknown files, on a dark page
@@ -32,7 +35,8 @@ data class TextFileChoices(
             wrapsLines = wrapsLines ?: default.wrapsLines,
             showsLineNumbers = showsLineNumbers ?: default.showsLineNumbers,
             darkTheme = darkTheme ?: default.darkTheme,
-            textZoom = textZoom ?: default.textZoom,
+            showsWhitespace = showsWhitespace ?: default.showsWhitespace,
+            fontSize = fontSize,
         )
     }
 }
@@ -52,9 +56,9 @@ class TextFilePreferences internal constructor(private val prefs: SharedPreferen
     /** Keeps what [to] changes in [from], how the file was shown, and nothing else: the rest stays the kind's to decide. */
     fun change(isPlain: Boolean, from: TextFileOptions, to: TextFileOptions) {
         if (isPlain) {
-            write(from, to, PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_TEXT_ZOOM_KEY)
+            write(from, to, PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_WHITESPACE_KEY, PLAIN_FONT_SIZE_KEY)
         } else {
-            write(from, to, WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, TEXT_ZOOM_KEY)
+            write(from, to, WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, WHITESPACE_KEY, FONT_SIZE_KEY)
         }
         reload()
     }
@@ -65,23 +69,26 @@ class TextFilePreferences internal constructor(private val prefs: SharedPreferen
         plain.value = readPlain()
     }
 
-    private fun readSource() = read(WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, TEXT_ZOOM_KEY)
-    private fun readPlain() = read(PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_TEXT_ZOOM_KEY)
+    private fun readSource() = read(WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, WHITESPACE_KEY, FONT_SIZE_KEY)
+    private fun readPlain() = read(PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_WHITESPACE_KEY, PLAIN_FONT_SIZE_KEY)
 
-    private fun write(from: TextFileOptions, to: TextFileOptions, wrapsKey: String, numbersKey: String, darkKey: String, zoomKey: String) =
-        prefs.edit().apply {
-            if (to.wrapsLines != from.wrapsLines) putBoolean(wrapsKey, to.wrapsLines)
-            if (to.showsLineNumbers != from.showsLineNumbers) putBoolean(numbersKey, to.showsLineNumbers)
-            if (to.darkTheme != from.darkTheme) putBoolean(darkKey, to.darkTheme)
-            if (to.textZoom != from.textZoom) putInt(zoomKey, PageZoom.clamp(to.textZoom))
-        }.apply()
+    private fun write(
+        from: TextFileOptions, to: TextFileOptions, wrapsKey: String, numbersKey: String, darkKey: String, whitespaceKey: String, sizeKey: String,
+    ) = prefs.edit().apply {
+        if (to.wrapsLines != from.wrapsLines) putBoolean(wrapsKey, to.wrapsLines)
+        if (to.showsLineNumbers != from.showsLineNumbers) putBoolean(numbersKey, to.showsLineNumbers)
+        if (to.darkTheme != from.darkTheme) putBoolean(darkKey, to.darkTheme)
+        if (to.showsWhitespace != from.showsWhitespace) putBoolean(whitespaceKey, to.showsWhitespace)
+        if (to.fontSize != from.fontSize) if (to.fontSize == null) remove(sizeKey) else putInt(sizeKey, to.fontSize)
+    }.apply()
 
     /** What is stored; null for nothing, or for what is of another type. */
-    private fun read(wrapsKey: String, numbersKey: String, darkKey: String, zoomKey: String) = TextFileChoices(
+    private fun read(wrapsKey: String, numbersKey: String, darkKey: String, whitespaceKey: String, sizeKey: String) = TextFileChoices(
         wrapsLines = stored(wrapsKey) { prefs.getBoolean(wrapsKey, true) },
         showsLineNumbers = stored(numbersKey) { prefs.getBoolean(numbersKey, true) },
         darkTheme = stored(darkKey) { prefs.getBoolean(darkKey, true) },
-        textZoom = stored(zoomKey) { PageZoom.clamp(prefs.getInt(zoomKey, PageZoom.DEFAULT)) },
+        showsWhitespace = stored(whitespaceKey) { prefs.getBoolean(whitespaceKey, false) },
+        fontSize = stored(sizeKey) { prefs.getInt(sizeKey, TextFileSizes.USUAL).coerceIn(SIZES) },
     )
 
     private fun <T : Any> stored(storedKey: String, value: () -> T): T? =
@@ -91,10 +98,15 @@ class TextFilePreferences internal constructor(private val prefs: SharedPreferen
         const val WRAPS_LINES_KEY = "textFileWrapsLines"
         const val LINE_NUMBERS_KEY = "textFileShowsLineNumbers"
         const val DARK_THEME_KEY = "textFileDarkTheme"
-        const val TEXT_ZOOM_KEY = "textFileTextZoom"
+        const val WHITESPACE_KEY = "textFileShowsWhitespace"
+        const val FONT_SIZE_KEY = "textFileFontSize"
         const val PLAIN_WRAPS_LINES_KEY = "plainTextFileWrapsLines"
         const val PLAIN_LINE_NUMBERS_KEY = "plainTextFileShowsLineNumbers"
         const val PLAIN_DARK_THEME_KEY = "plainTextFileDarkTheme"
-        const val PLAIN_TEXT_ZOOM_KEY = "plainTextFileTextZoom"
+        const val PLAIN_WHITESPACE_KEY = "plainTextFileShowsWhitespace"
+        const val PLAIN_FONT_SIZE_KEY = "plainTextFileFontSize"
+
+        /** Any size a phone's own text can have put in the list. */
+        val SIZES = TextFileSizes.LISTED.first()..96
     }
 }

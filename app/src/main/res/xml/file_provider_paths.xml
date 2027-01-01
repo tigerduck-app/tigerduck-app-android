@@ -14,4 +14,5 @@
     <!-- Debug builds' file viewer samples and files picked to try in the viewer (ViewerSamples).
          Nothing writes here in a release build. -->
     <cache-path name="viewer_samples" path="viewer_samples/" />
+    <cache-path name="copied_text" path="copied_text/" />
 </paths>
