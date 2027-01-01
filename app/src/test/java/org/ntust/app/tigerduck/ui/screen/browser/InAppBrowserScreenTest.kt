@@ -724,6 +724,30 @@ class InAppBrowserScreenTest {
     }
 
     @Test
+    @Test
+    fun `a page let in at the student's risk is not called secure by the bar, collapsed or not, nor by the menu`() {
+        val state = loaded().apply { atRisk = true }
+        show(state)
+        fun marks(connection: PageConnection) = composeRule.onAllNodesWithTag(connection.name, useUnmergedTree = true)
+
+        marks(PageConnection.UNTRUSTED).assertCountEquals(1)
+        state.barsCollapsed = true
+        composeRule.waitForIdle()
+        marks(PageConnection.UNTRUSTED).assertCountEquals(1)
+        state.barsCollapsed = false
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        marks(PageConnection.UNTRUSTED).assertCountEquals(2)
+        marks(PageConnection.SECURE).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a page is called secure only over https, with its certificate accepted and no risk taken`() {
+        assertEquals(PageConnection.SECURE, loaded().connection)
+        assertEquals(PageConnection.UNTRUSTED, loaded().apply { atRisk = true }.connection)
+        assertEquals(PageConnection.UNTRUSTED, loaded().apply { error = BrowserError.BadCertificate("moodle2.ntust.edu.tw") }.connection)
+        assertEquals(PageConnection.PLAIN, loaded().apply { url = "http://example.com/" }.connection)
+    }
+
     fun `a finished download held in the list offers to delete it, and one that failed does not`() {
         val done = BrowserDownload(1, "week3.pdf", "application/pdf", bytes = 2048, total = 2048, state = BrowserDownload.State.DONE)
         val failed = BrowserDownload(2, "week4.pdf", "application/pdf", state = BrowserDownload.State.FAILED)

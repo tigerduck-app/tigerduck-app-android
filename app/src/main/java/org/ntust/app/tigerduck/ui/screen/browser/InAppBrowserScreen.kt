@@ -28,8 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GppBad
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -278,13 +276,8 @@ private fun TopBar(state: BrowserPageState, collapsed: Boolean, onAddress: () ->
             horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.isHttps) {
-                    Icon(
-                        if (state.certificateRefused) Icons.Filled.GppBad else Icons.Filled.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = colors.onSurface,
-                    )
+                if (state.connection != PageConnection.PLAIN) {
+                    ConnectionIcon(state.connection, Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(

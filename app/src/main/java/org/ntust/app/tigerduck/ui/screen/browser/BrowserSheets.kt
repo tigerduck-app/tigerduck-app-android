@@ -316,20 +316,23 @@ internal fun PageTitle(text: String, onBack: (() -> Unit)?, modifier: Modifier =
 /** The browser's own sheet, for tests to tell one sheet from another. */
 internal const val BROWSER_SHEET_TAG = "browserSheet"
 
+/** The mark of a page's [connection]: the lock of a secure page on no other. */
+@Composable
+internal fun ConnectionIcon(connection: PageConnection, modifier: Modifier = Modifier) {
+    val icon = when (connection) {
+        PageConnection.SECURE -> Icons.Filled.Lock
+        PageConnection.PLAIN -> Icons.Filled.LockOpen
+        PageConnection.UNTRUSTED -> Icons.Filled.GppBad
+    }
+    Icon(icon, contentDescription = null, modifier = modifier.testTag(connection.name))
+}
+
 /** The page's host and title at the top of a sheet that acts on it. */
 @Composable
 private fun PageHeader(state: BrowserPageState, onCertificate: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val lock: @Composable () -> Unit = {
-            Icon(
-                when {
-                    state.certificateRefused || state.atRisk -> Icons.Filled.GppBad
-                    state.isHttps -> Icons.Filled.Lock
-                    else -> Icons.Filled.LockOpen
-                },
-                contentDescription = null,
-                modifier = Modifier.padding(9.dp),
-            )
+            ConnectionIcon(state.connection, Modifier.padding(9.dp))
         }
         val shape = RoundedCornerShape(18.dp)
         val color = MaterialTheme.colorScheme.surfaceVariant
@@ -502,7 +505,7 @@ internal fun BrowserMenuPage(
             MenuRow(Icons.Filled.Print, stringResource(R.string.browser_print), enabled = state.canUsePage) { act(actions::print) }
             MenuRow(Icons.Filled.Download, stringResource(R.string.browser_downloads), showArrow = true, onClick = onDownloads)
             MenuRow(
-                if (state.certificateRefused || state.atRisk) Icons.Filled.GppBad else Icons.Filled.VerifiedUser,
+                if (state.connection == PageConnection.UNTRUSTED) Icons.Filled.GppBad else Icons.Filled.VerifiedUser,
                 stringResource(R.string.browser_security),
                 enabled = url != null,
                 showArrow = true,
