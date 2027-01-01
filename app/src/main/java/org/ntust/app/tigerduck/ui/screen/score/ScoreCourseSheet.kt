@@ -35,14 +35,15 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleCourseViewModel
  */
 @HiltViewModel
 internal class ScoreCourseSheet @Inject constructor(sessions: AccountSessions) : ViewModel() {
-    init {
-        viewModelScope.launch { sessions.school.changes.collect { pick = null } }
-    }
-
     /** [viewModel] is the score page's, which stays under the sheet and the pages it opens. */
     class Pick(val course: CourseGrade, val viewModel: ScoreViewModel)
 
     var pick: Pick? by mutableStateOf(null)
+
+    // After [pick]: it runs at once, as the view model is made.
+    init {
+        viewModelScope.launch { sessions.school.changes.collect { pick = null } }
+    }
 }
 
 @Composable

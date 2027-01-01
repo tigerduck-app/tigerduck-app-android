@@ -42,8 +42,11 @@ object ClassroomPageFixtures {
     const val ONLY_PAGE = "<tr align=\"left\"><td colspan=\"15\"><span>1</span></td></tr>"
 
     /** A pager row on [page] that links the page after it. */
-    fun pagerTo(page: Int) = "<tr align=\"left\"><td colspan=\"15\"><span>$page</span>&nbsp;" +
-        "<a href=\"${postback("pager\$${page + 1}", "")}\">${page + 1}</a></td></tr>"
+    fun pagerTo(page: Int) = pagerOn(page, page + 1)
+
+    /** A pager row on [page] that links [linked] alone. */
+    fun pagerOn(page: Int, linked: Int) = "<tr align=\"left\"><td colspan=\"15\"><span>$page</span>&nbsp;" +
+        "<a href=\"${postback("pager\$$linked", "")}\">$linked</a></td></tr>"
 
     /** The calendar of the month of 2026-10-14, linking that day to 2026-11-07, with the steps to September and November. */
     val october = calendar(9783..9807, listOf(9740, 9801))

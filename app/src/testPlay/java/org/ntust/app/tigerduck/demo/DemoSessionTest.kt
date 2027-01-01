@@ -22,7 +22,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.auth.AccountWorld
 import org.ntust.app.tigerduck.auth.accountWorld
 import org.ntust.app.tigerduck.auth.session.AccountEvent
@@ -30,6 +29,7 @@ import org.ntust.app.tigerduck.auth.session.SignOutOwed
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.emptyclassroom.BuildingOrder
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.network.networkChecker
@@ -262,16 +262,16 @@ class DemoSessionTest {
     }
 
     @Test
-    fun `the finder's calendar and credentials are the demo's while it lasts`() = runBlocking {
+    fun `the finder's class days and credentials are the demo's while it lasts`() = runBlocking {
         val world = world()
         assertTrue(world.demoSignIn())
         world.credentials.signOutSchoolAccount()
         val environment = AppFinderEnvironment(
             world.auth, world.academicCalendar, world.dataCache, world.courseService, world.appPrefs,
-            networkChecker(context), world.demoShows.courseChanges, world.sessions,
+            networkChecker(context), world.demoShows.courseChanges, world.sessions, BuildingOrder(context),
         )
 
-        assertEquals(AcademicCalendar.EMPTY, environment.calendar())
+        assertTrue("its week is no term's", environment.isClassDay(LocalDate.of(2027, 2, 1)))
         assertEquals(ClassroomUsageService.Credentials("", ""), environment.credentials())
     }
 

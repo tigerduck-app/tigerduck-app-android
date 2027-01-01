@@ -65,6 +65,10 @@ class NetworkChecker internal constructor(
     private val connectivity: ConnectivityManager
         get() = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
+    /** Whether the phone saves data on the network it is on, so nothing should load before it is asked for. */
+    fun savesData(): Boolean =
+        connectivity.isActiveNetworkMetered && connectivity.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+
     /**
      * What is known without asking anything: the system validated the network, or a probe got
      * through this one in the last [KNOWN_FOR_MS]. For a caller that cannot wait.

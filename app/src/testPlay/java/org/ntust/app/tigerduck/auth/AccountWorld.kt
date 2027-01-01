@@ -51,6 +51,7 @@ import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
+import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageFiles
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.evaluation.EvaluationMemory
 import org.ntust.app.tigerduck.inbox.quietInbox
@@ -272,7 +273,7 @@ internal fun accountWorld(
                 MoodleWebservice(sessionManager, moodleTokens), sessions, idleScope,
             ),
             scoreService = org.ntust.app.tigerduck.network.NtustScoreService(sessionManager, sso, dataCache, credentials, appScope),
-            classroomUsage = ClassroomUsageService(sessionManager, sso, ClassroomDemoData(context, sessions.school, appPrefs)),
+            classroomUsage = ClassroomUsageService(sessionManager, sso, ClassroomDemoData(context, sessions.school, appPrefs), ClassroomUsageFiles(dataCache)),
             prefs = appPrefs,
             sessionManager = sessionManager,
             stores = SchoolStores(

@@ -22,7 +22,6 @@ class EmptyClassroomSignOutTest {
         val service = ClassroomUsageService(transport, { _, _ -> true }, {}, { null }, { 0L }, Dispatchers.Unconfined)
         val wednesday = LocalDate.of(2026, 10, 14)
         transport.serve(Pages.page(rows = null, campus = ""))
-        transport.serve(Pages.page(viewState = "campus"))
         transport.serve(Pages.page(rows = listOf(Pages.row("IB-508", ".............."))))
         service.usage(wednesday, false, false, ClassroomUsageService.Credentials("B00000000", "not-a-password"), testSignIn())
         assertNotNull(service.keptUsage(wednesday))
