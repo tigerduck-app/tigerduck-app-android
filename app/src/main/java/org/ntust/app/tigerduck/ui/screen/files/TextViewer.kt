@@ -17,15 +17,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.WrapText
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.SpaceBar
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,15 +40,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -63,12 +75,12 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.TextFileOptions
 import org.ntust.app.tigerduck.files.CodeToken
 import org.ntust.app.tigerduck.files.LoadedText
+import org.ntust.app.tigerduck.files.TextFileSizes
 import org.ntust.app.tigerduck.files.TextFiles
 import org.ntust.app.tigerduck.files.TextPreviews
 import org.ntust.app.tigerduck.files.TextRows
 import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageMenuSwitch
-import org.ntust.app.tigerduck.ui.component.TextSizeRow
 import java.io.FileNotFoundException
 
 /**
@@ -116,7 +128,7 @@ private fun TextLines(loaded: LoadedText, options: TextFileOptions, note: String
     val colors = if (options.darkTheme) CodeColors.Dark else CodeColors.Light
     val style = MaterialTheme.typography.bodySmall.copy(
         fontFamily = FontFamily.Monospace,
-        fontSize = (13f * options.textZoom / 100).sp,
+        fontSize = with(LocalDensity.current) { shownSize(options).dp.toSp() },
         lineHeight = 1.35.em,
         color = colors.text,
     )
@@ -124,7 +136,11 @@ private fun TextLines(loaded: LoadedText, options: TextFileOptions, note: String
     val letter = letterWidth(style)
     val state = rememberLazyListState()
     val sideways = rememberScrollState()
-    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)) {
+    val selector = remember(rows, note != null) { TextSelector(rows, state, rowsFrom = if (note != null) 1 else 0) }
+    val textStart = with(LocalDensity.current) { (PAGE_PADDING + (gutter?.let { it + GUTTER_GAP } ?: 0.dp)).toPx() }
+    selector.textLeft = { textStart - if (options.wrapsLines) 0 else sideways.value }
+    val marks = colors.secondary.copy(alpha = 0.7f).takeIf { options.showsWhitespace }
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).clipToBounds().selectsText(selector, state, sideways)) {
         // The widest a row has been drawn, for one the guess below falls short of: it is never cut off.
         var drawn by remember(rows, style) { mutableFloatStateOf(0f) }
         var wraps = options.wrapsLines
@@ -140,49 +156,58 @@ private fun TextLines(loaded: LoadedText, options: TextFileOptions, note: String
             wraps = content > maxLayoutWidth()
             Modifier.horizontalScroll(sideways).width(max(maxWidth, content).coerceAtMost(maxLayoutWidth()))
         }
-        SelectionContainer {
-            LazyColumn(width.fillMaxHeight(), state, contentPadding = PaddingValues(PAGE_PADDING)) {
-                note?.let { item(contentType = "note") { DisableSelection { TruncatedNote(it, colors.secondary) } } }
-                items(rows.size, contentType = { "row" }) { row ->
-                    val density = LocalDensity.current
-                    val text = remember(loaded, row, colors, letter, density) { loaded.colored(row, colors, letter, density) }
-                    TextRow(text, rows.lineNumber(row), gutter, style, colors, wraps) { if (it > drawn) drawn = it }
-                }
+        LazyColumn(width.fillMaxHeight(), state, contentPadding = PaddingValues(PAGE_PADDING)) {
+            note?.let { item(contentType = "note") { TruncatedNote(it, colors.secondary) } }
+            items(rows.size, contentType = { "row" }) { row ->
+                val density = LocalDensity.current
+                val text = remember(loaded, row, colors, letter, density) { loaded.colored(row, colors, letter, density) }
+                TextRow(text, row, selector, gutter, style, colors, marks, letter, wraps) { if (it > drawn) drawn = it }
             }
         }
+        SelectionHandles(selector)
     }
 }
 
 @Composable
 private fun TextRow(
-    row: RowText,
-    lineNumber: Int?,
+    text: RowText,
+    row: Int,
+    selector: TextSelector,
     gutter: Dp?,
     style: TextStyle,
     colors: CodeColors,
+    marks: Color?,
+    letter: Float,
     wraps: Boolean,
     onWidth: (Float) -> Unit,
 ) {
+    val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    val selection = LocalTextSelectionColors.current.backgroundColor
+    DisposableEffect(selector, row) { onDispose { selector.laidOut(row, null) } }
     Row {
         if (gutter != null) {
-            DisableSelection {
-                Text(
-                    lineNumber?.toString().orEmpty(),
-                    // Not read out before each line, as on the iPhone.
-                    Modifier.padding(end = GUTTER_GAP).width(gutter).clearAndSetSemantics {},
-                    color = colors.secondary,
-                    textAlign = TextAlign.End,
-                    softWrap = false,
-                    style = style,
-                )
-            }
+            Text(
+                selector.rows.lineNumber(row)?.toString().orEmpty(),
+                // Not read out before each line, as on the iPhone.
+                Modifier.padding(end = GUTTER_GAP).width(gutter).clearAndSetSemantics {},
+                color = colors.secondary,
+                textAlign = TextAlign.End,
+                softWrap = false,
+                style = style,
+            )
         }
         Text(
-            row.text,
-            Modifier.weight(1f),
+            text.text,
+            Modifier.weight(1f)
+                .selectionBehind(layout::value, selection, letter) { selector.inRow(row) }
+                .then(if (marks != null) Modifier.whitespaceBehind(layout::value, marks, letter * TextRows.TAB_COLUMNS) else Modifier),
             softWrap = wraps,
-            inlineContent = row.tabs,
-            onTextLayout = { if (!wraps) onWidth(it.multiParagraph.maxIntrinsicWidth) },
+            inlineContent = text.tabs,
+            onTextLayout = {
+                layout.value = it
+                selector.laidOut(row, it)
+                if (!wraps) onWidth(it.multiParagraph.maxIntrinsicWidth)
+            },
             style = style,
         )
     }
@@ -251,15 +276,56 @@ internal fun TruncatedNote(text: String, color: Color, modifier: Modifier = Modi
     Text(text, modifier, color = color, style = MaterialTheme.typography.labelMedium)
 }
 
-/** The text viewer's ⋮: the text size, then its three switches, which leave the menu open to see each one work. */
+/** The size [options]' file is drawn at, in dp: the one picked, or the phone's own. */
+@Composable
+private fun shownSize(options: TextFileOptions): Int = options.fontSize ?: startSize()
+
+/** The size a file starts at: [TextFileSizes.USUAL], as much larger as the phone's own text. */
+@Composable
+private fun startSize(): Int = TextFileSizes.nearest(with(LocalDensity.current) { TextFileSizes.USUAL.sp.toDp().value })
+
+/** The text viewer's ⋮: the text size, which opens its list, then its switches, which leave the menu open to see each one work. */
 @Composable
 internal fun textFileMenu(options: TextFileOptions, onOptions: (TextFileOptions) -> Unit) =
     PageMenu(label = stringResource(R.string.action_more_actions)) {
-        TextSizeRow(options.textZoom) { onOptions(options.copy(textZoom = it)) }
+        val shown = shownSize(options)
+        var picksSize by remember { mutableStateOf(false) }
+        if (picksSize) {
+            TextFileSizes.choices(startSize(), shown).forEach { size ->
+                SizeItem(size, isPicked = size == shown) {
+                    onOptions(options.copy(fontSize = size))
+                    picksSize = false
+                }
+            }
+            return@PageMenu
+        }
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.file_viewer_font_size, sizeLabel(shown))) },
+            leadingIcon = { Icon(Icons.Filled.FormatSize, contentDescription = null) },
+            trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+            onClick = { picksSize = true },
+        )
+        PageMenuSwitch(stringResource(R.string.file_viewer_show_whitespace), options.showsWhitespace, { onOptions(options.copy(showsWhitespace = it)) }, icon = Icons.Filled.SpaceBar)
         PageMenuSwitch(stringResource(R.string.file_viewer_wrap_lines), options.wrapsLines, { onOptions(options.copy(wrapsLines = it)) }, icon = Icons.AutoMirrored.Filled.WrapText)
         PageMenuSwitch(stringResource(R.string.file_viewer_line_numbers), options.showsLineNumbers, { onOptions(options.copy(showsLineNumbers = it)) }, icon = Icons.Filled.FormatListNumbered)
         PageMenuSwitch(stringResource(R.string.file_viewer_dark_theme), options.darkTheme, { onOptions(options.copy(darkTheme = it)) }, icon = Icons.Filled.DarkMode)
     }
+
+/** One size of the list, with a tick on the one shown, which TalkBack says is selected. */
+@Composable
+private fun SizeItem(size: Int, isPicked: Boolean, onPick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(sizeLabel(size)) },
+        trailingIcon = if (isPicked) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
+        onClick = onPick,
+        modifier = Modifier.semantics {
+            role = Role.RadioButton
+            selected = isPicked
+        },
+    )
+}
+
+private fun sizeLabel(size: Int) = "${size}px"
 
 /** Xcode's default editor colors, which the iPhone's viewer uses too. */
 internal class CodeColors(val background: Color, val text: Color, val secondary: Color, private val tokens: Map<CodeToken, Color>) {
