@@ -58,7 +58,7 @@ class PinMismatchSheetTest {
             PinMismatchSheet(
                 host = chain.host,
                 texts = texts,
-                certificates = certificateRows(chain.mismatch(), texts),
+                certificates = certificateRows(chain.mismatch(), texts, Locale.US),
                 onCancel = { answers += "cancel" },
                 onContinue = { answers += "continue" },
                 onDismiss = { answers += "dismiss" },
@@ -120,7 +120,8 @@ class PinMismatchSheetTest {
 
     @Test
     fun `the leaf's section is headed by its host`() {
-        val rows = certificateRows(chain.mismatch(), texts)
+        val rows = certificateRows(chain.mismatch(), texts, Locale.US)
+        assertTrue(rows[0].spokenValidity, rows[0].spokenValidity.matches(Regex("""[A-Z][a-z]+ \d+, \d{4}.–.[A-Z][a-z]+ \d+, \d{4}""")))
 
         assertEquals(listOf(chain.host, "Intermediate", "Root"), rows.map { it.heading })
         assertEquals(listOf(chain.host, "Issuing CA", "Public Root"), rows.map { it.name })

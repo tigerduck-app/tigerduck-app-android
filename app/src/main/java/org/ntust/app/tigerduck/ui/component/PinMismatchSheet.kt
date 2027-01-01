@@ -59,6 +59,8 @@ import org.ntust.app.tigerduck.shared.tls.PinMismatch
 import org.ntust.app.tigerduck.util.replaceIosArg
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
+import java.time.LocalDate
+import java.util.Locale
 
 /** The words the pin-mismatch sheet shows, resolved by its caller (TLS pins spec, A6). */
 data class PinMismatchTexts(
@@ -87,6 +89,8 @@ data class PinCertificateRow(
     val name: String,
     val issuer: String,
     val validity: String,
+    /** [validity] as TalkBack reads it. */
+    val spokenValidity: String,
     /** SHA-256 of the whole certificate, as colon-separated hex. */
     val fingerprint: String,
 )
@@ -122,7 +126,7 @@ fun PinMismatchHost(prompts: PinMismatchPrompts) {
         continueLabel = stringResource(R.string.action_continue),
         back = stringResource(R.string.action_back),
     )
-    val rows = remember(shown) { certificateRows(shown, texts) }
+    val rows = remember(shown) { certificateRows(shown, texts, locale) }
     // A sheet of its own for each prompt: the next one after a swipe rises, not in the sheet closed.
     key(shown) {
         PinMismatchSheet(
@@ -224,18 +228,19 @@ private fun CertificateList(texts: PinMismatchTexts, certificates: List<PinCerti
         Spacer(Modifier.height(6.dp))
         CertificateField(texts.name, row.name)
         CertificateField(texts.issuerLabel, row.issuer)
-        CertificateField(texts.validity, row.validity)
+        CertificateField(texts.validity, row.validity, spoken = row.spokenValidity)
         CertificateField(texts.fingerprint, row.fingerprint, monospace = true)
     }
 }
 
 @Composable
-private fun CertificateField(label: String, value: String, monospace: Boolean = false) {
+private fun CertificateField(label: String, value: String, monospace: Boolean = false, spoken: String? = null) {
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SelectionContainer {
             Text(
                 value,
+                modifier = spoken?.let(Modifier::spokenAs) ?: Modifier,
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = if (monospace) FontFamily.Monospace else null,
             )
@@ -249,13 +254,14 @@ internal fun issuerOrganisation(certificate: X509Certificate): String {
     return issuer.oName.takeIf { it.isNotBlank() } ?: issuer.cName.takeIf { it.isNotBlank() } ?: certificate.issuerX500Principal.name
 }
 
-private fun taipeiDate(date: Date): String = DateText.fullDate(date.toInstant().atZone(TaipeiClock.zone).toLocalDate())
+private fun taipeiDay(date: Date): LocalDate = date.toInstant().atZone(TaipeiClock.zone).toLocalDate()
 
-/** The validated chain's sections: the leaf headed by its host, then the intermediates, then the root. */
-internal fun certificateRows(mismatch: PinMismatch, texts: PinMismatchTexts): List<PinCertificateRow> {
+/** The validated chain's sections: the leaf headed by its host, then the intermediates, then the root; dates are read aloud in [locale]. */
+internal fun certificateRows(mismatch: PinMismatch, texts: PinMismatchTexts, locale: Locale): List<PinCertificateRow> {
     val last = mismatch.chain.lastIndex
     return mismatch.chain.mapIndexed { index, certificate ->
         val ssl = SslCertificate(certificate)
+        fun validity(text: (LocalDate) -> String) = TimeRange.text(text(taipeiDay(certificate.notBefore)), text(taipeiDay(certificate.notAfter)))
         PinCertificateRow(
             heading = when {
                 index == 0 -> mismatch.host
@@ -264,7 +270,8 @@ internal fun certificateRows(mismatch: PinMismatch, texts: PinMismatchTexts): Li
             },
             name = ssl.issuedTo.cName.takeIf { it.isNotBlank() } ?: certificate.subjectX500Principal.name,
             issuer = ssl.issuedBy.cName.takeIf { it.isNotBlank() } ?: certificate.issuerX500Principal.name,
-            validity = TimeRange.text(taipeiDate(certificate.notBefore), taipeiDate(certificate.notAfter)),
+            validity = validity(DateText::fullDate),
+            spokenValidity = validity { SpokenDates.date(it, locale) },
             fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
                 .joinToString(":") { "%02X".format(it) },
         )

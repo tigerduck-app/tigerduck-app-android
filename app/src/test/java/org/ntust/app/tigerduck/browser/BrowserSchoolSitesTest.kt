@@ -69,12 +69,13 @@ class BrowserSchoolSitesTest {
     }
 
     @Test
-    fun `the three signed-out landing pages open their SSO links`() {
+    fun `the signed-out landing pages open their SSO links`() {
         val links = mapOf(
             "https://querycourse.ntust.edu.tw/QueryCourse/" to
                 "https://querycourse.ntust.edu.tw/QueryCourse/api//OAuth2/Login?returnUrl=https%3A%2F%2Fquerycourse.ntust.edu.tw%2FQueryCourse%2F",
             "https://sa02.ntust.edu.tw/WebCounseling/" to "https://sa02.ntust.edu.tw/WebCounseling/OAuth2/Login",
             "https://sa.ntust.edu.tw/Dorm/" to "https://sa.ntust.edu.tw/Dorm/OAuth2/Login",
+            "https://sa02.ntust.edu.tw/Dorm/" to "https://sa02.ntust.edu.tw/Dorm/OAuth2/Login",
         )
         links.forEach { (page, link) -> assertEquals(link, BrowserSchoolSites.signInLink(page)) }
         listOf("https://querycourse.ntust.edu.tw/QueryCourse/?CourseNo=CS1001",

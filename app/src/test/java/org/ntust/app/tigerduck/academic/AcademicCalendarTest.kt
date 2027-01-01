@@ -325,4 +325,20 @@ class AcademicCalendarTest {
             assertEquals(tag, "中秋節", holiday.name(tag))
         }
     }
+
+    @Test
+    fun `a class table of one term is quiet in the next, and in session in any while its own is not published`() {
+        val two = AcademicCalendar(
+            revision = 1L,
+            terms = listOf(
+                SemesterTerm("1151", date("2026-09-07"), date("2026-12-25")),
+                SemesterTerm("1152", date("2027-02-22"), date("2027-06-25")),
+            ),
+            holidays = emptyList(),
+        )
+        val spring = date("2027-02-22")
+        assertTrue(two.ofTerm("1151").isQuietDay(spring, emptySet()))
+        assertFalse(two.ofTerm("1152").isQuietDay(spring, emptySet()))
+        assertFalse(two.ofTerm("1142").isQuietDay(spring, emptySet()))
+    }
 }
