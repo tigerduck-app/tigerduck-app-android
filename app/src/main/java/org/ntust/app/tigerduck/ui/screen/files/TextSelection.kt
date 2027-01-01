@@ -53,6 +53,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -61,6 +64,7 @@ import androidx.core.content.FileProvider
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import java.io.File
+import java.util.UUID
 
 /**
  * Lets [selector]'s text be selected on the page this is on: a long press takes a word, a drag from it
@@ -178,6 +182,26 @@ private fun DrawScope.handle(tip: Offset, color: Color, isStart: Boolean) {
     drawRect(color, Offset(if (isStart) tip.x - radius else tip.x, tip.y), Size(radius, radius))
 }
 
+/**
+ * What a screen reader offers on a row, as its long press and drags are out of reach there: copying
+ * what is selected, or the whole file with nothing selected, and selecting all.
+ */
+internal fun Modifier.copiedByScreenReader(selector: TextSelector): Modifier = composed {
+    val context = LocalContext.current
+    val copy = context.getString(android.R.string.copy)
+    val selectAll = context.getString(android.R.string.selectAll)
+    semantics {
+        customActions = listOfNotNull(
+            CustomAccessibilityAction(copy) {
+                copyText(context, selector.text.ifEmpty { selector.rows.text })
+                selector.clear()
+                true
+            },
+            if (selector.isAll) null else CustomAccessibilityAction(selectAll) { selector.selectAll(); true },
+        )
+    }
+}
+
 /** Draws [selected] of a row behind its text; the line break of a selected line as a letter's room after it. */
 internal fun Modifier.selectionBehind(layout: () -> TextLayoutResult?, color: Color, letter: Float, selected: () -> TextRange?): Modifier =
     drawBehind {
@@ -202,9 +226,10 @@ private fun copyText(context: Context, text: String) {
         clipboard.setPrimaryClip(ClipData.newPlainText("text", text))
     } catch (_: RuntimeException) {
         val copied = runCatching {
-            val file = File(context.cacheDir, "copied_text/text.txt").apply { parentFile?.mkdirs() }
-            // A new file each time: a paste may still be reading the last.
-            file.delete()
+            val folder = File(context.cacheDir, "copied_text").apply { mkdirs() }
+            // A name of its own each time: a paste may still be reading the last, which is kept until the next.
+            folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(1).forEach { it.delete() }
+            val file = File(folder, "${UUID.randomUUID()}.txt")
             file.writeText(text)
             clipboard.setPrimaryClip(ClipData("text", arrayOf("text/plain"), ClipData.Item(FileProvider.getUriForFile(context, fileProviderAuthority(context), file))))
         }

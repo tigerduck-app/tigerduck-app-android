@@ -199,6 +199,7 @@ private fun TextRow(
         Text(
             text.text,
             Modifier.weight(1f)
+                .copiedByScreenReader(selector)
                 .selectionBehind(layout::value, selection, letter) { selector.inRow(row) }
                 .then(if (marks != null) Modifier.whitespaceBehind(layout::value, marks, letter * TextRows.TAB_COLUMNS) else Modifier),
             softWrap = wraps,

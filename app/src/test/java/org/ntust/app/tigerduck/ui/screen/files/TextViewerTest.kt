@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -307,6 +308,22 @@ class TextViewerTest {
         press(Offset(second.left + 4, second.center.y))
         composeRule.onRoot().performTouchInput { click(Offset(second.left + 4, second.center.y)) }
         composeRule.runOnIdle { assertNull(toolbar.copy) }
+    }
+
+    @Test
+    fun `a screen reader copies the whole file, or what it selected, from a row's actions`() {
+        show("a.txt", "first\nsecond".toByteArray(), ViewerKind.TEXT)
+        waitFor("second")
+        fun actions() = composeRule.onNodeWithText("second").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(2, actions().size)
+        composeRule.runOnIdle { actions().last().action() }
+        composeRule.waitForIdle()
+        assertEquals("all of it is selected, which leaves copying", 1, actions().size)
+        assertNotNull(toolbar.all ?: toolbar.copy)
+        composeRule.runOnIdle { actions().single().action() }
+        assertEquals("first\nsecond", clipboard())
+        composeRule.waitForIdle()
+        assertEquals("nothing is selected again", 2, actions().size)
     }
 
     @Test
