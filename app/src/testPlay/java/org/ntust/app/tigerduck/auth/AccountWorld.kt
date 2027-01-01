@@ -53,6 +53,7 @@ import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.evaluation.EvaluationMemory
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
+import org.ntust.app.tigerduck.inbox.quietInbox
 import org.ntust.app.tigerduck.liveactivity.LiveActivityBoundaryScheduler
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
@@ -186,7 +187,7 @@ internal fun accountWorld(
             context, fixtures, dataCache, bulletinCache, appPrefs, imported, sessions,
             { courseChanges }, { clubDirectory },
             ClubStores({ clubSubscriptions }, { clubActivities }, { clubDirectory }, Dispatchers.Unconfined), portalLinksCache,
-            { penPalRefresh }, playPenPalGate(),
+            { penPalRefresh }, playPenPalGate(), { quietInbox(context) },
         )
     }
     val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school, credentials = network?.let { Lazy { credentials } })
@@ -273,7 +274,7 @@ internal fun accountWorld(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
                 { demoShows.clubActivities }, { demoShows.courseChanges }, { PenPalPreferences(context, imported, DemoPenPals()) },
                 { penPalRefresh }, { imported }, { outbox },
-                { dataCache }, { crashReports }, { EvaluationMemory(context) },
+                { dataCache }, { crashReports }, { EvaluationMemory(context) }, { quietInbox(context) },
             ),
             pushRegistration = pushRegistration,
             demoAccount = demoAccount,

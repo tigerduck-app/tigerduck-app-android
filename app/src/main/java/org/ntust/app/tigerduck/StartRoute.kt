@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck
 
+import org.ntust.app.tigerduck.inbox.InboxRoutes
 import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
@@ -41,9 +42,12 @@ object StartRoute {
      */
     private val MAIL_MESSAGE = Regex("""schoolMail/message/(?:[A-Za-z0-9._*\-]|%[0-9A-Fa-f]{2})+/(\d{1,19})""")
 
+    /** InboxNotifier's tap, [InboxRoutes.opening]: the page, and the item it opens by its key, which the page looks up in its own list. */
+    private val INBOX = Regex("""notifications(?:\?item=(?:[A-Za-z0-9._*\-]|%[0-9A-F]{2}){1,120})?""")
+
     /** [route] when it is one the app sends, else null. */
     fun accepted(route: String?): String? =
-        route?.takeIf { it in FIXED || isMailMessage(it) }
+        route?.takeIf { it in FIXED || isMailMessage(it) || INBOX.matches(it) }
 
     private fun isMailMessage(route: String): Boolean =
         MAIL_MESSAGE.matchEntire(route)?.groupValues?.get(1)?.toLongOrNull() != null

@@ -213,6 +213,8 @@ data class MoodleAssignmentRecord(
     val noSubmissions: Boolean,
     /** A group hands in one submission for all its members. */
     val teamSubmission: Boolean,
+    /** When the teacher last changed it, in Unix seconds; null in a cache written before it was kept. */
+    val modified: Long? = null,
 )
 
 /**

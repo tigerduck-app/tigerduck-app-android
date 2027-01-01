@@ -18,6 +18,8 @@ object NotificationChannels {
     const val SYSTEM = "system"
     /** New mail in the school inbox. Default importance: a banner, not an alarm. */
     const val SCHOOL_MAIL = "school_mail"
+    /** What is new on the notifications page. Default importance: a banner, not an alarm. */
+    const val COURSE_NEWS = "course_news"
     /** The single ongoing Live Update; see LiveActivityNotifier. */
     const val LIVE_ACTIVITY = "live_activity_v3"
 
@@ -109,6 +111,11 @@ object NotificationChannels {
                     description =
                         ctx.getString(R.string.notification_school_mail_channel_description)
                 },
+                NotificationChannel(
+                    COURSE_NEWS,
+                    ctx.getString(R.string.inbox_notifications_title),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
                 NotificationChannel(
                     LIVE_ACTIVITY,
                     ctx.getString(R.string.live_activity_channel_name),

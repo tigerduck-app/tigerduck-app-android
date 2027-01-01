@@ -56,14 +56,14 @@ class SettingsSubPagesTest {
         composeRule.setContent {
             Column {
                 NotificationSwitchRows(
-                    SettingsState(schoolSignedIn = true, mailSignedIn = true, hasMoodleNotifications = true), { links += it },
-                ) { pages += it }
+                    SettingsState(schoolSignedIn = true, mailSignedIn = true, hasMoodleNotifications = true), { links += it }, { pages += it },
+                ) { Text(text(R.string.inbox_notifications_title)) }
             }
         }
 
         val titles = listOf(
             R.string.live_activity_channel_name, R.string.settings_assignment_due_reminder,
-            R.string.bulletin_notifications_title, R.string.school_mail_settings_notifications,
+            R.string.bulletin_notifications_title, R.string.school_mail_settings_notifications, R.string.inbox_notifications_title,
             R.string.moodle_notification_settings_title,
         )
         assertTrue(titles.zipWithNext().all { (a, b) -> top(a) < top(b) })
@@ -82,7 +82,7 @@ class SettingsSubPagesTest {
     @Test
     fun `signed out, the bulletins' and the mail's rows are dimmed and say why, as on their pages`() {
         var state by mutableStateOf(SettingsState(hasMoodleNotifications = true))
-        composeRule.setContent { Column { NotificationSwitchRows(state, { links += it }) { pages += it } } }
+        composeRule.setContent { Column { NotificationSwitchRows(state, { links += it }, { pages += it }) } }
 
         tap(R.string.moodle_notification_settings_title)
         assertEquals(text(R.string.settings_gate_school_sign_in), ShadowToast.getTextOfLatestToast())
@@ -105,7 +105,7 @@ class SettingsSubPagesTest {
 
     @Test
     fun `the demo account has no Moodle notifications row`() {
-        composeRule.setContent { Column { NotificationSwitchRows(SettingsState(schoolSignedIn = true), { links += it }) { pages += it } } }
+        composeRule.setContent { Column { NotificationSwitchRows(SettingsState(schoolSignedIn = true), { links += it }, { pages += it }) } }
 
         assertTrue(composeRule.onAllNodesWithText(text(R.string.moodle_notification_settings_title)).fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText(text(R.string.school_mail_settings_notifications)).assertExists()

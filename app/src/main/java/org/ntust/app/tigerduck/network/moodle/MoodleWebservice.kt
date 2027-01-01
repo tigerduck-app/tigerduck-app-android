@@ -108,6 +108,15 @@ class MoodleWebservice internal constructor(
         }
     }
 
+    /**
+     * Runs [body] for [signIn] with the stored token alone, for what nobody asked to see: with none,
+     * or one Moodle refuses, it throws and signs in nowhere, as a renewal may post the password.
+     */
+    suspend fun <T> withStoredToken(signIn: SignIn, body: suspend (token: String) -> T): T = withContext(MoodleSignIn(signIn)) {
+        signIn.orStop()
+        body(tokens.stored() ?: throw MoodleWebserviceError.InvalidToken())
+    }
+
     /** [function]'s answer under [token], as JSON. Throws [MoodleWebserviceError] for Moodle's errors. */
     suspend fun call(
         function: String,

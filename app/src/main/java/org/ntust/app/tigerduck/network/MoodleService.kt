@@ -435,7 +435,7 @@ class MoodleService @Inject constructor(
                             )
                         },
                         noSubmissions = a.nosubmissions != 0,
-                        teamSubmission = a.teamsubmission != 0,
+                        teamSubmission = a.teamsubmission != 0, modified = a.timemodified?.takeIf { it > 0 },
                     )
                 }
             }

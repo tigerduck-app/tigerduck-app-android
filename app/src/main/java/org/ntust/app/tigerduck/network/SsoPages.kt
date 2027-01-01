@@ -58,6 +58,12 @@ internal class SsoPages(private val client: OkHttpClient) {
     fun foundSignedIn(serviceUrl: String, html: String, url: HttpUrl): Boolean =
         !HtmlParser.isSSOLoginPage(html, url) && (!isSsoItself(serviceUrl) || isSsoHome(url))
 
+    /** Whether the session held opens [serviceUrl], through SSO where it must. Posts SSO's bridge forms, never its sign-in form. */
+    fun opensSignedIn(serviceUrl: String): Boolean {
+        val (html, url) = visit(serviceUrl).let { resolveOIDCBridgeForms(it.first, it.second) }
+        return foundSignedIn(serviceUrl, html, url)
+    }
+
     private fun isSsoItself(serviceUrl: String): Boolean = serviceUrl.toHttpUrlOrNull()?.host == SSO_SITE.host
 
     fun resolveOIDCBridgeForms(

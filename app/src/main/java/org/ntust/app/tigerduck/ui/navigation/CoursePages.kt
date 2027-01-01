@@ -6,15 +6,15 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.StateFlow
+import org.ntust.app.tigerduck.mail.ComposeMode
+import org.ntust.app.tigerduck.mail.MailRoutes
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.OpenedCourseRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.OpenedCourseScreen
-import org.ntust.app.tigerduck.ui.screen.classtable.CourseSyllabusRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
-import org.ntust.app.tigerduck.mail.ComposeMode
-import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.AssignmentCourseOpening
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAnnouncementScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAnnouncementsScreen
@@ -30,6 +30,8 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMemberScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMembersScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePageTextScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
+import org.ntust.app.tigerduck.ui.screen.inbox.MarksAnnouncementRead
+import org.ntust.app.tigerduck.ui.screen.inbox.MarksAssignmentRead
 
 /**
  * The pages the course sheet opens, full screen in the app's navigation, over the page the sheet is
@@ -69,6 +71,7 @@ internal fun NavGraphBuilder.coursePages(
             assignments = penPalAssignments,
         )
     }
+    inboxPage(navController)
     moodleReadingPages(navController, browserPreference)
     moodleRecordPages(navController, browserPreference)
 }
@@ -98,6 +101,7 @@ private fun NavGraphBuilder.moodleReadingPages(navController: NavController, bro
             navArgument(MoodleRoutes.ARG_DISCUSSION_ID) { type = NavType.IntType },
         ),
     ) { entry ->
+        MarksAnnouncementRead(entry.arguments?.getInt(MoodleRoutes.ARG_DISCUSSION_ID) ?: 0)
         MoodleAnnouncementScreen(
             discussionId = entry.arguments?.getInt(MoodleRoutes.ARG_DISCUSSION_ID) ?: 0,
             browserPreference = browserPreference(),
@@ -175,6 +179,7 @@ private fun NavGraphBuilder.moodleRecordPages(navController: NavController, brow
             navArgument(MoodleRoutes.ARG_ASSIGNMENT_ID) { type = NavType.StringType },
         ),
     ) { entry ->
+        MarksAssignmentRead(entry.arguments?.getString(MoodleRoutes.ARG_ASSIGNMENT_ID))
         MoodleAssignmentScreen(
             browserPreference = browserPreference(),
             onBack = { navController.popIfTop(entry) },

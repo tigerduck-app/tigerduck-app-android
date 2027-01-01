@@ -53,16 +53,16 @@ class MoodleCacheSchemaTest {
 
     @Test
     fun `the cache schema moves with the shape of what it keeps`() {
-        assertEquals(7, DataCache.MOODLE_CACHE_SCHEMA)
-        assertEquals(SHAPE_AT_SCHEMA_7, shape())
+        assertEquals(8, DataCache.MOODLE_CACHE_SCHEMA)
+        assertEquals(SHAPE_AT_SCHEMA_8, shape())
     }
 
     private companion object {
         val PACKAGE = Regex("""\b(?:[a-z]\w*\.)+""")
 
-        val SHAPE_AT_SCHEMA_7 = """
+        val SHAPE_AT_SCHEMA_8 = """
             MoodleAssignmentGrade(feedback: String, grade: String, gradedAt: Long)
-            MoodleAssignmentRecord(allowSubmissionsFrom: long, assignId: int, cmid: int, courseId: int, cutoffDate: long, dueDate: long, intro: String, introAttachments: List<MoodleFile>, name: String, noSubmissions: boolean, teamSubmission: boolean)
+            MoodleAssignmentRecord(allowSubmissionsFrom: long, assignId: int, cmid: int, courseId: int, cutoffDate: long, dueDate: long, intro: String, introAttachments: List<MoodleFile>, modified: Long, name: String, noSubmissions: boolean, teamSubmission: boolean)
             MoodleAssignmentSubmission(comments: List<MoodleSubmissionComment>, extensionDue: Long, files: List<MoodleFile>, grade: MoodleAssignmentGrade, groupId: Integer, groupName: String, id: Integer, modified: Long, onlineText: String, status: String, takesComments: boolean)
             MoodleCourseGrades(items: List<MoodleGradeItem>)
             MoodleCourseMaterials(sectionNames: List<MoodleSectionName>, sections: List<MoodleMaterialSection>)

@@ -96,7 +96,8 @@ class SettingsCatalogTest {
                 listOf(
                     SettingsRow.NOTIFICATION_LIVE_ACTIVITY to null, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to null,
                     SettingsRow.NOTIFICATION_BULLETINS to schoolGate,
-                    SettingsRow.NOTIFICATION_MAIL to mailGate, SettingsRow.NOTIFICATION_MOODLE to schoolGate,
+                    SettingsRow.NOTIFICATION_MAIL to mailGate, SettingsRow.NOTIFICATION_COURSES to schoolGate,
+                    SettingsRow.NOTIFICATION_MOODLE to schoolGate,
                 ),
                 subPage(SettingsSubPage.NOTIFICATION_SWITCHES).map { it to it.closedReason(state) },
             )
@@ -266,7 +267,8 @@ class SettingsCatalogTest {
         assertEquals(
             listOf(
                 SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS,
-                SettingsRow.NOTIFICATION_BULLETINS, SettingsRow.NOTIFICATION_MAIL, SettingsRow.NOTIFICATION_MOODLE,
+                SettingsRow.NOTIFICATION_BULLETINS, SettingsRow.NOTIFICATION_MAIL, SettingsRow.NOTIFICATION_COURSES,
+                SettingsRow.NOTIFICATION_MOODLE,
             ),
             subPage(SettingsSubPage.NOTIFICATION_SWITCHES),
         )
