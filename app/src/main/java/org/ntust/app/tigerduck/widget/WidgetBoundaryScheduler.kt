@@ -108,6 +108,13 @@ class WidgetBoundaryScheduler internal constructor(
         }
     }
 
+    /** Drops both alarms, for a home screen with no class widget to redraw. */
+    fun cancel() {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        alarmManager.cancel(makePendingIntent())
+        alarmManager.cancel(makePendingIntent(ACTION_TICK, TICK_REQUEST_CODE))
+    }
+
     /**
      * Redraws the widgets at the next [WidgetDayRows.TICK_MINUTES] of today's class hours, for
      * their progress bars and the Next Class countdown, as iOS adds those entries to its

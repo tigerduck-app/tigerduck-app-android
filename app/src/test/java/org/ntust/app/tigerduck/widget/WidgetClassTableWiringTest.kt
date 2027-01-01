@@ -186,20 +186,16 @@ class WidgetClassTableWiringTest {
             uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
             importedClassTables = store,
         )
-        // A redraw ends by arming the alarm for the next class boundary, the
-        // one trace it leaves with no widget placed in this test.
-        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val redraws = WidgetRedraws(app)
         Thread.sleep(500)
-        assertEquals(0, alarms.scheduledAlarms.size)
+        assertEquals(0, redraws.count())
 
         val code = ClassTableShareCode(
             ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term("1151", listOf("ZZ1001301"))),
         )
         store.add(code, "Ming", emptyMap())
 
-        val deadline = System.currentTimeMillis() + 5_000
-        while (alarms.scheduledAlarms.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertTrue(redraws.await())
     }
 
     @Test
