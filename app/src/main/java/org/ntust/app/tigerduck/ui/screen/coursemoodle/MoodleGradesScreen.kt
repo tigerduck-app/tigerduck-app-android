@@ -88,6 +88,7 @@ internal fun MoodleGradesPage(store: MoodleCourseStore?, browserPreference: Stri
         moodlePath = store?.let { MoodlePage.gradeReport(it.courseId) },
         load = moodleLoad(store?.grades),
         refresh = { store?.refreshGrades() },
+        showsGradeScale = true,
     ) { padding ->
         Box(
             Modifier
