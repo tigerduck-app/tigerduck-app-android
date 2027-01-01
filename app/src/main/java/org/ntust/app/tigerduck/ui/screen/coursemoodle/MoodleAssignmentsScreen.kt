@@ -75,6 +75,7 @@ fun MoodleAssignmentsScreen(
         title = stringResource(R.string.course_detail_assignments_label),
         onBack = onBack,
         moodlePath = current?.let { MoodlePage.assignments(it.courseId) },
+        showsGradeScale = true,
     ) { padding ->
         Box(
             Modifier

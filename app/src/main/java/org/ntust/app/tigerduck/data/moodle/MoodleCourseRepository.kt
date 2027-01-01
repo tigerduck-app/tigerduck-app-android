@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.moodle.LiveMoodleCourseApi
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
@@ -38,6 +39,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.io.File
 import java.lang.reflect.Type
@@ -140,6 +142,13 @@ class MoodleCourseRepository internal constructor(
         appScope.launch {
             languageChanges.collect { reloadDemo() }
         }
+    }
+
+    /** The Moodle course of [courseNo] in [term], any term's; null for one not on Moodle. */
+    suspend fun courseIdOf(term: String, courseNo: String): Int? {
+        val idnumber = MoodleCourseIds.normalizedIdnumber((AcademicTerm.parse(term)?.code ?: term) + courseNo)
+        // A map written before its keys were normalized still has Moodle's "114h".
+        return idMap().entries.firstOrNull { MoodleCourseIds.normalizedIdnumber(it.key) == idnumber }?.value
     }
 
     /**

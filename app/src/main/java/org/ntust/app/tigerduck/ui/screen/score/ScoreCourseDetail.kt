@@ -1,4 +1,4 @@
-// The dialog a course row opens: the score page's own facts about the course
+// What a course row opens, in its sheet (ScoreCourseSheetPage): the score page's own facts about the course
 // in a header, then what the class table knows of it — instructor, enrolment,
 // classroom, schedule — or a card saying it knows nothing, then the school's
 // note. Mirrors iOS ScoreCourseDetailSheet.
@@ -38,7 +38,6 @@ import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.util.formatCredits
 
 /** What the class table knows of a score row: not looked up yet, nothing, or its course. */
@@ -49,13 +48,12 @@ internal sealed interface RosterLookup {
 }
 
 @Composable
-internal fun CourseDetailDialog(
+internal fun ScoreCourseDetail(
     course: CourseGrade,
     /** The class-table course this row is, or null; see [ScoreViewModel.rosterCourse]. */
     lookupRoster: suspend (CourseGrade) -> Course?,
     /** The grade picked for a pending course, null for none. */
     onPickGrade: (ManualGrade?) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     // Looked up once per course shown. Until the cache, or the school's course
     // query for a course it lacks, answers, a spinner stands in for the roster
@@ -63,17 +61,11 @@ internal fun CourseDetailDialog(
     val roster by produceState<RosterLookup>(RosterLookup.Pending, course.id) {
         value = lookupRoster(course)?.let { RosterLookup.Found(it) } ?: RosterLookup.None
     }
-    TigerDuckDialog(
-        onDismissRequest = onDismiss,
-        title = course.name,
-        confirmText = stringResource(R.string.action_close),
-        onConfirm = onDismiss,
-        content = { CourseDetailDialogContent(course = course, roster = roster, onPickGrade = onPickGrade) },
-    )
+    ScoreCourseFacts(course = course, roster = roster, onPickGrade = onPickGrade)
 }
 
 @Composable
-internal fun CourseDetailDialogContent(course: CourseGrade, roster: RosterLookup, onPickGrade: (ManualGrade?) -> Unit) {
+internal fun ScoreCourseFacts(course: CourseGrade, roster: RosterLookup, onPickGrade: (ManualGrade?) -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
