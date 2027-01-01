@@ -71,7 +71,7 @@ class EmptyClassroomScheduleTest {
         assertEquals(0, EmptyClassroomSchedule.upcomingPeriod(time(10, 14, 7)))
         assertEquals(2, EmptyClassroomSchedule.upcomingPeriod(time(10, 14, 10, 45)))
         assertNull(EmptyClassroomSchedule.upcomingPeriod(time(10, 14, 22, 30)))
-        assertEquals("10:20–11:10", EmptyClassroomSchedule.timeRangeText(2))
+        assertEquals("10:20\u202F–\u200911:10", EmptyClassroomSchedule.timeRangeText(2))
         assertEquals(10, EmptyClassroomSchedule.periodIndex("A"))
         assertNull(EmptyClassroomSchedule.periodIndex("Z"))
     }

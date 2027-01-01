@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -50,6 +51,7 @@ import org.ntust.app.tigerduck.network.model.localizedTagLabel
 import org.ntust.app.tigerduck.network.model.orgLabel
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.scrollbar
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.openLink
 
 @OptIn(
@@ -225,7 +227,7 @@ private fun DetailBody(
             Spacer(Modifier.weight(1f))
             chrome.postedAt?.let {
                 Text(
-                    text = bulletinFullDateLabel(it),
+                    bulletinFullDateLabel(it), Modifier.spokenAs(spokenBulletinDate(it, LocalConfiguration.current.locales[0])),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
                 )

@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.calendar
 
-import android.text.format.DateFormat
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.data.model.EventSource
@@ -32,25 +31,6 @@ private const val MAX_DOTS = 3
  */
 internal fun dotSources(events: List<CalendarEvent>): List<EventSource> =
     events.map { it.source }.distinct().sorted().take(MAX_DOTS)
-
-/**
- * The heading over a day's events: the date in [locale]'s own month-day form
- * ("10月14日", "Oct 14"), with [todaySuffix] when it is [today]. The iPhone
- * heads the list the same way.
- */
-internal fun dayTitle(date: LocalDate, today: LocalDate, locale: Locale, todaySuffix: String): String {
-    val formatter = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)
-    val title = formatter.format(date)
-    if (date != today) return title
-    // The suffix is " (Today)" in every locale but Japanese, whose "（今日）"
-    // carries its own spacing in the full-width brackets. aapt drops the
-    // leading space of an unquoted string resource, so put it back before
-    // an ASCII bracket. tigerduck-app/app-translation#21 (PR #22) makes the
-    // generator keep edge spaces; once the submodule includes it the
-    // resource arrives as " (Today)", this branch no longer runs, and the
-    // check can go. Both forms give exactly one space meanwhile.
-    return if (todaySuffix.startsWith("(")) "$title $todaySuffix" else title + todaySuffix
-}
 
 /**
  * What TalkBack reads for a day cell: [template] (`a11y_calendar_day`, "%1$@, %2$lld events")

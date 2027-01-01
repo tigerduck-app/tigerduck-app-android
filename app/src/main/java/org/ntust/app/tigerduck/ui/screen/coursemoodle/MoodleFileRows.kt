@@ -330,7 +330,7 @@ private fun MoodleRowMenu(
 
 /** "Date · size · type" ([MoodleFileLine]), the date with its year when it is not this year's. */
 private fun fileSubline(context: Context, file: MoodleFile): String = MoodleFileLine.of(
-    date = file.modified?.let { MoodleDates.date(it, System.currentTimeMillis()) },
+    date = file.modified?.let { MoodleDates.date(it) },
     size = Formatter.formatShortFileSize(context, file.size), fileName = file.name,
 )
 

@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.emptyclassroom
 
-import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
@@ -28,7 +27,6 @@ import org.ntust.app.tigerduck.emptyclassroom.EmptyClassroomSchedule
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -51,27 +49,6 @@ internal object FinderColors {
 @Composable
 @ReadOnlyComposable
 internal fun finderLocale(): Locale = LocalLocale.current.platformLocale
-
-/**
- * The locale's short date with its weekday: one letter long where the locale's one-letter
- * weekdays are all different, as Chinese ones are, else abbreviated.
- */
-internal fun dateText(day: LocalDate, locale: Locale): String {
-    val narrow = DayOfWeek.entries.map { it.getDisplayName(java.time.format.TextStyle.NARROW, locale) }
-    val skeleton = if (narrow.toSet().size == narrow.size) "MdEEEEE" else "MdEEE"
-    return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(day)
-}
-
-/** "Today Wed, 10/14", "Tomorrow Thu, 10/15", otherwise the date alone. */
-@Composable
-internal fun dayLabel(day: LocalDate, today: LocalDate): String {
-    val date = dateText(day, finderLocale())
-    return when (day) {
-        today -> "${stringResource(R.string.calendar_today)} $date"
-        today.plusDays(1) -> "${stringResource(R.string.widget_tomorrow)} $date"
-        else -> date
-    }
-}
 
 /**
  * The app-translation string naming the building [code], or null for a code it has none for.

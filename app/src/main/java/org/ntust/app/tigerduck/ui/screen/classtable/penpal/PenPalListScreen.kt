@@ -67,6 +67,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRename
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.PenPalListMark
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.SwipeToRemove
 import org.ntust.app.tigerduck.ui.screen.classtable.spoken
+import org.ntust.app.tigerduck.ui.screen.classtable.spokenDay
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -145,7 +146,7 @@ internal fun PenPalList(
 @Composable
 private fun PenPalListRow(person: ImportedPerson, mark: PenPalMark?, onRename: () -> Unit, onOpen: () -> Unit, onRemove: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
-    val spoken = listOfNotNull(person.nickname, mark?.let { it.spoken(it.day(locale)) }).joinToString(", ")
+    val spoken = listOfNotNull(person.nickname, mark?.let { it.spoken(it.spokenDay(locale)) }).joinToString(", ")
     val names = PenPalShared.entries.associateWith { stringResource(it.switchLabel) }
     val allowed = names.filterKeys { person.penPal?.iAllow?.get(it) == true }
     val state = if (allowed.isEmpty()) "" else (listOf(stringResource(R.string.pen_pal_allow_section)) + allowed.values).joinToString(", ")

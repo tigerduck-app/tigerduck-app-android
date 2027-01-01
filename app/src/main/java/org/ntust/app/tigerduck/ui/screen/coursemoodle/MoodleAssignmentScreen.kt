@@ -66,6 +66,7 @@ import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.util.Locale
 
@@ -532,7 +533,7 @@ private fun SubmissionCard(
                 label = stringResource(
                     if (submission.isSubmitted) R.string.assignment_detail_submitted_at else R.string.assignment_detail_draft,
                 ),
-                time = submission.modified?.let { MoodleDates.dayTime(it) },
+                time = submission.modified,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
             if (submission.files.isNotEmpty()) {
@@ -616,13 +617,13 @@ private fun CommentList(comments: List<MoodleSubmissionComment>, browserPreferen
 
 @Composable
 private fun CommentItem(comment: MoodleSubmissionComment, browserPreference: String) {
+    val (drawn, spoken) = MoodlePersonName.displayName(comment.authorName).let { author ->
+        listOf(MoodleDates.dateTime(comment.created), MoodleDates.spoken(comment.created)).map { if (author.isEmpty()) it else "$author · $it" }
+    }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = listOf(MoodlePersonName.displayName(comment.authorName), MoodleDates.dayTime(comment.created))
-                .filter { it.isNotEmpty() }
-                .joinToString(" · "),
+            drawn, Modifier.spokenAs(spoken), MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
         )
         rememberMoodleMarkdown(comment.content)?.let {
             MoodleMarkdown(it, browserPreference, Modifier.fillMaxWidth(), compact = true)
@@ -638,7 +639,7 @@ private fun GradeSection(grade: MoodleAssignmentGrade, browserPreference: String
         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 grade.grade?.let { ScoreRow(AssignmentPageStatus.score(it)) }
-                grade.gradedAt?.let { TimeRow(stringResource(R.string.assignment_detail_graded_at), MoodleDates.dayTime(it)) }
+                grade.gradedAt?.let { TimeRow(stringResource(R.string.assignment_detail_graded_at), it) }
                 grade.feedback?.let { html ->
                     if (grade.grade != null || grade.gradedAt != null) HorizontalDivider(color = cardDividerColor())
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -703,7 +704,7 @@ private fun SectionTitle(title: String, modifier: Modifier = Modifier) {
 
 /** A label with its time on the right, in small grey type. */
 @Composable
-private fun TimeRow(label: String, time: String?, modifier: Modifier = Modifier) {
+private fun TimeRow(label: String, time: Long?, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = label,
@@ -714,9 +715,8 @@ private fun TimeRow(label: String, time: String?, modifier: Modifier = Modifier)
         if (time != null) {
             Spacer(Modifier.width(16.dp))
             Text(
-                text = time,
+                MoodleDates.dateTime(time), Modifier.spokenAs(MoodleDates.spoken(time)), MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                 textAlign = TextAlign.End,
             )
         }

@@ -202,10 +202,10 @@ class WidgetRedesignDrawTest {
     fun `Next Class shows the next class's range, a countdown, and the class after it where there is room`() {
         val views = drawn(WidgetLayout.NextClass, state("10:00"), DpSize(320.dp, 200.dp))
 
-        views.named("10:20–12:10")
+        views.named("10:20\u202F–\u200912:10")
         views.named("in 20 min.")
         views.named("Afternoon")
-        views.named("13:20–14:10")
+        views.named("13:20\u202F–\u200914:10")
     }
 
     @Test
@@ -213,7 +213,7 @@ class WidgetRedesignDrawTest {
         val views = drawn(WidgetLayout.NextClass, state("11:00"), DpSize(320.dp, 200.dp))
 
         views.named("Morning")
-        views.named("10:20–12:10")
+        views.named("10:20\u202F–\u200912:10")
         views.named("Afternoon")
     }
 
@@ -248,7 +248,7 @@ class WidgetRedesignDrawTest {
         val views = drawn(WidgetLayout.NextClass, state("15:00"), DpSize(320.dp, 80.dp))
 
         views.named("Early")
-        views.named("Thu 09:10–10:00")
+        views.named("Thu 09:10\u202F–\u200910:00")
     }
 
     @Test

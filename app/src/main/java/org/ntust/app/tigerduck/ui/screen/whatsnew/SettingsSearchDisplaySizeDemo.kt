@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.time.TimeRange
 
 // Where the Settings search demo ends: the page its result leads to, as Settings shows it, at the
 // sizes it starts at.
@@ -53,7 +54,7 @@ internal fun SettingsSearchDemoDisplaySize(label: (Int) -> String, modifier: Mod
         Panel(Modifier.padding(8.dp)) {
             MockText(label(R.string.widget_next_class), size = 9.sp, weight = FontWeight.SemiBold, color = colors.primary)
             MockText(label(R.string.settings_font_size_preview_course_name), size = 12.sp, weight = FontWeight.SemiBold)
-            MockText("08:10–09:00", size = 9.sp, color = colors.onSurfaceVariant)
+            MockText(TimeRange.text("08:10", "09:00"), size = 9.sp, color = colors.onSurfaceVariant)
         }
         SectionName(label(R.string.settings_display_size_app_section))
         Sliders(label)

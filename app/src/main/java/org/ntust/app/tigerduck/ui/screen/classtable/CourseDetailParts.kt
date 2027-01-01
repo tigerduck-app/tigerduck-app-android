@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.Course
@@ -103,7 +104,7 @@ internal fun CourseDetailPlaceAndTime(classroom: String, timeRange: String?, mee
     val changedTime = when {
         meeting == null -> null
         meeting.isCancelled -> meeting.cancelledText(cancelledLabel, LocalConfiguration.current.locales[0])
-        meeting.hasChangedTime -> "${hourMinute(meeting.start)} - ${hourMinute(meeting.end)}"
+        meeting.hasChangedTime -> TimeRange.text(hourMinute(meeting.start), hourMinute(meeting.end))
         else -> null
     }
     val timeValue = changedTime ?: timeRange?.takeIf { it.isNotBlank() } ?: dash

@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.QuietDays
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.changes
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.row
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.thursday
@@ -44,7 +45,7 @@ class WidgetCourseChangesTest {
 
     /** A block as a widget shows it, with what the school changed. */
     private fun CourseBlock.shown(): String = buildString {
-        append("$periodRange $startTime–$endTime ${classroom("Online")}")
+        append("$periodRange ${TimeRange.text(startTime, endTime)} ${classroom("Online")}")
         if (isCancelled) append(" cancelled")
         if (timeChanged) append(" time")
         if (roomChanged) append(" room")
@@ -78,9 +79,9 @@ class WidgetCourseChangesTest {
         val now = state(listOf(split), changes, "09:20")
 
         assertEquals(emptyList<CourseBlock>(), now.ongoingBlocks)
-        assertEquals("3 10:20–11:10 T9-909 room", now.nextTodayBlock?.shown())
+        assertEquals("3 10:20\u202F–\u200911:10 T9-909 room", now.nextTodayBlock?.shown())
         assertEquals(
-            listOf("1–2 08:10–10:00 T1-101 cancelled", "3 10:20–11:10 T9-909 room"),
+            listOf("1–2 08:10\u202F–\u200910:00 T1-101 cancelled", "3 10:20\u202F–\u200911:10 T9-909 room"),
             todayListBlocks(now).map { it.shown() },
         )
     }
@@ -96,10 +97,10 @@ class WidgetCourseChangesTest {
         val before = state(listOf(moved), changes, "09:20")
         val during = state(listOf(moved), changes, "09:45")
 
-        assertEquals("2 09:40–10:00 T9-909 time room", before.nextTodayBlock?.shown())
+        assertEquals("2 09:40\u202F–\u200910:00 T9-909 time room", before.nextTodayBlock?.shown())
         assertTrue(before.nextTodayBlock!!.startChanged)
-        assertEquals(listOf("2 09:40–10:00 T9-909 time room"), during.ongoingBlocks.map { it.shown() })
-        assertEquals(listOf("2 09:40–10:00 T9-909 time room"), todayListBlocks(before).map { it.shown() })
+        assertEquals(listOf("2 09:40\u202F–\u200910:00 T9-909 time room"), during.ongoingBlocks.map { it.shown() })
+        assertEquals(listOf("2 09:40\u202F–\u200910:00 T9-909 time room"), todayListBlocks(before).map { it.shown() })
     }
 
     @Test
@@ -113,8 +114,8 @@ class WidgetCourseChangesTest {
         val morning = state(listOf(split), changes, "08:00")
         val eveningBefore = state(listOf(split), changes, "20:00", thursday.minusDays(1))
 
-        assertEquals("3 10:20–11:10 T1-101", morning.nextTodayBlock?.shown())
-        assertEquals("3 10:20–11:10 T1-101", tomorrowFirstBlock(eveningBefore)?.shown())
+        assertEquals("3 10:20\u202F–\u200911:10 T1-101", morning.nextTodayBlock?.shown())
+        assertEquals("3 10:20\u202F–\u200911:10 T1-101", tomorrowFirstBlock(eveningBefore)?.shown())
         assertEquals(listOf("10:20", "12:00"), todayListBlocks(morning).map { it.startTime })
     }
 
@@ -127,7 +128,7 @@ class WidgetCourseChangesTest {
         val eveningBefore = state(listOf(gone, later), changes, "20:00", thursday.minusDays(1))
 
         assertEquals("CC902", eveningBefore.tomorrowFirstCourseNo)
-        assertEquals("3 10:20–11:10 T1-102", tomorrowFirstBlock(eveningBefore)?.shown())
+        assertEquals("3 10:20\u202F–\u200911:10 T1-102", tomorrowFirstBlock(eveningBefore)?.shown())
     }
 
     @Test
@@ -144,13 +145,13 @@ class WidgetCourseChangesTest {
         fun rows(day: LocalDate) = todayListBlocks(on(day)).map { it.shown() }
         fun week(day: LocalDate, periods: List<String>) = weekBlockChange(on(day), compilers, 4, periods)?.shown()
 
-        assertEquals(listOf("2–3 09:10–11:10 T4-501", "7 14:20–15:10 T4-501 cancelled"), rows(thursday))
-        assertEquals(listOf("2–3 09:30–11:10 TR-411 time room", "7 14:20–15:10 T4-501"), rows(thursday.plusWeeks(1)))
-        assertEquals(listOf("2–3 09:10–11:10 T4-501", "7 14:20–15:10 T4-501"), rows(thursday.plusWeeks(2)))
+        assertEquals(listOf("2–3 09:10\u202F–\u200911:10 T4-501", "7 14:20\u202F–\u200915:10 T4-501 cancelled"), rows(thursday))
+        assertEquals(listOf("2–3 09:30\u202F–\u200911:10 TR-411 time room", "7 14:20\u202F–\u200915:10 T4-501"), rows(thursday.plusWeeks(1)))
+        assertEquals(listOf("2–3 09:10\u202F–\u200911:10 T4-501", "7 14:20\u202F–\u200915:10 T4-501"), rows(thursday.plusWeeks(2)))
 
         assertNull(week(thursday, listOf("2", "3")))
-        assertEquals("7 14:20–15:10 T4-501 cancelled", week(thursday, listOf("7")))
-        assertEquals("2–3 09:30–11:10 TR-411 time room", week(thursday.plusWeeks(1), listOf("2", "3")))
+        assertEquals("7 14:20\u202F–\u200915:10 T4-501 cancelled", week(thursday, listOf("7")))
+        assertEquals("2–3 09:30\u202F–\u200911:10 TR-411 time room", week(thursday.plusWeeks(1), listOf("2", "3")))
         assertNull(week(thursday.plusWeeks(1), listOf("7")))
         assertNull(week(thursday.plusWeeks(2), listOf("2", "3")))
     }
@@ -166,11 +167,11 @@ class WidgetCourseChangesTest {
         val now = state(listOf(compilers), changes, "07:00")
 
         assertEquals(
-            listOf("2 09:10–10:00 T4-501 cancelled", "3 10:20–11:10 T4-501", "4 11:20–12:10 TR-411 room"),
+            listOf("2 09:10\u202F–\u200910:00 T4-501 cancelled", "3 10:20\u202F–\u200911:10 T4-501", "4 11:20\u202F–\u200912:10 TR-411 room"),
             todayListBlocks(now).map { it.shown() },
         )
         assertEquals(
-            "2–4 09:10–12:10 TR-411 room",
+            "2–4 09:10\u202F–\u200912:10 TR-411 room",
             weekBlockChange(now, compilers, 4, listOf("2", "3", "4"))?.shown(),
         )
     }
@@ -185,7 +186,7 @@ class WidgetCourseChangesTest {
             weekBlockChange(state(listOf(compilers), changes, "07:00", today), compilers, 4, listOf("2", "3"))
 
         // From the Wednesday before, Thursday's column is the next day.
-        assertEquals("2–3 09:10–11:10 T4-501 cancelled", week(whole, thursday.minusDays(1))?.shown())
+        assertEquals("2–3 09:10\u202F–\u200911:10 T4-501 cancelled", week(whole, thursday.minusDays(1))?.shown())
         // From the Friday after, it is the next week's Thursday, which the school left alone.
         assertNull(week(whole, thursday.plusDays(1)))
         // Cancelled in part, the block stands; its first class does not.

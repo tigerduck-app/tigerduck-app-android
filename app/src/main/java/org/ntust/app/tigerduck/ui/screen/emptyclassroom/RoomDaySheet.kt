@@ -42,13 +42,17 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.emptyclassroom.EmptyClassroomSchedule
 import org.ntust.app.tigerduck.emptyclassroom.RoomSlotUse
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.DetentSheet
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -61,7 +65,7 @@ internal fun RoomDaySheet(
     room: RoomUsage,
     /** The building's name and the room's floor. */
     place: String,
-    day: String,
+    day: LocalDate,
     period: Int,
     ended: Int,
     /** The period in progress, or the next in a break, which today's now line marks. */
@@ -98,10 +102,10 @@ internal fun RoomDaySheet(
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                         )
                         Text(
-                            "$place · $day",
+                            "$place · ${DateText.dayWeekday(day, finderLocale())}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-                            modifier = Modifier.padding(start = 6.dp),
+                            modifier = Modifier.padding(start = 6.dp).spokenAs("$place, ${SpokenDates.day(day, finderLocale())}"),
                         )
                     }
                 }

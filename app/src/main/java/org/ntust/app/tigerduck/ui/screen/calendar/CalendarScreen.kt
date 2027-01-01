@@ -53,9 +53,11 @@ import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.dayLabel
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.component.PageLeftEffect
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.time.LocalDate
@@ -197,14 +199,9 @@ fun CalendarScreen(
 @Composable
 internal fun CalendarDayHeading(date: LocalDate, today: LocalDate) {
     SectionHeader(
-        dayTitle(
-            date = date,
-            today = today,
-            locale = LocalConfiguration.current.locales[0],
-            todaySuffix = stringResource(R.string.calendar_date_today_suffix),
-        ),
+        dayLabel(date, today),
         // So TalkBack's heading navigation jumps from the grid to the list.
-        modifier = Modifier.semantics { heading() },
+        modifier = Modifier.semantics { heading() }.spokenAs(dayLabel(date, today, spoken = true)),
     )
 }
 

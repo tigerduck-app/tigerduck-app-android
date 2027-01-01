@@ -67,7 +67,15 @@ class ClassTableBlockLineTest {
         val block = CourseMeetings.meeting(split, listOf("4", "6"), CourseChangeFixture.thursday, changes)!!
         val alone = CourseMeetings.meeting(split, listOf("4"), CourseChangeFixture.thursday, changes)!!
 
-        assertEquals("11:20–14:10", changedTimeText(block))
+        assertEquals("11:20\u202F–\u200914:10", changedTimeText(block))
         assertEquals("–11:45", changedTimeText(alone))
+    }
+
+    @Test
+    fun `a block whose start moved shows the start alone, whatever moved inside`() {
+        val changes = CourseChangeFixture.changes(
+            row(1, "start", periods = listOf("4"), values = mapOf("start" to "11:30")), row(2, "end", periods = listOf("4"), values = mapOf("end" to "12:00")),
+        )
+        assertEquals("11:30", changedTimeText(CourseMeetings.meeting(CourseChangeFixture.course(listOf("4", "6")), listOf("4", "6"), CourseChangeFixture.thursday, changes)!!))
     }
 }

@@ -24,7 +24,7 @@ class LiveUpdateTitleTest {
     private fun snapshot(assessment: Boolean) = LiveActivitySnapshot(
         scenario = LiveActivityScenario.CLASS_PREPARING,
         title = "Compilers",
-        subtitle = "09:10–12:10",
+        subtitle = "09:10\u202F–\u200912:10",
         locationText = "T4-501",
         instructor = null,
         countdownTarget = null,

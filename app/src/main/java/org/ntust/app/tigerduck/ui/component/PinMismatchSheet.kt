@@ -49,14 +49,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import java.util.Date
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.tls.PinMismatchPrompts
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.tls.PinMismatch
 import org.ntust.app.tigerduck.util.replaceIosArg
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
-import java.text.DateFormat
-import java.util.Locale
 
 /** The words the pin-mismatch sheet shows, resolved by its caller (TLS pins spec, A6). */
 data class PinMismatchTexts(
@@ -120,7 +122,7 @@ fun PinMismatchHost(prompts: PinMismatchPrompts) {
         continueLabel = stringResource(R.string.action_continue),
         back = stringResource(R.string.action_back),
     )
-    val rows = remember(shown) { certificateRows(shown, texts, locale) }
+    val rows = remember(shown) { certificateRows(shown, texts) }
     // A sheet of its own for each prompt: the next one after a swipe rises, not in the sheet closed.
     key(shown) {
         PinMismatchSheet(
@@ -247,9 +249,10 @@ internal fun issuerOrganisation(certificate: X509Certificate): String {
     return issuer.oName.takeIf { it.isNotBlank() } ?: issuer.cName.takeIf { it.isNotBlank() } ?: certificate.issuerX500Principal.name
 }
 
+private fun taipeiDate(date: Date): String = DateText.fullDate(date.toInstant().atZone(TaipeiClock.zone).toLocalDate())
+
 /** The validated chain's sections: the leaf headed by its host, then the intermediates, then the root. */
-internal fun certificateRows(mismatch: PinMismatch, texts: PinMismatchTexts, locale: Locale): List<PinCertificateRow> {
-    val dates = DateFormat.getDateInstance(DateFormat.MEDIUM, locale)
+internal fun certificateRows(mismatch: PinMismatch, texts: PinMismatchTexts): List<PinCertificateRow> {
     val last = mismatch.chain.lastIndex
     return mismatch.chain.mapIndexed { index, certificate ->
         val ssl = SslCertificate(certificate)
@@ -261,7 +264,7 @@ internal fun certificateRows(mismatch: PinMismatch, texts: PinMismatchTexts, loc
             },
             name = ssl.issuedTo.cName.takeIf { it.isNotBlank() } ?: certificate.subjectX500Principal.name,
             issuer = ssl.issuedBy.cName.takeIf { it.isNotBlank() } ?: certificate.issuerX500Principal.name,
-            validity = "${dates.format(certificate.notBefore)} – ${dates.format(certificate.notAfter)}",
+            validity = TimeRange.text(taipeiDate(certificate.notBefore), taipeiDate(certificate.notAfter)),
             fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
                 .joinToString(":") { "%02X".format(it) },
         )

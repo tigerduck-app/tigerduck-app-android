@@ -49,7 +49,7 @@ class LiveActivityNotifierAlertTest {
     ) = LiveActivitySnapshot(
         scenario = scenario,
         title = "Operating Systems",
-        subtitle = "10:20–12:10",
+        subtitle = "10:20\u202F–\u200912:10",
         locationText = null,
         instructor = null,
         countdownTarget = Date(System.currentTimeMillis() + 600_000),

@@ -56,7 +56,7 @@ class ClassCardTest {
     fun `the class going on shows its range, its room alone and the time left`() {
         card("NOW", countdownOn = monday)
         rule.waitForIdle()
-        rule.onNodeWithText("NOW · 10:20–12:10").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("NOW, 10:20 to 12:10")))
+        rule.onNodeWithText("NOW · 10:20\u202F–\u200912:10").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("NOW, 10:20 to 12:10")))
         rule.onNodeWithText("Databases").assertExists()
         rule.onNodeWithText("TR-412").assertExists()
         rule.onNodeWithText("55:00").assertExists()
@@ -67,7 +67,7 @@ class ClassCardTest {
     fun `a class shown next has its range and no countdown`() {
         card("Tomorrow")
         rule.waitForIdle()
-        rule.onNodeWithText("Tomorrow · 10:20–12:10").assertExists()
+        rule.onNodeWithText("Tomorrow · 10:20\u202F–\u200912:10").assertExists()
         rule.onNodeWithTag(COUNTDOWN_TAG).assertDoesNotExist()
     }
 

@@ -89,7 +89,7 @@ class AssignmentItemCountdownTest {
 
         advance(15_000L)
         assertEquals(
-            "${formatAbsolute(Date(opened + 45_500L))}, ${composeRule.activity.getString(R.string.assignment_status_overdue)}",
+            "${spokenDue(Date(opened + 45_500L), Instant.ofEpochMilli(opened))}, ${composeRule.activity.getString(R.string.assignment_status_overdue)}",
             spokenTime(),
         )
     }

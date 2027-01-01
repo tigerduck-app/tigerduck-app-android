@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,11 +60,11 @@ class AssignmentItemLargeTextTest {
         courseNo = calculus.courseNo,
         courseName = calculus.courseName,
         title = "Homework 1: read chapters three to five and write a summary of each",
-        dueDate = Date(4_102_444_800_000), // 2100
+        dueDate = Date.from(Instant.parse("2026-12-30T15:59:00Z")),
     )
 
     // Still to come, so the time is two lines: how long until it, over when it is.
-    private val dueAt get() = formatAbsolute(homework.dueDate!!)
+    private val dueAt = "12/30 23:59"
 
     // Names long enough to wrap well past two lines in the row.
     private val longCourse = Course(courseNo = "CS1001", courseName = "Introduction to the Theory and Practice of Computer Programming".repeat(2))
@@ -76,6 +77,7 @@ class AssignmentItemLargeTextTest {
                 CompositionLocalProvider(
                     LocalVisualStylePolicy provides VisualStylePolicy(VisualPreset.TigerDuck),
                     LocalDensity provides Density(1f, fontScale),
+                    LocalAssignmentRowClock provides { Instant.parse("2026-12-21T04:00:00Z").toEpochMilli() },
                 ) {
                     Box(Modifier.width(ROW_WIDTH.dp).background(MaterialTheme.colorScheme.surface)) {
                         AssignmentItem(assignment, course = course)

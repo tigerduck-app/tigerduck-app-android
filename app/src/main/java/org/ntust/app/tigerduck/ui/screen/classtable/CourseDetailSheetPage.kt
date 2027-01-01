@@ -39,19 +39,21 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeRow
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.sortedByDueDate
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.SheetContentScroll
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.courseChangeWords
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleCourseSection
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleCourseViewModel
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePage
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.openMoodlePage
-import java.time.format.DateTimeFormatter
 
 /**
  * The class table's selected course, in full, as its sheet's page:
@@ -218,13 +220,12 @@ internal fun CourseDetailContent(
 }
 
 /**
- * 課程異動: the course's changes on the days ahead, a line each, the day as `M/d (EEEEE)`. As the
+ * 課程異動: the course's changes on the days ahead, a line each, the day with its weekday. As the
  * iPhone's detail sheet.
  */
 @Composable
 private fun CourseChangesSection(rows: List<CourseChangeRow>) {
     val locale = LocalConfiguration.current.locales[0]
-    val dayFormat = remember(locale) { DateTimeFormatter.ofPattern("M/d (EEEEE)", locale) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(
@@ -237,7 +238,8 @@ private fun CourseChangesSection(rows: List<CourseChangeRow>) {
             rows.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = row.day.format(dayFormat),
+                        text = DateText.dayWeekday(row.day, locale),
+                        modifier = Modifier.spokenAs(SpokenDates.day(row.day, locale)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
