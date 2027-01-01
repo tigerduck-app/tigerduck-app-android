@@ -103,9 +103,9 @@ class PenPalRequestStore internal constructor(
      * Follows a read of the pen pal list, which left [people] and names the received requests that
      * wait; [ids] is null when the list had not changed. A read of the requests that failed is made
      * up for then, and one under way, which may be older than the list, is read again. One sent to
-     * a student who is among the pen pals now was accepted.
+     * a student who is among the pen pals now was accepted. Answers whether they were read anew.
      */
-    suspend fun listed(people: List<ImportedPerson>, ids: List<String>?, signIn: SignIn) {
+    suspend fun listed(people: List<ImportedPerson>, ids: List<String>?, signIn: SignIn): Boolean {
         val stale = signIn.ifCurrent {
             synchronized(lock) {
                 val overtaken = ids != null && reading > 0
@@ -117,7 +117,7 @@ class PenPalRequestStore internal constructor(
                     keptIds() != requests?.waiting.orEmpty().mapTo(HashSet()) { it.id }
             }
         }
-        if (stale == true) load(signIn)
+        return stale == true && load(signIn)
     }
 
     /** Whether the requests were read, or a newer read or change took this one's place. */

@@ -35,4 +35,30 @@ class PenPalRoutesTest {
         assertEquals(cards, moved(cards, "c", 1))
         assertEquals(cards, moved(cards, "gone", 1))
     }
+
+    @Test
+    fun `a held card passes its neighbor over half of it, by the finger or the list's scrolling`() {
+        val cards = listOf("a", "b", "c")
+        val drag = PenPalCardDrag().apply { cards.forEach { heights[it] = 100f } }
+
+        drag.lift("a")
+        drag.move(40f, cards)
+        assertNull("not yet", drag.order)
+        drag.move(20f, cards)
+        assertEquals(listOf("b", "a", "c"), drag.order)
+        assertEquals("it stays under the finger", -40f, drag.offset)
+
+        assertEquals(listOf("b", "a", "c"), drag.letGo())
+        assertNull(drag.id)
+        drag.lift("b")
+        assertNull("held and let go in its place", drag.letGo())
+    }
+
+    @Test
+    fun `the list scrolls by how far the held card is past an edge`() {
+        assertEquals(0f, pastEdge(top = 10f, bottom = 90f, start = 0f, end = 100f))
+        assertEquals(-30f, pastEdge(top = -30f, bottom = 50f, start = 0f, end = 100f))
+        assertEquals(20f, pastEdge(top = 40f, bottom = 120f, start = 0f, end = 100f))
+        assertEquals("taller than the list", 0f, pastEdge(top = -10f, bottom = 120f, start = 0f, end = 100f))
+    }
 }

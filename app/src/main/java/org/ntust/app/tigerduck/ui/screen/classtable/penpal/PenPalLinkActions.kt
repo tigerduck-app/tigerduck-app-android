@@ -25,13 +25,14 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.penpal.PenPalStudent
+import org.ntust.app.tigerduck.ui.component.sensitive
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.IOException
 
 /** Copies [link], a pairing link as the backend writes it, in the form to paste, and says so. */
 internal fun copyPenPalLink(context: Context, link: String) {
     context.getSystemService(ClipboardManager::class.java)
-        ?.setPrimaryClip(ClipData.newPlainText("pen_pal_link", ClassTableShare.link(link)))
+        ?.setPrimaryClip(ClipData.newPlainText("pen_pal_link", ClassTableShare.link(link)).sensitive())
     Toast.makeText(context, R.string.pen_pal_link_copied, Toast.LENGTH_SHORT).show()
 }
 

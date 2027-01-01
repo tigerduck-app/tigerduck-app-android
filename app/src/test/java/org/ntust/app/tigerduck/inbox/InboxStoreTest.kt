@@ -182,7 +182,8 @@ class InboxStoreTest {
         assertEquals(listOf("penPalRequest/a"), keys)
         news.keepRequests(emptyList(), signIn)
         assertEquals("gone with the list alone, its own read failed", emptyList<String>(), keys)
-        news.noteRequests(listOf(request("d")), signIn)
+        news.noteRequests(listOf(request("a")), signIn)
+        assertEquals("it waits after all, newer than that list", listOf("penPalRequest/a"), keys)
         news.noteRequests(emptyList(), signIn)
         assertEquals(emptyList<String>(), keys)
     }

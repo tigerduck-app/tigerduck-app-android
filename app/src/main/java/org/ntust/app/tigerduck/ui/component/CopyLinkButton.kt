@@ -35,14 +35,15 @@ private val BUTTON_SIZE = 48.dp
 private val SENSITIVE: String =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE"
 
+/** Keeps the clip out of the system's clipboard preview: for a link that lets in whoever holds it. */
+internal fun ClipData.sensitive(): ClipData = apply { description.extras = PersistableBundle().apply { putBoolean(SENSITIVE, true) } }
+
 /**
  * Copies [link], the code shown as a link to paste, and turns into a checkmark for 1.5 s; TalkBack
- * hears it copied once, as the course code's copy says it. Off while no code can be written. The
- * share sheet's and the pairing code's, as iOS's `CopyLinkButton` serves both. A [secret] link, a
- * pairing code's, is marked sensitive, so the system's clipboard preview does not show it.
+ * hears it copied once, as the course code's copy says it. Off while no code can be written.
  */
 @Composable
-internal fun CopyLinkButton(link: String?, secret: Boolean = false) {
+internal fun CopyLinkButton(link: String?) {
     val context = LocalContext.current
     val view = LocalView.current
     val copiedMessage = stringResource(R.string.class_table_share_link_copied)
@@ -61,7 +62,6 @@ internal fun CopyLinkButton(link: String?, secret: Boolean = false) {
         onClick = {
             if (link == null) return@IconButton
             val clip = ClipData.newPlainText("class_table_share_link", link)
-            if (secret) clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE, true) }
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
             // The checkmark is invisible to TalkBack.
             @Suppress("DEPRECATION")

@@ -86,8 +86,8 @@ class PenPalRefresh internal constructor(
         { widgets.get().followReplaced(it) }, dataCache::currentSemesterCode,
         { people, ids, signIn ->
             news.notePenPals(people, signIn)
-            if (ids != null) news.keepRequests(ids, signIn)
-            requests.listed(people, ids, signIn)
+            // The requests' own read is newer than the list, which may not name one that came since.
+            if (!requests.listed(people, ids, signIn) && ids != null) news.keepRequests(ids, signIn)
         },
     )
 

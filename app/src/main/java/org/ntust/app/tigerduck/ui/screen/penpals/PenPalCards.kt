@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonColors
@@ -21,11 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +69,8 @@ internal class PenPalCardActions(
 
 /**
  * The cards of [penPals]. Holding one lifts it, and a drag moves it past the others, which the
- * page keeps once it is let go. TalkBack offers the moves as actions.
+ * page keeps once it is let go. TalkBack offers the moves as actions. They are the item [itemKey]
+ * of [list], which scrolls as a card is held past its edge.
  */
 @Composable
 internal fun PenPalCards(
@@ -79,14 +78,13 @@ internal fun PenPalCards(
     isPaused: (ImportedPerson) -> Boolean,
     classOf: (ImportedPerson, Instant) -> PenPalClass?,
     actions: PenPalCardActions,
+    list: LazyListState,
+    itemKey: Any,
 ) {
-    // The order while a drag is under way, null until it moves a card; the page's own again once it ends.
-    var dragged by remember { mutableStateOf<List<String>?>(null) }
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
-    val heights = remember { mutableMapOf<String, Float>() }
+    val drag = remember { PenPalCardDrag() }
     val byId = penPals.associateBy { it.id }
-    val order = dragged ?: penPals.map { it.id }
+    val order = drag.order ?: penPals.map { it.id }
+    drag.ScrollsAtEdges(list, itemKey, order)
     // The classes follow the clock, the debug one included.
     val clock by rememberAppClockVersion()
     val now = remember(clock) { AppClock.instant() }
@@ -94,33 +92,20 @@ internal fun PenPalCards(
         order.forEachIndexed { index, id ->
             val person = byId[id] ?: return@forEachIndexed
             key(id) {
-                val lifted = draggingId == id
+                val lifted = drag.id == id
                 val held = Modifier.heldToMove(
                     id,
-                    onStart = { draggingId = id; offset = 0f },
-                    onDrag = { delta ->
-                        offset += delta
-                        val from = dragged ?: order
-                        val step = if (offset > 0) 1 else -1
-                        val past = from.getOrNull(from.indexOf(id) + step)?.let { heights[it] }
-                        if (past != null && kotlin.math.abs(offset) > past / 2) {
-                            dragged = moved(from, id, step)
-                            offset -= step * past
-                        }
-                    },
-                    onEnd = {
-                        // Held and let go without a move, it says nothing of the order, which may have synced meanwhile.
-                        dragged?.let(actions.reorder)
-                        dragged = null
-                        draggingId = null
-                    },
-                    onCancel = { dragged = null; draggingId = null },
+                    onStart = { drag.lift(id) },
+                    onDrag = { delta -> drag.move(delta, order) },
+                    // Held and let go without a move, it says nothing of the order, which may have synced meanwhile.
+                    onEnd = { drag.letGo()?.let(actions.reorder) },
+                    onCancel = { val _ = drag.letGo() },
                 )
                 Box(
                     Modifier
                         .zIndex(if (lifted) 1f else 0f)
-                        .graphicsLayer { translationY = if (lifted) offset else 0f }
-                        .onSizeChanged { heights[id] = it.height.toFloat() }
+                        .graphicsLayer { translationY = if (lifted) drag.offset else 0f }
+                        .onSizeChanged { drag.heights[id] = it.height.toFloat() }
                         .padding(horizontal = 16.dp, vertical = 5.dp)
                         .then(if (lifted) Modifier.shadow(6.dp, CARD_SHAPE) else Modifier)
                         .clip(CARD_SHAPE),
@@ -146,14 +131,6 @@ internal fun PenPalCards(
 }
 
 private val CARD_SHAPE = RoundedCornerShape(12.dp)
-
-/** [ids] with [id] moved by [step], one place up or down; unchanged at either end. */
-internal fun moved(ids: List<String>, id: String, step: Int): List<String> {
-    val at = ids.indexOf(id)
-    val to = at + step
-    if (at < 0 || to !in ids.indices) return ids
-    return ids.toMutableList().apply { add(to, removeAt(at)) }
-}
 
 @Composable
 private fun moveAction(label: Int, order: List<String>, id: String, step: Int, reorder: (List<String>) -> Unit): CustomAccessibilityAction? {

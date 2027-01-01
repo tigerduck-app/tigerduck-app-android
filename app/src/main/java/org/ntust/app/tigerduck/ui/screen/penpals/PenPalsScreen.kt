@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -101,6 +102,7 @@ fun PenPalsScreen(
     var asksForStudentId by rememberSaveable { mutableStateOf(false) }
     var asksToReset by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    val list = rememberLazyListState()
     val openRequests by rememberUpdatedState(navigation.openRequests)
     LifecycleStartEffect(viewModel, signedIn) {
         viewModel.appear()
@@ -129,7 +131,7 @@ fun PenPalsScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             refreshingMessage = stringResource(R.string.refreshing_message),
         ) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
                 item { Header() }
                 when {
                     !signedIn -> item { SignedOut(navigation.openSignIn) }
@@ -139,7 +141,7 @@ fun PenPalsScreen(
                             modifier = Modifier.padding(top = 32.dp),
                         )
                     }
-                    else -> item {
+                    else -> item(key = CARDS) {
                         PenPalCards(
                             penPals = penPals,
                             isPaused = { it.isPaused(pausesPenPals) },
@@ -147,6 +149,8 @@ fun PenPalsScreen(
                             actions = PenPalCardActions(
                                 open = { navigation.openPenPal(it.id) }, remove = { removing = it }, reorder = viewModel::reorder,
                             ),
+                            list = list,
+                            itemKey = CARDS,
                         )
                     }
                 }
@@ -160,6 +164,9 @@ fun PenPalsScreen(
     if (asksToReset) ResetLinkDialog(onReset = { asksToReset = false; val _ = viewModel.resetLink() }, onDismiss = { asksToReset = false })
     failure?.let { PenPalsFailureDialog(it, viewModel::dismissFailure) }
 }
+
+/** The cards' item in the list. */
+private const val CARDS = "cards"
 
 @Composable
 private fun SignedOut(onSignIn: () -> Unit) {

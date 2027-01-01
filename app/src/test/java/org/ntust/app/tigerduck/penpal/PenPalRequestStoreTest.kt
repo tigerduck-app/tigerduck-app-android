@@ -86,10 +86,10 @@ class PenPalRequestStoreTest {
     @Test
     fun `the requests are read only when the list names others than the ones held`() = test {
         answering()
-        store.listed(emptyList(), listOf(MING), signIn)
+        assertTrue(store.listed(emptyList(), listOf(MING), signIn))
         assertEquals(lists, state.requests)
 
-        store.listed(emptyList(), listOf(MING), signIn)
+        assertFalse(store.listed(emptyList(), listOf(MING), signIn))
         store.listed(emptyList(), null, signIn)
         assertEquals(1, backend.count("requests"))
 
@@ -118,7 +118,7 @@ class PenPalRequestStoreTest {
     @Test
     fun `a read that failed is made up for after the next list, changed or not`() = test {
         backend.answer("requests") { throw IOException("offline") }
-        store.listed(emptyList(), listOf(MING), signIn)
+        assertFalse(store.listed(emptyList(), listOf(MING), signIn))
         assertEquals("the dot shows all the same", 1, state.waiting)
         assertNull(state.requests)
 

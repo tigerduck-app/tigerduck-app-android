@@ -21,8 +21,13 @@ class PenPalNews @Inject constructor(private val store: InboxStore) {
         }
     }
 
-    /** Drops the requests that wait no more, as the pen pal list names those in [ids]: the read of the requests after it may fail. */
-    fun keepRequests(ids: List<String>, signIn: SignIn) = store.update(signIn) { it.withoutRequestsBut(ids.toSet()) }
+    /**
+     * Drops the requests that wait no more, as the pen pal list names those in [ids]: for when the
+     * requests could not be read after it. One newer than the list is listed again by the next read.
+     */
+    fun keepRequests(ids: List<String>, signIn: SignIn) = store.update(signIn) { document ->
+        document.withoutRequestsBut(ids.toSet()).forgetting(InboxSource.PEN_PAL_REQUESTS) { it !in ids }
+    }
 
     private fun InboxDocument.withoutRequestsBut(ids: Set<String>) =
         without { item -> (item.content as? InboxContent.PenPalRequest)?.let { it.id !in ids } == true }
