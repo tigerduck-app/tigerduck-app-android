@@ -239,4 +239,44 @@ class AngusMailSessionReadTest {
         assertEquals(993, MailServerConfig.NTUST.imap.port)
         assertEquals(465, MailServerConfig.NTUST.smtp.port)
     }
+
+    @Test
+    fun `an attached mail stays a file beside the text, and a name given only as RFC 2231 is read`() {
+        val eml = """
+            From: someone@example.com
+            To: b10000001@mail.ntust.edu.tw
+            Subject: forwarded
+            MIME-Version: 1.0
+            Content-Type: multipart/mixed; boundary="m1"
+
+            --m1
+            Content-Type: text/plain; charset=UTF-8
+
+            The cover note.
+            --m1
+            Content-Type: message/rfc822
+            Content-Disposition: attachment
+
+            From: other@example.com
+            Subject: inner
+            Content-Type: text/html; charset=UTF-8
+
+            <p>The inner mail.</p>
+            --m1
+            Content-Type: application/pdf
+            Content-Disposition: attachment; filename*0*=UTF-8''%E5%A0%B1; filename*1*=%E5%91%8A.pdf
+            Content-Transfer-Encoding: base64
+
+            JVBERi0xLjQK
+            --m1--
+        """.trimIndent().replace("\n", "\r\n")
+        server.deliver(jakarta.mail.internet.MimeMessage(jakarta.mail.Session.getInstance(java.util.Properties()), eml.byteInputStream()))
+        session().use { s ->
+            val body = s.fetchBody("INBOX", s.fetchPage("INBOX", null, 10).messages.single().uid)
+            assertEquals("The cover note.", body.plain?.trim())
+            assertNull(body.html)
+            assertEquals(2, body.attachments.size)
+            assertEquals("報告.pdf", body.attachments[1].fileName)
+        }
+    }
 }

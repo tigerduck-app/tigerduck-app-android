@@ -114,4 +114,20 @@ class AddressParserTest {
         assertEquals(MailAddress(null, "a@x.tw"), AddressParser.parseOne("a@x.tw (Alice)"))
         assertEquals("a name's own keeps showing", MailAddress("Alice (TA)", "a@x.tw"), AddressParser.parseOne("Alice (TA) <a@x.tw>"))
     }
+
+    /** The sender shown, its "external" badge and the warnings all go by this address. */
+    @Test
+    fun `a name that holds another address, encoded or quoted, never becomes the sender's`() {
+        val name = "Dean\" <dean@mail.ntust.edu.tw>, \"x"
+        val word = "=?UTF-8?B?" + java.util.Base64.getEncoder().encodeToString(name.toByteArray()) + "?="
+        for (header in listOf("$word <a@evil.example>", "\"$word\" <a@evil.example>")) {
+            val from = AddressParser.parseList(header).single()
+            assertEquals("a@evil.example", from.address)
+            // And as a reply writes it and sending reads it back.
+            val again = org.ntust.app.tigerduck.mail.compose.ComposeRules.formatRecipients(listOf(from))
+            assertEquals(listOf("a@evil.example"), AddressParser.parseList(again).map { it.address })
+        }
+        val quotedLocalPart = AddressParser.parseList("\"dean@mail.ntust.edu.tw, x\"@evil.example")
+        assertTrue("$quotedLocalPart", quotedLocalPart.none { it.address.endsWith("ntust.edu.tw") })
+    }
 }

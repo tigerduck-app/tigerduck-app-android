@@ -115,4 +115,14 @@ class MessageBuilderTest {
         assertEquals(listOf("hidden@x.tw"), draft.getRecipients(Message.RecipientType.BCC).map { (it as InternetAddress).address })
         assertNull(reparse(builder.build(mail())).getHeader("Bcc"))
     }
+
+    @Test
+    fun `no header line passes 998 octets, however many it is to or long its thread`() {
+        val many = (1..150).map { MailAddress(if (it % 2 == 0) "王小明 $it" else null, "student.number.$it@mail.ntust.edu.tw") }
+        val built = builder.build(mail().copy(to = many, cc = many, references = (1..80).joinToString(" ") { "<a-rather-long-message-id-$it@mail.example.com>" },
+            subject = "很長的主旨".repeat(100)))
+        val headers = String(built.toBytes(), Charsets.ISO_8859_1).substringBefore("\r\n\r\n").split("\r\n")
+        assertTrue("${headers.maxOf { it.length }}", headers.all { it.length <= 998 })
+        assertEquals(150, reparse(built).getRecipients(Message.RecipientType.TO).size)
+    }
 }
