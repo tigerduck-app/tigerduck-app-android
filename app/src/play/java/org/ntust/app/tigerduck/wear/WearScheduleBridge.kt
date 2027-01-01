@@ -118,7 +118,7 @@ class WearScheduleBridge @Inject constructor(
             BuildConfig.DEBUG && appPreferences.disableScreenCaptureProtection
 
         val quietDays = wearQuietDays(
-            academicCalendar.current(),
+            academicCalendar.current().ofTerm(dataCache.currentSemesterCode()),
             academicCalendar.optedInHolidayIds,
             AppClock.localDateTime().toLocalDate(),
         )

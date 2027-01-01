@@ -43,6 +43,10 @@ object BrowserSchoolSites {
         return forUrl(url)?.signInLink(page)
     }
 
+    /** What opens [url] in English or Chinese: [url] itself but for a site that asks for a page of its own ([SchoolSite.inLanguage]). */
+    fun inLanguage(url: String, english: Boolean): String =
+        url.toHttpUrlOrNull()?.takeIf { page(url) != null }?.let { forUrl(url)?.inLanguage(it, english) } ?: url
+
     /** The form the page at [url] signs in with, for the exact https origins and paths the sites list; its query is not read. */
     fun signInForm(url: String): SiteSignInForm? {
         val page = page(url) ?: return null
