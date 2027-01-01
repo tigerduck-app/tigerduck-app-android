@@ -9,7 +9,7 @@ import org.junit.Test
  */
 class AccountPushesTest {
 
-    private val accountPushes = listOf("sync_trigger", "reauth_required")
+    private val accountPushes = listOf("sync_trigger", "reauth_required", "pen_pal_request", "pen_pal_paired")
 
     // Bulletins and operator pushes reach a signed-out phone on purpose, through its anonymous
     // registration; null is the legacy bulletin, which carries no kind.
@@ -17,12 +17,12 @@ class AccountPushesTest {
 
     @Test
     fun `signed out, the account's pushes are left alone and the device's handled`() {
-        assertEquals(listOf(false, false), accountPushes.map { handlesPush(it, signedIn = false) })
+        assertEquals(List(4) { false }, accountPushes.map { handlesPush(it, signedIn = false) })
         assertEquals(listOf(true, true, true), devicePushes.map { handlesPush(it, signedIn = false) })
     }
 
     @Test
     fun `signed in, every push is handled`() {
-        assertEquals(listOf(true, true, true, true, true), (accountPushes + devicePushes).map { handlesPush(it, signedIn = true) })
+        assertEquals(List(7) { true }, (accountPushes + devicePushes).map { handlesPush(it, signedIn = true) })
     }
 }

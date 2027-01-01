@@ -128,6 +128,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     NOTIFICATION_BULLETINS(R.string.bulletin_notifications_title),
     NOTIFICATION_MAIL(R.string.school_mail_settings_notifications),
     NOTIFICATION_MOODLE(R.string.moodle_notification_settings_title),
+    NOTIFICATION_PEN_PALS(R.string.settings_pen_pal_notifications),
     TIGERSYNC(R.string.cloud_sync_title),
     LANGUAGE(R.string.settings_language),
     APP_ICON(R.string.settings_app_icon),
@@ -148,7 +149,6 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     ASSIGNMENT_REMINDERS(R.string.settings_assignment_due_reminder),
     LIVE_ACTIVITY(R.string.live_activity_channel_name),
     CLASS_TABLE_LIST(R.string.class_table_list_title),
-    PEN_PAL_LIST(R.string.pen_pal_list_title),
     CLASS_TABLE_EXPORT(R.string.class_table_export),
     PIN_TODAY_COURSES(R.string.settings_class_table_pin_today),
     SHOW_CLASSROOM(R.string.settings_class_table_show_classroom),
@@ -183,7 +183,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
                 SettingsPlace.SubPage(SettingsSubPage.GRADIENT_USAGE)
             NOTIFICATION_PERMISSIONS, NOTIFICATION_SWITCHES -> SettingsPlace.Section(SettingsSection.NOTIFICATIONS)
             NOTIFICATION_LIVE_ACTIVITY, NOTIFICATION_ASSIGNMENT_REMINDERS, NOTIFICATION_BULLETINS,
-            NOTIFICATION_MAIL, NOTIFICATION_MOODLE -> SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)
+            NOTIFICATION_MAIL, NOTIFICATION_MOODLE, NOTIFICATION_PEN_PALS -> SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)
             TIGERSYNC -> SettingsPlace.Section(SettingsSection.TIGERSYNC)
             LANGUAGE -> SettingsPlace.Section(SettingsSection.LANGUAGE)
             APP_ICON, STORAGE, OTHER_SETTINGS -> SettingsPlace.Section(SettingsSection.OTHER)
@@ -191,7 +191,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             VERSION, CHECK_FOR_UPDATES, WHATS_NEW, WEBSITE, USER_GUIDE, ABOUT_OTHERS -> SettingsPlace.Section(SettingsSection.ABOUT)
             SERVER_STATUS -> SettingsPlace.SubPage(SettingsSubPage.ABOUT_OTHERS)
             INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
-            CLASS_TABLE_LIST, PEN_PAL_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES,
+            CLASS_TABLE_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES,
             SHOW_ALL_PERIODS, SHOW_WITHDRAWN_COURSES, COURSE_NAME_SIZE, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
             REASSIGN_COURSE_COLORS, CLASS_TABLE_STORAGE -> SettingsPlace.Page(PageSettings.CLASS_TABLE)
             BULLETIN_PUSH -> SettingsPlace.Page(PageSettings.BULLETINS)
@@ -207,7 +207,8 @@ internal enum class SettingsRow(@StringRes val title: Int) {
      */
     val gate: SettingsGate?
         get() = when (this) {
-            BULLETIN_PUSH, NOTIFICATION_BULLETINS, MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE -> SettingsGate.SCHOOL_SIGN_IN
+            BULLETIN_PUSH, NOTIFICATION_BULLETINS, MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE, NOTIFICATION_PEN_PALS ->
+                SettingsGate.SCHOOL_SIGN_IN
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, NOTIFICATION_MAIL -> SettingsGate.MAIL_SIGN_IN
             FLIP_TO_LIBRARY -> SettingsGate.LIBRARY_SIGN_IN
             else -> null
@@ -224,7 +225,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
         FLIP_TO_LIBRARY -> state.hasFlipToLibrary
         MOODLE_OPEN_IN -> state.hasMoodleApp
         CLASS_TABLE_LIST -> state.hasImportedClassTables
-        PEN_PAL_LIST -> state.pairsPenPals
+        NOTIFICATION_PEN_PALS -> state.pairsPenPals
         // The share code names the student signed in, as iOS's row (SettingsPlace.swift:97).
         CLASS_TABLE_EXPORT -> state.schoolSignedIn
         MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE -> state.hasMoodleNotifications

@@ -7,6 +7,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -34,7 +35,8 @@ import javax.inject.Singleton
  * first reason to hold the club feed, a pen pal sharing clubs, starts the feed after it
  * (SchoolRefresh.penPalsRead). It also follows whether the device's own sync pauses the pen pals
  * ([PenPalGate.ownSyncPausesPenPals]), and draws the class tables again at each change. A change
- * of the app's language looks the courses the pen pals share up again, as the class tables' own are.
+ * of the app's language looks the courses the pen pals share up again, as the class tables' own are. A
+ * push about a pen pal reads them too ([pushArrived]).
  */
 @Singleton
 class PenPalTriggers internal constructor(
@@ -91,6 +93,14 @@ class PenPalTriggers internal constructor(
         lookUpAgain = { signIn -> lookups.lookUpAgain(signIn) { gate.mayRead(signIn) } },
     )
 
+    // Dropped while nothing follows it: the read at the app's start covers that.
+    private val pushes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** A push about a pen pal arrived: a request, or one accepted (iOS InboxNotifier.arrived). */
+    fun pushArrived() {
+        pushes.tryEmit(Unit)
+    }
+
     /**
      * Starts every trigger on [scope] for the life of the process, each read for [currentSignIn] as
      * it fires. Called once, from the main thread, as the app starts.
@@ -108,6 +118,7 @@ class PenPalTriggers internal constructor(
         }
         lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) startRead() })
         scope.launch { backendSignIns.collect { startRead() } }
+        scope.launch { pushes.collect { startRead() } }
         scope.launch { languageChanges.collect { lookUpAgain(currentSignIn()) } }
         scope.launch { tigerSyncTakenOn.collect { signIn -> scope.launch { read(signIn) } } }
     }

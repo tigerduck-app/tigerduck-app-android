@@ -44,7 +44,7 @@ internal fun SubPageSettingsScreen(
                 Column {
                     when (subPage) {
                         SettingsSubPage.GRADIENT_USAGE -> GradientUsageRows(viewModel.appState, state)
-                        SettingsSubPage.NOTIFICATION_SWITCHES -> NotificationSwitchRows(state, open, openPage)
+                        SettingsSubPage.NOTIFICATION_SWITCHES -> NotificationSwitchRows(state, open, { PenPalNotificationsRow(state) }, openPage)
                         SettingsSubPage.OTHER_SETTINGS -> OtherSettings(viewModel, open)
                         SettingsSubPage.ABOUT_OTHERS -> AboutOthersRows(viewModel.appState.browserPreference, open)
                     }
@@ -74,10 +74,16 @@ private fun GradientUsageRows(appState: AppState, state: SettingsState) {
  * A row for each notification, leading where its page's own row leads: Live Updates, the
  * assignment reminders, the bulletins' page, whose settings are their push rules, School Mail's
  * notifications and Moodle's own. The bulletins', the mail's and Moodle's are dimmed signed out,
- * as on their pages, and say what they need.
+ * as on their pages, and say what they need. Last, where this build can have pen pals, their
+ * notifications' own switch ([penPals]), which has no page.
  */
 @Composable
-internal fun NotificationSwitchRows(state: SettingsState, open: (SettingsLink) -> Unit, openPage: (PageSettings) -> Unit) {
+internal fun NotificationSwitchRows(
+    state: SettingsState,
+    open: (SettingsLink) -> Unit,
+    penPals: @Composable () -> Unit = {},
+    openPage: (PageSettings) -> Unit,
+) {
     val rows = listOf<Pair<SettingsRow, () -> Unit>>(
         SettingsRow.NOTIFICATION_LIVE_ACTIVITY to { open(SettingsLink.LIVE_ACTIVITY) },
         SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to { open(SettingsLink.ASSIGNMENT_REMINDERS) },
@@ -90,6 +96,10 @@ internal fun NotificationSwitchRows(state: SettingsState, open: (SettingsLink) -
             rows.forEachIndexed { index, (row, onClick) ->
                 if (index > 0) HorizontalDivider()
                 PageLinkRow(row, state, onClick = onClick)
+            }
+            if (SettingsRow.NOTIFICATION_PEN_PALS.isShown(state)) {
+                HorizontalDivider()
+                penPals()
             }
         }
     }

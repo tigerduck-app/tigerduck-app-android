@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck
 
 import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.ui.navigation.Screen
+import org.ntust.app.tigerduck.ui.screen.penpals.PenPalRoutes
 import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
 
 /**
@@ -10,7 +11,7 @@ import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
  *
  * MainActivityHost is exported, so the extra can arrive on any app's intent too.
  * [accepted] lets through exactly the routes the app itself sends — School
- * Mail's notifications, and the class table and Library widgets as an older
+ * Mail's and the pen pals' notifications, and the class table and Library widgets as an older
  * build drew them — and drops everything else, so no other screen can be
  * reached this way and a route the NavHost does not have never reaches it.
  * None of those senders puts a `tigerduck://` link or
@@ -32,6 +33,9 @@ object StartRoute {
         LibraryShortcutWidget.ROUTE_SENTINEL,
         // AndroidMailNotifier's summary, and the developer menu's preview of it
         MailRoutes.LIST,
+        // The pen pal pushes' taps (FcmService)
+        Screen.PenPals.route,
+        PenPalRoutes.REQUESTS,
     )
 
     /**

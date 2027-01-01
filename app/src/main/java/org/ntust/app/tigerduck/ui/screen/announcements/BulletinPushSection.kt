@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
-import org.ntust.app.tigerduck.push.BulletinPushSwitch
+import org.ntust.app.tigerduck.push.DevicePushSwitch
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.rememberAllowNotificationsAction
@@ -43,7 +43,7 @@ private val WarningColor = Color(0xFFFF9500)
  * delivered. [onTurn] turns it; see [BulletinPushCard] for when it is asked.
  */
 internal fun LazyListScope.bulletinPushSection(
-    push: BulletinPushSwitch.State,
+    push: DevicePushSwitch.State,
     systemPermissions: SystemPermissions,
     onTurn: (Boolean) -> Unit,
 ) {
@@ -75,7 +75,7 @@ internal fun LazyListScope.bulletinPushSection(
  */
 @Composable
 private fun BulletinPushCard(
-    push: BulletinPushSwitch.State,
+    push: DevicePushSwitch.State,
     systemPermissions: SystemPermissions,
     onTurn: (Boolean) -> Unit,
 ) {

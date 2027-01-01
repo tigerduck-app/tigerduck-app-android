@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.navigation.route
+import org.ntust.app.tigerduck.ui.screen.penpals.PenPalRoutes
 import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -37,6 +38,8 @@ class StartRouteTest {
         assertEquals(Screen.ClassTable.route, routeFor(Screen.ClassTable.route))
         assertEquals(LibraryShortcutWidget.ROUTE_SENTINEL, routeFor(LibraryShortcutWidget.ROUTE_SENTINEL))
         assertEquals(MailRoutes.LIST, routeFor(MailRoutes.LIST))
+        assertEquals(Screen.PenPals.route, routeFor(Screen.PenPals.route))
+        assertEquals(PenPalRoutes.REQUESTS, routeFor(PenPalRoutes.REQUESTS))
         for (folder in listOf("INBOX", "INBOX.Sent", "[Gmail]/Sent Mail", "寄件備份")) {
             val route = MailRoutes.message(folder, 42)
             assertEquals(folder, route, routeFor(route))
@@ -54,6 +57,9 @@ class StartRouteTest {
             Screen.AnnouncementDetail.route(1),
             MailRoutes.compose(org.ntust.app.tigerduck.mail.ComposeMode.NEW),
             PageSettings.MAIL.route,
+            PenPalRoutes.BLOCKED,
+            PenPalRoutes.page("0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f"),
+            PenPalRoutes.report("B11300001", "Ming"),
             "no-such-route",
             "classTable/x",
             "schoolMail/message/INBOX/abc",

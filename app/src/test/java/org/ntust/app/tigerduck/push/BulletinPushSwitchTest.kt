@@ -94,9 +94,9 @@ class BulletinPushSwitchTest {
         val _ = runCatching { switch.set(true, testSignIn()) }
         switch.failureSeen()
 
-        assertEquals(BulletinPushSwitch.State(on = true, busy = false, failed = true), refused)
-        assertEquals(BulletinPushSwitch.State(on = false, busy = false, failed = false), taken)
-        assertEquals(BulletinPushSwitch.State(on = false, busy = false, failed = false), switch.state.value)
+        assertEquals(DevicePushSwitch.State(on = true, busy = false, failed = true), refused)
+        assertEquals(DevicePushSwitch.State(on = false, busy = false, failed = false), taken)
+        assertEquals(DevicePushSwitch.State(on = false, busy = false, failed = false), switch.state.value)
     }
 
     @Test
@@ -113,17 +113,17 @@ class BulletinPushSwitchTest {
         assertTrue(switch.state.value.on)
     }
 
-    /** The registration reads the switch from the file the switch keeps it in ([bulletinPushEnabled]). */
+    /** The registration reads the switch from the file the switch keeps it in ([pushEnabled]). */
     @Test
     fun `a registration reads what the switch kept`() = runTest {
         assumeFalse(fdroid)
         val stored = context.getSharedPreferences("push_diagnostics", 0)
-        assertTrue(stored.bulletinPushEnabled())
+        assertTrue(stored.pushEnabled(KEY_BULLETIN_PUSH))
         backend.answer(preferences, 200, """{"bulletin_push_enabled":false}""")
 
         switch().set(false, testSignIn())
 
-        assertFalse(stored.bulletinPushEnabled())
+        assertFalse(stored.pushEnabled(KEY_BULLETIN_PUSH))
     }
 
     /** F-Droid has no push: the client refuses the change before it leaves the device. */
