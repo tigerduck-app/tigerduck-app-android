@@ -91,15 +91,15 @@ class NextClassComplicationTest {
     }
 
     @Test
-    fun `long text is the name on top, then the room before the range`() {
+    fun `long text has the name on top of the class going on, and the room on top of one to come`() {
         val now = data(ComplicationType.LONG_TEXT, at(monday, 11, 15)) as LongTextComplicationData
         assertEquals("NOW · Databas", now.title.read())
         assertEquals("TR-412 · 10:20\u202F–\u200912:10", now.text.read())
         assertEquals("Databases, TR-412, 10:20 to 12:10", now.contentDescription.read())
 
         val later = data(ComplicationType.LONG_TEXT, at(monday, 17, 0)) as LongTextComplicationData
-        assertEquals("Systems", later.title.read())
-        assertEquals("T2-103 · Wed 08:10\u202F–\u200909:00", later.text.read())
+        assertEquals("T2-103", later.title.read())
+        assertEquals("Wed 08:10\u202F–\u200909:00 · Systems", later.text.read())
         assertEquals("Systems, T2-103, Wed 08:10 to 09:00", later.contentDescription.read())
     }
 
@@ -143,6 +143,9 @@ class NextClassComplicationTest {
         val online = WatchCourseChanges(mapOf("DB" to mapOf(monday to listOf(WatchClassChange(listOf("3", "4"), room = "Online")))))
         val long = data(ComplicationType.LONG_TEXT, at(monday, 11, 15), snapshot(changes = online)) as LongTextComplicationData
         assertEquals("⇄ Online · 10:20\u202F–\u200912:10", long.text.read())
+        val before = data(ComplicationType.LONG_TEXT, at(monday, 9, 0), snapshot(changes = online)) as LongTextComplicationData
+        assertEquals("⇄ Online", before.title.read())
+        assertEquals("10:20\u202F–\u200912:10 · Databases", before.text.read())
         val short = data(ComplicationType.SHORT_TEXT, at(monday, 11, 15), snapshot(changes = online)) as ShortTextComplicationData
         assertEquals("Online", short.text.read())
     }

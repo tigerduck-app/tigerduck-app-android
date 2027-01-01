@@ -4,10 +4,14 @@ import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.NextClassResolver
+import org.ntust.app.tigerduck.shared.NextClassResult
 import org.ntust.app.tigerduck.wear.R
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 /** How Now & Next and the complication give a class's times, as the iPhone's watch does. */
 @RunWith(RobolectricTestRunner::class)
@@ -42,13 +46,12 @@ class ClassTimesTest {
     }
 
     @Test
-    @Config(qualifiers = "en")
-    fun `a card's caption is its headline, then its range`() {
-        assertEquals("NOW · 10:20\u202F–\u200912:10", cardCaption(context.getString(R.string.watch_now), 10 * 60 + 20, 12 * 60 + 10))
-        assertEquals(
-            "Tomorrow · 08:10\u202F–\u200909:00",
-            cardCaption(context.getString(nextHeadlineRes(1, 2)), 8 * 60 + 10, 9 * 60),
-        )
-        assertEquals("Tue · 08:10\u202F–\u200909:00", cardCaption(context.getString(nextHeadlineRes(2, 2)), 8 * 60 + 10, 9 * 60))
+    fun `the page's title says what its first card is`() {
+        val course = Course.fromSchedule("DB", "Databases", schedule = mapOf(1 to listOf("3", "4")))
+        fun title(day: Int, hour: Int) = pageTitleRes(NextClassResolver.resolve(listOf(course), LocalDate.of(2026, 11, day), hour * 60))
+        assertEquals(R.string.watch_now, title(day = 2, hour = 11))
+        assertEquals(R.string.watch_next, title(day = 2, hour = 9))
+        assertEquals(R.string.widget_tomorrow, title(day = 1, hour = 9))
+        assertEquals(R.string.watch_now_next_title, pageTitleRes(NextClassResult.Empty))
     }
 }

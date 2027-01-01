@@ -32,9 +32,9 @@ data class CourseCardColors(
     val fill: Color,
     /** The course's name. */
     val text: Color,
-    /** Rooms and times: the Today list's line, Now & Next's caption ("Next · 13:20–14:10"). */
+    /** Times, and Now & Next's caption ("Next"). */
     val secondaryText: Color,
-    /** The course's own color where it reads: Now & Next's room, the Today list's mark of the class going on. */
+    /** The course's own color where it reads: the rooms, the Today list's mark of the class going on. */
     val emphasis: Color,
     /** What the school changed of the class: the phone's ink for the fill, the light one on a pastel. */
     val changeInk: Color,

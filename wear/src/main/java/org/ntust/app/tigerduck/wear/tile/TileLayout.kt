@@ -5,6 +5,7 @@ import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.TypeBuilders
+import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.NextClassResult
 import org.ntust.app.tigerduck.wear.MainActivity
 import org.ntust.app.tigerduck.wear.R
@@ -16,10 +17,11 @@ import org.ntust.app.tigerduck.wear.ui.weekdayCaptionRes
 import java.time.LocalDate
 
 /**
- * What the tile says at one moment: its [label], the class's [name], its [details] (the room and
- * the instructor, [dotLine]) and the class [next] today; blank where there is none.
+ * What the tile says at one moment: its [label]; the class's [lead], its name while it goes on and
+ * its room while it is to come, as on the iPhone's watch; its [details], the rest of its room, name
+ * and instructor ([dotLine]); and the class [next] today. Blank where there is none.
  */
-internal data class TileText(val label: String, val name: String = "", val details: String = "", val next: String = "")
+internal data class TileText(val label: String, val lead: String = "", val details: String = "", val next: String = "")
 
 /** What the tile says at [minuteOfDay] on [today], in the language the phone synced ([inLanguage]). */
 internal fun tileText(context: Context, snapshot: WatchSnapshot, today: LocalDate, minuteOfDay: Int): TileText =
@@ -31,7 +33,7 @@ private fun tileTextIn(context: Context, snapshot: WatchSnapshot, today: LocalDa
     else -> when (val r = snapshot.nextClass(today, minuteOfDay)) {
         is NextClassResult.Ongoing -> TileText(
             label = context.getString(R.string.watch_now_ends_at, clockText(r.endMinute)),
-            name = r.course.displayName,
+            lead = r.course.displayName,
             details = dotLine(r.classroom, r.course.instructor),
             next = r.nextToday?.let {
                 context.getString(R.string.watch_next_label, it.course.displayName, clockText(it.startMinute))
@@ -40,8 +42,8 @@ private fun tileTextIn(context: Context, snapshot: WatchSnapshot, today: LocalDa
 
         is NextClassResult.NextToday -> TileText(
             label = context.getString(R.string.watch_starts_at, clockText(r.startMinute)),
-            name = r.course.displayName,
-            details = dotLine(r.classroom, r.course.instructor),
+            lead = lead(r.classroom, r.course),
+            details = detailsToCome(r.classroom, r.course),
         )
 
         is NextClassResult.NextFuture -> TileText(
@@ -51,24 +53,31 @@ private fun tileTextIn(context: Context, snapshot: WatchSnapshot, today: LocalDa
                 val day = context.getString(weekdayCaptionRes(r.weekday))
                 context.getString(R.string.watch_weekday_at, day, clockText(r.startMinute))
             },
-            name = r.course.displayName,
-            details = dotLine(r.classroom, r.course.instructor),
+            lead = lead(r.classroom, r.course),
+            details = detailsToCome(r.classroom, r.course),
         )
 
         NextClassResult.Empty -> TileText(context.getString(R.string.watch_no_upcoming_classes))
     }
 }
 
+/** What leads a class to come: where to go, or its name with no room. */
+private fun lead(classroom: String, course: Course): String = classroom.ifBlank { course.displayName }
+
+/** What goes under [lead]. */
+private fun detailsToCome(classroom: String, course: Course): String =
+    dotLine(course.displayName.takeIf { classroom.isNotBlank() }, course.instructor)
+
 /**
- * The tile's layout of [text], each part a text of its own: the label and the name, then the
- * details and the next class where there are any. The label, the name and the details wrap to two
+ * The tile's layout of [text], each part a text of its own: the label and the lead, then the
+ * details and the next class where there are any. The label, the lead and the details wrap to two
  * lines, so a longer language's label ("MAINTENANT · Fin 12:10") keeps its time at a large font
  * size; the next class keeps one. A tap opens the app, [packageName]'s.
  */
 internal fun tileLayout(text: TileText, packageName: String): LayoutElementBuilders.Layout {
     val column = LayoutElementBuilders.Column.Builder()
         .addContent(textPart(text.label, WRAPPED_LINES))
-        .addContent(textPart(text.name, WRAPPED_LINES))
+        .addContent(textPart(text.lead, WRAPPED_LINES))
         .apply { if (text.details.isNotBlank()) addContent(textPart(text.details, WRAPPED_LINES)) }
         .apply { if (text.next.isNotBlank()) addContent(textPart(text.next, maxLines = 1)) }
         .build()
@@ -94,7 +103,7 @@ internal fun tileLayout(text: TileText, packageName: String): LayoutElementBuild
     return LayoutElementBuilders.Layout.Builder().setRoot(root).build()
 }
 
-/** The lines the label, the name and the details may take. */
+/** The lines the label, the lead and the details may take. */
 private const val WRAPPED_LINES = 2
 
 /**

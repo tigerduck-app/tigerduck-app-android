@@ -136,4 +136,10 @@ class TileLayoutTest {
         val layout = tileLayout(tileText(context, snapshot(), monday, 12 * 60 + 30), "org.example")
         assertEquals(listOf("Starts 14:20", "Artificial Intelligence"), layout.lines())
     }
+
+    @Test
+    fun `a class to come is led by its room, then its name and instructor`() {
+        val layout = tileLayout(tileText(context, snapshot(), monday, 9 * 60), "org.example")
+        assertEquals(listOf("Starts 10:20", "TR-412", "Databases · Prof. Lin"), layout.lines())
+    }
 }

@@ -28,7 +28,3 @@ internal fun nextHeadlineRes(daysAhead: Int, weekday: Int): Int = when (daysAhea
     1 -> R.string.widget_tomorrow
     else -> weekdayCaptionRes(weekday)
 }
-
-/** A Now & Next card's caption: its [headline], then the class's range, "NOW · 10:20–12:10". */
-internal fun cardCaption(headline: String, startMinute: Int, endMinute: Int): String =
-    "$headline · ${rangeText(startMinute, endMinute)}"
