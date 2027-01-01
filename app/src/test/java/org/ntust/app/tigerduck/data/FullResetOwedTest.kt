@@ -115,7 +115,7 @@ class FullResetOwedTest {
     fun `an update from a build without the flag, and a fresh install, owe nothing`() {
         assertEquals("fresh", Outcome.Ok, nextStart())
 
-        AppPreferences(context).dataSchemaVersion = DataMigration.CURRENT_SCHEMA
+        AppPreferences(context).dataSchemaVersion = DataMigration.CURRENT_SCHEMA - 1
         assertEquals("updated", Outcome.Ok, nextStart())
         assertFalse(FullResetOwed.isOwed(context))
     }
