@@ -2,6 +2,8 @@ package org.ntust.app.tigerduck.mail.imap
 
 import jakarta.mail.Part
 import org.ntust.app.tigerduck.mail.InlinePictures
+import org.ntust.app.tigerduck.mail.MailError
+import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.MailLimits
 import org.ntust.app.tigerduck.mail.imap.AngusMailSession.PartKind
 import org.ntust.app.tigerduck.mail.mime.MailCharsets
@@ -20,7 +22,15 @@ import java.io.ByteArrayOutputStream
  * left out without a word.
  */
 internal object MailBodyReader {
-    fun read(mail: Part): MailBody {
+    /** [parts] of [mail], whose folder is open under [uidValidity]: one that will not parse says it ([MailError.Protocol]). */
+    fun read(mail: Part, uidValidity: Long): MailBody = try {
+        parts(mail)
+    } catch (e: Exception) {
+        val error = MailErrors.classify(e)
+        throw if (error is MailError.Protocol) MailError.Protocol(error.message.orEmpty(), error, uidValidity) else error
+    }
+
+    private fun parts(mail: Part): MailBody {
         val leaves = MimeWalker.leaves(mail).map { it to AngusMailSession.kindOf(it.part) }
         val html = mutableListOf<String>()
         val plain = mutableListOf<String>()

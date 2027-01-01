@@ -237,7 +237,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
 
     override fun fetchBody(folder: String, uid: Long): MailBody = io {
         val f = folder(folder, Folder.READ_ONLY)
-        MailBodyReader.read(message(f, uid))
+        MailBodyReader.read(message(f, uid), f.uidValidity)
     }
 
     override fun draftRecipients(folder: String, uid: Long, uidValidity: Long?): DraftRecipients = io {

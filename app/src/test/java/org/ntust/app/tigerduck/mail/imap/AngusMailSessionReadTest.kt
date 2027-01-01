@@ -175,6 +175,7 @@ class AngusMailSessionReadTest {
 
             val failure = runCatching { s.fetchBody("INBOX", summary.uid) }.exceptionOrNull()
             assertTrue("expected a MailError, got $failure", failure is MailError.Protocol)
+            assertEquals(s.uidValidity("INBOX"), (failure as MailError.Protocol).uidValidity)
 
             // Spec §12.3: a MIME parse failure falls back to the raw source, so that has to work.
             val raw = ByteArrayOutputStream().also { s.writeRawSource("INBOX", summary.uid, it) }.toString("UTF-8")

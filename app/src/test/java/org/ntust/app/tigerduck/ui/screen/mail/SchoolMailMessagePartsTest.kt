@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,13 +58,13 @@ class SchoolMailMessagePartsTest {
             FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope)
     }
 
-    private fun opened(body: MailBody, io: CoroutineDispatcher = main.dispatcher): SchoolMailMessageViewModel {
+    private fun opened(body: MailBody, io: CoroutineDispatcher = main.dispatcher, load: Boolean = true): SchoolMailMessageViewModel {
         repo.add("INBOX", mailSummary(5))
         repo.bodies[5] = body
         return SchoolMailMessageViewModel(
             SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 5L)), repo, account, RecordingNotifier(), cache, schoolMailSite(),
             SentCopyNotices(account, appScope), io, MailBodyImages({ error("no fetch here") }, cache, io), AppPreferences(JvmContext()).mailTextSize,
-        ).also { it.load() }
+        ).also { if (load) it.load() }
     }
 
     private val SchoolMailMessageViewModel.listed get() = (state.value.content as Content.Ready).body.attachments
@@ -99,6 +100,41 @@ class SchoolMailMessagePartsTest {
         refused { vm.moveTo("回收筒") }
         refused { vm.delete() }
         assertNull(vm.state.value.openRequest)
+    }
+
+    @Test
+    fun `a mail that would not parse, or is still loading, is not moved or deleted once the folder is made anew`() {
+        repo.bodyError = MailError.Protocol("bad mime")
+        val unparsed = opened(MailBody(null, "x", emptyList(), emptyMap()))
+        assertTrue(unparsed.state.value.parseFailed)
+        repo.pageValidity++
+        unparsed.moveTo("回收筒")
+        unparsed.delete()
+        assertEquals(2, repo.writesRefused)
+
+        repo.bodyError = null
+        runBlocking { repo.loadPage("INBOX", null) }
+        var whileLoading: SchoolMailMessageViewModel? = null
+        repo.onBody = {
+            repo.pageValidity++
+            whileLoading!!.delete()
+        }
+        whileLoading = opened(MailBody(null, "x", emptyList(), emptyMap()), load = false)
+        whileLoading.load()
+        assertEquals(3, repo.writesRefused)
+        assertTrue(repo.deleted.isEmpty() && repo.moved.isEmpty())
+    }
+
+    @Test
+    fun `a mail whose folder's version is not known yet is not deleted`() {
+        val vm = opened(MailBody(null, "x", emptyList(), emptyMap()), load = false)
+        repo.onBody = { vm.delete() }
+        vm.load()
+        assertTrue(vm.state.value.actionError is MailError.FolderChanged)
+        assertTrue(repo.deleted.isEmpty())
+        repo.onBody = null
+        vm.delete()
+        assertEquals(listOf("INBOX" to 5L), repo.deleted)
     }
 
     @Test

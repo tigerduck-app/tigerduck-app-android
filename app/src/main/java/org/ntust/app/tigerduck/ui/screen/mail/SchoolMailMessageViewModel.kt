@@ -275,8 +275,7 @@ class SchoolMailMessageViewModel @Inject constructor(
 
     private fun update(transform: (UiState) -> UiState) = _state.update(transform)
 
-    /** The UIDVALIDITY the open mail's body was read under, with which [uid] names this mail and no other; null while it is not known. */
-    private val readUnder: Long? get() = (_state.value.content as? Content.Ready)?.body?.uidValidity
+    private val version = OpenMailVersion(repository, folder, uid, _state)
 
     /**
      * A no-op once the mail is already [Content.Ready]: `LaunchedEffect(Unit) { load() }` reruns
@@ -301,10 +300,11 @@ class SchoolMailMessageViewModel @Inject constructor(
                 val (summary, body) = repository.ahead {
                     // The folder list only once the mail is on screen ([OpenMailFolders]): a cold start offline never got past it.
                     openFolders.fromPhone(signIn)
+                    version.fromPhone()
                     val summary = repository.summary(folder, uid, signIn).also { reader.ensure(signIn) } ?: throw MailError.Protocol("message is gone")
                     update { it.copy(content = Content.LoadingBody(summary)) }
                     // A body we cannot parse is still readable as its source (spec §9.1): null.
-                    summary to try { repository.body(folder, uid, signIn) } catch (e: MailError.Protocol) { null }
+                    summary to try { repository.body(folder, uid, signIn) } catch (e: MailError.Protocol) { version.unreadable(e); null }
                 }
                 reader.ensure(signIn)
                 if (body == null) {
@@ -574,7 +574,7 @@ class SchoolMailMessageViewModel @Inject constructor(
         val file = File(slot, MailFileNames.safe(attachment.fileName))
         var committed = false
         try {
-            file.outputStream().use { out -> repository.writeAttachment(folder, uid, attachment.partId, out, readUnder) }
+            file.outputStream().use { out -> repository.writeAttachment(folder, uid, attachment.partId, out, version.known()) }
             committed = true
         } finally {
             cache.releaseAttachmentSlot(slot)
@@ -604,7 +604,7 @@ class SchoolMailMessageViewModel @Inject constructor(
                 withContext(io) {
                     val out = open() ?: throw MailError.Protocol("no output stream")
                     opened = true
-                    out.use { repository.writeAttachment(folder, uid, attachment.partId, it, readUnder) }
+                    out.use { repository.writeAttachment(folder, uid, attachment.partId, it, version.known()) }
                     // Set right here, inside the io block, immediately after the stream closes
                     // successfully -- not after withContext(io) returns. A cancellation landing
                     // in the gap between that return and the next line would otherwise skip
@@ -695,7 +695,7 @@ class SchoolMailMessageViewModel @Inject constructor(
      * ([SchoolMailRepository.changes]), and the list fetches the fresh page as it is shown again.
      */
     fun moveTo(target: String) = act {
-        repository.move(folder, uid, target, readUnder)
+        repository.move(folder, uid, target, version.known())
         update { it.copy(closed = true) }
     }
 
@@ -716,7 +716,7 @@ class SchoolMailMessageViewModel @Inject constructor(
         val signIn = if (destroys) askedUnder ?: return else reader.signIn().also { askedUnder = it }
         deleting = act {
             val asks = !destroys && repository.deletesPermanently(folder) { signIn.isCurrent }
-            if (!asks) repository.delete(folder, uid, readUnder) { signIn.isCurrent }
+            if (!asks) repository.delete(folder, uid, version.known()) { signIn.isCurrent }
             update { if (asks) it.copy(confirmDeleteForever = true) else it.copy(closed = true) }
         }
     }
