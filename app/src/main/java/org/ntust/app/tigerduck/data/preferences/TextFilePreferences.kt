@@ -55,14 +55,11 @@ class TextFilePreferences internal constructor(private val prefs: SharedPreferen
 
     /** Keeps what [to] changes in [from], how the file was shown, and nothing else: the rest stays the kind's to decide. */
     fun change(isPlain: Boolean, from: TextFileOptions, to: TextFileOptions) {
-        val keys = if (isPlain) PLAIN_KEYS else SOURCE_KEYS
-        prefs.edit().apply {
-            if (to.wrapsLines != from.wrapsLines) putBoolean(keys.wrapsLines, to.wrapsLines)
-            if (to.showsLineNumbers != from.showsLineNumbers) putBoolean(keys.lineNumbers, to.showsLineNumbers)
-            if (to.darkTheme != from.darkTheme) putBoolean(keys.darkTheme, to.darkTheme)
-            if (to.showsWhitespace != from.showsWhitespace) putBoolean(keys.whitespace, to.showsWhitespace)
-            if (to.fontSize != from.fontSize) if (to.fontSize == null) remove(keys.fontSize) else putInt(keys.fontSize, to.fontSize)
-        }.apply()
+        if (isPlain) {
+            write(from, to, PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_WHITESPACE_KEY, PLAIN_FONT_SIZE_KEY)
+        } else {
+            write(from, to, WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, WHITESPACE_KEY, FONT_SIZE_KEY)
+        }
         reload()
     }
 
@@ -72,28 +69,42 @@ class TextFilePreferences internal constructor(private val prefs: SharedPreferen
         plain.value = readPlain()
     }
 
-    private fun readSource() = read(SOURCE_KEYS)
-    private fun readPlain() = read(PLAIN_KEYS)
+    private fun readSource() = read(WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, WHITESPACE_KEY, FONT_SIZE_KEY)
+    private fun readPlain() = read(PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_WHITESPACE_KEY, PLAIN_FONT_SIZE_KEY)
+
+    private fun write(
+        from: TextFileOptions, to: TextFileOptions, wrapsKey: String, numbersKey: String, darkKey: String, whitespaceKey: String, sizeKey: String,
+    ) = prefs.edit().apply {
+        if (to.wrapsLines != from.wrapsLines) putBoolean(wrapsKey, to.wrapsLines)
+        if (to.showsLineNumbers != from.showsLineNumbers) putBoolean(numbersKey, to.showsLineNumbers)
+        if (to.darkTheme != from.darkTheme) putBoolean(darkKey, to.darkTheme)
+        if (to.showsWhitespace != from.showsWhitespace) putBoolean(whitespaceKey, to.showsWhitespace)
+        if (to.fontSize != from.fontSize) if (to.fontSize == null) remove(sizeKey) else putInt(sizeKey, to.fontSize)
+    }.apply()
 
     /** What is stored; null for nothing, or for what is of another type. */
-    private fun read(keys: Keys) = TextFileChoices(
-        wrapsLines = stored(keys.wrapsLines) { prefs.getBoolean(it, true) },
-        showsLineNumbers = stored(keys.lineNumbers) { prefs.getBoolean(it, true) },
-        darkTheme = stored(keys.darkTheme) { prefs.getBoolean(it, true) },
-        showsWhitespace = stored(keys.whitespace) { prefs.getBoolean(it, false) },
-        fontSize = stored(keys.fontSize) { prefs.getInt(it, TextFileSizes.USUAL).coerceIn(SIZES) },
+    private fun read(wrapsKey: String, numbersKey: String, darkKey: String, whitespaceKey: String, sizeKey: String) = TextFileChoices(
+        wrapsLines = stored(wrapsKey) { prefs.getBoolean(wrapsKey, true) },
+        showsLineNumbers = stored(numbersKey) { prefs.getBoolean(numbersKey, true) },
+        darkTheme = stored(darkKey) { prefs.getBoolean(darkKey, true) },
+        showsWhitespace = stored(whitespaceKey) { prefs.getBoolean(whitespaceKey, false) },
+        fontSize = stored(sizeKey) { prefs.getInt(sizeKey, TextFileSizes.USUAL).coerceIn(SIZES) },
     )
 
-    private fun <T : Any> stored(key: String, value: (String) -> T): T? =
-        if (prefs.contains(key)) runCatching { value(key) }.getOrNull() else null
-
-    private class Keys(val wrapsLines: String, val lineNumbers: String, val darkTheme: String, val whitespace: String, val fontSize: String)
+    private fun <T : Any> stored(storedKey: String, value: () -> T): T? =
+        if (prefs.contains(storedKey)) runCatching(value).getOrNull() else null
 
     private companion object {
-        val SOURCE_KEYS = Keys("textFileWrapsLines", "textFileShowsLineNumbers", "textFileDarkTheme", "textFileShowsWhitespace", "textFileFontSize")
-        val PLAIN_KEYS = Keys(
-            "plainTextFileWrapsLines", "plainTextFileShowsLineNumbers", "plainTextFileDarkTheme", "plainTextFileShowsWhitespace", "plainTextFileFontSize",
-        )
+        const val WRAPS_LINES_KEY = "textFileWrapsLines"
+        const val LINE_NUMBERS_KEY = "textFileShowsLineNumbers"
+        const val DARK_THEME_KEY = "textFileDarkTheme"
+        const val WHITESPACE_KEY = "textFileShowsWhitespace"
+        const val FONT_SIZE_KEY = "textFileFontSize"
+        const val PLAIN_WRAPS_LINES_KEY = "plainTextFileWrapsLines"
+        const val PLAIN_LINE_NUMBERS_KEY = "plainTextFileShowsLineNumbers"
+        const val PLAIN_DARK_THEME_KEY = "plainTextFileDarkTheme"
+        const val PLAIN_WHITESPACE_KEY = "plainTextFileShowsWhitespace"
+        const val PLAIN_FONT_SIZE_KEY = "plainTextFileFontSize"
 
         /** Any size a phone's own text can have put in the list. */
         val SIZES = TextFileSizes.LISTED.first()..96
