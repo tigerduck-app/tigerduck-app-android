@@ -190,7 +190,7 @@ class WidgetChangeMarksTest {
     fun `a changed time reads as both ends, the start alone or the end after a dash`() {
         val block = CourseBlock(compilers, 4, listOf("2", "3"))
         assertNull(block.changedTimeLabel)
-        assertEquals("09:30–11:30", block.copy(changedStart = "09:30", changedEnd = "11:30").changedTimeLabel)
+        assertEquals("09:30\u202F–\u200911:30", block.copy(changedStart = "09:30", changedEnd = "11:30").changedTimeLabel)
         assertEquals("09:30", block.copy(changedStart = "09:30").changedTimeLabel)
         assertEquals("–11:30", block.copy(changedEnd = "11:30").changedTimeLabel)
     }

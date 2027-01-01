@@ -53,8 +53,8 @@ class CourseChangeSummaryTest {
         val today = CourseMeetings.meeting(course(), morning, thursday, changes)!!
         val nextWeek = days.last().meetings.first()
 
-        assertEquals(listOf("TR-313", "14:40 - 16:20 · Quiz"), rows(days, shown = null).map { it.summary })
-        assertEquals(listOf("14:40 - 16:20 · Quiz"), rows(days, shown = today).map { it.summary })
+        assertEquals(listOf("TR-313", "14:40\u202F–\u200916:20 · Quiz"), rows(days, shown = null).map { it.summary })
+        assertEquals(listOf("14:40\u202F–\u200916:20 · Quiz"), rows(days, shown = today).map { it.summary })
         assertEquals(listOf("TR-313", "Quiz"), rows(days, shown = nextWeek).map { it.summary })
     }
 
@@ -66,7 +66,7 @@ class CourseChangeSummaryTest {
         val block = CourseChangeSummary.shownMeeting(split, null, listOf("4", "6"), thursday, changes)!!
         val alone = CourseChangeSummary.shownMeeting(split, null, listOf("4"), thursday, changes)!!
 
-        assertEquals(listOf("11:20 - 11:45"), rows(days, shown = block).map { it.summary })
+        assertEquals(listOf("11:20\u202F–\u200911:45"), rows(days, shown = block).map { it.summary })
         assertTrue("the cards show the meeting's own time", rows(days, shown = alone).isEmpty())
     }
 

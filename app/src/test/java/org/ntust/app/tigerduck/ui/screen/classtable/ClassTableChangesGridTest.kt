@@ -68,7 +68,7 @@ class ClassTableChangesGridTest {
         show(week())
         val morning = labels().single { "TR-214" in it }
         assertTrue("the old room is not read as well: $morning", "T4-501" !in morning)
-        assertTrue(morning, "09:40 - 12:10" in morning)
+        assertTrue(morning, "09:40\u202F–\u200912:10" in morning)
         assertTrue(morning, "Midterm" in morning)
     }
 
@@ -79,7 +79,7 @@ class ClassTableChangesGridTest {
         val changes = CourseChangeFixture.changes(row(1, "end", periods = listOf("4"), values = mapOf("end" to "11:45")))
         show(ClassTableWeek(CourseChangeFixture.thursday, changes), courses = listOf(split))
         val block = labels().single()
-        assertTrue(block, "11:20 - 14:10" in block)
+        assertTrue(block, "11:20\u202F–\u200914:10" in block)
     }
 
     @Test

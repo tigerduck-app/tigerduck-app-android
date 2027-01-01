@@ -28,8 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.time.DateText
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 private val midterm = WhatsNewText(en = "Midterm exam", zhHant = "期中考")
 
@@ -46,7 +46,6 @@ private val onlineDay = examDay.plusWeeks(1)
 internal fun CourseChangesSheet(modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
-    val dayFormat = DateTimeFormatter.ofPattern("M/d (EEEEE)", locale)
     Column(
         modifier
             .fillMaxWidth()
@@ -82,8 +81,8 @@ internal fun CourseChangesSheet(modifier: Modifier) {
         MockText(stringResource(R.string.course_detail_changes), size = 12.sp, weight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            ChangeRow(examDay.format(dayFormat), "${stringResource(R.string.course_change_assessment)} · ${midterm.resolve()}")
-            ChangeRow(onlineDay.format(dayFormat), stringResource(R.string.course_change_online))
+            ChangeRow(DateText.dayWeekday(examDay, locale), "${stringResource(R.string.course_change_assessment)} · ${midterm.resolve()}")
+            ChangeRow(DateText.dayWeekday(onlineDay, locale), stringResource(R.string.course_change_online))
         }
     }
 }

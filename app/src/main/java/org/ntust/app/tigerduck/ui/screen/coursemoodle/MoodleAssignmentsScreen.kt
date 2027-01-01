@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -32,16 +33,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import kotlinx.coroutines.flow.flowOf
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AssignmentStatus
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentLists
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.DateText
 import org.ntust.app.tigerduck.ui.component.NO_DUE_DATE
 import org.ntust.app.tigerduck.ui.component.SkippedByTalkBack
+import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -111,7 +116,9 @@ fun MoodleAssignmentsScreen(
 internal fun AssignmentListRow(row: MoodleAssignmentLists.Row, onClick: () -> Unit) {
     val entry: MoodleAssignmentEntry = row.entry
     // The student's own date, an extension included, as the list is ordered by; a dash TalkBack skips without one.
-    val due = entry.studentDueSeconds.takeIf { it > 0 }?.let(MoodleDates::minute)
+    val due = entry.studentDueSeconds.takeIf { it > 0 }?.let(Instant::ofEpochSecond)
+    val now = AppClock.instant()
+    val locale = LocalConfiguration.current.locales[0]
     val status = row.status?.let { statusLabel(it) }
     TigerDuckListItem(
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
@@ -125,7 +132,8 @@ internal fun AssignmentListRow(row: MoodleAssignmentLists.Row, onClick: () -> Un
                     }
                     SkippedByTalkBack(hidden = due == null) {
                         Text(
-                            text = due ?: NO_DUE_DATE,
+                            text = due?.let { DateText.dateTime(it, now) } ?: NO_DUE_DATE,
+                            modifier = if (due == null) Modifier else Modifier.spokenAs(SpokenDates.dateTime(due, now, locale)),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                         )

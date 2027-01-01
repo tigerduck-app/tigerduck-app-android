@@ -411,8 +411,8 @@ private fun PostHeader(store: MoodleCourseStore, post: org.ntust.app.tigerduck.n
     LaunchedEffect(member?.pictureUrl) { member?.let { store.loadPicture(it) } }
     val name = post.authorName?.let(MoodlePersonName::displayName)?.takeIf { it.isNotEmpty() }
     val unreadLabel = stringResource(R.string.bulletin_unread_dot_label)
-    val date = post.created?.let { remember(it) { MoodleDates.postDate(it, System.currentTimeMillis()) } }
-    val spoken = listOfNotNull(name, unreadLabel.takeIf { isUnread }, post.created?.let(MoodleDates::dateTime))
+    val date = post.created?.let { remember(it) { MoodleDates.postDate(it) } }
+    val spoken = listOfNotNull(name, unreadLabel.takeIf { isUnread }, post.created?.let { MoodleDates.spoken(it) })
         .joinToString(", ")
     Row(
         verticalAlignment = Alignment.CenterVertically,

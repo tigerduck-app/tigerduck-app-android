@@ -65,7 +65,7 @@ class LargeSizeWordBreakTest {
         assertBreaksBetweenWords(text("Classroom"))
         assertBreaksBetweenWords(text("Time"))
         assertBreaksBetweenWords(text("TR-313"))
-        assertBreaksBetweenWords(text("09:10 - 12:00"))
+        assertBreaksBetweenWords(text("09:10\u202F–\u200912:00"))
         // Room, not hyphens: the cards go one under the other.
         assertTrue("the cards are still side by side", bounds("Time").top > bounds("Classroom").bottom)
     }
@@ -131,7 +131,7 @@ class LargeSizeWordBreakTest {
                                 course = course,
                                 title = course.courseName,
                                 classroom = "TR-313",
-                                timeRange = "09:10 - 12:00",
+                                timeRange = "09:10\u202F–\u200912:00",
                                 assignments = emptyList(),
                                 onRename = {},
                                 onOpenInMoodle = null,

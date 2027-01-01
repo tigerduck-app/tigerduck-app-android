@@ -110,7 +110,7 @@ class LiveActivityResolverTest {
     fun `the morning block of a course meeting twice shows its own room`() {
         val snapshot = resolveClass(mondayAt(10, 30))!!
 
-        assertEquals("10:20–12:10", snapshot.subtitle)
+        assertEquals("10:20\u202F–\u200912:10", snapshot.subtitle)
         assertEquals("TR-313", snapshot.locationText)
         assertEquals("class-CS2001301-3", snapshot.sourceId)
     }
@@ -119,7 +119,7 @@ class LiveActivityResolverTest {
     fun `the afternoon block of a course meeting twice is a block of its own`() {
         val snapshot = resolveClass(mondayAt(15, 0))!!
 
-        assertEquals("14:20–16:20", snapshot.subtitle)
+        assertEquals("14:20\u202F–\u200916:20", snapshot.subtitle)
         assertEquals("TR-412", snapshot.locationText)
         assertEquals("class-CS2001301-7", snapshot.sourceId)
     }
@@ -268,7 +268,7 @@ class LiveActivityResolverTest {
         assertEquals(LiveActivityScenario.CLASS_PREPARING, preparing.scenario)
         assertEquals("prep-CC900-7", preparing.sourceId)
         assertEquals("TR-313", preparing.locationText)
-        assertEquals("14:00–16:20", preparing.subtitle)
+        assertEquals("14:00\u202F–\u200916:20", preparing.subtitle)
         assertEquals(thursdayAt("14:00"), preparing.countdownTarget)
         assertEquals(LiveActivityScenario.IN_CLASS, resolveThursday("14:05", changes)?.scenario)
         assertEquals(LiveActivityScenario.CLASS_PREPARING, resolveThursday("14:05", CourseChanges.EMPTY)?.scenario)
@@ -390,7 +390,7 @@ class LiveActivityResolverTest {
 
         val during = resolveThursday("10:45", changes)!!
         assertEquals(LiveActivityScenario.IN_CLASS, during.scenario)
-        assertEquals("10:30–11:00", during.subtitle)
+        assertEquals("10:30\u202F–\u200911:00", during.subtitle)
         assertEquals("T4-501", during.locationText)
         assertEquals(thursdayAt("11:00"), during.countdownTarget)
         assertNull("#904", resolveThursday("11:30", changes))

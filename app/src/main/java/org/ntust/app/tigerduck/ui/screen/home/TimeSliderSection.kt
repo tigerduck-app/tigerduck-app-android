@@ -78,9 +78,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.academic.QuietDays
+import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -88,6 +89,7 @@ import org.ntust.app.tigerduck.ui.component.CancelledLine
 import org.ntust.app.tigerduck.ui.component.CourseName
 import org.ntust.app.tigerduck.ui.component.JumpToNowChip
 import org.ntust.app.tigerduck.ui.component.courseNameForDisplay
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClubActivityDetailSheet
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
@@ -172,7 +174,7 @@ fun TimeSliderSection(
 
                 // Time label
                 Text(
-                    text = formatTimeLabel(viewModel.selectedTime),
+                    formatTimeLabel(viewModel.selectedTime), Modifier.spokenAs(formatTimeLabel(viewModel.selectedTime, spoken = true)),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
                 )
@@ -234,7 +236,7 @@ internal fun SlotCard(
     modifier: Modifier = Modifier
 ) {
     val color = TigerDuckTheme.courseColorVibrant(slot.course.courseNo)
-    val timeRange = "${formatClock(slot.start)} - ${formatClock(slot.end)}"
+    val timeRange = TimeRange.text(formatClock(slot.start), formatClock(slot.end))
     val strike = if (slot.isCancelled) TextDecoration.LineThrough else null
 
     val latestOnSkipToggle by rememberUpdatedState(onSkipToggle)
@@ -380,7 +382,7 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
     }
     val a11yLabel = stringResource(R.string.home_time_slider_title)
     val a11ySwipeHint = stringResource(R.string.a11y_time_slider_swipe_hint)
-    val selectedTimeLabel = formatTimeLabel(viewModel.selectedTime)
+    val selectedTimeLabel = formatTimeLabel(viewModel.selectedTime, spoken = true)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -549,21 +551,13 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
     )
 }
 
-private val timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-private fun dateTimeFmt() =
-    java.time.format.DateTimeFormatter.ofPattern("M/d (EEEEE) HH:mm", appLocale())
-
-private fun formatTimeLabel(date: Date): String {
-    val instant = date.toInstant().atZone(AppConstants.TAIPEI_ZONE)
-    val today = AppClock.localDateTime().toLocalDate()
-    return if (instant.toLocalDate() == today) {
-        timeFmt.format(instant)
-    } else {
-        dateTimeFmt().format(instant)
-    }
+/** The time the slider is on, after its day on any other one; in words when [spoken]. */
+private fun formatTimeLabel(date: Date, spoken: Boolean = false): String {
+    val time = DateText.time(date.toInstant())
+    return if (isToday(date)) time else "${if (spoken) spokenDateLabel(date) else formatDateLabel(date)} $time"
 }
 
-private fun formatClock(date: Date): String = timeFmt.format(date.toInstant().atZone(AppConstants.TAIPEI_ZONE))
+private fun formatClock(date: Date): String = DateText.time(date.toInstant())
 
 /** `⇄ room`, semibold in the change ink, for a class the school moved to [room]. As iOS `CourseTimeCard`. */
 private fun movedRoomText(room: String, ink: Color): AnnotatedString = buildAnnotatedString {

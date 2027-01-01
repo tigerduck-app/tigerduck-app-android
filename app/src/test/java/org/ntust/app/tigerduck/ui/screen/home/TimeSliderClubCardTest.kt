@@ -73,15 +73,15 @@ class TimeSliderClubCardTest {
     fun `the card's headline is the activity's title, over the club, the location and the whole time`() {
         show(TimeSliderViewModel(FakeHomeClubs(listOf(club(1, 0, "19:00", "21:00")))))
 
-        card("Practice, 測試社團0 · TR-000, 19:00 - 21:00. ${hint()}").assertExists()
-        listOf("Practice", "測試社團0 · TR-000", "19:00 - 21:00").forEach { assertTrue("$it is shown", shows(it) > 0) }
+        card("Practice, 測試社團0 · TR-000, 19:00\u202F–\u200921:00. ${hint()}").assertExists()
+        listOf("Practice", "測試社團0 · TR-000", "19:00\u202F–\u200921:00").forEach { assertTrue("$it is shown", shows(it) > 0) }
     }
 
     @Test
     fun `with no title the club's name is the headline, and the club is not named twice`() {
         show(TimeSliderViewModel(FakeHomeClubs(listOf(club(1, 0, "19:00", "21:00", title = "")))))
 
-        card("測試社團0, TR-000, 19:00 - 21:00. ${hint()}").assertExists()
+        card("測試社團0, TR-000, 19:00\u202F–\u200921:00. ${hint()}").assertExists()
         assertTrue(shows("測試社團0") > 0)
         assertEquals("the club's name once for each time the location is", shows("TR-000"), shows("測試社團0"))
         assertEquals(0, shows("測試社團0 · TR-000"))
@@ -92,7 +92,7 @@ class TimeSliderClubCardTest {
         show(TimeSliderViewModel(FakeHomeClubs(listOf(club(1, 0, "15:00", "21:00")))), courses = listOf(course()))
 
         // The afternoon class (to 16:20) cuts the track to 16:20 to 21:00; the card gives the whole 15:00 to 21:00.
-        card("Practice, 測試社團0 · TR-000, 15:00 - 21:00. ${hint()}").assertExists()
+        card("Practice, 測試社團0 · TR-000, 15:00\u202F–\u200921:00. ${hint()}").assertExists()
     }
 
     @Test
@@ -114,7 +114,7 @@ class TimeSliderClubCardTest {
     fun `a day with only club activities shows the time machine, not the empty state`() {
         show(TimeSliderViewModel(FakeHomeClubs(listOf(club(1, 0, "19:00", "21:00")))), courses = emptyList())
 
-        card("Practice, 測試社團0 · TR-000, 19:00 - 21:00. ${hint()}").assertExists()
+        card("Practice, 測試社團0 · TR-000, 19:00\u202F–\u200921:00. ${hint()}").assertExists()
         assertEquals(0, composeRule.onAllNodesWithText(composeRule.activity.getString(R.string.home_time_slider_no_courses)).fetchSemanticsNodes().size)
     }
 
@@ -122,12 +122,12 @@ class TimeSliderClubCardTest {
     fun `a card for another day reads its date, and today's reads none`() {
         val tomorrow = club(1, 0, "19:00", "21:00", day = "2026-11-06")
         show(TimeSliderViewModel(FakeHomeClubs(listOf(tomorrow))), courses = emptyList())
-        card("Practice, 測試社團0 · TR-000, 19:00 - 21:00, ${formatDateLabel(java.util.Date.from(at("12:00", java.time.LocalDate.of(2026, 11, 6))))}. ${hint()}").assertExists()
+        card("Practice, 測試社團0 · TR-000, 19:00\u202F–\u200921:00, ${spokenDateLabel(java.util.Date.from(at("12:00", java.time.LocalDate.of(2026, 11, 6))))}. ${hint()}").assertExists()
     }
 
     @Test
     fun `a card for today reads no date`() {
         show(TimeSliderViewModel(FakeHomeClubs(listOf(club(1, 0, "19:00", "21:00")))), courses = emptyList())
-        card("Practice, 測試社團0 · TR-000, 19:00 - 21:00. ${hint()}").assertExists()
+        card("Practice, 測試社團0 · TR-000, 19:00\u202F–\u200921:00. ${hint()}").assertExists()
     }
 }

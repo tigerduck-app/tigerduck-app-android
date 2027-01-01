@@ -635,7 +635,7 @@ internal fun MailCard(
                     }
                 }
                 MailCardMarks(message)
-                Text(MailDateFormat.short(message.sentAt ?: message.receivedAt), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                MailDateText(message.sentAt ?: message.receivedAt, cs.onSurfaceVariant)
             }
             Spacer(Modifier.height(6.dp))
             Text(

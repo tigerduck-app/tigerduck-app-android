@@ -47,6 +47,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.DisplayScale
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -272,7 +273,7 @@ private fun DisplaySizePreview() {
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            "08:10–09:00",
+            TimeRange.text("08:10", "09:00"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
         )

@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.emptyclassroom.EmptyClassroomSchedule
+import org.ntust.app.tigerduck.ui.component.dayLabel
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.time.LocalDate
 
@@ -71,6 +73,7 @@ internal fun ClassroomTimeBar(
                 label = {
                     Text(
                         dayLabel(selectedDay, today),
+                        modifier = Modifier.spokenAs(dayLabel(selectedDay, today, spoken = true)),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -85,7 +88,7 @@ internal fun ClassroomTimeBar(
                 days.forEach { day ->
                     val isSelected = day == selectedDay
                     DropdownMenuItem(
-                        text = { Text(dayLabel(day, today)) },
+                        text = { Text(dayLabel(day, today), Modifier.spokenAs(dayLabel(day, today, spoken = true))) },
                         onClick = {
                             expanded = false
                             onSelect(day)

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,6 +71,6 @@ class ClassTableOwnerLabelTest {
         show("Ming", frozen)
 
         composeRule.onAllNodesWithText(string(R.string.class_table_total_credits_value, "20"), substring = true).assertCountEquals(0)
-        composeRule.onNode(hasContentDescription("Ming · Class table as of 12/3")).assertExists()
+        composeRule.onNode(hasContentDescription("Ming · Class table as of ${frozen.spokenDay(Locale.US)}")).assertExists()
     }
 }

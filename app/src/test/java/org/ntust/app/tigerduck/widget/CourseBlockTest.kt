@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.widget.content.todayListBlocks
 import org.ntust.app.tigerduck.widget.content.tomorrowFirstBlock
@@ -70,7 +71,7 @@ class CourseBlockTest {
     fun `the afternoon block is ongoing on its own`() {
         val block = WidgetDataLoader.computeOngoingBlocks(listOf(twice), monday("15:00"), CourseChanges.EMPTY).single()
 
-        assertEquals("14:20–16:20 7–8", "${block.startTime}–${block.endTime} ${block.periodRange}")
+        assertEquals("14:20\u202F–\u200916:20 7–8", "${TimeRange.text(block.startTime, block.endTime)} ${block.periodRange}")
         assertEquals("TR-412", block.classroom("Online"))
     }
 
@@ -90,11 +91,11 @@ class CourseBlockTest {
 
         assertEquals(
             listOf(
-                "1 08:10–09:00 ",
-                "3–4 10:20–12:10 TR-313",
-                "7–8 14:20–16:20 TR-412",
+                "1 08:10\u202F–\u200909:00 ",
+                "3–4 10:20\u202F–\u200912:10 TR-313",
+                "7–8 14:20\u202F–\u200916:20 TR-412",
             ),
-            rows.map { "${it.periodRange} ${it.startTime}–${it.endTime} ${it.classroom("Online")}" },
+            rows.map { "${it.periodRange} ${TimeRange.text(it.startTime, it.endTime)} ${it.classroom("Online")}" },
         )
         assertEquals(listOf(false, true, false), rows.map { state.isOngoing(it) })
     }

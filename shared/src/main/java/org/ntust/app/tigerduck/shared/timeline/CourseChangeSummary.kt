@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.shared.timeline
 
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.time.TimeRange
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -74,7 +75,7 @@ object CourseChangeSummary {
                     if (meeting.isCancelled) {
                         parts += cancellation(meeting, words, locale)
                     } else if (meeting.hasChangedTime) {
-                        parts += "${hm(meeting.start)} - ${hm(meeting.end)}"
+                        parts += TimeRange.text(hm(meeting.start), hm(meeting.end))
                     }
                 }
                 continue
@@ -85,7 +86,7 @@ object CourseChangeSummary {
             }
             // An online class is listed with its description below, not as a room.
             meeting.movedRooms(online = null).takeIf { it.isNotEmpty() }?.let { parts += it.joinToString(", ") }
-            if (meeting.hasChangedTime) parts += "${hm(meeting.start)} - ${hm(meeting.end)}"
+            if (meeting.hasChangedTime) parts += TimeRange.text(hm(meeting.start), hm(meeting.end))
         }
         val held = meetings.filter { !it.isCancelled }
         parts += (held.flatMap { it.changes }.filter { it.kind == CourseChange.Kind.ASSESSMENT } + held.flatMap { it.onlineChanges } +

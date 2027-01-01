@@ -51,6 +51,7 @@ import org.ntust.app.tigerduck.data.moodle.MoodleLookup
 import org.ntust.app.tigerduck.data.moodle.MoodlePersonName
 import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -188,6 +189,7 @@ private fun AuthorRow(store: MoodleCourseStore, discussion: MoodleDiscussion, on
         }
         Text(
             text = MoodleDates.dateTime(discussion.created),
+            modifier = Modifier.spokenAs(MoodleDates.spoken(discussion.created)),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             maxLines = 1,
