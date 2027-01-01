@@ -351,10 +351,10 @@ internal fun SettingsLinkRow(label: String, enabled: Boolean = true, closedReaso
         modifier = Modifier
             .fillMaxWidth()
             .flashOnRequest(label)
-            .height(SettingRowHeight)
+            .heightIn(min = SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .then(if (closedReason == null) Modifier.clickable(enabled = enabled) { onClick() } else Modifier.explainsClosed(closedReason))
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
