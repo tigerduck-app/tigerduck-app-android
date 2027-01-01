@@ -150,6 +150,8 @@ DEMO_HOMES = re.compile(
 SIGN_IN_HOMES = re.compile(
     r"(?:auth/|ui/screen/|ui/AppState\.kt$|TigerDuckApp\.kt$|ShareCodeLink\.kt$|demo/|liveactivity/"
     r"|notification/.*(?:Worker|Receiver)\.kt$|push/PushRegistrationService\.kt$"
+    # The system starts it, as a worker or a receiver, so nothing above can hand it the sign-in.
+    r"|assistant/AssistantFunctions\.kt$"
     r"|push/NotificationSettingsSync\.kt$|mail/MailAccount\.kt$|mail/MailRepository\.kt$"
     r"|mail/sync/MailChecker\.kt$"
     r"|data/moodle/|data/DataMigration\.kt$|network/MoodleService\.kt$|network/CourseService\.kt$|network/moodle/"

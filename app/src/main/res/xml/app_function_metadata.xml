@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="TigerDuck is the campus app of students at NTUST, a university in Taipei. It knows the student's own class table and holds their library pass. All times are Taipei time." />

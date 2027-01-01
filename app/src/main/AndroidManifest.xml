@@ -341,6 +341,28 @@
             </intent-filter>
         </service>
 
+        <!-- What Gemini and other assistants may ask the app; made from AssistantFunctions. Only the
+             system may bind it; the library turns it on from Android 16. -->
+        <service
+            android:name="org.ntust.app.tigerduck.assistant.AssistantFunctionService"
+            android:enabled="@bool/enablePlatformAppFunctionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="assistant_functions.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/app_function_metadata" />
+
         <!-- App provides its own WorkManager configuration via Configuration.Provider
              so Hilt's worker factory is used. Disable the default initializer. -->
         <provider
