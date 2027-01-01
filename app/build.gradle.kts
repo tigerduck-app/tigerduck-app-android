@@ -52,8 +52,27 @@ class InputFileProperty(
 fun localProp(key: String, default: String = ""): String =
     localProps.getProperty(key) ?: (project.findProperty(key) as? String) ?: default
 
+/**
+ * libVLC's libraries, some 22 MB to download, are left out of the bundle Google Play gets, which has
+ * them in a module of its own (:decoder) for the app to ask for when a file first needs them. Every
+ * other build has no Play to ask and keeps them inside: F-Droid's, the Play APK on GitHub, a debug
+ * build. So the bundle alone is built with -PdecoderOnDemand, and neither can be built the other's way.
+ */
+val decoderOnDemand = providers.gradleProperty("decoderOnDemand").isPresent
+gradle.taskGraph.whenReady {
+    val packaging = allTasks.filter { it.project == project }.map { it.name }.filter { it.startsWith("packagePlay") }
+    val wrong = packaging.firstOrNull { if (decoderOnDemand) it in listOf("packagePlayDebug", "packagePlayRelease") else it.endsWith("Bundle") }
+    if (wrong != null) {
+        throw GradleException(
+            if (decoderOnDemand) "$wrong: an APK has libVLC's libraries inside. Build it without -PdecoderOnDemand."
+            else "$wrong: a Play bundle has libVLC's libraries in a module of its own. Build it with -PdecoderOnDemand, and alone.",
+        )
+    }
+}
+
 android {
     namespace = "org.ntust.app.tigerduck"
+    if (decoderOnDemand) dynamicFeatures += ":decoder"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -277,6 +296,7 @@ android {
             // libVLC, some 20 MB compressed for each kind of processor, is for phones and tablets,
             // whose are ARM. On x86 the viewer goes without it (SoftwarePlayback.available).
             excludes += setOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so", "lib/x86/libc++_shared.so", "lib/x86_64/libc++_shared.so")
+            if (decoderOnDemand) excludes += setOf("lib/*/libvlc*.so", "lib/*/libc++_shared.so")
         }
     }
 }
@@ -355,11 +375,16 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(copyLicenseAssets, CopyLicenseAssets::outputDir)
     }
-    // F-Droid serves one APK for every phone, so libVLC's libraries are compressed in it. Play cuts
-    // the bundle up by processor and compresses the download itself.
+    // F-Droid and GitHub serve one APK for every phone, so libVLC's libraries are compressed in it.
+    // Play cuts the bundle up by processor and compresses the download itself.
     onVariants(selector().withFlavor("distribution" to "fdroid")) { variant ->
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
+    onVariants(selector().withFlavor("distribution" to "play").withBuildType("release")) { variant ->
+        if (!decoderOnDemand) variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+    // The module is for Play alone.
+    beforeVariants(selector().withFlavor("distribution" to "fdroid")) { if (decoderOnDemand) it.enable = false }
 }
 
 // Settings → Others → Open-source licences reads res/raw/aboutlibraries.json,
@@ -623,6 +648,8 @@ dependencies {
     "playImplementation"(libs.play.app.update.ktx)
     // In-app review (issue #332): Play only, as fdroid has no Play Store to rate on.
     "playImplementation"(libs.play.review)
+    // Fetches libVLC's libraries when a file first needs them (DecoderModule), where they came with the :decoder module.
+    "playImplementation"(libs.play.feature.delivery)
     // WearScheduleBridge / WearDebugClockBridge use kotlinx.coroutines.tasks.await();
     // declare it directly instead of leaning on firebase-messaging's transitive edge.
     "playImplementation"(libs.kotlinx.coroutines.play.services)
