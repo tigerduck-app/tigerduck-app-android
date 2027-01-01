@@ -85,7 +85,8 @@ class MailBodyReaderTest {
             val held = body.inlineImages.values.sumOf { it.bytes.size.toLong() }
             assertTrue("held $held", held in 1..MailLimits.INLINE_TOTAL_BYTES)
             assertTrue(body.inlineImages.values.all { it.bytes.size == 3 * 1024 * 1024 })
-            assertEquals(5, body.inlineImages.size + body.attachments.size)
+            assertEquals("three of 3 MiB fit in 10, however they were encoded", 3, body.inlineImages.size)
+            assertEquals(listOf("p4.jpg", "p5.jpg"), body.attachments.map { it.fileName })
         }
     }
 

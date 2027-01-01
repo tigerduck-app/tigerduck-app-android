@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.mail.imap
 
 import jakarta.mail.Part
+import jakarta.mail.internet.MimePart
+import java.util.Locale
 import org.ntust.app.tigerduck.mail.InlinePictures
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
@@ -48,7 +50,7 @@ internal object MailBodyReader {
         val inline = LinkedHashMap<String, InlineImage>()
         var imagesLeft = MailLimits.INLINE_TOTAL_BYTES
         for ((leaf, kind) in leaves) {
-            if (kind !is PartKind.Inline || kind.contentId !in named || kind.contentId in inline || leaf.part.size > imagesLeft) continue
+            if (kind !is PartKind.Inline || kind.contentId !in named || kind.contentId in inline || leastBytes(leaf.part) > imagesLeft) continue
             val (bytes, more) = readAtMost(leaf.part, minOf(imagesLeft, MailLimits.INLINE_IMAGE_BYTES).toInt())
             if (more) continue
             imagesLeft -= bytes.size
@@ -66,6 +68,19 @@ internal object MailBodyReader {
     /** Whether a list shows a mail of these [parts] as having attachments: an image meant for a page is one where there is no page. */
     fun hasAttachments(parts: List<PartKind>): Boolean =
         PartKind.Attachment in parts || (PartKind.Text(html = true) !in parts && parts.any { it is PartKind.Inline })
+
+    /**
+     * The least [part] holds once decoded: its size is counted as it was sent. Base64 is 57 bytes to
+     * a line of 78, and a little less with shorter lines; quoted-printable can take three for one.
+     */
+    private fun leastBytes(part: Part): Long {
+        val sent = part.size.toLong()
+        return when (runCatching { (part as? MimePart)?.encoding }.getOrNull()?.trim()?.lowercase(Locale.ROOT)) {
+            "base64" -> sent * 18 / 25
+            "quoted-printable" -> sent / 3
+            else -> sent
+        }
+    }
 
     /** At most [limit] bytes of [part], and whether it holds more. Each is a FETCH, so a stop is asked about first. */
     private fun readAtMost(part: Part, limit: Int): Pair<ByteArray, Boolean> {
