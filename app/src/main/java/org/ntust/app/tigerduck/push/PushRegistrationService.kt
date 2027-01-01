@@ -832,7 +832,7 @@ class PushRegistrationService @Inject constructor(
                         takenOn.tryEmit(signIn)
                     }
                 }
-                if (refusal != null) mark.clear() // The registration below carries the switch on.
+                if (refusal != null) mark.lapse() // The registration below carries the switch on.
                 if (enabled && _diagnostic.value.lastError != null) {
                     startStreakOver()
                     requestRegistration()
