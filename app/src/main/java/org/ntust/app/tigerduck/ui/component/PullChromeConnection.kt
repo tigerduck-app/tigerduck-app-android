@@ -47,6 +47,8 @@ internal class PullChromeConnection(
     private val isRefreshing: () -> Boolean,
     private val onRefresh: () -> Unit,
     private val onThresholdHaptic: () -> Unit,
+    /** Felt at each step of a pull on its way to the threshold, where [onThresholdHaptic] takes over. */
+    private val onStepHaptic: () -> Unit = {},
     private val limit: RefreshLimit?,
 ) : NestedScrollConnection {
     var crossedThreshold = false
@@ -105,6 +107,7 @@ internal class PullChromeConnection(
             if (crossedThreshold && dragY.value + consumed < thresholdPx) {
                 crossedThreshold = false
             }
+            step = pullStep(after = step, progress = (dragY.value + consumed) / thresholdPx)
             used += consumed
         }
         // Then the optional chrome takes its share of whatever is left over: an open
@@ -147,6 +150,7 @@ internal class PullChromeConnection(
             scope.launch { dragY.snapTo(newY) }
             if (newY > 0f) isUserPulling.value = true
             if (!isRefreshing()) {
+                feelStep(newY)
                 if (!crossedThreshold && newY >= thresholdPx) {
                     crossedThreshold = true
                     if (refusedGesture != gesture.intValue) {
@@ -159,6 +163,16 @@ internal class PullChromeConnection(
             return Offset(0f, available.y)
         }
         return Offset.Zero
+    }
+
+    /** How many of a pull's [PULL_STEPS] it has passed. */
+    private var step = 0
+
+    private fun feelStep(pulled: Float) {
+        // A pull that starts anew, also after one that no fling ended.
+        val before = if (dragY.value == 0f) 0 else step
+        step = pullStep(after = before, progress = pulled / thresholdPx)
+        if (step in (before + 1) until PULL_STEPS) onStepHaptic()
     }
 
     /** A pull let go past the threshold. */
@@ -258,4 +272,16 @@ internal class PullChromeConnection(
         }
         return Velocity.Zero
     }
+}
+
+/** The steps a pull is felt in, as on iOS (tigerduck-app#1376). */
+internal const val PULL_STEPS = 50
+
+/**
+ * The step a pull is at, which was at step [after] before. It falls back only once the pull is half a
+ * step below, so a finger trembling on one is not felt over and over.
+ */
+internal fun pullStep(after: Int, progress: Float): Int {
+    val exact = progress.coerceIn(0f, 1f) * PULL_STEPS
+    return maxOf(exact.toInt(), minOf(after, (exact + 0.5f).toInt()))
 }

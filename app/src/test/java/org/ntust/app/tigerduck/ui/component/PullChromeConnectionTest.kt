@@ -55,6 +55,7 @@ class PullChromeConnectionTest {
         var refreshing = false
         var refreshCalls = 0
         var hapticCalls = 0
+        var stepCalls = 0
         var nowMs = 0L
         val limit = RefreshLimit { nowMs }
 
@@ -72,6 +73,7 @@ class PullChromeConnectionTest {
             isRefreshing = { refreshing },
             onRefresh = { refreshCalls++ },
             onThresholdHaptic = { hapticCalls++ },
+            onStepHaptic = { stepCalls++ },
             limit = limit,
         )
 
@@ -397,6 +399,36 @@ class PullChromeConnectionTest {
         assertEquals(0, rig.refreshCalls)
         assertEquals(5_000L, waited.await())
         release.await()
+    }
+
+    // --- the steps of a pull -------------------------------------------------------------------
+
+    @Test
+    fun `a pull is felt along its way, and again once it went back and on`() = runTest {
+        val rig = Rig(this)
+        rig.newTouch()
+        // Half way to the threshold, a hundredth at a time.
+        repeat(50) {
+            rig.pull(rig.thresholdPx / 100)
+            advanceUntilIdle()
+        }
+        assertEquals(PULL_STEPS / 2, rig.stepCalls)
+        assertEquals(0, rig.hapticCalls)
+
+        rig.scroll(-rig.thresholdPx / 10)
+        advanceUntilIdle()
+        assertEquals(PULL_STEPS / 2, rig.stepCalls)
+        rig.pull(rig.thresholdPx / 50)
+        advanceUntilIdle()
+        assertEquals(PULL_STEPS / 2 + 1, rig.stepCalls)
+    }
+
+    @Test
+    fun `a pull that only trembles on a step is felt once`() {
+        assertEquals(10, pullStep(after = 9, progress = 0.2001f))
+        assertEquals(10, pullStep(after = 10, progress = 0.1999f))
+        assertEquals(9, pullStep(after = 10, progress = 0.185f))
+        assertEquals(PULL_STEPS, pullStep(after = 0, progress = 1.4f))
     }
 
     // --- the threshold haptic ------------------------------------------------------------------
