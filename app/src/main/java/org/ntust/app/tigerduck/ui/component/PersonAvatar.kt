@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.apphome.Greeting
+import java.text.Normalizer
 
 /**
  * A person's own picture, or a colored circle with the end of their name, as the iPhone's
@@ -75,10 +76,12 @@ internal object PersonInitials {
      * name of neither.
      */
     fun of(name: String, short: Boolean): String? {
-        val characters = name.codePoints().toArray()
+        // A letter and the accents on it as one character, however the name was typed.
+        val whole = Normalizer.normalize(name, Normalizer.Form.NFC)
+        val characters = whole.codePoints().toArray()
         val ideographs = characters.filter(Character::isIdeographic)
         if (ideographs.isNotEmpty()) return (if (short) ideographs.take(1) else ideographs.takeLast(2)).joinToString("", transform = Character::toString)
-        val words = name.split(NEITHER_LETTER_NOR_DIGIT).filter { it.isNotEmpty() }
+        val words = whole.split(NEITHER_LETTER_NOR_DIGIT).filter { it.isNotEmpty() }
         val first = words.firstOrNull() ?: return null
         val letters = if (short || words.size == 1) listOf(first) else listOf(first, words.last())
         return letters.joinToString("") { Character.toString(it.codePointAt(0)) }.uppercase()

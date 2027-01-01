@@ -386,7 +386,7 @@ private fun MemberProfile(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MemberPicture(member.fullName, picture, onOpenPicture, openingPicture, onChangePicture, changingPicture)
+            MemberPicture(member.fullName, picture, onOpenPicture, openingPicture, onChangePicture, changingPicture, member)
             Spacer(Modifier.width(4.dp))
             SelectionContainer {
                 Text(
@@ -513,7 +513,7 @@ internal fun MemberPicture(
     onOpen: (() -> Unit)?,
     opening: Boolean,
     onChange: (() -> Unit)? = null,
-    changing: Boolean = false,
+    changing: Boolean = false, member: MoodleMember? = null,
 ) {
     val label = stringResource(R.string.course_member_profile_picture)
     val changeLabel = stringResource(R.string.course_member_change_picture)
@@ -527,7 +527,7 @@ internal fun MemberPicture(
     }
     Box {
         Box(button, contentAlignment = Alignment.Center) {
-            MoodleAvatar(fullName, 88.dp, picture)
+            MoodleAvatar(fullName, 88.dp, picture, member)
             if (opening || changing) CircularProgressIndicator(Modifier.size(32.dp))
         }
         if (onChange != null) {

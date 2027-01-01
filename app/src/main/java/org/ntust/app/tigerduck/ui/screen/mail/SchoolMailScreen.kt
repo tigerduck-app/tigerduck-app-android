@@ -240,7 +240,7 @@ fun SchoolMailScreen(
     val isLoading = state.loadState is SchoolMailListViewModel.LoadState.Loading
     val currentDisplayed by rememberUpdatedState(state.displayed)
     val arrived = rememberArrived(
-        state.displayed.map { MailPlace(it.folder, it.uid) }, list = Triple(state.selected, state.unreadOnly, state.searchResults != null), isNew = MailPlace::arrivedAfter,
+        state.displayed.map { MailPlace(it.folder, it.uid) }, list = Triple(state.selected, state.unreadOnly, state.searchResults), isNew = MailPlace::arrivedAfter,
     )
     LaunchedEffect(listState) {
         // Rows are keyed by (folder, uid) -- in All mail a UID alone names two different mails --

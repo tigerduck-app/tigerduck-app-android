@@ -149,7 +149,7 @@ fun MoodleForumScreen(
                 DiscussionList(
                     pages = pages,
                     onOpen = { onOpenRoute(MoodleRoutes.discussion(current.courseId, forum.id, it.id)) },
-                    showsFooter = true,
+                    showsFooter = true, members = current.members.state.collectAsStateWithLifecycle().value.value?.members.orEmpty(),
                 )
             }
         }
@@ -421,7 +421,7 @@ private fun PostHeader(store: MoodleCourseStore, post: org.ntust.app.tigerduck.n
             .clearAndSetSemantics { contentDescription = spoken },
     ) {
         if (name != null) {
-            MoodleAvatar(post.authorName, 32.dp, member?.pictureUrl?.let { pictures[it] })
+            MoodleAvatar(post.authorName, 32.dp, member?.pictureUrl?.let { pictures[it] }, member)
             Spacer(Modifier.width(8.dp))
         }
         // The name takes the room the date leaves, the dot right after it.

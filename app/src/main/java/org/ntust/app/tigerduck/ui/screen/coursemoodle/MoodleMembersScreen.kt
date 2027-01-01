@@ -382,7 +382,7 @@ private fun MemberRow(member: MoodleMember, picture: androidx.compose.ui.graphic
                 if (subline.isNotEmpty()) stateDescription = subline
             },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        leadingContent = { MoodleAvatar(member.fullName, 40.dp, picture) },
+        leadingContent = { MoodleAvatar(member.fullName, 40.dp, picture, member) },
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Cut short before the tag is: the tag says whose row it is.

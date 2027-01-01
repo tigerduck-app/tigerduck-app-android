@@ -164,7 +164,7 @@ private fun AuthorRow(store: MoodleCourseStore, discussion: MoodleDiscussion, on
     val name = discussion.authorName?.let(MoodlePersonName::displayName).orEmpty()
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (name.isNotEmpty()) {
-            MoodleAvatar(discussion.authorName.orEmpty(), 28.dp, member?.pictureUrl?.let { pictures[it] })
+            MoodleAvatar(discussion.authorName.orEmpty(), 28.dp, member?.pictureUrl?.let { pictures[it] }, member)
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 Text(

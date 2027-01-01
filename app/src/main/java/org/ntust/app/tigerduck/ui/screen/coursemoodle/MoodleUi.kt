@@ -58,7 +58,9 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodlePersonName
 import org.ntust.app.tigerduck.data.moodle.MoodleRefreshSchedule
+import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.DateText
@@ -246,10 +248,10 @@ internal fun MoodleAutoRefresh(
     }
 }
 
-/** The [PersonAvatar] of the person Moodle calls [fullName], whose student ID it may hold. */
+/** The [PersonAvatar] of the person Moodle calls [fullName], with the ID of their [member] record, else the one the name holds. */
 @Composable
-internal fun MoodleAvatar(fullName: String, size: Dp, picture: ImageBitmap? = null) =
-    PersonAvatar(MoodlePersonName.displayName(fullName), MoodlePersonName.studentId(fullName), size, picture)
+internal fun MoodleAvatar(fullName: String, size: Dp, picture: ImageBitmap? = null, member: MoodleMember? = null) =
+    PersonAvatar(MoodlePersonName.displayName(fullName), member?.studentId ?: MoodlePersonName.studentId(fullName), size, picture)
 
 /**
  * Markdown from Moodle, whose links open as [openMoodleContentLink] opens them. Headings are
