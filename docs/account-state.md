@@ -78,9 +78,9 @@ Scopes:
 | Answers shared between callers, in memory: the course list, Moodle's enrollments and assignments, the empty-classroom days. No `SignInBound`: the first two are fetches a sign-out must also stop, and a day is a map a read adds to, which keeps only under its sign-in | `CourseService.cancelSharedFetches()`, `MoodleService.cancelSharedFetches()` and `forgetEmptyClassroom` in `SignOutPlans`' school `clearAccount` |
 | Bulletin snapshots, `filesDir/bulletins/`, and what a write a process death cut short left there | `BulletinCache.clear()`, which `SignOutPlans`' school `clearAccount` starts after the demo's exit |
 | The information system's portal links, `filesDir/portal/`, and what a write a process death cut short left there | `PortalLinksCache.clearIn()`, which `SignOutPlans`' school `clearAccount` starts after the demo's exit; every read and write waits for the clear, and one a process death cut short is redone at the next start |
-| Imported class tables, `noBackupFilesDir/imported_class_tables.json`, and the `.tmp` a write a process death cut short left beside it. The pen pals are kept there too, each with its record (`penPal`: the school's name, when they paired, both sides' switches, whether and by whom it is paused, the versions listed and applied, the clubs and the course colors read), and so is the ETag of the pen pal list they were read from (`penPalsETag`) | `ImportedClassTableStore.clearForSignOut()`, first of `SchoolStores.late`, in the wipe the school's sign-out starts, which takes the pen pals and the ETag with the rest, so the next account's first list read asks in full; another student's sign-in empties it too (`accountDidSignIn`) |
-| A pairing code on screen (`PenPalCodeViewModel`) and a pairing request under way (`ClassTableImportViewModel.pairing`), each held at the activity, in memory | Ended at the school's sign-out (`AccountSession.changes`). Its sign-in has ended by then, so neither the code's take-back nor the request's withdrawal is sent, as on iOS: the code pairs nobody without its owner's accept and ends in 10 minutes, and the backend ends a request nobody reads in 10 s |
-| What the pen pal reads hold in memory alone (`PenPalRefresh`): each pen pal's assignments, which carry another student's descriptions and are read again after a launch, a nickname given at pairing to a pen pal the list does not list yet, and which terms of their class tables the course lookups took on (`PenPalCourseLookups`) | `PenPalRefresh.forgetAccount()`, one of `SchoolStores.atOnce`, which forgets the lookups too; an answer that arrives after its sign-in ended is not kept, and a nickname is given only under the sign-in it was given with |
+| Imported class tables, `noBackupFilesDir/imported_class_tables.json`, and the `.tmp` a write a process death cut short left beside it. The pen pals are kept there too, each with its record (`penPal`: the school's name, when they paired, both sides' switches (this term's and the past terms' class tables, the clubs and the assignments), whether and by whom it is paused, the versions listed and applied, the clubs and the course colors read), and so is the ETag of the pen pal list they were read from (`penPalsETag`) | `ImportedClassTableStore.clearForSignOut()`, first of `SchoolStores.late`, in the wipe the school's sign-out starts, which takes the pen pals and the ETag with the rest, so the next account's first list read asks in full; another student's sign-in empties it too (`accountDidSignIn`) |
+| The student's own code on screen (`PenPalCodeViewModel`) and a pairing request under way (`ClassTableImportViewModel.pairing`), each held at the activity, in memory | Ended at the school's sign-out (`AccountSession.changes`). Its sign-in has ended by then, so the request's withdrawal is not sent, as on iOS: the backend ends a one-time code's request nobody reads in 10 s. The code is the student's link, which stays theirs until they reset it, so there is nothing to take back |
+| What the pen pal reads hold in memory alone (`PenPalRefresh`): each pen pal's assignments, which carry another student's descriptions and are read again after a launch and which terms of their class tables the course lookups took on (`PenPalCourseLookups`) | `PenPalRefresh.forgetAccount()`, one of `SchoolStores.atOnce`, which forgets the lookups too; an answer that arrives after its sign-in ended is not kept |
 | Which courses take Moodle's default color, `noBackupFilesDir/moodle_course_colors.json`, and the `.tmp` a write a process death cut short left beside it | `MoodleColorStore.forgetAccount()` in `AccountSessionEffects.onSignedOut`; a sign-out a process death cut short is caught at the next load, which deletes a file whose owner (a hash of the student ID kept in it) is not the student signed in, or any file while signed out (`MoodleColorStore.ensureLoaded()`) |
 | What the outbox and the pull hold in memory for the account: a parked edit's one more try in this process, and the attempts counted for this process where a queue keeps none on disk; the courses the last course upload left out as tombstoned, for the course overrides' parked changes (`CourseOverrideMemory`); each field's last acknowledged write, by the backend's clock, which a pull keeps this phone's value of over an older snapshot (`AckClock`, LWW D12); and whether this process has pulled for the sign-in (`FirstPullGate`). The edits themselves are in each queue's own file or keys, which their rows clear | `Outbox.forgetAccount()`, on `SchoolStores.late` before DataCache, whose clearing takes the queue files. The skipped courses, the acknowledgments and the gate are each in a `SignInBound`, which reads empty once its sign-in has ended |
 | The notification permission last sent to the backend for a sign-in, in memory | Nothing: `NotificationPermissionReport` keeps it with the sign-in it went under, and reports again under any other |
@@ -132,7 +132,10 @@ Scopes:
 | prefs | `debug_outside_apps` | keys | |
 | prefs | `moodle_files` | keys | |
 | prefs | `notification_tracker` | school | `AssignmentNotificationScheduler.kt` `cancelAllTracked` |
+| prefs | `pen_pal_link` | school | `PenPalLinkStore.kt` `forgetAccount` |
+| prefs | `pen_pal_requests` | school | `PenPalRequestStore.kt` `forgetAccount` |
 | prefs | `pen_pals` | school | `PenPalPreferences.kt` `clear` |
+| prefs | `pen_pals_page` | school | `PenPalsPageOrder.kt` `forgetAccount` |
 | prefs | `push_diagnostics` | keys | |
 | prefs | `school_mail_dev_server` | keys | |
 | prefs | `school_mail_state` | mail | `MailStateStore.kt` `clear` |
@@ -169,6 +172,13 @@ The pen pals' document (`pen_pals`: the `pen_pals` settings document as this pho
 each pen pal's nickname and list section, their order and the student's own nickname, and whether a
 change of it has yet to reach the backend) is the school account's, and its sign-out drops it, as
 one of `SchoolStores.atOnce`. The demo account's edits are kept there but never marked unsent.
+
+The pen pals page has an order of its own, a second document of the same kind (`pen_pals_page`).
+Beside it the phone keeps the number of requests that wait for an answer (`pen_pal_requests`), so
+the dot shows at the next start before the list is read, and the student's own pairing link with
+their name (`pen_pal_link`), so the code shows with no connection. All three are the school
+account's and `SchoolStores.atOnce` drops them at its sign-out. What a request says is held in
+memory alone, as are the students the demo account blocked (`DemoPenPalBlocks`, in a `SignInBound`).
 
 ## Keys of `tigerduck_prefs`
 
@@ -406,6 +416,7 @@ into `library_password_refusals` when it opens.
 | push_diagnostics | `bulletin_push_enabled` | device | |
 | push_diagnostics | `has_token` | device | |
 | push_diagnostics | `last_error` | device | |
+| push_diagnostics | `pen_pal_push_enabled` | device | |
 | push_diagnostics | `registered` | device | |
 | push_diagnostics | `reported_build` | device | |
 | push_diagnostics | `server_push_user_opt_out` | device | |
