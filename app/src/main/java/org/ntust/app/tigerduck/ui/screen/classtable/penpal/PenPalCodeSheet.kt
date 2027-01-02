@@ -119,7 +119,7 @@ internal fun PenPalCodeSheet(
             Leaving.DONE, null -> Unit
         }
     }
-    // Made again while it was closing, as a rotation during the hide: the close finishes at once.
+    // Made again while it was closing, as a change of font size during the hide: the close finishes at once.
     if (remember { leaving != null }) {
         LaunchedEffect(Unit) { left(leaving) }
         return

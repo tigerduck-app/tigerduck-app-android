@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.demo.inDemo
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.files.ScriptedFiles
 import org.ntust.app.tigerduck.mail.resolveAttachmentMimeType
@@ -93,7 +94,8 @@ object MoodlePage {
  * Opens [path] in the Moodle app through its `moodlemobile://` link while [inMoodleApp], the Open
  * Moodle in setting, asks for the app, or else, and when no app takes the link, on the website in
  * the TigerDuck browser, signed in; see [MoodleWebPages.of]. A link the Moodle app takes asks for
- * no key.
+ * no key. In the demo it is always the browser, whoever asks for the app: the sample's ids are
+ * someone else's in the real Moodle the app opens.
  */
 fun openMoodlePage(
     context: Context,
@@ -101,7 +103,7 @@ fun openMoodlePage(
     inMoodleApp: () -> Boolean = { opensInMoodleApp(context) },
     pages: () -> MoodleWebPages = { MoodleWebPages.of(context) },
 ) {
-    if (inMoodleApp()) {
+    if (!inDemo(context) && inMoodleApp()) {
         val app = Intent(Intent.ACTION_VIEW, MoodlePage.deepLink(path).toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         }

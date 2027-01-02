@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,6 +33,7 @@ import org.ntust.app.tigerduck.mail.RecordingScheduler
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.cancelAndJoinAllBlocking
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
+import org.ntust.app.tigerduck.mail.holdWorkersChangingIt
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
 import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
 import org.ntust.app.tigerduck.mail.model.MailAttachment
@@ -48,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.CountDownLatch
 
 /**
  * The drafts folder is made anew while a draft is open, so its UID names another one: the compose
@@ -56,19 +59,26 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w400dp-h1200dp")
 class SchoolMailComposeStaleDraftTest {
-    @get:Rule val main = MainDispatcherRule()
+    // Standard, so the view model runs on the test's own thread alone, in [waitFor], as on the
+    // app's main thread. Unconfined, it ran on the worker that had answered it, and the test could
+    // go back on a page that had not heard of it yet.
+    @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
     @get:Rule val tmp = TemporaryFolder()
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val scopes = mutableListOf<CoroutineScope>(testApplicationScope())
 
     @After
-    fun stopEverything() = cancelAndJoinAllBlocking(scopes) { main.dispatcher.scheduler.advanceUntilIdle() }
+    fun stopEverything() {
+        testEnded.countDown()
+        cancelAndJoinAllBlocking(scopes) { main.dispatcher.scheduler.advanceUntilIdle() }
+    }
 
     private val server = FakeMailServer()
     private lateinit var vm: SchoolMailComposeViewModel
     private lateinit var repo: MailRepository
     private var left = 0
+    private val testEnded = CountDownLatch(1)
 
     private fun drafts() = server.folders.getValue(DRAFTS).map { it.summary.subject }
     private fun text(@StringRes id: Int) = RuntimeEnvironment.getApplication().getString(id)
@@ -91,6 +101,7 @@ class SchoolMailComposeStaleDraftTest {
             PickedAttachmentReader { null }, SentCopyNotices(account, app), main.dispatcher, HeldSendStore(File(tmp.root, "held")),
         )
         scopes += vm.viewModelScope
+        vm.state.holdWorkersChangingIt(until = testEnded)
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) { SchoolMailComposeScreen(onDone = { left++ }, leaveGuard = LeaveGuard(), viewModel = vm) }
         }

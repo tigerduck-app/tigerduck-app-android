@@ -5,12 +5,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.data.model.AssignmentStatus
+import org.ntust.app.tigerduck.data.model.status
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.browser.SchoolBrowserSignIn
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.penpal.PenPalClub
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePage
 import org.ntust.app.tigerduck.ui.screen.informationsystem.PortalSearch
 import org.ntust.app.tigerduck.util.HanScript
 import java.io.File
@@ -356,6 +359,30 @@ class DemoFixtureTest {
     }
 
     @Test
+    fun `each shipped assignment has its Moodle page and, handed in, when`() {
+        val fixture = DemoFixture.parse(File("src/main/assets/demo.json").readText(), DemoFixture.LANG_EN)
+        val onMoodle = fixture.moodle!!.courses.flatMap { it.assignments }.associateBy { it.id.toString() }
+
+        for (row in fixture.assignments!!) {
+            val assignment = onMoodle.getValue(row.assignmentId)
+            assertEquals(row.title, MoodlePage.webUrl(MoodlePage.assignment(assignment.cmid)), row.moodleUrl)
+            assertEquals(row.title, assignment.submission?.modified.takeIf { row.isCompleted }, row.submittedAt?.let { it.time / 1000 })
+        }
+        assertEquals("the one handed in late", listOf("900601"), fixture.assignments.filter { it.status() == AssignmentStatus.SUBMITTED_LATE }.map { it.assignmentId })
+    }
+
+    @Test
+    fun `an assignment with nothing on the demo's Moodle has no page there`() {
+        val assignments = DemoFixture.parse(
+            """{"assignments": [{"id": "1", "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59", "completed": true}]}""",
+            DemoFixture.LANG_EN,
+        ).assignments!!
+
+        assertNull(assignments.single().moodleUrl)
+        assertNull(assignments.single().submittedAt)
+    }
+
+    @Test
     fun `the shipped demo lists services in every category, each a school page on both of the portal's pages`() {
         val pages = DemoFixture.parse(File("src/main/assets/demo.json").readText(), DemoFixture.LANG_ZH).informationSystem!!
         val zh = pages.getValue(DemoFixture.LANG_ZH)
@@ -363,8 +390,7 @@ class DemoFixtureTest {
 
         assertEquals(PortalCategory.entries.toSet(), zh.map { it.category }.toSet())
         assertTrue("each page in its own language", zh.all { HanScript.containsHan(it.name) } && en.none { HanScript.containsHan(it.name) })
-        // A service opens as any school page does in the demo: in the TigerDuck browser, which signs
-        // the demo in to nothing.
+        // Each opens in the TigerDuck browser, which shows a page made for it (DemoSchoolPagesTest).
         assertTrue((zh + en).all { SchoolBrowserSignIn.isSchool(it.url) })
         // And pairs with the other page's, so a search in either language finds it.
         assertTrue(PortalSearch.pairs(zh, en).all { it.shown != null && it.other != null })

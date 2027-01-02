@@ -354,7 +354,7 @@ private fun PageHeader(state: BrowserPageState, onCertificate: (() -> Unit)? = n
 }
 
 @Composable
-private fun QuickAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun QuickAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -363,9 +363,9 @@ private fun QuickAction(icon: ImageVector, label: String, enabled: Boolean = tru
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(48.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.padding(13.dp))
+            Icon(icon, contentDescription = null, tint = controlInk(enabled), modifier = Modifier.padding(13.dp))
         }
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+        Text(label, color = controlInk(enabled), style = MaterialTheme.typography.labelMedium, maxLines = 2)
     }
 }
 
@@ -387,10 +387,10 @@ internal fun MenuRow(
             .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null)
+        Icon(icon, contentDescription = null, tint = controlInk(enabled))
         Spacer(Modifier.width(iconGap))
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        if (showArrow) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, color = controlInk(enabled), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (showArrow) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = controlInk(enabled, MaterialTheme.colorScheme.onSurfaceVariant))
     }
 }
 
@@ -428,7 +428,7 @@ internal fun BrowserMenuPage(
         Row(Modifier.fillMaxWidth().then(aside).padding(horizontal = 8.dp)) {
             QuickAction(Icons.Filled.ContentCopy, stringResource(R.string.browser_copy_short), enabled = url != null, onClick = { act { url?.let(actions::copy) } }, modifier = Modifier.weight(1f))
             QuickAction(Icons.Filled.Share, stringResource(R.string.browser_share_short), enabled = url != null, onClick = { act { url?.let(actions::share) } }, modifier = Modifier.weight(1f))
-            QuickAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external_short), enabled = url != null, onClick = { act { url?.let(actions::openExternal) } }, modifier = Modifier.weight(1f))
+            QuickAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external_short), enabled = actions.opensExternally(url), onClick = { act { url?.let(actions::openExternal) } }, modifier = Modifier.weight(1f))
             QuickAction(Icons.Filled.Refresh, stringResource(R.string.browser_reload), onClick = { act(actions::reload) }, modifier = Modifier.weight(1f))
         }
         HorizontalDivider(aside.padding(horizontal = 20.dp, vertical = 4.dp))
@@ -564,7 +564,7 @@ internal fun BrowserLinkSheet(url: String, actions: BrowserActions) {
         )
         MenuRow(Icons.Filled.Search, stringResource(R.string.browser_link_open)) { act { actions.open(url) } }
         MenuRow(Icons.Filled.ContentCopy, stringResource(R.string.browser_copy_link)) { act { actions.copy(url) } }
-        MenuRow(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external)) { act { actions.openExternal(url) } }
+        if (actions.opensExternally(url)) MenuRow(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external)) { act { actions.openExternal(url) } }
         MenuRow(Icons.Filled.Share, stringResource(R.string.browser_share_link)) { act { actions.share(url) } }
     }
 }

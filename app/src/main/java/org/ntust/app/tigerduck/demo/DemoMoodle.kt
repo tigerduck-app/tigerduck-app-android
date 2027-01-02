@@ -20,9 +20,11 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodlePost
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
 import org.ntust.app.tigerduck.network.moodle.MoodlePageTexts
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
+import java.util.Date
 
 object DemoMoodleFixture {
     private val ZONE: ZoneId = org.ntust.app.tigerduck.shared.time.TaipeiClock.zone
@@ -240,6 +242,21 @@ object DemoMoodleFixture {
             modified = null,
             path = "/",
         )
+    }
+
+    /**
+     * [listed] as a round would have kept them: each with its page on Moodle and, done, when it was
+     * handed in, from the assignment of [moodle] with its id. One Moodle has none of stays as it is.
+     */
+    fun onMoodle(listed: List<Assignment>, moodle: DemoMoodle?): List<Assignment> {
+        val assignments = moodle?.courses.orEmpty().flatMap { it.assignments }.associateBy { it.id.toString() }
+        return listed.map { row ->
+            val assignment = assignments[row.assignmentId] ?: return@map row
+            row.copy(
+                moodleUrl = "${MoodleSite.origin}/mod/assign/view.php?id=${assignment.cmid}",
+                submittedAt = assignment.submission?.modified?.takeIf { row.isCompleted }?.let { Date(it * 1000) },
+            )
+        }
     }
 
     /**

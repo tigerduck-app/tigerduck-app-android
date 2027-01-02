@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.BrowserCleanup
 import org.ntust.app.tigerduck.browser.BrowserLinksProfile
 import org.ntust.app.tigerduck.browser.FakeWebViewProfiles
+import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.ui.screen.browser.BrowserOpening
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowserActivity
@@ -112,6 +113,47 @@ class OpenLinkTest {
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals(http, intent.dataString)
         assertNull(intent.component)
+    }
+
+    @Test
+    fun `in the demo a school link opens in the app's own browser, whatever the setting, and never goes to the phone's`() {
+        installBrowser()
+        installHandler(Intent(Intent.ACTION_VIEW, Uri.parse("http://www.ntust.edu.tw/")))
+        linksBrowserCanOpen()
+        DebugFixtureStore(context).demoMode = true
+
+        for (preference in listOf(BrowserPreference.SYSTEM, BrowserPreference.IN_APP)) {
+            for (link in listOf("https://moodle2.ntust.edu.tw/mod/assign/view.php?id=9001011", "https://www.ntust.edu.tw/", "http://www.ntust.edu.tw/p/1.php?a=b")) {
+                assertTrue(link, openLink(context, link, preference))
+                val intent = started()!!
+                assertEquals(link, InAppBrowserActivity::class.java.name, intent.component?.className)
+                assertFalse("not as a link the app was handed", InAppBrowser.opensLinks(intent))
+                assertEquals(link.replace("http:", "https:"), intent.getStringExtra(InAppBrowser.EXTRA_URL))
+            }
+        }
+    }
+
+    @Test
+    fun `where the app's browser cannot open, the demo opens a school link nowhere`() {
+        installBrowser()
+        DebugFixtureStore(context).demoMode = true
+
+        for (preference in listOf(BrowserPreference.SYSTEM, BrowserPreference.IN_APP)) {
+            assertFalse(openLink(context, "https://moodle2.ntust.edu.tw/my/", preference))
+            assertNull(started())
+        }
+    }
+
+    @Test
+    fun `in the demo another site's link opens as the setting says`() {
+        installBrowser()
+        linksBrowserCanOpen()
+        DebugFixtureStore(context).demoMode = true
+
+        assertTrue(openLink(context, url, BrowserPreference.SYSTEM))
+        assertEquals(Intent.ACTION_VIEW, started()!!.action)
+        assertTrue(openLink(context, url, BrowserPreference.IN_APP))
+        assertTrue(opensLinksBrowser(started()!!))
     }
 
     @Test

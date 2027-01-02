@@ -76,6 +76,7 @@ fun PenPalRequestsScreen(
     onBack: () -> Unit,
     onReport: (studentId: String, name: String?) -> Unit,
     viewModel: PenPalRequestsViewModel = hiltViewModel(),
+    pictures: PenPalListPicturesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val unread by viewModel.unread.collectAsStateWithLifecycle()
@@ -105,6 +106,7 @@ fun PenPalRequestsScreen(
                     report = { onReport(it.studentId, it.name) },
                     withdraw = { val _ = viewModel.withdraw(it) },
                 ),
+                pictures,
             )
         }
     }
@@ -113,7 +115,12 @@ fun PenPalRequestsScreen(
 
 /** The lists of [state], or that there are none, or why they could not be read ([unread]). */
 @Composable
-internal fun PenPalRequestList(state: PenPalRequestStore.State, unread: PenPalPairingFailure?, actions: PenPalRequestActions) {
+internal fun PenPalRequestList(
+    state: PenPalRequestStore.State,
+    unread: PenPalPairingFailure?,
+    actions: PenPalRequestActions,
+    pictures: PenPalListPicturesViewModel,
+) {
     val received = state.requests?.received.orEmpty()
     val sent = state.requests?.sent.orEmpty()
     val now = AppClock.instant()
@@ -122,13 +129,13 @@ internal fun PenPalRequestList(state: PenPalRequestStore.State, unread: PenPalPa
         if (received.isNotEmpty()) {
             item(key = "received") { SettingsSectionTitle(stringResource(R.string.pen_pal_requests_received)) }
             items(received, key = { "received-${it.id}" }) { request ->
-                ContentCard { ReceivedRow(request, now, enabled = request.student.studentId !in state.answering, actions) }
+                ContentCard { ReceivedRow(request, now, enabled = request.student.studentId !in state.answering, actions, pictures) }
             }
         }
         if (sent.isNotEmpty()) {
             item(key = "sent") { SettingsSectionTitle(stringResource(R.string.pen_pal_requests_sent), Modifier.padding(top = 12.dp)) }
             items(sent, key = { "sent-${it.student.studentId}" }) { request ->
-                ContentCard { SentRow(request, now, enabled = request.student.studentId !in state.answering) { actions.withdraw(request) } }
+                ContentCard { SentRow(request, now, enabled = request.student.studentId !in state.answering, pictures) { actions.withdraw(request) } }
             }
         }
     }
@@ -155,7 +162,13 @@ private fun detail(student: PenPalStudent, at: Instant, now: Instant): Pair<Stri
 }
 
 @Composable
-private fun ReceivedRow(request: PenPalRequestLists.Received, now: Instant, enabled: Boolean, actions: PenPalRequestActions) {
+private fun ReceivedRow(
+    request: PenPalRequestLists.Received,
+    now: Instant,
+    enabled: Boolean,
+    actions: PenPalRequestActions,
+    pictures: PenPalListPicturesViewModel,
+) {
     val student = request.student
     val withdrawn = stringResource(R.string.pen_pal_request_withdrawn)
     val (drawn, spoken) = if (request.withdrawn) {
@@ -164,7 +177,7 @@ private fun ReceivedRow(request: PenPalRequestLists.Received, now: Instant, enab
         detail(student, request.receivedAt, now)
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StudentRow(student.studentId, student.name, drawn, spokenDetail = spoken) {
+        StudentRow(student.studentId, student.name, drawn, spokenDetail = spoken, moodleUserId = student.moodleUserId, pictures = pictures) {
             if (request.withdrawn) WithdrawnMenu(request, enabled, actions)
         }
         if (!request.withdrawn) Answers(request, enabled, actions)
@@ -230,8 +243,17 @@ private fun RequestMenu(enabled: Boolean, items: @Composable (close: () -> Unit)
 }
 
 @Composable
-private fun SentRow(request: PenPalRequestLists.Sent, now: Instant, enabled: Boolean, onWithdraw: () -> Unit) {
+private fun SentRow(
+    request: PenPalRequestLists.Sent,
+    now: Instant,
+    enabled: Boolean,
+    pictures: PenPalListPicturesViewModel,
+    onWithdraw: () -> Unit,
+) {
     val student = request.student
     val (drawn, spoken) = detail(student, request.sentAt, now)
-    StudentRow(student.studentId, student.name, drawn, Modifier.padding(16.dp), spokenDetail = spoken) { RowButton(R.string.pen_pal_request_withdraw, enabled, onWithdraw) }
+    StudentRow(
+        student.studentId, student.name, drawn, Modifier.padding(16.dp),
+        spokenDetail = spoken, moodleUserId = student.moodleUserId, pictures = pictures,
+    ) { RowButton(R.string.pen_pal_request_withdraw, enabled, onWithdraw) }
 }

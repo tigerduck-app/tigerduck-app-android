@@ -205,7 +205,7 @@ class PenPalCodeSheetTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.onNodeWithContentDescription(string(R.string.a11y_pen_pal_scan_code)).performClick()
         composeRule.mainClock.advanceTimeByFrame()
-        // As a rotation during the hide.
+        // As a change of font size during the hide.
         restoration.restore()
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()

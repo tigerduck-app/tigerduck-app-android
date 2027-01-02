@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -25,6 +26,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 
 /**
  * Stands in for the app-wide `@ApplicationScope`: the only thing [MailAccount]
@@ -66,6 +70,20 @@ fun cancelAndJoinAllBlocking(scopes: List<CoroutineScope>, timeoutMs: Long = 10_
     if (failures.isNotEmpty()) {
         throw AssertionError("${failures.size} scope(s) did not end cleanly").apply { failures.forEach(::addSuppressed) }
     }
+}
+
+/**
+ * Holds a worker thread that changes this state, until [until]: the change shows in
+ * [StateFlow.value], yet no page that began to listen after this call hears of it. In the app a
+ * view model's state changes on the main thread alone, so nothing can come between the two; in a
+ * test, [MainDispatcherRule]'s default dispatcher resumes it on the worker that answered it. A test
+ * that waits for the value and then acts on the page fails under this every time, rather than now
+ * and then. Started with no dispatcher, which would put the listener behind the page's.
+ */
+fun StateFlow<*>.holdWorkersChangingIt(until: CountDownLatch) {
+    val testThread = Thread.currentThread()
+    val listen: suspend () -> Unit = { collect { if (Thread.currentThread() !== testThread) until.await() } }
+    listen.startCoroutine(Continuation(EmptyCoroutineContext) { it.getOrThrow() })
 }
 
 /** The sign-in a test acts under, read as the layers that start account work read it. */

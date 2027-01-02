@@ -237,6 +237,20 @@ class MoodleCourseRepositoryTest {
     }
 
     @Test
+    fun `the demo account's grades are held before any course is opened, and an account's own only once fetched`() = runTest(UnconfinedTestDispatcher()) {
+        val repository = repository()
+        assertTrue(repository.gradeReports().isEmpty())
+
+        session.signIns.startDemo()
+        authState.value = false
+        authState.value = true
+
+        val reports = repository.gradeReports()
+        assertEquals(setOf(5, 7), reports.keys)
+        assertEquals("demo", reports.getValue(5).grades.items.single().grade)
+    }
+
+    @Test
     fun `the demo account's Moodle follows a change of language, in stores already built`() = runTest(UnconfinedTestDispatcher()) {
         session.signIns.startDemo()
         val repository = repository()

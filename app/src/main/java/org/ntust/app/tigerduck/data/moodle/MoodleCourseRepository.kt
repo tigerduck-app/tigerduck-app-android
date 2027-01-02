@@ -45,6 +45,7 @@ import org.ntust.app.tigerduck.network.moodle.LiveMoodleCourseApi
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
 
 /**
@@ -244,12 +245,18 @@ class MoodleCourseRepository internal constructor(
     /** Moves as a course's grades are fetched, and as the account signs out: [gradeReports] reads anew. */
     val gradesVersion: StateFlow<Int> = _gradesVersion.asStateFlow()
 
-    /** The grades the phone holds of the account's courses, by Moodle course; asks Moodle nothing. */
+    /**
+     * The grades the phone holds of the account's courses, by Moodle course; asks Moodle nothing. The
+     * demo's are in its file, so it holds every course's from the start.
+     */
     internal suspend fun gradeReports(): Map<Int, AssignmentGrades.Report> {
-        val context = lock.withLock { if (signedIn()) account()?.let(::contextLocked) else null } ?: return emptyMap()
+        val (context, bundled) = lock.withLock {
+            if (signedIn()) account()?.let { contextLocked(it) to apiLocked().takeIf { api -> api !== liveApi } } else null
+        } ?: return emptyMap()
         val reports = idMap().values.distinct().mapNotNull { courseId ->
             context.cache.load<MoodleCourseGrades>(MoodleCourseGrades::class.java, MoodleCopyNames.grades(courseId))
                 ?.let { (grades, fetchedAtMs) -> courseId to AssignmentGrades.Report(grades, fetchedAtMs) }
+                ?: bundled?.let { courseId to AssignmentGrades.Report(MoodleCourseGrades(it.gradeItems(courseId)), AppClock.nowMillis()) }
         }
         return if (context.isCurrent()) reports.toMap() else emptyMap()
     }
