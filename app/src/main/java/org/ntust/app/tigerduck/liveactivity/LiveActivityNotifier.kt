@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.TextUtils
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -212,9 +213,10 @@ class LiveActivityNotifier @Inject constructor(
             .also { localized = language to it }
     }
 
-    private fun statusLine(snapshot: LiveActivitySnapshot, localized: Context): String {
+    private fun statusLine(snapshot: LiveActivitySnapshot, localized: Context): CharSequence {
         val prefix = liveUpdateStatus(snapshot, localized)
-        return if (snapshot.subtitle.isNotBlank()) "$prefix · ${snapshot.subtitle}" else prefix
+        if (snapshot.subtitle.isBlank()) return prefix
+        return TextUtils.concat("$prefix · ", changeMarked(snapshot.subtitle, snapshot.timeChanged))
     }
 
     companion object {

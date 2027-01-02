@@ -39,5 +39,5 @@ internal fun superXLine(snapshot: LiveActivitySnapshot, localized: Context): Str
     liveUpdateStatus(snapshot, localized),
     snapshot.title,
     localized.getString(R.string.course_change_assessment).takeIf { snapshot.assessment },
-    snapshot.locationText,
+    snapshot.locationText?.let { changeMarked(it, snapshot.roomChanged) },
 ).joinToString(" · ")

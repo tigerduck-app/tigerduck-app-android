@@ -396,6 +396,19 @@ class LiveActivityResolverTest {
         assertNull("#904", resolveThursday("11:30", changes))
     }
 
+    @Test
+    fun `the Live Update knows a room and a time the school changed, before and during the class`() {
+        val changes = changes(
+            row(1, "end", periods = morning, values = mapOf("end" to "11:30")),
+            row(2, "room", periods = morning, values = mapOf("room" to "TR-313")),
+        )
+        listOf("09:00", "10:00").forEach { at ->
+            val shown = resolveThursday(at, changes)!!
+            assertEquals("TR-313", shown.locationText)
+            assertTrue(at, shown.roomChanged && shown.timeChanged)
+        }
+    }
+
     /** openspec `course-change-assessments`, "Online class in pushes" and "Assessment in pushes". */
     @Test
     fun `the Live Update says a class is an assessment and shows an online class's room as online`() {
@@ -412,6 +425,8 @@ class LiveActivityResolverTest {
         val online = resolveThursday("15:00", changes)!!
         assertFalse(online.assessment)
         assertEquals("Online", online.locationText)
+        assertTrue("held online is a changed room", online.roomChanged)
+        assertFalse(exam.roomChanged || exam.timeChanged || online.timeChanged)
         assertFalse("without the feed", resolveThursday("10:00", CourseChanges.EMPTY)!!.assessment)
     }
 
