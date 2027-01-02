@@ -261,6 +261,7 @@ class LibraryService(
                     stillCurrent,
                 )
                 if (!stored) throw LibraryServiceError.CredentialsNotFound()
+                tokens.issued(username, answer.token)
                 answer.token
             }
         }

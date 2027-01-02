@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.shared
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,6 +15,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A token the library no longer takes, though the expiry it came with is still ahead. */
 class LibraryServiceRefusedTokenTest {
@@ -36,6 +43,12 @@ class LibraryServiceRefusedTokenTest {
             libraryPasswordRefusals = 0
         }
 
+        /** Another account with a token of its own, as the phone hands one to the watch. */
+        fun handOver(username: String, token: String) = account.replaceAccount {
+            libraryUsername = username
+            libraryToken = token
+        }
+
         override fun refuseLibraryPassword(generation: Int, password: String, at: Long): Boolean {
             libraryPasswordRefusals++
             libraryPasswordRefusedAt = at
@@ -46,7 +59,9 @@ class LibraryServiceRefusedTokenTest {
     private val store = MemoryStore()
     private var now = 1_000_000L
     private var signIns = 0
-    private val codesAsked = mutableListOf<String>()
+    private val codesAsked = Collections.synchronizedList(mutableListOf<String>())
+    private var whileAsked: (String) -> Unit = {}
+    private var whileSigningIn: () -> Unit = {}
 
     /** The tokens the library takes; [refusal] answers the others. */
     private var takes: (String) -> Boolean = { it == "token-1" }
@@ -55,11 +70,13 @@ class LibraryServiceRefusedTokenTest {
 
     private val service = LibraryService(store, clock = { now }, extraInterceptors = listOf(Interceptor { chain ->
         val (status, body) = if (chain.request().url.encodedPath.endsWith(LibraryApi.PATH_LOGIN)) {
+            whileSigningIn()
             signInAnswer(++signIns)
         } else {
             val sent = Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
-            val token = Regex("\"(ended|token-\\d+)\"").find(sent)!!.groupValues[1]
+            val token = Regex("\"(ended\\d*|token-\\d+)\"").find(sent)!!.groupValues[1]
             codesAsked += token
+            whileAsked(token)
             if (takes(token)) 200 to """{"data":"code"}""" else refusal
         }
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("status")
@@ -111,5 +128,63 @@ class LibraryServiceRefusedTokenTest {
         store.libraryPassword = null
         assertEquals("token invalid", code().exceptionOrNull()?.message)
         assertEquals(0, signIns)
+    }
+
+    @Test
+    fun `the wait of one account does not hold another back`() {
+        takes = { false }
+        assertTrue(code().isFailure)
+        assertEquals(1, signIns)
+
+        store.handOver("B10000002", "ended")
+        takes = { it == "token-2" }
+        assertEquals("code", code().getOrNull())
+        assertEquals(2, signIns)
+    }
+
+    @Test
+    fun `a token just issued and refused is not followed by another sign-in, for whoever waited for it`() {
+        store.libraryTokenExpiry = 1L
+        takes = { false }
+        whileSigningIn = { Thread.sleep(300) }
+        runBlocking {
+            List(3) { async(Dispatchers.IO) { runCatching { service.generateQRCode() } } }.awaitAll().forEach { assertTrue(it.isFailure) }
+        }
+        assertEquals(1, signIns)
+        assertEquals(listOf("token-1", "token-1", "token-1"), codesAsked)
+    }
+
+    @Test
+    fun `an older token refused late says nothing of the one stored since`() {
+        val lateAsked = CountDownLatch(1)
+        val lateAnswer = CountDownLatch(1)
+        val signingIn = CountDownLatch(1)
+        val signedIn = CountDownLatch(1)
+        whileAsked = { if (it == "ended") { lateAsked.countDown(); lateAnswer.await(5, TimeUnit.SECONDS) } }
+        whileSigningIn = { signingIn.countDown(); signedIn.await(5, TimeUnit.SECONDS) }
+        runBlocking {
+            val late = async(Dispatchers.IO) { service.generateQRCode() }
+            assertTrue(lateAsked.await(5, TimeUnit.SECONDS))
+            store.libraryToken = "ended2"
+            val current = async(Dispatchers.IO) { service.generateQRCode() }
+            assertTrue(signingIn.await(5, TimeUnit.SECONDS))
+            lateAnswer.countDown()
+            delay(300)
+            signedIn.countDown()
+            assertEquals(listOf("code", "code"), listOf(late.await(), current.await()))
+        }
+        assertEquals("ended2 is not sent again once refused", listOf("ended", "ended2", "token-1", "token-1"), codesAsked)
+        assertEquals(1, signIns)
+    }
+
+    @Test
+    fun `a sign-in that brings the same token again ends its refusal`() {
+        signInAnswer = { 503 to "<html>unavailable</html>" }
+        assertTrue(code().isFailure)
+
+        signInAnswer = { 200 to """{"data":{"username":"B10000001","token":"ended","expirationTimeStamp":${Long.MAX_VALUE}}}""" }
+        takes = { it == "ended" }
+        repeat(3) { assertEquals("code", code().getOrNull()) }
+        assertEquals("the one that failed, and one more", 2, signIns)
     }
 }
