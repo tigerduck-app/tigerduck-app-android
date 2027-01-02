@@ -9,6 +9,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Date
@@ -27,8 +28,8 @@ class LiveUpdateDismissedReceiver : BroadcastReceiver() {
     lateinit var preferences: LiveActivityPreferences
 
     override fun onReceive(context: Context, intent: Intent) {
-        // A turning point of the Live Update as its alarms' are, which refresh it.
-        if (note(intent, preferences)) context.sendBroadcast(Intent(context, LiveActivityBoundaryReceiver::class.java))
+        if (!note(intent, preferences)) return
+        context.sendBroadcast(Intent(context, LiveActivityBoundaryReceiver::class.java).setAction(LiveActivityBoundaryReceiver.ACTION_SWIPED))
     }
 
     internal companion object {
@@ -76,6 +77,9 @@ internal fun LiveActivitySnapshot.dismissalKey(): String = dismissalKey(
     sourceId.removePrefix(LiveActivityResolver.PREPARING_PREFIX).removePrefix(LiveActivityResolver.IN_CLASS_PREFIX),
     countdownTarget?.time ?: AppClock.nowMillis(),
 )
+
+/** As the class's snapshot has it. */
+internal fun ClassSlot.dismissalKey(): String = LiveActivityResolver.Slot(this).let { dismissalKey(it.id, it.start.time) }
 
 /** As the deadline at [due]'s snapshot has it. */
 internal fun Assignment.dismissalKey(due: Date): String = dismissalKey("${LiveActivityResolver.DEADLINE_PREFIX}$assignmentId", due.time)

@@ -149,10 +149,12 @@ class LiveActivityManager internal constructor(
     /**
      * Refresh synchronously in the caller coroutine.
      * Used by background workers so scheduling completes before doWork() returns.
+     *
+     * After one was [swiped] away, what it hid shows in its place, and nothing sounds in answer.
      */
-    suspend fun refreshAndWait() {
+    suspend fun refreshAndWait(swiped: Boolean = false) {
         refreshJob?.cancelAndJoin()
-        refreshInternal()
+        refreshInternal(quiet = swiped, swiped = swiped)
     }
 
     /**
@@ -179,7 +181,9 @@ class LiveActivityManager internal constructor(
         boundaryScheduler.scheduleRetryAt(AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS)
     }
 
-    private suspend fun refreshInternal(quiet: Boolean = false) = refreshLock.withLock {
+    private suspend fun refreshInternal(quiet: Boolean, swiped: Boolean = false) = refreshLock.withLock {
+        // Else a deadline giving way to a class would be heard as a change of what shows.
+        if (swiped) notifier.forgetShown()
         // Before the state: a sign-out in between ends what this refresh would post.
         val signIn = session.current
         try {
@@ -278,8 +282,10 @@ class LiveActivityManager internal constructor(
         val candidates = boundaryCandidates(
             snapshot = snapshot,
             firstSlot = if (meetsOn(today)) resolver.todaySlotsAfter(timetable, now, skippedDates, changes).firstOrNull() else null,
-            nextClass = ClassTimeline.next(timetable, now.toInstant(), changes, NEXT_CLASS_DAYS_AHEAD, meetsOn),
-            // One swiped away is passed over, so the next deadline's lead-in is woken for.
+            // One swiped away is passed over here and below, so the next one's lead-in is woken for.
+            nextClass = ClassTimeline.next(
+                timetable, now.toInstant(), changes, NEXT_CLASS_DAYS_AHEAD, counts = { !preferences.isDismissed(it.dismissalKey()) }, meetsOn,
+            ),
             assignments = assignments.filterNot { a -> a.studentDueDate?.let { preferences.isDismissed(a.dismissalKey(it)) } == true },
             now = now,
             classPrepLeadMs = preferences.classPreparingLeadTimeSec * 1000,

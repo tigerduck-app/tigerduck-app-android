@@ -82,7 +82,12 @@ class LiveActivityNextClassWakeTest {
     }
 
     /** When the wake-up a refresh arms at [now] is set for, with an assignment due at each of [due]. */
-    private fun wakeAfter(now: Instant, vararg due: Instant, changes: CourseChanges = CourseChanges.EMPTY): Instant {
+    private fun wakeAfter(
+        now: Instant,
+        vararg due: Instant,
+        changes: CourseChanges = CourseChanges.EMPTY,
+        courses: List<Course> = listOf(course),
+    ): Instant {
         // Running, not frozen: a frozen clock maps its alarms to real time from whenever each is set.
         AppClock.setOverride(ClockOverride(now.toEpochMilli(), frozen = false, savedAtRealMillis = System.currentTimeMillis()))
         val calendar = AcademicCalendarStore(context, OkHttpClient(), appPrefs)
@@ -100,7 +105,7 @@ class LiveActivityNextClassWakeTest {
             session = AccountSession(SignInSeries(), scope),
         )
         runBlocking {
-            dataCache.saveCourses(listOf(course), "1151", testSignIn())
+            dataCache.saveCourses(courses, "1151", testSignIn())
             dataCache.saveAssignments(
                 due.mapIndexed { i, at ->
                     Assignment(assignmentId = "$i", courseNo = "CC900", courseName = "Compilers", title = "Homework", dueDate = Date.from(at))
@@ -135,6 +140,17 @@ class LiveActivityNextClassWakeTest {
 
         val _ = liveUpdate.dismiss("$saturday/assignment-0", liveUpdate.swipedUnder(), today = "$saturday")
         assertEquals(wake("15:00", saturday), wakeAfter(at("12:00", saturday), *due))
+    }
+
+    @Test
+    fun `a class swiped away leaves the next one its lead-in, where that opens before the first starts`() {
+        liveUpdate.classPreparingLeadTimeSec = 2 * 60 * 60
+        fun on(period: String, no: String) = Course.fromSchedule(courseNo = no, courseName = no, schedule = mapOf(4 to listOf(period)))
+        val courses = listOf(on("2", "CC901"), on("3", "CC902"))
+        assertEquals(wake("09:10", thursday), wakeAfter(at("08:00"), courses = courses))
+
+        val _ = liveUpdate.dismiss("$thursday/CC901-2", liveUpdate.swipedUnder(), today = "$thursday")
+        assertEquals(wake("08:20", thursday), wakeAfter(at("08:00"), courses = courses))
     }
 
     @Test

@@ -118,6 +118,9 @@ class LiveActivityResolver {
     class Slot internal constructor(private val slot: ClassSlot) {
         val course: Course get() = slot.course
 
+        /** The class among the day's: a course can meet twice. */
+        val id: String get() = "${course.courseNo}-${periods.firstOrNull()}"
+
         /** This class's periods, not every period of the course that day. */
         val periods: List<String> get() = slot.periods
 
@@ -181,7 +184,7 @@ class LiveActivityResolver {
             countdownTarget = slot.end,
             progress = progress,
             accentHex = accentHex,
-            sourceId = "$IN_CLASS_PREFIX${slot.course.courseNo}-${slot.periods.firstOrNull()}",
+            sourceId = "$IN_CLASS_PREFIX${slot.id}",
             link = AppLink.ClassTable,
             duringClass = true,
             assessment = slot.isAssessment,
@@ -198,7 +201,7 @@ class LiveActivityResolver {
             countdownTarget = slot.start,
             progress = null,
             accentHex = accentHex,
-            sourceId = "$PREPARING_PREFIX${slot.course.courseNo}-${slot.periods.firstOrNull()}",
+            sourceId = "$PREPARING_PREFIX${slot.id}",
             link = AppLink.ClassTable,
             assessment = slot.isAssessment,
         )

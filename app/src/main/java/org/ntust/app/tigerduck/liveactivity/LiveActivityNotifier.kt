@@ -96,8 +96,7 @@ class LiveActivityNotifier @Inject constructor(
             if (BuildConfig.DEBUG) {
                 Log.w(TAG, "dropping ${snapshot.scenario}: POST_NOTIFICATIONS is denied")
             }
-            lastScenario = null
-            lastDuringClass = false
+            forgetShown()
             return
         }
 
@@ -197,6 +196,11 @@ class LiveActivityNotifier @Inject constructor(
     /** Takes the Live Update down, whichever way it went up. */
     fun cancel() {
         LiveUpdates.cancel(context, NOTIFICATION_ID)
+        forgetShown()
+    }
+
+    /** What showed is gone by the student's own hand: a quiet [apply] after it is as silent as in a new process. */
+    internal fun forgetShown() {
         lastScenario = null
         lastDuringClass = false
     }
