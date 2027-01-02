@@ -170,7 +170,12 @@ class RecordingNotifier : MailNotifier {
     override fun postAuthFailure() { authFailures++ }
     var authFailuresCancelled = 0
     override fun cancelAuthFailure() { authFailuresCancelled++ }
-    override fun cancelMessage(uid: Long) { cancelledUids += uid }
+    /** Fires inside [cancelMessage], before it is recorded -- lets a test hold it back. */
+    var onCancelMessage: (() -> Unit)? = null
+    override fun cancelMessage(uid: Long) {
+        onCancelMessage?.invoke()
+        cancelledUids += uid
+    }
     val cancelledPosted = mutableListOf<List<MailSummary>>()
     override fun cancelPosted(messages: List<MailSummary>) { cancelledPosted += messages }
     /** Fires inside [cancelAll] -- lets a test wait for sign-out's own cleanup, which runs on its own. */
