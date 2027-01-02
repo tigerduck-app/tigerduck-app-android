@@ -75,6 +75,23 @@ class TimeSliderInstructorLineTest {
         assertTrue(count("T4-501 · Made-up Teacher") > 0)
     }
 
+    @Test
+    fun `a class with no room shows its teacher alone`() {
+        show(course().copy(classroom = "", instructor = "Made-up Teacher"))
+
+        assertTrue(count("Made-up Teacher") > 0)
+        assertEquals(0, count("· Made-up Teacher", substring = true))
+    }
+
+    @Test
+    fun `a long teacher's name with no room has no empty line over it`() {
+        val teacher = "Made-up Teacher ".repeat(8).trim()
+        show(course().copy(classroom = "", instructor = teacher))
+
+        assertEquals(0, count(""))
+        assertTrue(count(teacher) > 0)
+    }
+
     /** A room too long for one line with the teacher stacks them; with no teacher, nothing is stacked under it. */
     @Test
     fun `a long room with no teacher leaves no empty line under it`() {
