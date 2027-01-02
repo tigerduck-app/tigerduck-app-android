@@ -117,7 +117,11 @@ class PenPalBlockedViewModel internal constructor(
 
 /** The page of the blocked students, each with Unblock (iOS PenPalBlockedView.swift). */
 @Composable
-fun PenPalBlockedScreen(onBack: () -> Unit, viewModel: PenPalBlockedViewModel = hiltViewModel()) {
+fun PenPalBlockedScreen(
+    onBack: () -> Unit,
+    viewModel: PenPalBlockedViewModel = hiltViewModel(),
+    pictures: PenPalListPicturesViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LifecycleStartEffect(viewModel) {
         val _ = viewModel.load()
@@ -125,13 +129,22 @@ fun PenPalBlockedScreen(onBack: () -> Unit, viewModel: PenPalBlockedViewModel = 
     }
     ClosesAtSignOut(viewModel.signedIn, onBack)
     PageScaffold(title = stringResource(R.string.pen_pal_blocked_title), onBack = onBack) { padding ->
-        PenPalBlockedList(state, onUnblock = { val _ = viewModel.unblock(it) }, onRetry = { val _ = viewModel.load() }, modifier = Modifier.padding(padding))
+        PenPalBlockedList(
+            state, pictures,
+            onUnblock = { val _ = viewModel.unblock(it) }, onRetry = { val _ = viewModel.load() }, modifier = Modifier.padding(padding),
+        )
     }
     state.failure?.let { PenPalFailureDialog(it, viewModel::dismissFailure) }
 }
 
 @Composable
-internal fun PenPalBlockedList(state: PenPalBlockedViewModel.State, onUnblock: (PenPalBlock) -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PenPalBlockedList(
+    state: PenPalBlockedViewModel.State,
+    pictures: PenPalListPicturesViewModel,
+    onUnblock: (PenPalBlock) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val blocks = state.blocks
     if (blocks.isNullOrEmpty()) {
         InPageMiddle(modifier) {
@@ -149,7 +162,7 @@ internal fun PenPalBlockedList(state: PenPalBlockedViewModel.State, onUnblock: (
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
         items(blocks, key = { it.studentId }) { block ->
             ContentCard {
-                StudentRow(block.studentId, block.name, detail = block.name?.let { block.studentId }, modifier = Modifier.padding(16.dp)) {
+                StudentRow(block.studentId, block.name, detail = block.name?.let { block.studentId }, modifier = Modifier.padding(16.dp), pictures = pictures) {
                     RowButton(R.string.pen_pal_unblock, enabled = block.studentId !in state.unblocking) { onUnblock(block) }
                 }
             }

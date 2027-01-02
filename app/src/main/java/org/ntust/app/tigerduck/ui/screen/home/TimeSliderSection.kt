@@ -577,7 +577,7 @@ private fun movedRoomIcon(style: TextStyle, ink: Color): Map<String, InlineTextC
 
 /**
  * Renders `"$primary $separator $secondary"` on a single line when it fits, otherwise [primary] above
- * [secondary] without the separator; a blank [secondary], a course with no teacher, leaves [primary] alone.
+ * [secondary] without the separator; a blank one, a course with no teacher or no room, leaves the other alone.
  */
 @Composable
 private fun InlineOrStackText(
@@ -589,6 +589,9 @@ private fun InlineOrStackText(
     separator: String = " · ",
     modifier: Modifier = Modifier,
 ) {
+    if (primary.isBlank() && secondary.isNotBlank()) {
+        return Text(secondary, modifier, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
     val inlineContent = movedRoomIcon(style, changeInk)
     SubcomposeLayout(modifier) { constraints ->
         val unbounded = Constraints()

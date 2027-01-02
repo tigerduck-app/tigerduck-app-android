@@ -13,6 +13,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInBound
 import org.ntust.app.tigerduck.sync.SyncOutcome
 import org.ntust.app.tigerduck.util.logSummary
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.EmptyCoroutineContext
 
 /** The device's copy of a stamped document, as its syncer reads and updates it (iOS's `StampedDocumentStore`). */
@@ -93,8 +94,7 @@ class StampedDocumentSyncer<D> internal constructor(
     private class Wanted(val signIn: SignIn, val held: DocumentCopy?)
 
     /** The next run, set by each call; null once a run took it. */
-    @Volatile
-    private var wanted: Wanted? = null
+    private val wanted = AtomicReference<Wanted?>(null)
 
     @Volatile
     private var lastOutcome = SyncOutcome.SKIPPED
@@ -111,11 +111,10 @@ class StampedDocumentSyncer<D> internal constructor(
     private suspend fun sync(asked: Wanted): SyncOutcome {
         // One whose sign-in has ended would run as nothing, and in the place of a run wanted for the next.
         if (!tigerSyncOn() || !asked.signIn.isCurrent) return SyncOutcome.SKIPPED
-        wanted = asked
+        wanted.updateAndGet { waiting -> if (waiting == null || asked.signIn.isCurrent) asked else waiting }
         return runLock.withLock {
             // A run that started after this call asked has covered it.
-            val next = wanted ?: return@withLock lastOutcome
-            wanted = null
+            val next = wanted.getAndSet(null) ?: return@withLock lastOutcome
             run(next).also { lastOutcome = it }
         }
     }

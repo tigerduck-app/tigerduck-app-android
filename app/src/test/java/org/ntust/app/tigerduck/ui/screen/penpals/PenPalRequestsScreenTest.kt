@@ -65,7 +65,7 @@ class PenPalRequestsScreenTest {
         reads.forEach { read -> backend.answer("requests") { read } }
         val viewModel = PenPalRequestsViewModel(store, signedIn, SignInSeries().current, scope)
         composeRule.setContent {
-            MaterialTheme { PenPalRequestsScreen({ done += "back" }, { id, name -> done += "report $id $name" }, viewModel) }
+            MaterialTheme { PenPalRequestsScreen({ done += "back" }, { id, name -> done += "report $id $name" }, viewModel, noPictures()) }
         }
         composeRule.waitForIdle()
     }

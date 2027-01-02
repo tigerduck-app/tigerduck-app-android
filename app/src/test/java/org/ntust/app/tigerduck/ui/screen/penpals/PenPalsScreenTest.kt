@@ -100,7 +100,7 @@ class PenPalsScreenTest {
             openPenPal = { done += "open $it" }, openRequests = { done += "requests" }, openBlocked = { done += "blocked" },
             showCode = { done += "code" }, scan = { done += "scan" }, openSignIn = { done += "sign in" },
         )
-        composeRule.setContent { MaterialTheme { PenPalsScreen(navigation, viewModel, removal) } }
+        composeRule.setContent { MaterialTheme { PenPalsScreen(navigation, viewModel, removal, noPictures()) } }
         composeRule.waitForIdle()
     }
 

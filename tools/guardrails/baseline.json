@@ -603,7 +603,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/sharing/ClassTableShareSheet.kt",
     "kind": "long-function",
     "name": "ClassTableShareSheet(ClassTableShare, (semester:String)->String, ()->Unit, ()->Unit)",
-    "lines": 143
+    "lines": 123
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/sharing/QrCameraScanner.kt",

@@ -10,10 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -21,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
@@ -31,9 +37,11 @@ import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalRequestPrompts
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.SharedClassTable
 import org.ntust.app.tigerduck.ui.screen.penpals.PenPalRoutes
 import org.ntust.app.tigerduck.ui.screen.settings.ClassTableExportRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
+import javax.inject.Inject
 
 /**
  * The class table's sheets that are no page's, held at the activity so a link can close them
@@ -43,13 +51,14 @@ import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 internal class ClassTableSheets(
     private val classTable: ClassTableViewModel,
     val codes: PenPalCodeViewModel,
+    shown: ShownClassTableShare,
     private val scope: CoroutineScope,
 ) {
     /**
      * The user's own share sheet: from Settings' Export class table, and from Share on a build that
      * cannot pair, the scanner's QR button's included, shown once the scanner is gone.
      */
-    var shareCode: ClassTableShare? by mutableStateOf(null)
+    var shareCode: SharedClassTable? by shown::share
 
     private var exporting: Job? = null
 
@@ -97,7 +106,7 @@ internal class ClassTableSheets(
             classTable.refreshShareTerms().join()
             val studentId = classTable.studentId?.takeIf(ClassTableShare::canName) ?: return@launch
             val terms = classTable.shareTerms.value.takeIf { it.isNotEmpty() } ?: return@launch
-            shareCode = ClassTableShare(studentId, terms, exported, shown = classTable.currentSemester.value)
+            shareCode = SharedClassTable(ClassTableShare(studentId, terms, exported, shown = classTable.currentSemester.value))
         }
     }
 
@@ -142,11 +151,33 @@ internal class ClassTableSheets(
     }
 }
 
-/** The sheets of [classTable], with the pairing code's view model held at the activity. */
+/**
+ * The share on screen, held at the activity as the pairing code is, so its sheet stays as the activity
+ * is made again, as a change of font size makes it. A sign-out closes it, as it names the account that left.
+ */
+@HiltViewModel
+internal class ShownClassTableShare(
+    /** The school account's sign-ins and sign-outs ([org.ntust.app.tigerduck.auth.session.AccountSession.changes]). */
+    schoolChanges: Flow<Boolean>,
+) : ViewModel() {
+    @Inject constructor(sessions: AccountSessions) : this(sessions.school.changes)
+
+    var share: SharedClassTable? by mutableStateOf(null)
+
+    init {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { schoolChanges.collect { signedIn -> if (!signedIn) share = null } }
+    }
+}
+
+/** The sheets of [classTable], with the view models of what they show held at the activity. */
 @Composable
-internal fun rememberClassTableSheets(classTable: ClassTableViewModel, codes: PenPalCodeViewModel = hiltViewModel()): ClassTableSheets {
+internal fun rememberClassTableSheets(
+    classTable: ClassTableViewModel,
+    codes: PenPalCodeViewModel = hiltViewModel(),
+    shown: ShownClassTableShare = hiltViewModel(),
+): ClassTableSheets {
     val scope = rememberCoroutineScope()
-    return remember(classTable, codes) { ClassTableSheets(classTable, codes, scope) }
+    return remember(classTable, codes, shown) { ClassTableSheets(classTable, codes, shown, scope) }
 }
 
 /**
@@ -183,7 +214,7 @@ internal fun ClassTableOverlays(
     )
     val importSession by imports.session.collectAsStateWithLifecycle()
     ScannerShareSheet(
-        share = sheets.shareCode,
+        shared = sheets.shareCode,
         importOpen = importSession != null,
         signedIn = signedIn,
         labelFor = classTable::displayLabel,

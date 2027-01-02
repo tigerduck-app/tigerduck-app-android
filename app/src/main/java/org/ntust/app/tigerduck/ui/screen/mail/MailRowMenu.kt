@@ -99,7 +99,7 @@ internal fun MailRowMenu(
             null -> Unit
         }
     }
-    // Made again while it was closing, as a rotation during the hide: the pick runs at once.
+    // Made again while it was closing, as a change of font size during the hide: the pick runs at once.
     if (remember { picked != null }) {
         LaunchedEffect(Unit) { closed() }
         return

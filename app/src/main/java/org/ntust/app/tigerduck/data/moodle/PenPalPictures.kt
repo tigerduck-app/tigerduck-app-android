@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -30,13 +32,13 @@ import javax.inject.Singleton
  */
 @Singleton
 class PenPalPictures internal constructor(
-    /** The signed-in student's ID; null with nobody signed in. */
+    /** The signed-in student's ID; null with nobody signed in, and in the demo, whose pen pals are made up. */
     private val account: () -> String?,
     private val picturesDir: (account: String) -> File,
     /** The folder of pictures a viewer may open; it reads a salt from disk. */
     private val openedPicturesDir: (account: String) -> File,
-    /** The Moodle user of the student of that ID in the members the phone holds of the account's courses. */
-    private val coursemate: suspend (account: String, studentId: String) -> Int?,
+    /** The Moodle users by student ID in the members the phone holds of the account's courses. */
+    private val coursemates: suspend (account: String) -> Map<String, Int>,
     /** A Moodle user's picture, the 512 px size when asked for; throws [MoodlePublicPicture.NoOwnPicture] for none. */
     private val fetch: suspend (userId: Int, large: Boolean, signIn: SignIn) -> ByteArray,
     private val decode: (ByteArray) -> ImageBitmap?,
@@ -44,10 +46,10 @@ class PenPalPictures internal constructor(
 ) {
     @Inject
     constructor(authService: AuthService, dataCache: DataCache, webservice: MoodleWebservice, @IoDispatcher io: CoroutineDispatcher) : this(
-        account = { authService.storedStudentId?.takeIf { it.isNotBlank() } },
+        account = { authService.storedStudentId?.takeIf { it.isNotBlank() && authService.canAskSchool } },
         picturesDir = { File(dataCache.moodleFilesDir(it), "pictures") },
         openedPicturesDir = { File(dataCache.moodleDownloadsDir(it), MoodleFileDownloads.PICTURES_DIR) },
-        coursemate = { account, studentId -> dataCache.coursemate(account, studentId) },
+        coursemates = { account -> dataCache.coursemates(account) },
         fetch = { userId, large, signIn -> MoodlePublicPicture.load(webservice.httpClient(), userId, large) { signIn.isCurrent } },
         decode = { bytes -> runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() },
         io = io,
@@ -56,16 +58,30 @@ class PenPalPictures internal constructor(
     /** Whose picture: the student of [studentId], and their Moodle user when the backend knows it. */
     data class Student(val studentId: String, val moodleUserId: Int?)
 
+    /** What the rows of one list share: Moodle is asked for one picture at a time, in the order they ask, and the course members are read once. */
+    class Visit {
+        internal val turn = Mutex()
+        private val reading = Mutex()
+        private var coursemates: Map<String, Int>? = null
+
+        internal suspend fun coursemates(read: suspend () -> Map<String, Int>): Map<String, Int> =
+            reading.withLock { coursemates ?: read().also { coursemates = it } }
+    }
+
     /**
-     * [student]'s picture: the phone's copy at once, then Moodle's, asked for once per collection. Null
-     * for one without a picture of their own, and until either is there.
+     * [student]'s picture: the phone's copy at once, then Moodle's, asked for once per collection, in
+     * its turn among those of [visit], and not at all unless [isWanted] when it comes. Null for one
+     * without a picture of their own, and until either is there.
      */
-    fun of(student: Student, signIn: SignIn): Flow<ImageBitmap?> = flow {
-        val files = filesOf(student) ?: return@flow
+    fun of(student: Student, signIn: SignIn, visit: Visit = Visit(), isWanted: () -> Boolean = { true }): Flow<ImageBitmap?> = flow {
+        val files = filesOf(student, signIn, visit) ?: return@flow
         val kept = files.readShown()
         kept?.let(decode)?.let { emit(it) }
         val bytes = try {
-            fetch(files.userId, false, signIn)
+            visit.turn.withLock {
+                if (!signIn.isCurrent || !isWanted()) return@flow
+                fetch(files.userId, false, signIn)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: MoodlePublicPicture.NoOwnPicture) {
@@ -89,7 +105,7 @@ class PenPalPictures internal constructor(
      * it is while the app runs, whatever the picture becomes: a viewer may be reading it.
      */
     suspend fun open(student: Student, name: String, signIn: SignIn): MoodleOpenedPicture? = withContext(io) {
-        val files = filesOf(student) ?: return@withContext null
+        val files = filesOf(student, signIn, Visit()) ?: return@withContext null
         val shown = files.readShown()
         val revision = shown?.let(::revisionOf)
         if (revision != null) handOver(signIn) { keptOpenedPicture(files.opened(revision)) }?.let { return@withContext it }
@@ -128,9 +144,11 @@ class PenPalPictures internal constructor(
         }
     }
 
-    private suspend fun filesOf(student: Student): Files? {
+    /** Null for a student no Moodle user is known of, and for everyone once [signIn] has ended. */
+    private suspend fun filesOf(student: Student, signIn: SignIn, visit: Visit): Files? {
+        if (!signIn.isCurrent) return null
         val account = account() ?: return null
-        val userId = student.moodleUserId ?: coursemate(account, student.studentId) ?: return null
+        val userId = student.moodleUserId ?: visit.coursemates { coursemates(account) }[student.studentId] ?: return null
         return Files(userId, picturesDir(account), openedPicturesDir(account))
     }
 
@@ -169,9 +187,11 @@ class PenPalPictures internal constructor(
         fun revisionOf(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).take(8).joinToString("") { "%02x".format(it) }
 
-        suspend fun DataCache.coursemate(account: String, studentId: String): Int? = loadMoodleEnrolledCourseIds().firstNotNullOfOrNull { courseId ->
-            loadMoodleData<MoodleMemberList>(MoodleMemberList::class.java, MoodleCopyNames.members(courseId), account)
-                ?.value?.members?.firstOrNull { it.studentId == studentId }?.id
+        suspend fun DataCache.coursemates(account: String): Map<String, Int> = buildMap {
+            for (courseId in loadMoodleEnrolledCourseIds()) {
+                val list = loadMoodleData<MoodleMemberList>(MoodleMemberList::class.java, MoodleCopyNames.members(courseId), account)
+                list?.value?.members?.forEach { member -> member.studentId?.let { put(it, member.id) } }
+            }
         }
     }
 }
