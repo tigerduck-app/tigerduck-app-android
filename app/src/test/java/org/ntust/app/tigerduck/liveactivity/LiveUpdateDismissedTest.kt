@@ -19,6 +19,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.Date
 
 /** A Live Update swiped away stays away for its class or deadline, through every redraw, and the next one shows. */
@@ -57,12 +59,12 @@ class LiveUpdateDismissedTest {
 
     private fun posted(): Notification? = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
 
-    /** What the system does as the student swipes the Live Update away. */
-    private fun swipe() {
-        val told: Intent = shadowOf(posted()!!.deleteIntent).savedIntent
+    /** What the system does as the student swipes the Live Update away, or as [post]'s timeout runs out. */
+    private fun swipe(post: Notification = posted()!!) {
+        val told: Intent = shadowOf(post.deleteIntent).savedIntent
         assertEquals(LiveUpdateDismissedReceiver::class.java.name, told.component?.className)
         manager.cancel(LiveActivityNotifier.NOTIFICATION_ID)
-        LiveUpdateDismissedReceiver.note(told, preferences)
+        val _ = LiveUpdateDismissedReceiver.note(told, preferences)
     }
 
     @Test
@@ -122,11 +124,56 @@ class LiveUpdateDismissedTest {
         assertNull(posted())
     }
 
-    @Test
-    fun `the post's own timeout, past its countdown, is no swipe`() {
-        notifier.apply(snapshot("class-CS2001301-3", inMinutes = -1))
+    /** The lead-in posted [beforeMs] before its class starts, heard of [afterMs] later. */
+    private fun leadIn(beforeMs: Long, afterMs: Long) {
+        notifier.apply(
+            snapshot("prep-CS2001301-3", LiveActivityScenario.CLASS_PREPARING).copy(countdownTarget = Date(System.currentTimeMillis() + beforeMs)),
+        )
+        ShadowSystemClock.advanceBy(Duration.ofMillis(afterMs))
         swipe()
+        notifier.apply(snapshot("class-CS2001301-3"))
+    }
 
+    @Test
+    fun `the post's own timeout is no swipe`() {
+        leadIn(beforeMs = 5_000, afterMs = 40_000)
+
+        assertNotNull(posted())
+    }
+
+    @Test
+    fun `a swipe past the countdown, the post still up, is one`() {
+        leadIn(beforeMs = 5_000, afterMs = 20_000)
+
+        assertNull(posted())
+    }
+
+    @Test
+    fun `the post still up tells its own class while the next one's is made`() {
+        notifier.apply(snapshot("class-CS2001301-3"))
+        val shown = posted()!!
+        // The next redraw, stopped after its post was made and before it went up.
+        notifier.liveUpdateFor(snapshot("class-CS3005301-4"), alerting = false).customize!!(NotificationCompat.Builder(context, "any").setSmallIcon(1))
+
+        swipe(shown)
+
+        notifier.apply(snapshot("class-CS3005301-4"))
+        assertNotNull(posted())
+        notifier.apply(snapshot("class-CS2001301-3"))
+        assertNull(posted())
+    }
+
+    @Test
+    fun `a swipe heard after the sign-out holds nothing back from the next account`() {
+        notifier.apply(snapshot("class-CS2001301-3"))
+        val departing = posted()!!
+        preferences.forgetDismissed()
+        swipe(departing)
+
+        notifier.apply(snapshot("class-CS2001301-3"))
+        assertNotNull(posted())
+        // Nor once the next account's own post is up.
+        swipe(departing)
         notifier.apply(snapshot("class-CS2001301-3"))
         assertNotNull(posted())
     }
@@ -147,8 +194,9 @@ class LiveUpdateDismissedTest {
 
     @Test
     fun `what was swiped away on earlier days is let go of`() {
-        preferences.dismiss("2026-10-01/CS2001301-3", today = "2026-10-01")
-        preferences.dismiss("2026-10-02/CS3005301-6", today = "2026-10-02")
+        val under = preferences.swipedUnder()
+        assertTrue(preferences.dismiss("2026-10-01/CS2001301-3", under, today = "2026-10-01"))
+        assertTrue(preferences.dismiss("2026-10-02/CS3005301-6", under, today = "2026-10-02"))
 
         assertEquals(false, preferences.isDismissed("2026-10-01/CS2001301-3"))
         assertEquals(true, preferences.isDismissed("2026-10-02/CS3005301-6"))

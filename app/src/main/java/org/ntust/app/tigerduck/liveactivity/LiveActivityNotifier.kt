@@ -114,8 +114,8 @@ class LiveActivityNotifier @Inject constructor(
         val alerting = scenarioChanged && !(quiet && lastScenario == null) && !swappedInClass
 
         if (preferences.isDismissed(snapshot.dismissalKey())) {
-            // Swiped away: it stays away until there is another class or deadline to show. What
-            // showed before this one goes, and the rest counts as shown, so nothing chimes for it.
+            // Swiped away, with nothing else to show: it stays away, and what showed before it goes.
+            // The rest counts as shown, so nothing chimes for it.
             LiveUpdates.cancel(context, NOTIFICATION_ID)
             lastScenario = snapshot.scenario
             lastDuringClass = snapshot.duringClass
@@ -186,7 +186,9 @@ class LiveActivityNotifier @Inject constructor(
             locale = localized.resources.configuration.locales[0],
             customize = { builder ->
                 builder.setVisibility(visibility)
-                builder.setDeleteIntent(LiveUpdateDismissedReceiver.pendingIntent(context, snapshot))
+                // The timeout live-updates-compat set, built to be read: the builder does not tell it.
+                val timeoutMs = builder.build().timeoutAfter
+                builder.setDeleteIntent(LiveUpdateDismissedReceiver.pendingIntent(context, snapshot, preferences.swipedUnder(), timeoutMs))
                 if (!soundWanted) builder.setSilent(true)
             },
         )

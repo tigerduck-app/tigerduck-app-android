@@ -7,6 +7,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -153,16 +154,33 @@ class LiveActivityPreferences internal constructor(
      */
     internal fun isDismissed(key: String): Boolean = key in prefs.getStringSet(KEY_DISMISSED, null).orEmpty()
 
-    /** Keeps [key] as swiped away, and lets go of those of days before [today] (`yyyy-MM-dd`, as a key starts). */
-    internal fun dismiss(key: String, today: String) {
-        val kept = prefs.getStringSet(KEY_DISMISSED, null).orEmpty().filterTo(HashSet()) { it >= today }
-        prefs.edit().putStringSet(KEY_DISMISSED, kept + key).apply()
+    private val swipes = Any()
+
+    /**
+     * What a post's swipe is told under, for [dismiss]: a name of this sign-in's own, made as its
+     * first post goes up and gone with what it swiped away. On disk, as the post outlives the process.
+     */
+    internal fun swipedUnder(): String = synchronized(swipes) {
+        prefs.getString(KEY_DISMISSED_UNDER, null)
+            ?: UUID.randomUUID().toString().also { prefs.edit().putString(KEY_DISMISSED_UNDER, it).apply() }
     }
 
-    fun forgetDismissed() = prefs.edit().remove(KEY_DISMISSED).apply()
+    /**
+     * Keeps [key] as swiped away, and lets go of those of days before [today] (`yyyy-MM-dd`, as a key
+     * starts). Not one told [under] a name let go of since: a swipe that is heard only after the
+     * sign-out is no wish of the next account's. Whether it was kept.
+     */
+    internal fun dismiss(key: String, under: String, today: String): Boolean = synchronized(swipes) {
+        if (under != prefs.getString(KEY_DISMISSED_UNDER, null)) return false
+        val kept = prefs.getStringSet(KEY_DISMISSED, null).orEmpty().filterTo(HashSet()) { it >= today }
+        prefs.edit().putStringSet(KEY_DISMISSED, kept + key).apply()
+        true
+    }
+
+    fun forgetDismissed() = synchronized(swipes) { prefs.edit().remove(KEY_DISMISSED).remove(KEY_DISMISSED_UNDER).apply() }
 
     fun resetToDefaults() {
-        prefs.edit().clear().apply()
+        synchronized(swipes) { prefs.edit().clear().apply() }
         _changeEvent.tryEmit(Unit)
     }
 
@@ -313,6 +331,7 @@ class LiveActivityPreferences internal constructor(
 
         private const val KEY_ENABLED = "enabled"
         private const val KEY_DISMISSED = "dismissed"
+        private const val KEY_DISMISSED_UNDER = "dismissed_under"
         private const val KEY_SHOW_IN_CLASS = "show_in_class"
         private const val KEY_SHOW_CLASS_PREPARING = "show_class_preparing"
         private const val KEY_SHOW_ASSIGNMENT = "show_assignment"

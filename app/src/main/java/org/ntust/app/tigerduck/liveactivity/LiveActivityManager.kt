@@ -279,7 +279,8 @@ class LiveActivityManager internal constructor(
             snapshot = snapshot,
             firstSlot = if (meetsOn(today)) resolver.todaySlotsAfter(timetable, now, skippedDates, changes).firstOrNull() else null,
             nextClass = ClassTimeline.next(timetable, now.toInstant(), changes, NEXT_CLASS_DAYS_AHEAD, meetsOn),
-            assignments = assignments,
+            // One swiped away is passed over, so the next deadline's lead-in is woken for.
+            assignments = assignments.filterNot { a -> a.studentDueDate?.let { preferences.isDismissed(a.dismissalKey(it)) } == true },
             now = now,
             classPrepLeadMs = preferences.classPreparingLeadTimeSec * 1000,
             assignmentLeadMs = preferences.assignmentLeadTimeSec * 1000,

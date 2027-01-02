@@ -128,6 +128,16 @@ class LiveActivityNextClassWakeTest {
     }
 
     @Test
+    fun `a deadline swiped away leaves the next one its lead-in`() {
+        val saturday = friday.plusDays(1)
+        val due = arrayOf(at("18:00", saturday), at("23:00", saturday))
+        assertEquals(wake("18:00", saturday), wakeAfter(at("12:00", saturday), *due))
+
+        val _ = liveUpdate.dismiss("$saturday/assignment-0", liveUpdate.swipedUnder(), today = "$saturday")
+        assertEquals(wake("15:00", saturday), wakeAfter(at("12:00", saturday), *due))
+    }
+
+    @Test
     fun `a weekend with nothing ahead sleeps through to the next class`() {
         assertEquals(wake("08:55", thursday.plusWeeks(1)), wakeAfter(at("20:00", friday)))
     }
