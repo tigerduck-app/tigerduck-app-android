@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -37,8 +38,9 @@ class SoftwarePlayerTest {
     }
 
     private val decoder = FakeDecoder()
+    private val heard = HeardAlone(RuntimeEnvironment.getApplication())
 
-    private fun player(atMs: Long = 0, playing: Boolean = true) = SoftwarePlayer(Looper.getMainLooper(), decoder, atMs, playing).apply { prepare() }
+    private fun player(atMs: Long = 0, playing: Boolean = true) = SoftwarePlayer(Looper.getMainLooper(), decoder, atMs, playing, heard).apply { prepare() }
 
     private fun say(vararg events: SoftwareDecoder.Event) {
         events.forEach(decoder.tell)
@@ -63,7 +65,7 @@ class SoftwarePlayerTest {
 
     @Test
     fun `a speed set before it opens is the one it opens at`() {
-        val player = SoftwarePlayer(Looper.getMainLooper(), decoder, 0, true)
+        val player = SoftwarePlayer(Looper.getMainLooper(), decoder, 0, true, heard)
         player.setPlaybackSpeed(1.5f)
         player.prepare()
 

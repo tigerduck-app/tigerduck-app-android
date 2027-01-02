@@ -25,12 +25,15 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class MediaMannersTest {
 
-    private class StillDecoder : SoftwareDecoder {
+    /** Plays nothing, and notes as it is told to play whether the sound had been asked for. */
+    private inner class StillDecoder : SoftwareDecoder {
+        val told = mutableListOf<String>()
+        private val withSound get() = if (audio.lastAudioFocusRequest != null) "asked" else "unasked"
         lateinit var tell: (SoftwareDecoder.Event) -> Unit
         override val positionMs = 0L
         override fun listen(onEvent: (SoftwareDecoder.Event) -> Unit) { tell = onEvent }
-        override fun open(atMs: Long, playing: Boolean) = Unit
-        override fun play() = Unit
+        override fun open(atMs: Long, playing: Boolean) { told += if (playing) "opened playing, $withSound" else "opened paused" }
+        override fun play() { told += "played, $withSound" }
         override fun pause() = Unit
         override fun stop() = Unit
         override fun seekTo(ms: Long) = Unit
@@ -44,9 +47,13 @@ class MediaMannersTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
+    private val decoder = StillDecoder()
+
+    private fun player(playing: Boolean = true) =
+        SoftwarePlayer(Looper.getMainLooper(), decoder, 0, playing, HeardAlone(context)).apply { prepare() }
+
     private fun playing(): Player {
-        val decoder = StillDecoder()
-        val player = SoftwarePlayer(Looper.getMainLooper(), decoder, 0, true).apply { prepare() }
+        val player = player()
         decoder.tell(SoftwareDecoder.Event.Ready)
         idle()
         assertTrue(player.isPlaying)
@@ -72,7 +79,6 @@ class MediaMannersTest {
     @Test
     fun `the software player pauses for a call, and holds the sound only while it plays`() {
         val player = playing()
-        val _ = HeardAlone(context, player)
         val asked = audio.lastAudioFocusRequest.audioFocusRequest
         assertNotNull(asked)
 
@@ -84,28 +90,26 @@ class MediaMannersTest {
     }
 
     @Test
-    fun `the software player pauses as the headphones come out, and listens no more once closed`() {
+    fun `the software player pauses as the headphones come out, and gives all back once released`() {
         val player = playing()
-        val heard = HeardAlone(context, player)
         context.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         idle()
         assertFalse(player.isPlaying)
 
         player.play()
         idle()
-        heard.close()
-        context.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
-        idle()
         assertTrue(player.isPlaying)
+        val asked = audio.lastAudioFocusRequest.audioFocusRequest
+        player.release()
+        assertEquals(asked, audio.lastAbandonedAudioFocusRequest)
+        assertEquals(emptyList<Any>(), shadowOf(context).getReceiversForIntent(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)))
     }
 
     @Test
     fun `headphones that come out while it reads on pause it too`() {
-        val decoder = StillDecoder()
-        val player = SoftwarePlayer(Looper.getMainLooper(), decoder, 0, true).apply { prepare() }
+        val player = player()
         val page = View(context)
         page.keepScreenOnWhilePlaying(player)
-        val _ = HeardAlone(context, player)
         decoder.tell(SoftwareDecoder.Event.Ready)
         idle()
         decoder.tell(SoftwareDecoder.Event.Waiting)
@@ -125,14 +129,46 @@ class MediaMannersTest {
     }
 
     @Test
-    fun `refused the sound, as during a call, it does not play`() {
-        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-        val player = playing()
-        val _ = HeardAlone(context, player)
+    fun `the sound is asked for before the decoder plays, and given back at its end`() {
+        val player = player()
+        assertEquals(listOf("opened playing, asked"), decoder.told)
+        decoder.tell(SoftwareDecoder.Event.Ready)
+        decoder.tell(SoftwareDecoder.Event.Ended)
         idle()
+        assertNotNull(audio.lastAbandonedAudioFocusRequest)
+        player.release()
+    }
 
-        assertFalse(player.isPlaying)
+    @Test
+    fun `one that starts paused asks for the sound as it is played`() {
+        val player = player(playing = false)
+        decoder.tell(SoftwareDecoder.Event.Ready)
+        idle()
+        assertNull(audio.lastAudioFocusRequest)
+
+        player.play()
+
+        assertEquals(listOf("opened paused", "played, asked"), decoder.told)
+        assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun `refused the sound, as during a call, the decoder never plays, and does once it may`() {
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        val player = player()
+        decoder.tell(SoftwareDecoder.Event.Ready)
+        idle()
+        assertFalse(player.playWhenReady)
+        player.play()
+        idle()
+        assertFalse(player.playWhenReady)
+        assertEquals(listOf("opened paused"), decoder.told)
         assertNull(audio.lastAbandonedAudioFocusRequest)
+
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        player.play()
+        idle()
+        assertTrue(player.isPlaying)
     }
 
     @Test

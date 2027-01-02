@@ -38,48 +38,38 @@ internal fun ExoPlayer.Builder.heardAlone(): ExoPlayer.Builder =
     setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true)
 
 /**
- * What [heardAlone] has ExoPlayer do, for a [player] that does not do it itself: holds the phone's
- * audio focus while it plays, and pauses it as another app takes that or the headphones come out.
+ * What [heardAlone] has ExoPlayer do, for [SoftwarePlayer], which has to do it itself: it takes the
+ * phone's sound before it plays and not as it has begun, gives it back once it plays no more, and
+ * pauses ([onLost]) as another app takes the sound or the headphones come out. Main thread only.
  */
-internal class HeardAlone(private val context: Context, private val player: Player) : Player.Listener {
+internal class HeardAlone(private val context: Context) {
+    var onLost: () -> Unit = {}
+
     private val audio = context.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(
             android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build(),
         )
-        .setOnAudioFocusChangeListener { change -> if (change < 0) player.pause() }
+        .setOnAudioFocusChangeListener { change -> if (change < 0) onLost() }
         .build()
     private val noisy = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = player.pause()
+        override fun onReceive(context: Context, intent: Intent) = onLost()
     }
     private var holds = false
 
-    init {
-        player.addListener(this)
-        follow()
+    /** Whether the sound is the player's; refused, as during a call, it does not play over it. */
+    fun hold(): Boolean {
+        if (holds) return true
+        holds = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (holds) {
+            val _ = ContextCompat.registerReceiver(
+                context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        return holds
     }
 
-    override fun onEvents(player: Player, events: Player.Events) = follow()
-
-    private fun follow() = if (player.isUnderWay) hold() else letGo()
-
-    /** Before the player is released. */
-    fun close() {
-        player.removeListener(this)
-        letGo()
-    }
-
-    private fun hold() {
-        if (holds) return
-        // Refused, as during a call: it does not play over it.
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return player.pause()
-        holds = true
-        val _ = ContextCompat.registerReceiver(
-            context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-    }
-
-    private fun letGo() {
+    fun letGo() {
         if (!holds) return
         holds = false
         val _ = audio.abandonAudioFocusRequest(focus)

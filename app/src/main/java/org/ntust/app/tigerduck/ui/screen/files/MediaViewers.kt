@@ -235,17 +235,13 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
             latestOnFailed(ViewerFailure(it))
             return@produceState
         }
-        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.playing && !resume.left)
+        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.playing && !resume.left, HeardAlone(context))
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
         })
         made.setPlaybackSpeed(resume.speed)
-        val heard = HeardAlone(context, made)
         value = made
-        awaitDispose {
-            heard.close()
-            made.release()
-        }
+        awaitDispose { made.release() }
     }
     PausedInBackground({ player }, resume)
     player?.let { MediaPage(it, audio, prepares = true) } ?: Reading()
