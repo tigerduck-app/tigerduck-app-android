@@ -20,7 +20,10 @@
         android:name="android.permission.ACCESS_ADSERVICES_AD_ID"
         tools:node="remove" />
 
-    <application>
+    <!-- The factory is AndroidX's, and starts ML Kit before an activity of its own is made (MlKitStart). -->
+    <application
+        android:appComponentFactory="org.ntust.app.tigerduck.ui.screen.mail.MlKitComponentFactory"
+        tools:replace="android:appComponentFactory">
         <service
             android:name="org.ntust.app.tigerduck.push.FcmService"
             android:exported="false">

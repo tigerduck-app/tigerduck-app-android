@@ -17,12 +17,13 @@ import java.io.File
 
 /** The Play build's document scanner, Google's. The other flavor ships a same-named object with none. */
 internal object DocumentScannerBuild {
-    /** As the app starts, for a scan whose page is still open from before the system ended it, and for what each scan leaves ([MlKitActivities]). */
-    fun install(app: Application) = app.registerActivityLifecycleCallbacks(
-        MlKitActivities({ MlKitStart.ensure(app) }) { samePages ->
+    /** As the app starts, for a scan whose page is still open from before the system ended it ([MlKitComponentFactory]), and for what each scan leaves. */
+    fun install(app: Application) {
+        MlKitStart.app = app
+        app.registerActivityLifecycleCallbacks(MlKitActivities { samePages ->
             val _ = EntryPointAccessors.fromApplication(app, ScannersMail::class.java).scannerClosed(samePages)
-        },
-    )
+        })
+    }
 
     fun scanner(context: Context): DocumentScanner? = PlayDocumentScanner(context.applicationContext)
 

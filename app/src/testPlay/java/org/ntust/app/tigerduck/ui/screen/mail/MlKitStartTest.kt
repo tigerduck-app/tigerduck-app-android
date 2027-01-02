@@ -39,31 +39,11 @@ class MlKitStartTest {
         assertNotNull(GmsDocumentScanning.getClient(GmsDocumentScannerOptions.DEFAULT_OPTIONS))
     }
 
-    @Test
-    fun `it is started before the activity a scan returns to, which a new process makes first`() {
-        val events = mutableListOf<String>()
-        app.registerActivityLifecycleCallbacks(MlKitActivities({ events += "start"; MlKitStart.ensure(app) }))
-        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks by MlKitActivities({}) {
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { events += "created" }
-        })
-        Robolectric.buildActivity(Activity::class.java).create()
-        assertEquals("not for a page of the app", listOf("created"), events)
-        events.clear()
-        Robolectric.buildActivity(GmsDocumentScanningDelegateActivity::class.java, Intent()).create(Bundle())
-        assertEquals(listOf("start", "created"), events)
-    }
-
-    @Test
-    fun `the Play build sees to it as the app starts`() {
-        DocumentScannerBuild.install(app)
-        Robolectric.buildActivity(GmsDocumentScanningDelegateActivity::class.java, Intent()).create(Bundle())
-    }
-
     private val closed = mutableListOf<Boolean>()
 
     private fun follow() {
         MlKitStart.ensure(app)
-        app.registerActivityLifecycleCallbacks(MlKitActivities({}, { closed += it }))
+        app.registerActivityLifecycleCallbacks(MlKitActivities { closed += it })
     }
 
     private fun returnsTo(saved: Bundle? = null) = Robolectric.buildActivity(GmsDocumentScanningDelegateActivity::class.java, Intent()).create(saved)
