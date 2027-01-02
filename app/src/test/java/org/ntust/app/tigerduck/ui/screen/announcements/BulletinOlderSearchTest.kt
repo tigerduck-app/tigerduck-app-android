@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -276,6 +277,88 @@ class BulletinOlderSearchTest {
         settles()
 
         assertEquals((1..26).toList(), asked)
+    }
+
+    /** A search of one match or none that stops at its bound, on a feed that goes on past two bounds. */
+    private fun rested(title: String = "nowhere"): AnnouncementsViewModel {
+        pages = 100
+        val vm = loaded()
+        vm.setSearch(title)
+        eventually("the bound is reached") { asked.size == 26 && !vm.state.value.isPaginating }
+        assertTrue("the way on is offered", vm.state.value.searchRests)
+        asked.clear()
+        return vm
+    }
+
+    @Test
+    fun `Retry after the bound was searched asks for the page that failed`() {
+        val vm = rested()
+        failing = 2
+        vm.refresh()
+        eventually("the second page fails") { vm.state.value.olderFailed }
+        failing = 0
+        asked.clear()
+
+        gate = CountDownLatch(1)
+        vm.retry()
+        assertEquals(BulletinPlaceholder.SEARCHING, bulletinPlaceholder(vm.state.value))
+        gate!!.countDown()
+        eventually("it is asked for") { asked.isNotEmpty() && !vm.state.value.isPaginating }
+        settles()
+
+        assertEquals(listOf(2), asked)
+    }
+
+    @Test
+    fun `a search that stopped at its bound goes on once asked to`() {
+        titleOf = { if (it == 30) "Rare" else "Page" }
+        val vm = rested("Rare")
+        assertEquals(BulletinPlaceholder.EMPTY, bulletinPlaceholder(vm.state.value))
+
+        vm.loadMore()
+        eventually("it is found") { vm.titles() == listOf("Rare") }
+        eventually("the next bound is reached") { !vm.state.value.isPaginating }
+
+        assertEquals((27..46).toList(), asked)
+    }
+
+    @Test
+    fun `a list left behind by an endpoint move asks the new backend for none of its pages`() = runBlocking {
+        titleOf = { if (it == 2) "Rare" else "Page" }
+        val vm = rested("Rare")
+        vm.markAllRead()
+        vm.setUnreadOnly(true)
+        eventually("none of it is unread") { asked.size == 20 && !vm.state.value.isPaginating }
+        asked.clear()
+
+        // As EndpointChange lets go of the backend left, with the list still on the back stack.
+        repository.forget()
+        cache.clear()
+        readState.clear()
+        settles()
+        assertEquals(emptyList<Int>(), asked)
+        assertEquals("the old rows are not written back", emptyList<Any>(), cache.load())
+
+        vm.load()
+        eventually("the next visit starts over") { asked.size > 1 }
+        assertEquals(1, asked.first())
+    }
+
+    @Test
+    fun `a pull on a list let go of meanwhile starts over, and pages on`() {
+        val vm = loaded()
+        val old = vm.state.value.items.size
+        titleOf = { "New" }
+        pages = 3
+        asked.clear()
+
+        repository.forget()
+        vm.refresh()
+        eventually("the new list is in") { asked.size == 3 && !vm.state.value.hasMore }
+        settles()
+
+        assertEquals(listOf(1, 2, 3), asked)
+        assertEquals("none of the $old old ones", 3 * PAGE_SIZE, vm.state.value.items.size)
     }
 
     @Test

@@ -103,10 +103,6 @@ class AnnouncementsViewModel @Inject constructor(
         /** A department, category or search narrows the list, so an empty one has hidden bulletins. */
         val hasActiveFilter: Boolean
             get() = selectedOrgs.isNotEmpty() || selectedTags.isNotEmpty() || searchText.isNotBlank()
-
-        /** As [hasActiveFilter], or only the unread ones are shown. */
-        val isNarrowed: Boolean
-            get() = hasActiveFilter || unreadOnly
     }
 
     private val _state = MutableStateFlow(
@@ -156,29 +152,22 @@ class AnnouncementsViewModel @Inject constructor(
     // Main-thread-only: read/written from coroutines launched on
     // viewModelScope, which inherits Dispatchers.Main.immediate. Do not
     // touch from a non-Main dispatcher without adding synchronisation.
+    // None once the list it goes on from ([loadedFor]'s) is let go of: it is that one's backend's word.
     private var nextCursor: Int? = null
+        get() = field?.takeIf { loadedFor?.let(::keeps) == true }
     private var inflight: Job? = null
     private val older = OlderBulletins()
     private var olderWalk: Job? = null
     /** The walk whose request for a page is out. */
     private var askingWalk: Job? = null
-
     /** Older pages are on screen that the cache does not hold yet. */
     private var unsavedOlder = false
-
-    // Main-thread-only — see nextCursor.
     private var hasLoaded = false
-
-    // Main-thread-only — see nextCursor. Whose list the last load was for.
+    /** Whose list is held, or the last one was. */
     private var loadedFor: ListOwner? = null
 
     fun load() {
-        // A list held since a sign-out or an endpoint move is let go of here too: this view model
-        // outlives a tab switch when its tab is the first, which never leaves the back stack.
-        loadedFor?.let { held ->
-            if (held.generation != repository.generation) forgetTaxonomy()
-            if (!keeps(held)) startOver()
-        }
+        letGoOfOldList()
         if (hasLoaded || signedOut()) return
         hasLoaded = true
         val owner = listOwner()
@@ -273,6 +262,7 @@ class AnnouncementsViewModel @Inject constructor(
             return
         }
         if (signedOut()) return
+        letGoOfOldList()
         inflight?.cancel()
         olderWalk?.cancel()
         nextCursor = null
@@ -283,6 +273,7 @@ class AnnouncementsViewModel @Inject constructor(
             _state.update { it.copy(loadState = LoadState.Loading, isPaginating = false, olderFailed = false) }
             // The school account and backend as they are now; a page that arrives for another is dropped.
             val owner = listOwner()
+            loadedFor = owner
             try {
                 val response = api.fetchList(
                     owner.signIn,
@@ -355,7 +346,7 @@ class AnnouncementsViewModel @Inject constructor(
         if (askingWalk?.isActive == true) return
         olderWalk?.cancel()
         olderWalk = viewModelScope.launch {
-            val owner = listOwner()
+            val owner = loadedFor ?: return@launch
             val includeDeleted = _state.value.showDeleted
             if (pause > 0) delay(pause)
             do {
@@ -429,8 +420,7 @@ class AnnouncementsViewModel @Inject constructor(
         walkOlder(pause = 0)
     }
 
-    private fun showAwaited() =
-        _state.update { it.copy(isPaginating = nextCursor != null && older.awaited(it)) }
+    private fun showAwaited() = _state.update { it.copy(isPaginating = nextCursor != null && older.awaited(it)) }
 
     /** A changed search or filter: looks for its matches in older pages too, while there are few ([OlderBulletins]). */
     private fun searchOlder() {
@@ -448,9 +438,12 @@ class AnnouncementsViewModel @Inject constructor(
     fun loadMoreIfNeeded(lastVisibleId: Int) {
         val s = _state.value
         if (!s.hasMore || s.isPaginating || nextCursor == null) return
-        val tail = s.displayed.takeLast(5).map { it.id }
-        if (lastVisibleId !in tail) return
-        older.onScrolledToEnd(s.displayed.size)
+        if (s.displayed.takeLast(5).any { it.id == lastVisibleId }) loadMore()
+    }
+
+    /** The next older page, asked for by hand: a search that rested goes on past it. */
+    fun loadMore() {
+        older.onMoreAsked(_state.value.displayed.size)
         _state.update { it.copy(olderFailed = false) }
         walkOlder(pause = 0)
     }
@@ -478,6 +471,14 @@ class AnnouncementsViewModel @Inject constructor(
         savedState.remove<Array<String>>(KEY_SELECTED_ORGS)
         savedState.remove<Array<String>>(KEY_SELECTED_TAGS)
         _state.update { applyFilters(it.copy(taxonomy = null, selectedOrgs = emptySet(), selectedTags = emptySet())) }
+    }
+
+    // For a list held since a sign-out or an endpoint move, as the page is back or pulled: this view
+    // model outlives a tab switch when its tab is the first, which never leaves the back stack.
+    private fun letGoOfOldList() {
+        val held = loadedFor ?: return
+        if (held.generation != repository.generation) forgetTaxonomy()
+        if (!keeps(held)) startOver()
     }
 
     /**
