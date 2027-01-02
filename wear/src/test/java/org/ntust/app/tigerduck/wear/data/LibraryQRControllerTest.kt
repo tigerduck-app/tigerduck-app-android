@@ -14,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +40,7 @@ class LibraryQRControllerTest {
 
     private val accounts = MutableStateFlow<String?>("B10000001")
     private val answers = ArrayDeque<suspend () -> String>()
+    private var elapsed = 1_000_000L
 
     // Unconfined, so each step below has run by the time the next line reads the state.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -47,6 +49,7 @@ class LibraryQRControllerTest {
         scope = scope,
         accountChangedMessage = ACCOUNT_CHANGED,
         renderContext = Dispatchers.Unconfined,
+        elapsedMs = { elapsed },
     )
 
     @After
@@ -131,14 +134,76 @@ class LibraryQRControllerTest {
         answers += { withContext(NonCancellable) { suspendCoroutine { held = it } } }
         answers += { awaitCancellation() }
         controller.start(64, accounts)
-        // A restart for the same account fetches again with its code still up.
-        controller.start(128, accounts)
+        // Its 30 seconds over, the same account written differently fetches again with its code still up.
+        elapsed += 30_000
+        accounts.value = "b10000001"
         assertNotNull(controller.qrBitmap.value)
 
         accounts.value = "B10000002"
 
         assertNull(controller.qrBitmap.value)
         held!!.resume("late")
+    }
+
+    /** Full screen takes the code at hand: a weak connection must not cost the student at the gate a good one. */
+    @Test
+    fun `another size draws the code at hand again, and asks the library for none`() {
+        answers += { "code" }
+        controller.start(64, accounts)
+        elapsed += 10_000
+
+        controller.start(128, accounts)
+
+        assertEquals(128, controller.qrBitmap.value?.width)
+        assertEquals(20, controller.countdown.value)
+        assertNull(controller.error.value)
+    }
+
+    @Test
+    fun `a page returned to counts on with a code still good`() {
+        answers += { "code" }
+        controller.start(64, accounts)
+        val shown = controller.qrBitmap.value
+        controller.stop()
+        elapsed += 29_500
+
+        controller.start(64, accounts)
+
+        assertSame(shown, controller.qrBitmap.value)
+        assertEquals(1, controller.countdown.value)
+    }
+
+    @Test
+    fun `a code that ran out while the page was away goes as the next one loads`() {
+        answers += { "code" }
+        answers += { awaitCancellation() }
+        controller.start(64, accounts)
+        controller.stop()
+        elapsed += 30_000
+
+        controller.start(64, accounts)
+
+        assertNull(controller.qrBitmap.value)
+        assertEquals(0, controller.countdown.value)
+        assertTrue(controller.isLoading.value)
+    }
+
+    @Test
+    fun `a failed refresh says so, and another start tries again`() {
+        answers += { "code" }
+        answers += { throw IOException("offline") }
+        answers += { "next" }
+        controller.start(64, accounts)
+        elapsed += 30_000
+        controller.start(64, accounts)
+        assertEquals("offline", controller.error.value)
+        assertNull(controller.qrBitmap.value)
+
+        controller.start(64, accounts)
+
+        assertNull(controller.error.value)
+        assertNotNull(controller.qrBitmap.value)
+        assertEquals(30, controller.countdown.value)
     }
 
     @Test

@@ -204,19 +204,26 @@ class WidgetUpdater internal constructor(
     }
 
     /**
-     * Arms the next class boundary, and the class hours' redraws while a class widget is placed,
-     * without redrawing or sending anything, as after a reboot, whose alarms are gone, or a class
-     * widget's update ([ClassWidgetReceiver]), and as every redraw ends: from the user's courses and
-     * those of the imported tables the placed Today and Week widgets show.
+     * Arms the next class boundary and the class hours' redraws, without redrawing or sending
+     * anything, as after a reboot, whose alarms are gone, or a class widget's update
+     * ([ClassWidgetReceiver]), and as every redraw ends: from the user's courses and those of the
+     * imported tables the placed Today and Week widgets show. With no class widget placed it drops
+     * both alarms, which would wake the phone at each start and end of a class to draw nothing; the
+     * update the system sends as one is placed, or after the app is updated, arms them again.
      */
     suspend fun armBoundaries() = armLock.withLock {
         val manager = GlanceAppWidgetManager(context)
         val awm = AppWidgetManager.getInstance(context)
         val placed = WIDGETS.mapNotNull { kind ->
             val widget = kind.factory() as? BaseClassTableWidget ?: return@mapNotNull null
-            widget to (runCatching { awm.getAppWidgetIds(ComponentName(context, kind.receiver)) }.getOrNull()?.toList().orEmpty())
+            widget to runCatching { awm.getAppWidgetIds(ComponentName(context, kind.receiver)) }
         }
-        val chosen = placed.filter { it.first.showsChosenTable }.flatMap { it.second }
+        // A count that failed may hide a widget: the alarms stay then.
+        if (placed.none { (_, ids) -> ids.isFailure || ids.getOrNull()?.isNotEmpty() == true }) {
+            boundaryScheduler.cancel()
+            return@withLock
+        }
+        val chosen = placed.filter { it.first.showsChosenTable }.flatMap { it.second.getOrNull()?.toList().orEmpty() }
             .mapNotNull { id ->
                 runCatching {
                     getAppWidgetState(context, PreferencesGlanceStateDefinition, manager.getGlanceIdBy(id))[WidgetClassTable.PersonKey]
@@ -225,7 +232,7 @@ class WidgetUpdater internal constructor(
             .toSet()
         boundaryScheduler.scheduleForToday(
             dataCache.loadCourses() + coursesOf(chosen),
-            ticking = placed.any { it.second.isNotEmpty() },
+            ticking = true,
         )
     }
 

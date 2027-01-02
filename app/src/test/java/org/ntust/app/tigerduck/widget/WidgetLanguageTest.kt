@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.widget
 
-import android.app.AlarmManager
 import android.app.Application
 import android.os.Build
 import android.view.View
@@ -39,7 +38,6 @@ import org.ntust.app.tigerduck.shared.clock.ClockOverride
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.ZonedDateTime
 
@@ -85,17 +83,13 @@ class WidgetLanguageTest {
             scope = scope,
             uiLanguage = UiLanguageMonitor(settingChanged, Build.VERSION_CODES.R),
         )
-        // A redraw ends by arming the alarm for the next class boundary, the
-        // one trace it leaves with no widget placed in this test.
-        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val redraws = WidgetRedraws(app)
         Thread.sleep(500)
-        assertEquals(0, alarms.scheduledAlarms.size)
+        assertEquals(0, redraws.count())
 
         settingChanged.emit(Unit)
 
-        val deadline = System.currentTimeMillis() + 5_000
-        while (alarms.scheduledAlarms.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertTrue(redraws.await())
     }
 
     @OptIn(ExperimentalGlanceApi::class)
