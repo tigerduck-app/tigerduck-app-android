@@ -30,6 +30,10 @@ internal object SoftwarePlayback {
     fun takesOver(tracks: Tracks): Boolean =
         listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).any { tracks.containsType(it) && !tracks.isTypeSupported(it, true) }
 
+    /** Whether the phone plays some of a file that [takesOver]: its picture without the sound, or the sound alone. */
+    fun playsPartly(tracks: Tracks): Boolean =
+        listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).any { tracks.isTypeSupported(it, true) }
+
     /** Media3's codes for reading a file (2xxx). */
     private val READING = 2000..2999
 

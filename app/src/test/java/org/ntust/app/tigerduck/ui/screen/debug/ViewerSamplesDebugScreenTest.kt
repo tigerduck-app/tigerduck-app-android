@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -106,6 +107,10 @@ class ViewerSamplesDebugScreenTest {
         back()
         row(DecoderSample.DOWNLOADING.title)
         composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertExists()
+        back()
+        row(DecoderSample.PARTLY.title)
+        composeRule.onNodeWithContentDescription(text(R.string.action_close)).performClick()
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertDoesNotExist()
         back()
         row(DecoderSample.FAILED.title)
         composeRule.onNodeWithText(text(R.string.browser_download_failed)).assertExists()

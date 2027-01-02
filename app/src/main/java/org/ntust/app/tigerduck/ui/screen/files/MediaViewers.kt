@@ -145,7 +145,7 @@ internal fun MediaViewer(uri: Uri, audio: Boolean, installer: DecoderInstaller, 
         }
     } else {
         MediaGround(uri, decoders) {
-            PhoneMedia(uri, audio, resume, { decoders = it(decoders) }, { SoftwarePlayback.reachable(installer) }, onFailed) { failure ->
+            PhoneMedia(uri, audio, resume, { decoders = it(decoders) }, installer, onFailed) { failure ->
                 refusal = failure
                 software = true
             }
@@ -168,7 +168,10 @@ private fun DecoderLine(decoders: DecodersInUse) {
     Text(said, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = Color.White)
 }
 
-/** The file on the phone's decoders. [onSoftware] hears of one they do not play and software might. */
+/**
+ * The file on the phone's decoders. [onSoftware] hears of one they do not play and software might. One
+ * they play in part plays on until libVLC is there, under a notice where that is to be fetched.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 private fun PhoneMedia(
@@ -176,7 +179,7 @@ private fun PhoneMedia(
     audio: Boolean,
     resume: Resume,
     onDecoders: ((DecodersInUse) -> DecodersInUse) -> Unit,
-    hasSoftware: () -> Boolean,
+    installer: DecoderInstaller,
     onFailed: (ViewerFailure) -> Unit,
     onSoftware: (ViewerFailure?) -> Unit,
 ) {
@@ -190,24 +193,26 @@ private fun PhoneMedia(
             playWhenReady = resume.playing
         }
     }
+    var partly by remember(player) { mutableStateOf(false) }
+    fun toSoftware(failure: ViewerFailure?) {
+        resume.keep(player)
+        resume.left = false
+        onSoftware(failure)
+    }
     DisposableEffect(player) {
         // The track last chosen, for an error from the source: the player lets go of its own
         // formats before it says so.
         var lastTrack: Format? = null
-        fun toSoftware(failure: ViewerFailure?) {
-            resume.keep(player)
-            resume.left = false
-            onSoftware(failure)
-        }
         val failure = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 lastTrack = chosenTrack(tracks) ?: lastTrack
-                if (SoftwarePlayback.takesOver(tracks) && hasSoftware()) toSoftware(null)
+                if (!SoftwarePlayback.takesOver(tracks) || !SoftwarePlayback.reachable(installer)) return
+                if (SoftwarePlayback.playsPartly(tracks)) partly = true else toSoftware(null)
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 val said = ViewerFailure(error, track = player.videoFormat ?: player.audioFormat ?: lastTrack)
-                if (SoftwarePlayback.takesOver(error) && hasSoftware()) toSoftware(said) else onFailed(said)
+                if (SoftwarePlayback.takesOver(error) && SoftwarePlayback.reachable(installer)) toSoftware(said) else onFailed(said)
             }
         }
         player.addListener(failure)
@@ -224,7 +229,10 @@ private fun PhoneMedia(
         }
     }
     PausedInBackground({ player }, resume)
-    MediaPage(player, audio)
+    Box {
+        MediaPage(player, audio)
+        if (partly) PartlyPlayed(uri, installer) { toSoftware(null) }
+    }
 }
 
 /** The file on libVLC's software decoders. */

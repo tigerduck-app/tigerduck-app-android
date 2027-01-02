@@ -58,12 +58,18 @@ internal fun NeedsDecoder(
 /** The page of a [download] in its [state], with Play's own question over it when it has one. */
 @Composable
 internal fun DecoderPage(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller, onOpenElsewhere: () -> Unit) {
+    PlaysQuestion(download, state, installer)
+    DecoderPage(state, onDownload = download::download, onCancel = download::cancel, onOpenElsewhere)
+}
+
+/** Has Play ask its own question when [download] is at it. */
+@Composable
+internal fun PlaysQuestion(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller) {
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode != Activity.RESULT_OK) download.cancel()
     }
     val asks = state == DecoderState.Consent
     LaunchedEffect(asks) { if (asks && !installer.askConsent(consent)) download.giveUp() }
-    DecoderPage(state, onDownload = download::download, onCancel = download::cancel, onOpenElsewhere)
 }
 
 /** That the file needs a decoder the phone has not got, how far its download is, or that it failed. */
@@ -95,19 +101,25 @@ internal fun DecoderPage(state: DecoderState, onDownload: () -> Unit, onCancel: 
  */
 @Composable
 private fun Progress(state: DecoderState.Downloading, onCancel: () -> Unit) {
-    val total = state.total
-    val begins = state.bytes == 0L && total == null
-    ViewerNotice(downloadProgress(state.bytes, total), if (begins) announced else Modifier) {
+    ViewerNotice(downloadProgress(state.bytes, state.total), if (state.begins) announced else Modifier) {
         Spacer(Modifier.height(16.dp))
-        val label = stringResource(R.string.browser_download_progress_label)
-        val bar = Modifier.widthIn(max = 480.dp).fillMaxWidth().semantics { contentDescription = label }
-        if (total != null && total > 0) {
-            LinearProgressIndicator(progress = { (state.bytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = bar)
-        } else {
-            LinearProgressIndicator(modifier = bar)
-        }
+        DownloadBar(state, Modifier.widthIn(max = 480.dp).fillMaxWidth())
         Spacer(Modifier.height(24.dp))
         OutlinedButton(onClick = onCancel) { ButtonText(R.string.browser_download_cancel) }
+    }
+}
+
+internal val DecoderState.Downloading.begins get() = bytes == 0L && total == null
+
+@Composable
+internal fun DownloadBar(state: DecoderState.Downloading, modifier: Modifier) {
+    val total = state.total
+    val label = stringResource(R.string.browser_download_progress_label)
+    val bar = modifier.semantics { contentDescription = label }
+    if (total != null && total > 0) {
+        LinearProgressIndicator(progress = { (state.bytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = bar)
+    } else {
+        LinearProgressIndicator(modifier = bar)
     }
 }
 
@@ -119,6 +131,6 @@ private fun OpenElsewhere(onClick: () -> Unit) {
 
 /** In the middle also where large text takes it over two lines. */
 @Composable
-private fun ButtonText(text: Int) = Text(stringResource(text), textAlign = TextAlign.Center)
+internal fun ButtonText(text: Int) = Text(stringResource(text), textAlign = TextAlign.Center)
 
-private val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+internal val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }

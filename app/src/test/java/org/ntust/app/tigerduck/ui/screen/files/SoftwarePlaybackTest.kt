@@ -65,6 +65,19 @@ class SoftwarePlaybackTest {
     }
 
     @Test
+    fun `a file the phone plays in part is told from one it plays nothing of`() {
+        val picture = track(MimeTypes.VIDEO_H264, C.FORMAT_HANDLED)
+        val noPicture = track(MimeTypes.VIDEO_H265, C.FORMAT_UNSUPPORTED_SUBTYPE)
+        val sound = track(MimeTypes.AUDIO_AAC, C.FORMAT_HANDLED)
+        val noSound = track(MimeTypes.AUDIO_AC3, C.FORMAT_UNSUPPORTED_SUBTYPE)
+
+        assertTrue(SoftwarePlayback.playsPartly(Tracks(listOf(picture, noSound))))
+        assertTrue(SoftwarePlayback.playsPartly(Tracks(listOf(noPicture, sound))))
+        assertFalse(SoftwarePlayback.playsPartly(Tracks(listOf(noPicture, noSound))))
+        assertFalse(SoftwarePlayback.playsPartly(Tracks(listOf(noSound))))
+    }
+
+    @Test
     fun `a file whose picture and sound have a decoder does not, whatever else is in it`() {
         val picture = track(MimeTypes.VIDEO_H265, C.FORMAT_HANDLED)
         // As an iPhone records spatial audio: a second sound beside the AAC one.

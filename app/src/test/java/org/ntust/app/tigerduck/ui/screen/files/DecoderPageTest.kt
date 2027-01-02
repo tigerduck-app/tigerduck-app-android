@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
 import android.app.Application
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -135,6 +136,79 @@ class DecoderPageTest {
 
         waitFor("playing")
         assertEquals(listOf("install", "consent"), store.told)
+    }
+
+    private fun showPartly(store: FakeDecoderInstaller, available: () -> Boolean): () -> Int {
+        var ready = 0
+        composeRule.setContent {
+            MaterialTheme {
+                Text("playing")
+                PartlyPlayed(Uri.parse("content://a/b.mkv"), store, available) { ready++ }
+            }
+        }
+        composeRule.waitForIdle()
+        return { ready }
+    }
+
+    private fun waitFor(what: () -> Unit) = composeRule.waitUntil(5_000) { runCatching(what).isSuccess }
+
+    @Test
+    fun `a file played in part plays on under a notice, and changes over once the decoder is there`() {
+        val store = FakeDecoderInstaller()
+        val ready = showPartly(store) { store.loadable }
+        waitFor { composeRule.onNodeWithText(text(R.string.file_viewer_decoder_partly, size(22_000_000))).assertIsDisplayed().assert(live) }
+        composeRule.onNodeWithText("playing").assertExists()
+
+        tap(R.string.file_viewer_decoder_download)
+        composeRule.waitForIdle()
+        store.say(Step.Running(5_500_000, 22_000_000))
+        waitFor { composeRule.onNodeWithContentDescription(text(R.string.browser_download_progress_label)).assertRangeInfoEquals(ProgressBarRangeInfo(0.25f, 0f..1f)) }
+        assertEquals(0, ready())
+        store.say(Step.Installed)
+        composeRule.waitUntil(5_000) { ready() == 1 }
+    }
+
+    @Test
+    fun `the notice closes for good, and the download begun goes on to its end`() {
+        val store = FakeDecoderInstaller()
+        val ready = showPartly(store) { store.loadable }
+        waitFor { tap(R.string.file_viewer_decoder_download) }
+        composeRule.onNodeWithContentDescription(text(R.string.action_close)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertDoesNotExist()
+        composeRule.onNodeWithText("playing").assertExists()
+        assertEquals(listOf("install"), store.told)
+
+        store.say(Step.Installed)
+        composeRule.waitUntil(5_000) { ready() == 1 }
+    }
+
+    @Test
+    fun `a file played in part changes over at once where the decoder is inside`() {
+        val store = FakeDecoderInstaller()
+        val ready = showPartly(store) { true }
+        composeRule.waitUntil(5_000) { ready() == 1 }
+        assertEquals(emptyList<String>(), store.told)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land")
+    fun `the notice can be used on a short screen in the largest text`() {
+        var notice by mutableStateOf<DecoderState>(DecoderState.Asking(22_000_000))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                MaterialTheme { DecoderNotice(notice, { tapped += "download" }, { tapped += "cancel" }, { tapped += "close" }) }
+            }
+        }
+        tap(R.string.file_viewer_decoder_download)
+        notice = DecoderState.Downloading(5_500_000, 22_000_000)
+        composeRule.waitForIdle()
+        tap(R.string.browser_download_cancel)
+        notice = DecoderState.Failed
+        composeRule.waitForIdle()
+        tap(R.string.action_retry)
+        composeRule.onNodeWithContentDescription(text(R.string.action_close)).performScrollTo().performClick()
+        assertEquals(listOf("download", "cancel", "download", "close"), tapped)
     }
 
     @Test
