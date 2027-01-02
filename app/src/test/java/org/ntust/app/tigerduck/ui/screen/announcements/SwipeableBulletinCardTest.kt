@@ -21,6 +21,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.model.BulletinSummary
+import org.ntust.app.tigerduck.ui.component.PAST_HALF_WAY
+import org.ntust.app.tigerduck.ui.component.SHORT_OF_HALF_WAY
+import org.ntust.app.tigerduck.ui.component.swipeAcross
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -81,6 +84,18 @@ class SwipeableBulletinCardTest {
         composeRule.waitForIdle()
 
         assertEquals(0, toggles)
+    }
+
+    @Test
+    fun `the swipe runs half way across`() {
+        show()
+
+        card().swipeAcross(SHORT_OF_HALF_WAY)
+        composeRule.waitForIdle()
+        assertEquals(0, toggles)
+        card().swipeAcross(PAST_HALF_WAY)
+        composeRule.waitForIdle()
+        assertEquals(1, toggles)
     }
 
     @Test

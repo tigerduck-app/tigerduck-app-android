@@ -1,5 +1,10 @@
 package org.ntust.app.tigerduck.mail.store
 
+import org.ntust.app.tigerduck.mail.everyFile
+import org.ntust.app.tigerduck.data.model.mail.SourceCacheDto
+import org.ntust.app.tigerduck.data.model.mail.BodyCacheDto
+import com.google.gson.JsonSerializer
+import com.google.gson.GsonBuilder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -375,5 +380,41 @@ class MailCacheTest {
 
         assertEquals(0L, cache.listsBytes())
         assertNull(cache.loadFolderList("me@x.tw"))
+    }
+
+    /** [body] as the 4.2.0 release wrote it, with no part or name for a picture. */
+    private val writtenBy420 = """{"version":1,"uidValidity":7,"uid":5,"html":"\u003cimg src\u003d\"cid:logo@x\"\u003e","plain":"x",""" +
+        """"attachments":[{"partId":"2","fileName":"a.pdf","contentType":"application/pdf","sizeBytes":9}],""" +
+        """"inlineImages":[{"contentId":"logo@x","contentType":"image/png","base64":"AQID"}]}"""
+
+    @Test
+    fun `a body the release before kept still loads, its picture reached by its Content-ID`() {
+        val cache = MailCache(tmp.root)
+        cache.saveBody("INBOX", 5, 7, body())
+        File(tmp.root, "bodies").listFiles()!!.single().writeText(writtenBy420)
+        val loaded = cache.loadBody("INBOX", 5, 7)!!
+        assertEquals("""<img src="cid:logo@x">""", loaded.html)
+        assertArrayEquals(byteArrayOf(1, 2, 3), loaded.inlineImages.getValue("logo@x").bytes)
+        assertEquals(listOf("2" to "a.pdf", "cid:logo@x" to "image.png"), loaded.everyFile().map { it.partId to it.fileName })
+    }
+
+    @Test
+    fun `a picture's part and name survive the cache`() {
+        val cache = MailCache(tmp.root)
+        cache.saveBody("INBOX", 5, 7, body().copy(inlineImages = mapOf("a" to InlineImage("image/png", byteArrayOf(1), "1.2", "logo.png"))))
+        assertEquals("1.2" to "logo.png", cache.loadBody("INBOX", 5, 7)!!.everyFile().last().run { partId to fileName })
+    }
+
+    @Test
+    fun `a body or source over the ceiling is never made into JSON`() {
+        val refusing = GsonBuilder()
+            .registerTypeAdapter(BodyCacheDto::class.java, JsonSerializer<BodyCacheDto> { _, _, _ -> error("made into JSON") })
+            .registerTypeAdapter(SourceCacheDto::class.java, JsonSerializer<SourceCacheDto> { _, _, _ -> error("made into JSON") })
+            .create()
+        val cache = MailCache(tmp.root, refusing, maxBodyBytes = 2_000)
+        cache.saveBody("INBOX", 5, 7, body().copy(inlineImages = mapOf("a" to InlineImage("image/png", ByteArray(800)))))
+        cache.saveBody("INBOX", 5, 7, body().copy(plain = "中".repeat(400)))
+        cache.saveSource("INBOX", 5, 7, "x".repeat(1_001))
+        assertNull(cache.loadBody("INBOX", 5, 7))
     }
 }

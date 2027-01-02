@@ -50,6 +50,9 @@ import org.ntust.app.tigerduck.penpal.PenPalsPageOrder
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
+import org.ntust.app.tigerduck.ui.component.PAST_HALF_WAY
+import org.ntust.app.tigerduck.ui.component.TO_THE_EDGE
+import org.ntust.app.tigerduck.ui.component.swipeAcross
 import org.ntust.app.tigerduck.util.replaceIosArg
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -187,6 +190,21 @@ class PenPalsScreenTest {
         tap(R.string.action_remove)
 
         composeRule.onNode(hasDescription { it.startsWith("阿明") }).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a card swiped to the edge asks to remove the pen pal, and half way asks nothing`() {
+        showPage()
+        val question = string(R.string.pen_pal_end_confirm).replaceIosArg(1, "阿明")
+
+        card("阿明").swipeAcross(-PAST_HALF_WAY)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(question).assertDoesNotExist()
+        card("阿明").swipeAcross(-TO_THE_EDGE)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(question).assertExists()
+        assertEquals(emptyList<String>(), backend.requests)
     }
 
     @Test

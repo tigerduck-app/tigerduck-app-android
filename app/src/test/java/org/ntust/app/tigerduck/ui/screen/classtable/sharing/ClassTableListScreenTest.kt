@@ -40,6 +40,9 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.ui.component.PAST_HALF_WAY
+import org.ntust.app.tigerduck.ui.component.TO_THE_EDGE
+import org.ntust.app.tigerduck.ui.component.swipeAcross
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
@@ -129,6 +132,20 @@ class ClassTableListScreenTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf("rename Ming", "delete Wen"), done)
+    }
+
+    @Test
+    fun `a class table and a pen pal are removed by a swipe to the edge, not half way`() {
+        showList(listOf(ming, lin))
+        for (name in listOf("Ming", "Lin")) composeRule.onNodeWithText(name).swipeAcross(-PAST_HALF_WAY)
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), done)
+
+        for (name in listOf("Ming", "Lin")) {
+            composeRule.onNodeWithText(name).swipeAcross(-TO_THE_EDGE)
+            composeRule.waitForIdle()
+        }
+        assertEquals(listOf("delete Ming", "delete Lin"), done)
     }
 
     @Test

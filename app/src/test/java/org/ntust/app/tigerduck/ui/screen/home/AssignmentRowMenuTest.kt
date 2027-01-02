@@ -17,6 +17,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.ui.component.PAST_HALF_WAY
+import org.ntust.app.tigerduck.ui.component.SHORT_OF_HALF_WAY
+import org.ntust.app.tigerduck.ui.component.swipeAcross
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -85,6 +88,19 @@ class AssignmentRowMenuTest {
         assertEquals(emptyList<String>(), picked)
 
         row.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("ignore"), picked)
+    }
+
+    @Test
+    fun `the swipe ignores half way across`() {
+        showRow()
+        val row = composeRule.onNodeWithText("Homework 3")
+
+        row.swipeAcross(-SHORT_OF_HALF_WAY)
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), picked)
+        row.swipeAcross(-PAST_HALF_WAY)
         composeRule.waitForIdle()
         assertEquals(listOf("ignore"), picked)
     }

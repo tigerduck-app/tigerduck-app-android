@@ -110,7 +110,8 @@ internal fun PenPalCards(
                         .then(if (lifted) Modifier.shadow(6.dp, CARD_SHAPE) else Modifier)
                         .clip(CARD_SHAPE),
                 ) {
-                    SwipeToRemove(onRemove = { actions.remove(person) }) {
+                    val end = stringResource(R.string.pen_pal_end)
+                    SwipeToRemove(id, end, onRemove = { actions.remove(person) }) {
                         PenPalCard(
                             person = person,
                             shown = if (isPaused(person)) null else remember(person, now) { classOf(person, now) },
@@ -118,7 +119,7 @@ internal fun PenPalCards(
                             onOpen = { actions.open(person) },
                             held = held,
                             accessibilityActions = listOfNotNull(
-                                CustomAccessibilityAction(stringResource(R.string.pen_pal_end)) { actions.remove(person); true },
+                                CustomAccessibilityAction(end) { actions.remove(person); true },
                                 moveAction(R.string.desktop_settings_sidebar_move_up, order, id, -1, actions.reorder),
                                 moveAction(R.string.desktop_settings_sidebar_move_down, order, id, 1, actions.reorder),
                             ),
