@@ -94,6 +94,8 @@ import org.ntust.app.tigerduck.browser.DownloadPlan
 import org.ntust.app.tigerduck.browser.NavigationDecision
 import org.ntust.app.tigerduck.browser.PageSchemeFollow
 import org.ntust.app.tigerduck.browser.UploadSource
+import org.ntust.app.tigerduck.demo.DemoSchoolPages
+import org.ntust.app.tigerduck.demo.inDemo
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.ui.AppProcessing
@@ -104,7 +106,6 @@ import org.ntust.app.tigerduck.ui.component.AppProcessingHost
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.util.fileProviderAuthority
-import java.io.ByteArrayInputStream
 import java.io.File
 import javax.inject.Inject
 import org.ntust.app.tigerduck.debug.PretendMissingApps
@@ -137,7 +138,7 @@ class InAppBrowserActivity : AppCompatActivity() {
     @Inject lateinit var downloads: BrowserDownloads
     @Inject lateinit var appSignIns: BrowserSignIns
     /** The profile it loads in and what of the app's it may use: for a link the app was handed, nothing; see [BrowserOpening]. */
-    private val opening by lazy { BrowserOpening.of(intent) }
+    private val opening by lazy { BrowserOpening.of(intent, inDemo(this)) }
     private val signIns: BrowserSignIns get() = opening.signIns(appSignIns)
     @Inject lateinit var siteSignIn: BrowserSiteSignIn
     @Inject lateinit var pinManager: PinManager
@@ -529,7 +530,8 @@ class InAppBrowserActivity : AppCompatActivity() {
         return when (val decision = BrowserRouting.navigation(url, allowlist, tapped)) {
             NavigationDecision.Load -> {
                 loads.requested(url)
-                false
+                // A redirect goes on unasked (shouldInterceptRequest): one to the school, in the demo, is loaded anew for its answer.
+                (redirect && DemoSchoolPages.holds(this, url)).also { if (it) web?.loadUrl(url) }
             }
             is NavigationDecision.OpenOutside -> {
                 state.outsideUrl = decision.url
@@ -761,9 +763,7 @@ class InAppBrowserActivity : AppCompatActivity() {
     }
 
     /** The phone's own browser, as the app's "Open links with: System" opens a link. */
-    private fun openOutside(url: String) {
-        openLink(this, url, BrowserPreference.SYSTEM)
-    }
+    private fun openOutside(url: String) { openLink(this, url, BrowserPreference.SYSTEM) }
 
     private val actions = object : BrowserActions() {
         override fun close() = finish()
@@ -792,6 +792,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         override fun copy(url: String) = org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url).let { copyText(it, it, R.string.browser_copied) }
         override fun openExternal(url: String) = openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url))
+        override fun opensExternally(url: String?) = url != null && !DemoSchoolPages.holds(this@InAppBrowserActivity, url)
         override fun openCurrentExternal() {
             (loads.loadingUrl ?: state.url)?.let { openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(it)) }
         }
@@ -868,12 +869,12 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     private inner class Client : WebViewClient() {
         // A frame's navigation, its redirects included where the WebView asks about them, goes
-        // unless it is a logout, which would end the SSO session the browser holds. The main frame's
-        // gesture tells a mail link the student tapped from a script's, which opens nothing.
+        // unless it is a logout, which would end the SSO session the browser holds, or the school's in the
+        // demo. The main frame's gesture tells a mail link the student tapped from a script's, which opens nothing.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = if (request.isForMainFrame) {
             handleNavigation(request.url.toString(), tapped = request.hasGesture(), redirect = request.isRedirect)
         } else {
-            BrowserRouting.isRefusedLogout(request.url.toString(), allowlist)
+            BrowserRouting.isRefusedLogout(request.url.toString(), allowlist) || DemoSchoolPages.holds(this@InAppBrowserActivity, request.url.toString())
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -886,7 +887,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             if (!BrowserRouting.blocksRequest(url, request.isForMainFrame, allowlist)) {
                 // So a certificate refused for it is known for the page's, before the page starts.
                 if (request.isForMainFrame) loads.mainFrameRequested(url)
-                return null
+                return DemoBrowserPages.answer(this@InAppBrowserActivity, url, request.isForMainFrame) { view.post { loads.failed(url, BrowserError.Unreachable(request.url.host)) } }
             }
             view.post {
                 when (val decision = BrowserRouting.navigation(url, allowlist)) {
@@ -894,8 +895,7 @@ class InAppBrowserActivity : AppCompatActivity() {
                     else -> Unit
                 }
             }
-            // 204: the page stays as it was.
-            return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            return noContent()
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { url?.let(::onPageStart) }

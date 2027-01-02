@@ -182,7 +182,9 @@ some. The same check fails a new Kotlin file over 400 lines or function over 80.
   one answer to whether the account is the demo, which `demo-check` holds;
   `DemoStaysOnTheDeviceTest` pins the safety nets behind it: `DemoModeInterceptor`
   on every OkHttp client but the two it names, and `MailRepository`'s check, which
-  keeps IMAP and SMTP shut.
+  keeps IMAP and SMTP shut. Links and the browser are `DemoSchoolPages`': in the demo
+  `openLink` and the TigerDuck browser show a page made on the device for a link to the
+  school's sites, and the Moodle app opens nothing.
 - `AccountKey` (`app/.../data/preferences/AccountKey.kt`, the school's in
   `SchoolKeys.kt`): a school preference writes only with a `SignIn`. Its stored
   property is private, so a write without one does not compile.

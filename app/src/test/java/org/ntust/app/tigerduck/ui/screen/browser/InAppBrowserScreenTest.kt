@@ -56,6 +56,9 @@ class InAppBrowserScreenTest {
 
     private val calls = mutableListOf<String>()
 
+    /** Whether the phone's browser may open the page: not in the demo, for one of the school's. */
+    private var external = true
+
     private val actions = object : BrowserActions() {
         override fun close() { calls += "close" }
         override fun back() { calls += "back" }
@@ -75,6 +78,7 @@ class InAppBrowserScreenTest {
         override fun stayHere() { calls += "stay" }
         override fun retry() { calls += "retry" }
         override fun openCurrentExternal() { calls += "external" }
+        override fun opensExternally(url: String?) = external && super.opensExternally(url)
         override fun retrySignIn() { calls += "signIn" }
         override fun pickUpload(source: UploadSource) { calls += "upload $source" }
         override fun cancelUpload() { calls += "uploadCancel" }
@@ -572,6 +576,42 @@ class InAppBrowserScreenTest {
         composeRule.onNodeWithText(string(R.string.browser_open_external)).performClick()
 
         assertEquals(listOf("retry", "external"), calls)
+    }
+
+    @Test
+    fun `a page the phone's browser may not open is offered to it nowhere`() {
+        external = false
+        val state = loaded()
+        show(state)
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_open_external_short)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.browser_copy_short)).assertIsEnabled()
+        composeRule.onNodeWithText(string(R.string.browser_share_short)).performClick()
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_address).replaceIosArg(1, "moodle2.ntust.edu.tw")).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_address_title)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_open_external_short)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.browser_copy_short)).performClick()
+        assertEquals(listOf("share $page", "copy $page"), calls)
+    }
+
+    @Test
+    fun `a page that did not load offers the phone's browser only where it may open there`() {
+        external = false
+        show(loaded().apply { error = BrowserError.Unreachable("ssoam2.ntust.edu.tw") })
+
+        composeRule.onNodeWithText(string(R.string.action_retry)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_open_external)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a long-pressed link the phone's browser may not open is not offered to it`() {
+        external = false
+        show(loaded().apply { linkMenuUrl = "https://www.ntust.edu.tw/" })
+
+        composeRule.onNodeWithText(string(R.string.browser_link_open)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_open_external)).assertDoesNotExist()
     }
 
     @Test
