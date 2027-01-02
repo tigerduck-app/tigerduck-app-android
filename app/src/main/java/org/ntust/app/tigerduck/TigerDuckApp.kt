@@ -254,8 +254,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         requiredUpdate.start() // before anything is sent, drawn or signed out
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
         crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
-        // The theme reads it on its first frame: start loading it from disk now.
-        preloadKeptCjkCorrections(this)
+        preloadKeptCjkCorrections(this) // from disk, as the theme reads it on its first frame
+        org.ntust.app.tigerduck.ui.screen.mail.DocumentScannerBuild.install(this) // before any activity, Play only
         DeveloperValues.clearOnRelease(this, appPreferences)
         PretendMissingApps.init(this) // debug builds' switches
         // Before anything uses DataCache: the owed sign-out above clears none of its files, and its

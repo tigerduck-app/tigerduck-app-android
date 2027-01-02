@@ -650,6 +650,9 @@ dependencies {
     "playImplementation"(libs.play.review)
     // Fetches libVLC's libraries when a file first needs them (DecoderModule), where they came with the :decoder module.
     "playImplementation"(libs.play.feature.delivery)
+    // School Mail's Scan document: Google's scanner, whose page, camera and models are in Play services.
+    // Scanning stays on the phone, but ML Kit reports its use to Google, as no other camera here does.
+    "playImplementation"(libs.play.services.mlkit.document.scanner)
     // WearScheduleBridge / WearDebugClockBridge use kotlinx.coroutines.tasks.await();
     // declare it directly instead of leaning on firebase-messaging's transitive edge.
     "playImplementation"(libs.kotlinx.coroutines.play.services)

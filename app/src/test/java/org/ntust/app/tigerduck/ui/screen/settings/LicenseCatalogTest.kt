@@ -116,6 +116,7 @@ class LicenseCatalogTest {
             "com.google.android.gms",
             "com.google.android.play",
             "com.google.android.datatransport",
+            "com.google.mlkit",
         )
         val titles = shipped("fdroid").map { it.title }
         assertTrue(titles.filter { t -> google.any { t.startsWith(it) } }.toString(), titles.none { t -> google.any { t.startsWith(it) } })
@@ -127,7 +128,11 @@ class LicenseCatalogTest {
     fun `every open-source licence either flavour ships carries its full text`() {
         // Google's SDK terms are not open-source licences and publish no text
         // to embed; the page links to them instead.
-        val linkedOnly = setOf("Android Software Development Kit License", "Play Core Software Development Kit Terms of Service")
+        val linkedOnly = setOf(
+            "Android Software Development Kit License",
+            "Play Core Software Development Kit Terms of Service",
+            "ML Kit Terms of Service",
+        )
         for (flavor in listOf("play", "fdroid")) {
             val missing = shipped(flavor)
                 .flatMap { it.texts }
@@ -223,9 +228,17 @@ class LicenseCatalogTest {
         assertEquals(ExtraLicenses(), extras)
     }
 
+    /** The row of Play Services. The document scanner, under ML Kit's own terms, has a row beside it. */
+    private fun playServices(): LicenseEntry {
+        val (mlKit, others) = shipped("play").filter { it.title == "com.google.android.gms" }
+            .partition { it.licenseNames == listOf("ML Kit Terms of Service") }
+        assertEquals(listOf("com.google.android.gms:play-services-mlkit-document-scanner"), mlKit.single().artifacts.map { it.substringBefore(' ') })
+        return others.single()
+    }
+
     @Test
     fun `the licences inside Google's closed SDKs reach the play page`() {
-        val playServices = shipped("play").single { it.title == "com.google.android.gms" }
+        val playServices = playServices()
         val names = playServices.notices.map { it.name }
         assertTrue(names.toString(), listOf("Guava JDK7", "Kotlin", "Protocol Buffers").any { it in names })
         // fdroid ships no Play Services at all, so it carries none of this.
@@ -248,7 +261,7 @@ class LicenseCatalogTest {
 
     @Test
     fun `the play services page carries each notice once and still names them all`() {
-        val notices = shipped("play").single { it.title == "com.google.android.gms" }.notices
+        val notices = playServices().notices
         val grouped = LicenseCatalog.groupNotices(notices)
         // Attribution is the whole point of the page, so grouping may drop
         // repetition and nothing else. (No notice name has a comma in it,

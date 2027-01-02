@@ -53,6 +53,7 @@ import org.ntust.app.tigerduck.mail.sync.PendingSeenScheduler
 import org.ntust.app.tigerduck.mail.sync.WorkManagerPendingSeenScheduler
 import org.ntust.app.tigerduck.shared.tls.PinnedTls
 import org.ntust.app.tigerduck.ui.screen.mail.ContentResolverAttachmentReader
+import org.ntust.app.tigerduck.ui.screen.mail.DocumentScannerBuild
 import org.ntust.app.tigerduck.ui.screen.mail.NtustAccountSource
 import org.ntust.app.tigerduck.ui.screen.mail.PickedAttachmentReader
 import java.io.File
@@ -122,7 +123,8 @@ object MailModule {
 
     @Provides
     @Singleton
-    fun cache(@ApplicationContext context: Context): MailCache = MailCache(File(context.cacheDir, "mail"))
+    fun cache(@ApplicationContext context: Context): MailCache =
+        MailCache(File(context.cacheDir, "mail"), scansDir = DocumentScannerBuild.scansDir(context))
 
     /** A tapped image of a mail's body, a remote one fetched on a client of its own ([MailBodyImages.client]). */
     @Provides
