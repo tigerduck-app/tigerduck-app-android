@@ -20,6 +20,7 @@ import android.print.PrintManager
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeProvider
@@ -84,7 +85,6 @@ import org.ntust.app.tigerduck.browser.BrowserSignIn
 import org.ntust.app.tigerduck.browser.BrowserSignIns
 import org.ntust.app.tigerduck.browser.BrowserSiteSignIn
 import org.ntust.app.tigerduck.browser.BrowserUpload
-import org.ntust.app.tigerduck.browser.BrowserUserAgent
 import org.ntust.app.tigerduck.ui.screen.update.closesForRequiredUpdate
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.browser.FindMode
@@ -194,6 +194,13 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     /** The page's alert, confirm and prompt dialogs, one at a time; see [BrowserDialogs]. */
     private val dialogs = BrowserDialogs(show = ::showDialog)
+
+    /** The part of a page shown over the whole screen, a video as a rule. */
+    private val fullScreen by lazy { BrowserFullScreen(window) }
+
+    init {
+        lifecycle.addObserver(PausedWhileAway { web })
+    }
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         deliverPicks(listOfNotNull(uri))
@@ -378,6 +385,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         pendingUpload.also { pendingUpload = null }?.deliver?.invoke(null)
         if (isFinishing) downloads.closeFinishedCards()
         dialogs.cancelAll()
+        fullScreen.hide()
         if (::webView.isInitialized) {
             (webView.parent as? ViewGroup)?.removeView(webView)
             if (risk != null && isFinishing) webView.clearSslPreferences()
@@ -415,17 +423,11 @@ class InAppBrowserActivity : AppCompatActivity() {
         )
         if (!::webView.isInitialized) return
         when (SCHEME_FOLLOW) {
-            PageSchemeFollow.LIVE -> pokeSettings()
+            PageSchemeFollow.LIVE -> webView.settings.poke()
             PageSchemeFollow.NEXT_LOAD -> schemePokePending = true
         }
         // The page's own colors may follow; read them again once it has.
         webView.postDelayed({ probeTone() }, 300)
-    }
-
-    private fun pokeSettings() {
-        val zoom = webView.settings.textZoom
-        webView.settings.textZoom = zoom + 1
-        webView.settings.textZoom = zoom
     }
 
     /** Opened at risk or for a link, [web] goes in its own profile first, or is destroyed: never the app's. Those left at risk go first. */
@@ -558,7 +560,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         if (schemePokePending) {
             schemePokePending = false
-            pokeSettings()
+            webView.settings.poke()
         }
         loads.started(url)
         dialogs.pageChanged()
@@ -612,15 +614,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         webView.settings.textZoom = zoom
         if (desktop != state.desktopSite) {
             state.desktopSite = desktop
-            applyUserAgent(desktop)
-        }
-    }
-
-    private fun applyUserAgent(desktop: Boolean) {
-        webView.settings.apply {
-            userAgentString = if (desktop) BrowserUserAgent.desktop(mobileUserAgent) else mobileUserAgent
-            useWideViewPort = desktop
-            loadWithOverviewMode = desktop
+            webView.settings.showAs(desktop, mobileUserAgent)
         }
     }
 
@@ -744,6 +738,7 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     private fun handleBack() {
         when {
+            fullScreen.isShown -> fullScreen.leave()
             state.find != null -> actions.endFind()
             web?.canGoBack() == true -> {
                 // Leaving a sign-in under way stops it: its result would load its page over this one.
@@ -818,7 +813,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             state.desktopSite = desktop
             state.host?.let { settings.setDesktopSite(it, desktop) }
             if (web == null) return
-            applyUserAgent(desktop)
+            webView.settings.showAs(desktop, mobileUserAgent)
             webView.reload()
         }
         override fun setAppearance(appearance: BrowserAppearance) {
@@ -950,6 +945,10 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun onReceivedTitle(view: WebView, title: String?) {
             state.title = title
         }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) = fullScreen.show(view, callback)
+
+        override fun onHideCustomView() = fullScreen.hide()
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             showUpload(callback, params)
