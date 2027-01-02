@@ -110,7 +110,11 @@ data class MailAttachment(
     val contentId: String?,
 )
 
-class InlineImage(val contentType: String, val bytes: ByteArray)
+/**
+ * An image of the mail's own that its HTML draws. [partId] and [fileName] are its [MailAttachment]'s,
+ * for where it has to go as a file; null on one a release before they were kept has cached.
+ */
+class InlineImage(val contentType: String, val bytes: ByteArray, val partId: String? = null, val fileName: String? = null)
 
 /** Text parts plus attachment metadata. Inline images are keyed by Content-ID without angle brackets. */
 data class MailBody(

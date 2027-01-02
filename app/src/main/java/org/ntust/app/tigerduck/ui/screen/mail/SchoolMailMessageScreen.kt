@@ -1,11 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.text.format.Formatter
 import android.widget.Toast
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
@@ -41,7 +38,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,7 +50,6 @@ import org.ntust.app.tigerduck.files.FileViewer
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -66,6 +61,7 @@ import androidx.core.content.FileProvider
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.openLink
+import org.ntust.app.tigerduck.ui.screen.files.copyText
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,8 +87,6 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.util.replaceIosArg
 
-private val WarningOrange = Color(0xFFFF9500)
-private const val SOURCE_CHUNK_LINES = 200
 
 /** Spec §6.3 — AnnouncementDetail's layout over one mail. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -255,13 +249,6 @@ fun SchoolMailMessageScreen(
                 }
             }
             is Content.Ready -> {
-                // Splitting a source that can run to hundreds of KB is too expensive to redo on
-                // every recomposition, and LazyColumn's content lambda is not a composable scope,
-                // so it cannot be remembered where the chunks are consumed. Each chunk is joined
-                // back into its final string here too, so the items only read it.
-                val sourceChunks = remember(state.source) {
-                    state.source?.lines()?.chunked(SOURCE_CHUNK_LINES)?.map { it.joinToString("\n") }
-                }
                 val listState = rememberLazyListState()
                 LazyColumn(
                     state = listState,
@@ -331,9 +318,8 @@ fun SchoolMailMessageScreen(
                         }
                         ViewMode.SOURCE -> {
                             val source = state.source
-                            val chunks = sourceChunks
                             val sourceError = state.sourceError
-                            if ((source == null || chunks == null) && sourceError != null && !state.sourceLoading) {
+                            if (source == null && sourceError != null && !state.sourceLoading) {
                                 item(key = "source-failed") {
                                     EmptyStateView(
                                         icon = Icons.Filled.WarningAmber,
@@ -343,7 +329,7 @@ fun SchoolMailMessageScreen(
                                         onAction = countedRefresh(viewModel::retrySource),
                                     )
                                 }
-                            } else if (source == null || chunks == null) {
+                            } else if (source == null) {
                                 item(key = "source-loading") {
                                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                                         if (state.sourceLoading) CircularProgressIndicator()
@@ -351,14 +337,14 @@ fun SchoolMailMessageScreen(
                                 }
                             } else {
                                 item(key = "source-copy") {
-                                    TextButton(onClick = { copySource(context, source) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    TextButton(onClick = { copyText(context, source, R.string.school_mail_source_copied, viewModel.copiedSourceFolder) }, modifier = Modifier.padding(horizontal = 8.dp)) {
                                         Text(stringResource(R.string.school_mail_copy_all))
                                     }
                                 }
-                                items(chunks.size, key = { "source-$it" }) { index ->
+                                items(state.sourceRows.size, key = { "source-$it" }) { index ->
                                     SelectionContainer {
                                         Text(
-                                            chunks[index],
+                                            state.sourceRows[index],
                                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                         )
@@ -498,14 +484,7 @@ private fun MessageHeader(summary: MailSummary, mailDomain: String, selfAddress:
                 if (secondary != null) SenderAddress(secondary)
             }
             if (MailWarnings.isExternalSender(from, summary.returnPath, mailDomain)) {
-                Surface(shape = RoundedCornerShape(50), color = WarningOrange.copy(alpha = 0.18f)) {
-                    Text(
-                        stringResource(R.string.school_mail_external_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = WarningOrange,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                ExternalBadge()
             }
         }
         MailDateText(summary.sentAt ?: summary.receivedAt, cs.outline, inFull = true)
@@ -548,7 +527,7 @@ private fun warningTitle(warning: MailWarning): String = when (warning) {
 private fun WarningCard(title: String, action: (@Composable () -> Unit)?) {
     ContentCard(applyOuterPadding = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = WarningOrange)
+            Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = MailOrange)
             Spacer(Modifier.width(8.dp))
             Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
             action?.invoke()
@@ -618,7 +597,7 @@ private fun LinkDialog(target: SchoolMailMessageViewModel.LinkTarget, onOpen: ()
             style = MaterialTheme.typography.bodyMedium,
         )
         if (verdict.insecure) {
-            Text(stringResource(R.string.school_mail_link_insecure), style = MaterialTheme.typography.bodySmall, color = WarningOrange)
+            Text(stringResource(R.string.school_mail_link_insecure), style = MaterialTheme.typography.bodySmall, color = mailWarningText(TigerDuckTheme.isDarkMode))
         }
         if (verdict.punycode) {
             Text(stringResource(R.string.school_mail_link_punycode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -695,11 +674,4 @@ internal fun attachmentShareIntent(context: Context, request: SchoolMailMessageV
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     send.clipData = ClipData.newRawUri(request.file.name, uri)
     return Intent.createChooser(send, request.file.name)
-}
-
-/** Copy all, which says Copied, as on the iPhone, where Android 13 and later do not say so themselves. */
-private fun copySource(context: Context, text: String) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("mail source", text))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.school_mail_source_copied, Toast.LENGTH_SHORT).show()
 }

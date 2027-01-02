@@ -5,11 +5,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import org.jsoup.Jsoup
 import org.jsoup.select.Elements
+import org.ntust.app.tigerduck.mail.InlinePictures
 import org.ntust.app.tigerduck.mail.mime.TextCleaning
 import org.ntust.app.tigerduck.mail.model.InlineImage
 import org.ntust.app.tigerduck.mail.sanitize.MailLink
 import org.ntust.app.tigerduck.mail.sanitize.MailReadableHtml
-import java.net.URLDecoder
 import java.util.Base64
 
 /**
@@ -78,25 +78,24 @@ data class MailHtmlTheme(
 
 /** Wraps sanitized mail HTML for the locked-down WebView (spec §9.3): CSP, paper styling, inlined cid images. */
 object MailHtmlDocument {
-    private val INLINE_TYPES = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
-    private val CID_SRC = Regex("""src\s*=\s*"cid:([^"]*)"""", RegexOption.IGNORE_CASE)
-
     fun csp(allowRemoteImages: Boolean): String =
         "default-src 'none'; img-src data:${if (allowRemoteImages) " https: http:" else ""}; style-src 'unsafe-inline'"
 
-    /** `cid:` sources become data: URIs from parts already fetched; unknown or non-image parts are dropped. */
+    /** `cid:` sources become data: URIs from parts already fetched; what [InlinePictures] does not draw there is dropped. */
     fun inlineCids(html: String, images: Map<String, InlineImage>): String {
-        val byId = images.mapKeys { normalize(it.key) }
-        return CID_SRC.replace(html) { match ->
-            val raw = match.groupValues[1]
-            val image = byId[normalize(raw)] ?: byId[normalize(decode(raw))]
-            val type = image?.contentType?.lowercase()
-            if (image == null || type !in INLINE_TYPES) {
-                "src=\"\""
-            } else {
-                "src=\"data:$type;base64,${Base64.getEncoder().encodeToString(image.bytes)}\""
+        if (!InlinePictures.mentionsCid(html)) return html
+        val page = Jsoup.parseBodyFragment(html)
+        page.outputSettings().prettyPrint(false)
+        val addresses = mutableMapOf<String, String>()
+        for (place in InlinePictures.places(page, images)) {
+            val address = place.key?.let { key ->
+                addresses.getOrPut(key) {
+                    images.getValue(key).run { "data:${contentType.lowercase()};base64,${Base64.getEncoder().encodeToString(bytes)}" }
+                }
             }
+            place.img.attr("src", address.orEmpty())
         }
+        return page.body().html()
     }
 
     /**
@@ -153,7 +152,7 @@ object MailHtmlDocument {
     /**
      * The page the WebView loads, with the links its anchors stand for. Its text is first made readable
      * on [theme] ([MailReadableHtml]). Links are rewritten last, after the cid images are inlined:
-     * [inlineCids] is a text substitution, and running it after the lockstep check in [rewriteLinks]
+     * [inlineCids] makes the markup anew, and running it after the lockstep check in [rewriteLinks]
      * would leave the WebView a body that check never saw.
      */
     fun build(
@@ -241,10 +240,6 @@ object MailHtmlDocument {
 
     private fun MailReadableHtml.on(theme: MailHtmlTheme): String =
         adjust(pageBackgroundHex = theme.background, pageForegroundHex = theme.foreground, linkForegroundHex = theme.link)
-
-    private fun normalize(id: String) = id.trim().removePrefix("<").removeSuffix(">").lowercase()
-
-    private fun decode(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
 }
 
 /**
