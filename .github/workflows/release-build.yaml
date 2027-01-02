@@ -30,6 +30,7 @@ on:
       - .github/workflows/release-build.yaml
       - .github/workflows/release.yaml
       - .github/workflows/release-manual.yaml
+      - app/build.gradle.kts
       - decoder/**
   workflow_dispatch:
 
@@ -51,8 +52,8 @@ jobs:
           # The bundle has libVLC's libraries in a module of its own, which Play
           # delivers when a file needs them; the APK has them inside, as no Play
           # stands behind it. So each is built by itself (app/build.gradle.kts),
-          # the bundle last: R8 writes the same mapping for both, and the one
-          # kept is the bundle's.
+          # the bundle last. R8 writes the same mapping for both, which the build
+          # step checks, as the release carries one for the two.
           - leg: phone (play)
             tasks: ":app:assemblePlayRelease"
             bundle_tasks: "-PdecoderOnDemand :app:bundlePlayRelease"
@@ -137,6 +138,7 @@ jobs:
           KEY_PASSWORD: ${{ inputs.upload && secrets.KEY_PASSWORD || 'throwaway' }}
           TASKS: ${{ matrix.tasks }}
           BUNDLE_TASKS: ${{ matrix.bundle_tasks }}
+          MAPPING: ${{ matrix.mapping }}
         run: |
           set -euo pipefail
           ndk=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)
@@ -144,7 +146,14 @@ jobs:
             ./gradlew -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx3g -PstripWithNdk="$ndk" "$@"
           }
           build $TASKS
-          if [ -n "$BUNDLE_TASKS" ]; then build $BUNDLE_TASKS; fi
+          if [ -n "$BUNDLE_TASKS" ]; then
+            cp "$MAPPING" "$RUNNER_TEMP/apk-mapping.txt"
+            build $BUNDLE_TASKS
+            if ! cmp "$RUNNER_TEMP/apk-mapping.txt" "$MAPPING"; then
+              echo "::error::R8 named the APK's classes and the bundle's apart: one mapping cannot read back both." >&2
+              exit 1
+            fi
+          fi
 
       # A bundle with the libraries in its base would have every student download
       # them, and an APK without them could never get them.

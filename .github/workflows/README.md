@@ -106,10 +106,11 @@ The `play` leg runs Gradle twice. The bundle for Google Play has libVLC's
 libraries in the on-demand `:decoder` module, and is built with
 `-PdecoderOnDemand`; the APK for GitHub keeps them inside, as it has no Play to
 fetch them from. Gradle refuses either one built the other's way, and the leg
-checks both files for the libraries before they are collected.
+checks both files for the libraries, and that R8 wrote one mapping for the two,
+before they are collected.
 
 It also runs on its own, built and signed but uploading nothing, on a pull
-request that changes any of the three release workflows or `:decoder`, so a change to how a
+request that changes any of the three release workflows, `app/build.gradle.kts` or `:decoder`, so a change to how a
 release is built is seen to work before it reaches `main`. A pull request from
 a fork gets no secrets and is skipped. A click in the Actions tab does the same
 for any branch.
