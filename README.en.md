@@ -2,7 +2,7 @@
 <img width="2000" src="https://github.com/user-attachments/assets/cf6a1d18-a348-4b83-adfd-81c6dc82855f" />
 <br>
 
-[![Version](https://img.shields.io/badge/Version-v4.2.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.2.0)
+[![Version](https://img.shields.io/badge/Version-v4.3.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.3.0)
 [![License](https://img.shields.io/github/license/tigerduck-app/tigerduck-app-android?style=for-the-badge)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Android](https://img.shields.io/badge/Android-10.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
@@ -40,19 +40,21 @@ unintuitive interfaces.
 - **Fully automatic** sync of assignments and deadlines from Moodle — no more surprise due dates!
 - **Ongoing notifications** and push alerts — don't wait until the last hour for Moodle's reminder
 - Set Moodle's own notification preferences right in the app
+- The **bell** on Home lists new announcements, assignments, graded work and final grades
 
 ### 📋 **Class Table**
 
 - Synced directly from the course enrollment system — no more **Moodle delay**
 - Interactive Time Slider — see exactly where your next class is
 - Long-press a club activity to ignore it or unsubscribe; tap a location or instructor to copy it
-- **Pen pals** (Play only): scan each other's QR code to become pen pals; your class tables, clubs and unfinished assignments stay up to date for each other, and you choose what to share
+- **Pen pals** (Play only): scan each other's QR code to become pen pals; your class tables, clubs and unfinished assignments stay up to date for each other, and you choose what to share; you can also invite by student ID
 - Long-press the Home tab to scan a class table or pen pal QR code, or More to open Settings
 
 ### 📊 **GPA & Rankings**
 
 - Per-semester / cumulative GPA, rankings, and per-course grades in one place
 - Interactive charts to track grade trends over time
+- Pick grades for courses that have none yet to estimate your GPA
 
 ### 🗓️ **Calendar**
 

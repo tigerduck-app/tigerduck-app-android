@@ -514,5 +514,51 @@
         }
       ]
     }
+  },
+  "34": {
+    "zh-Hant": {
+      "title": "4.3.0 新功能",
+      "items": [
+        { "icon": "notification", "title": "通知", "body": "首頁右上角多了鈴鐺，新公告、新作業、評分和學期成績都會列在這裡，也會主動通知你。不想收到的話，可以在設定關閉「課程通知」。" },
+        { "icon": "people", "title": "筆友頁", "body": "「更多」裡多了筆友頁，可以看到每位筆友現在或接下來的課。點名字可以看課表、未完成的作業和分享設定。", "needs": "google_play" },
+        { "icon": "qr", "title": "筆友邀請", "body": "你的 QR Code 和連結現在是固定的，可以隨時重設。輸入學號也能邀請，對方同意後才會成為筆友。", "needs": "google_play" },
+        { "icon": "home", "title": "首頁作業", "body": "用角落的緞帶標示繳交狀態，也會顯示分數。" },
+        { "icon": "grades", "title": "成績", "body": "可以先幫還沒公布的成績選等第，估算 GPA，也內建了等第對照表。" },
+        { "icon": "classtable", "title": "課表", "body": "調整課名字體大小時，會直接在你的課表上預覽。「標記現在時刻」可以關閉。" },
+        { "icon": "classroom", "title": "空教室", "body": "載入更快，也可以自己調整順序。" },
+        { "icon": "search", "title": "Moodle", "body": "討論區可以搜尋，打開檔案後左右滑就能看下一個，成績可以直接打開作業。" },
+        { "icon": "mail", "title": "校園信箱", "body": "重新設計寫信頁，長按信件可以先預覽。" },
+        { "icon": "scan", "title": "掃描文件", "body": "寫信時可以用相機掃描紙本文件，直接附成 PDF。", "needs": "google_play" },
+        { "icon": "files", "title": "檔案", "body": "文字檔可以跨行選取和調整字級。手機原本不能播放的影片和聲音，現在也能播放，還能打開 RAR 壓縮檔。" },
+        { "icon": "sync", "title": "同步", "body": "首頁版面、底部分頁、課表顯示設定和忽略的社團活動，會同步到你的其他裝置。", "needs": "google_play" },
+        { "icon": "swipe", "title": "滑動", "body": "不容易復原的動作，要滑到底才會執行。" },
+        { "icon": "theme", "title": "App 圖示", "body": "新增 65 款。" },
+        { "icon": "language", "title": "學校網站", "body": "App 介面不是中文時，會以英文開啟。" },
+        { "icon": "watch", "title": "手錶", "body": "先顯示下一堂課的教室，字也更大。", "needs": "watch" },
+        { "icon": "sparkles", "title": "其他優化", "body": "日期寫法統一，沒有照片的人會顯示姓名縮寫。修正打開教學評量會閃退，以及選課系統開啟是空白的問題。" }
+      ]
+    },
+    "en": {
+      "title": "What's new in 4.3.0",
+      "items": [
+        { "icon": "notification", "title": "Notifications", "body": "A new bell on Home lists new announcements, assignments, graded work and final grades, and your phone tells you about them too. To stop that, turn off Course notifications in Settings." },
+        { "icon": "people", "title": "Pen pals page", "body": "Pen pals has its own page in More, with the class each of them is in now or has next. Tap a name for their class table, unfinished assignments and what you share.", "needs": "google_play" },
+        { "icon": "qr", "title": "Pen pal invitations", "body": "Your QR code and link now stay the same until you reset them. You can also add a pen pal by student ID; they have to accept first.", "needs": "google_play" },
+        { "icon": "home", "title": "Assignments on Home", "body": "A ribbon in the corner shows whether an assignment is submitted, and the grade shows up there too." },
+        { "icon": "grades", "title": "Grades", "body": "Pick a grade for courses that have none yet to estimate your GPA. The grade scale is now in the app too." },
+        { "icon": "classtable", "title": "Class table", "body": "See the course name size on your own class table as you change it. Mark current time can be turned off." },
+        { "icon": "classroom", "title": "Empty classroom", "body": "Loads faster, and you can put the classrooms in your own order." },
+        { "icon": "search", "title": "Moodle", "body": "Search discussions, swipe sideways to go from one file to the next, and open an assignment from its grade." },
+        { "icon": "mail", "title": "School Mail", "body": "The page for writing mail has a new design. Long-press a mail to preview it." },
+        { "icon": "scan", "title": "Scan document", "body": "Scan paper with the camera while writing a mail and attach it as a PDF.", "needs": "google_play" },
+        { "icon": "files", "title": "Files", "body": "Select text across lines and change its size in text files. Play videos and audio your phone could not play before, and open RAR archives." },
+        { "icon": "sync", "title": "Sync", "body": "Your Home layout, bottom tabs, class table display settings and ignored club activities now sync to your other devices.", "needs": "google_play" },
+        { "icon": "swipe", "title": "Swiping", "body": "Actions that are hard to undo now need a swipe all the way across." },
+        { "icon": "theme", "title": "App icons", "body": "65 new ones to choose from." },
+        { "icon": "language", "title": "School websites", "body": "They open in English when the app is not in Chinese." },
+        { "icon": "watch", "title": "Watch", "body": "The next class shows its classroom first, in larger text.", "needs": "watch" },
+        { "icon": "sparkles", "title": "Other improvements", "body": "Dates are written the same way everywhere, and people without a photo show their initials. Course evaluations no longer crash the app, and Course selection no longer opens blank." }
+      ]
+    }
   }
 }

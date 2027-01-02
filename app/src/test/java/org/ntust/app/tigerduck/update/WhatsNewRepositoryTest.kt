@@ -157,6 +157,34 @@ class WhatsNewRepositoryTest {
     }
 
     @Test
+    fun `the shipped 4_3_0 summary keeps pen pals, the scan, sync and the watch to Google Play`() {
+        val shipped = File("src/main/assets/whatsnew.json").readText()
+        for (tag in listOf("en-US", "zh-Hant-TW")) {
+            val play = WhatsNewRepository.parse(shipped, 34, tag, hasWatch = true, onGooglePlay = true)?.items.orEmpty()
+            assertEquals(
+                listOf("notification", "people", "qr", "home", "grades", "classtable", "classroom", "search", "mail", "scan", "files") +
+                    listOf("sync", "swipe", "theme", "language", "watch", "sparkles"),
+                play.map { it.icon },
+            )
+            assertTrue(play.all { WhatsNewIcons.knows(it.icon.orEmpty()) })
+            for (row in play) {
+                val text = "${row.title} ${row.body}"
+                assertFalse(text, text.contains("friend", ignoreCase = true) || text.contains("朋友") || text.contains("好友"))
+            }
+            val fdroid = WhatsNewRepository.parse(shipped, 34, tag, hasWatch = false, onGooglePlay = false)?.items.orEmpty()
+            assertEquals(play.map { it.icon } - setOf("people", "qr", "scan", "sync", "watch"), fdroid.map { it.icon })
+            for (row in fdroid) {
+                val text = "${row.title} ${row.body}"
+                assertFalse(
+                    text,
+                    listOf("pen pal", "筆友", "TigerSync", "QR", "同步", "watch", "手錶", "push", "推播", "scan", "掃描")
+                        .any { text.contains(it, ignoreCase = true) },
+                )
+            }
+        }
+    }
+
+    @Test
     fun `the shipped 4_1_0 summary names the watch only in rows that need it`() {
         val shipped = File("src/main/assets/whatsnew.json").readText()
         for (tag in listOf("en-US", "zh-Hant-TW")) {
