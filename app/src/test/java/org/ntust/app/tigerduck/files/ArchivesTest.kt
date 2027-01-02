@@ -333,6 +333,22 @@ class ArchivesTest {
     }
 
     @Test
+    fun `a name no file has room for, after the last entry listed, leaves the list as it is`() {
+        val path = "folder/".repeat(600) + "file.txt"
+        val file = zip {
+            file("first.txt", byteArrayOf(1))
+            file("second.txt", byteArrayOf(1))
+            file(path, byteArrayOf(1))
+        }
+
+        for (limits in listOf(ArchiveLimits(maxItems = 2), ArchiveLimits(maxAllNameChars = 20))) {
+            val listing = listing(file, limits)
+            assertEquals(listOf("first.txt", "second.txt"), listing.items.map { it.path })
+            assertTrue(listing.truncated)
+        }
+    }
+
+    @Test
     fun `a zip whose directory holds more entries than the limit isn't read`() {
         val file = zip { repeat(6) { file("file $it.txt", byteArrayOf(1)) } }
 

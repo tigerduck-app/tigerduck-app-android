@@ -15,11 +15,12 @@ internal class ArchiveItems(private val limits: ArchiveLimits) {
     /** Adds [item]; false, with nothing added, once there is no room for more, and the archive need not be read on. */
     fun add(item: ArchiveItem): Boolean {
         val length = item.path.length
-        if (length > limits.maxNameChars) throw ArchiveProblemException(ArchiveProblem.BROKEN, IOException("A name of $length characters"))
-        if (items.size == limits.maxItems || nameChars + length > limits.maxAllNameChars) {
+        // First, so that a name too long to be one spoils no list that ends before it.
+        if (items.size == limits.maxItems || nameChars + minOf(length, limits.maxNameChars) > limits.maxAllNameChars) {
             truncated = true
             return false
         }
+        if (length > limits.maxNameChars) throw ArchiveProblemException(ArchiveProblem.BROKEN, IOException("A name of $length characters"))
         nameChars += length
         items += item
         return true
