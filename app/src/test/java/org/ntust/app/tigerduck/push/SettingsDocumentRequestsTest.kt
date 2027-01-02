@@ -12,16 +12,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
+import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.ScriptedBackend
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.ClassTableSwitch
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.display.DisplayChoices
+import org.ntust.app.tigerduck.display.HomeLayoutSyncer
 import org.ntust.app.tigerduck.display.ScheduleDisplayCodec
 import org.ntust.app.tigerduck.display.ScheduleDisplaySyncer
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.sync.SyncOutcome
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.util.JvmContext
 
 /** A stamped document's requests as they go over the wire, to the backend's answers. */
@@ -33,7 +36,7 @@ class SettingsDocumentRequestsTest {
     private val tokens = V3TokenStore(context.getSharedPreferences("test_credentials", 0))
     private lateinit var manager: AuthTokenManager
     private lateinit var syncer: ScheduleDisplaySyncer
-    private val choices = DisplayChoices(context, prefs)
+    private val choices = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { null })
     private var syncOn = true
 
     @Before
@@ -89,6 +92,24 @@ class SettingsDocumentRequestsTest {
         assertEquals(SyncOutcome.SKIPPED, run.await())
         assertEquals(listOf("POST /auth/refresh"), backend.endpoints())
         assertFalse(syncer.owesRun)
+    }
+
+    /** As Hilt builds them, TigerSync's switch is what the policies say, which is off on F-Droid whatever is stored. */
+    @Test
+    fun `both documents' runs ask for nothing on F-Droid, or with TigerSync off`() = runBlocking {
+        val client = SettingsDocumentApiClient(backend.client, prefs, manager)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val runs = listOf(
+            "GET $PATH" to ScheduleDisplaySyncer(client, choices, SyncPolicies(prefs), scope),
+            "GET /settings/home_layout" to HomeLayoutSyncer(client, choices, SyncPolicies(prefs), scope),
+        )
+        prefs.cloudSyncEnabled = false
+        for ((_, syncer) in runs) assertEquals(SyncOutcome.SKIPPED, syncer.sync(signIn))
+        assertEquals(emptyList<String>(), backend.endpoints())
+
+        prefs.cloudSyncEnabled = true
+        runs.forEach { (get, syncer) -> backend.answer(get, 404); syncer.sync(signIn) }
+        assertEquals(if (BuildConfig.FLAVOR == "fdroid") emptyList() else runs.map { it.first }, backend.endpoints())
     }
 
     private companion object {

@@ -259,7 +259,7 @@ class AuthService @Inject constructor(
             prepareSignedIn = { signIn ->
                 sessions.schoolTookSignIn()
                 importedClassTables.accountDidSignIn(studentId)
-                displayChoices.studentDidSignIn(studentId)
+                displayChoices.studentDidSignIn(studentId, signIn)
                 // After the store knows who signed in, which empties another account's leftovers.
                 if (signIn.isDemo) demoAccount.signedIn(signIn)
             },

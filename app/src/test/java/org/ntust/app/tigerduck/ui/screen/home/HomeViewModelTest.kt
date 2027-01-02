@@ -158,7 +158,7 @@ class HomeViewModelTest {
     /** The real stores of Home's layout, with nothing sent: TigerSync is off. */
     private val display by lazy {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher())
-        val choices = DisplayChoices(RuntimeEnvironment.getApplication(), prefs)
+        val choices = DisplayChoices(prefs, RuntimeEnvironment.getApplication().getSharedPreferences("tigerduck_prefs", 0), { null })
         DisplayEdits(
             choices, ScheduleDisplaySyncer({ error("TigerSync is off") }, choices, { false }, scope),
             HomeLayoutSyncer({ error("TigerSync is off") }, choices, { false }, scope), scope,

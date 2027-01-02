@@ -25,7 +25,7 @@ class ShowWithdrawnPreference internal constructor(private val prefs: SharedPref
             state.value = on
         }
 
-    /** Reads the file again, once [AppPreferences.clearAllPrefs] has emptied it. */
+    /** Reads the file again, once [AppPreferences] has had it written past this. */
     internal fun reload() {
         state.value = read()
     }

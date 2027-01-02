@@ -800,9 +800,13 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     private val _homeSections by lazy { MutableStateFlow(homeSections) }
     val homeSectionsShown: StateFlow<List<HomeSection>> get() = _homeSections
 
-    /** Home's sections and the bottom bar back to the ones every install starts with. */
-    fun forgetArrangement() {
-        prefs.edit().remove("homeSections").remove("configuredTabs").apply()
+    /** Shows the class table's switches, Home's sections and the bottom bar as the file now has them. */
+    fun reloadDisplayChoices() {
+        _alwaysShowAllPeriods.value = prefs.getBoolean("alwaysShowPeriodsABC", false)
+        _showClassroomInClassTable.value = prefs.getBoolean("showClassroomInClassTable", true)
+        _pinTodayCoursesOnClassTable.value = prefs.getBoolean(PIN_TODAY_COURSES_ON_CLASS_TABLE, false)
+        _outlineRequiredCourses.value = prefs.getBoolean(OUTLINE_REQUIRED_COURSES, false)
+        showWithdrawnCourses.reload()
         _homeSections.value = homeSections
         _configuredTabs.value = configuredTabs
     }
@@ -1023,12 +1027,8 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         if (visualPreset != presetBefore) _visualPresetChanged.tryEmit(Unit)
         forgetLegacyLastCourseSyncAt()
         // In-memory mirrors of the file, which would otherwise keep their old values until a restart.
-        _alwaysShowAllPeriods.value = false
-        _showClassroomInClassTable.value = true
-        _pinTodayCoursesOnClassTable.value = false
-        _outlineRequiredCourses.value = false
-        forgetArrangement()
-        pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear(); showWithdrawnCourses.reload()
+        reloadDisplayChoices()
+        pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear()
         appIcon.reload(); mailTextSize.reload()
         textFile.reload()
         _schoolDataSyncedAtMs.value = 0L

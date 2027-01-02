@@ -47,7 +47,6 @@ import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.display.DisplayChoices
 import org.ntust.app.tigerduck.library.LibraryQRCache
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
@@ -288,7 +287,7 @@ class AccountSwitchTest {
     @Test
     fun `a student's display choices outlast their sign-out and are not the next student's`() = runBlocking {
         val w = world(signedInAsFirst())
-        DisplayChoices(context, w.appPrefs).start(FIRST)
+        w.displayChoices.start(FIRST)
         w.appPrefs.showClassroomInClassTable = false
         w.appPrefs.configuredTabs = listOf(AppFeature.HOME)
         w.plans.signOut(SignOutReason.SCHOOL)

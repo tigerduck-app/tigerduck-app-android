@@ -235,7 +235,7 @@ internal fun accountWorld(
         SettingsDocumentApiClient(refusing, appPrefs, tokens), liveUpdate, appPrefs, tokens, credentials,
         assignmentReminders, dataCache, idleScope,
     )
-    val displayChoices = DisplayChoices(context, appPrefs)
+    val displayChoices = DisplayChoices(context, appPrefs, credentials)
     val widgetUpdater = WidgetUpdater(
         context, dataCache, WidgetBoundaryScheduler(context, academicCalendar),
         AnalyticsLogger(context, appPrefs), idleScope, uiLanguage,

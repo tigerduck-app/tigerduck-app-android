@@ -177,13 +177,14 @@ The display choices are the class table's switches, Home's sections and the bott
 `showClassroomInClassTable`, `pinTodayCoursesOnClassTable`, `outlineRequiredCourses`,
 `showWithdrawnCourses`, `homeSections`, `configuredTabs`), and the same file holds the
 `schedule_display` and `home_layout` settings documents as this phone has them, whether a change of
-either has yet to reach the backend, and a hash of the student ID they belong to. No sign-out clears
-them, as on iOS: the same student finds them again, a change not sent yet included, and any other
-typed sign-in, the demo's included, takes them all before it shows
-(`DisplayChoices.studentDidSignIn`), so that no student sees or sends another's; each start checks the
-stored account against the owner too, for a sign-in its process did not live to finish. A full reset clears
-them. What a phone showed with nobody signed in belongs to no one: it stays as it is at the next
-sign-in, and is sent only once the student changes it. The course name size is the phone's alone.
+either has yet to reach the backend, and whose they are: a hash of the student ID, the demo, or
+nobody. Each change is one write with its owner. No sign-out clears them, as on iOS: the same student
+finds them again, a change not sent yet included. Every typed sign-in, before it shows, every start,
+and every edit and sync check the owner against the account stored (`DisplayChoices.claim`), and
+anyone else's go, the demo's included, so that no student sees or sends another's. A full reset clears
+them. What a phone showed at its update, or was given since, with nobody signed in belongs to nobody,
+as whose it was is not known: the next student to sign in has it as it is, and sends it only once they
+change it. The course name size is the phone's alone.
 
 The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
 each pen pal's nickname and list section, their order and the student's own nickname, and whether a
@@ -250,7 +251,6 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `disableScreenCaptureProtection` | device | |
 | tigerduck_prefs | `displayChoicesFeatures` | device | |
 | tigerduck_prefs | `displayChoicesOwner` | device | |
-| tigerduck_prefs | `displayChoicesStarted` | device | |
 | tigerduck_prefs | `emptyClassroomBuilding` | school | `EmptyClassroomSignOut.kt` `forgetEmptyClassroom` |
 | tigerduck_prefs | `firstTriggerPromptSeen.*` | device | |
 | tigerduck_prefs | `flipToLibraryDefaultOffChecked` | device | |

@@ -29,7 +29,7 @@ class DisplaySyncTest {
 
     private val context = JvmContext()
     private val prefs = AppPreferences(context)
-    private val choices = DisplayChoices(context, prefs).apply { start("B11300000") }
+    private val choices = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { null }).apply { start("B11300000") }
     private val schedule = DocumentServer()
     private val layout = DocumentServer()
     private val signIn = testSignIn()
@@ -129,16 +129,25 @@ class DisplaySyncTest {
     }
 
     @Test
-    fun `F-Droid's build has TigerSync off whatever is stored`() {
-        assertFalse(effectiveCloudSyncEnabled(storedValue = true, flavor = "fdroid"))
+    fun `on F-Droid, whose answer is off whatever is stored, a change and a full sync ask for nothing`() = runTest {
+        syncOn = effectiveCloudSyncEnabled(storedValue = true, flavor = "fdroid")
+        val syncs = Syncs(this)
+        syncs.edits.set(ClassTableSwitch.ROOM, false, signIn)
+        syncs.edits.setTabs(listOf(AppFeature.HOME), signIn)
+        advanceUntilIdle()
+        syncs.all.retryIfOwed(signIn)
+        syncs.all.afterFullSync(signIn, revision = 1).join()
+        advanceUntilIdle()
+        assertEquals(listOf(0, 0, 0, 0), requests)
+        assertFalse("the change is kept here", prefs.showClassroomInClassTable)
     }
 
     @Test
     fun `nothing of the demo's is read or sent, though a change waits`() = runTest {
-        choices.set(ClassTableSwitch.ROOM, false, signIn)
         val demo = SignInSeries(demo = true).current
         val syncs = Syncs(this)
         syncs.edits.setTabs(listOf(AppFeature.HOME), demo)
+        choices.set(ClassTableSwitch.ROOM, false, signIn)
         advanceUntilIdle()
         syncs.all.retryIfOwed(demo)
         syncs.all.afterFullSync(demo, revision = 1, snapshot()).join()
