@@ -136,7 +136,7 @@ class SignOutConfirmationTest {
     private val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined)
     private val penPals = PenPalPreferences(context.getSharedPreferences("pen_pals", 0), imported, covers = { false })
     private val clubs = ClubSubscriptions(context.getSharedPreferences("clubs", 0))
-    private val display = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { null })
+    private val display = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { "B11300000" })
     private var demo = false
     private val check = SignOutLossCheck(dataCache, prefs, imported, { penPals }, { clubs }, display, DemoPenPals({ demo }))
 
