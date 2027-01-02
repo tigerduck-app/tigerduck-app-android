@@ -1,14 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.announcements
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -29,6 +23,7 @@ import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.push.DevicePushSwitch
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.SwitchRow
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.rememberAllowNotificationsAction
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -97,42 +92,35 @@ private fun BulletinPushCard(
         if (systemPermissions.isGranted(AppPermission.NOTIFICATIONS)) turn(true)
     }
     ContentCard(applyOuterPadding = false) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .flashOnRequest(stringResource(R.string.bulletin_push_settings_header))
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.bulletin_push_status_label),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                )
-                Text(
-                    text = stringResource(R.string.bulletin_push_enable_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                if (!push.on && blocked) Warning(stringResource(R.string.permission_not_granted_tap_settings))
-                if (push.failed) Warning(stringResource(R.string.settings_server_push_update_failed))
-            }
-            Spacer(Modifier.width(8.dp))
-            Switch(
-                checked = push.on,
-                enabled = !push.busy,
-                onCheckedChange = { on ->
-                    when {
-                        !on -> onTurn(false)
-                        systemPermissions.isGranted(AppPermission.NOTIFICATIONS) -> onTurn(true)
-                        else -> {
-                            askedToTurnOn = true
-                            allowNotifications()
-                        }
+        SwitchRow(
+            checked = push.on,
+            onCheckedChange = { on ->
+                when {
+                    !on -> onTurn(false)
+                    systemPermissions.isGranted(AppPermission.NOTIFICATIONS) -> onTurn(true)
+                    else -> {
+                        askedToTurnOn = true
+                        allowNotifications()
                     }
-                },
+                }
+            },
+            modifier = Modifier.flashOnRequest(stringResource(R.string.bulletin_push_settings_header)),
+            enabled = !push.busy,
+            contentPadding = PaddingValues(16.dp),
+            gap = 8.dp,
+        ) {
+            Text(
+                text = stringResource(R.string.bulletin_push_status_label),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             )
+            Text(
+                text = stringResource(R.string.bulletin_push_enable_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (!push.on && blocked) Warning(stringResource(R.string.permission_not_granted_tap_settings))
+            if (push.failed) Warning(stringResource(R.string.settings_server_push_update_failed))
         }
     }
 }

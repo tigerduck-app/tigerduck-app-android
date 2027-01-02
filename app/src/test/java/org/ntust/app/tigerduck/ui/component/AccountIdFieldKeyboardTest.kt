@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -73,6 +74,15 @@ class AccountIdFieldKeyboardTest {
         composeRule.waitForIdle()
 
         assertEquals(InputType.TYPE_CLASS_NUMBER, editText().inputType and InputType.TYPE_MASK_CLASS)
+    }
+
+    @Test
+    fun `the field itself carries its name for TalkBack, which the label beside it does not repeat`() {
+        composeRule.setContent { OutlinedAccountIdField(value = "", onValueChange = {}, label = "Student ID") }
+        composeRule.waitForIdle()
+
+        assertEquals("Student ID", editText().hint)
+        composeRule.onNodeWithText("Student ID", useUnmergedTree = true).assertDoesNotExist()
     }
 
     private fun editText(): EditText =

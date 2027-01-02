@@ -41,7 +41,7 @@ class BulletinEmptyStateTest {
 
     @Test
     fun `a failed refresh shows its failure only while there is nothing to show at all`() {
-        val failed = AnnouncementsViewModel.LoadState.Failed("offline")
+        val failed = AnnouncementsViewModel.LoadState.Failed(offline = true)
         assertEquals(BulletinPlaceholder.FAILED, bulletinPlaceholder(hasItems = false, hasDisplayed = false, loadState = failed))
         // Bulletins a search hides are still there: the search, not the refresh, emptied the list.
         assertEquals(BulletinPlaceholder.EMPTY, bulletinPlaceholder(hasItems = true, hasDisplayed = false, loadState = failed))

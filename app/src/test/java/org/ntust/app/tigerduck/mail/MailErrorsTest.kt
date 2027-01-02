@@ -5,9 +5,11 @@ import jakarta.mail.MessagingException
 import jakarta.mail.search.SearchException
 import kotlinx.coroutines.CancellationException
 import org.eclipse.angus.mail.iap.BadCommandException
+import org.eclipse.angus.mail.util.DecodingException
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.UnsupportedEncodingException
 import java.net.ConnectException
 import javax.net.ssl.SSLHandshakeException
 
@@ -20,6 +22,9 @@ class MailErrorsTest {
         assertTrue(MailErrors.classify(MessagingException("NO Too many connections")) is MailError.ServerBusy)
         assertTrue(MailErrors.classify(SearchException("BADCHARSET")) is MailError.SearchUnsupported)
         assertTrue(MailErrors.classify(IllegalStateException("odd")) is MailError.Protocol)
+        // An IOException as a lost connection is, but the mail's own bytes, whatever they say.
+        assertTrue(MailErrors.classify(DecodingException("recent characters were: \"temporar\"")) is MailError.Protocol)
+        assertTrue(MailErrors.classify(UnsupportedEncodingException("x-made-up")) is MailError.Protocol)
         val already = MailError.Network()
         assertTrue(MailErrors.classify(already) === already)
     }

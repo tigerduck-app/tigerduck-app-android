@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.IntOffset
@@ -128,7 +129,6 @@ fun OutlinedAccountIdField(
     val coroutineScope = rememberCoroutineScope()
 
     val onSurfaceArgb = MaterialTheme.colorScheme.onSurface.toArgb()
-    val onSurfaceVariantArgb = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
 
     var isFocused by remember { mutableStateOf(false) }
     // Null until the user taps the toggle; see [usesStandardKeyboard].
@@ -152,7 +152,7 @@ fun OutlinedAccountIdField(
         lineLimits = TextFieldLineLimits.SingleLine,
         outputTransformation = null,
         interactionSource = interactionSource,
-        label = { Text(label) }, contentPadding = FieldDefaults.contentPadding(FieldShape, false, enabled && value.isNotEmpty(), fieldHeight.value),
+        label = { Text(label, Modifier.clearAndSetSemantics {}) }, contentPadding = FieldDefaults.contentPadding(FieldShape, false, enabled && value.isNotEmpty(), fieldHeight.value),
         trailingIcon = if (enabled && value.isNotEmpty()) {
             {
                 IconButton(onClick = { onValueChange("") }) {
@@ -173,14 +173,13 @@ fun OutlinedAccountIdField(
             factory = { ctx ->
                 EditText(ctx).apply {
                     background = null
-                    // Strip EditText's own padding so the
-                    // decorator-supplied padding governs layout.
+                    // Without its own padding, the decorator's governs the layout.
                     setPadding(0, 0, 0, 0)
                     includeFontPadding = false
                     textSize = 16f
                     setSingleLine()
                     setTextColor(onSurfaceArgb)
-                    setHintTextColor(onSurfaceVariantArgb)
+                    setHintTextColor(android.graphics.Color.TRANSPARENT)
                     // Tag is a "suppress listener" flag while setText()
                     // runs from the update block — avoids bouncing back
                     // into onValueChange and looping when the parent
@@ -261,6 +260,7 @@ fun OutlinedAccountIdField(
                     lastAppliedInputType = newInputType
                 }
                 editText.imeOptions = imeAction.toEditorInfoFlag()
+                editText.hint = label // Its name for TalkBack, never drawn: the label above is what shows.
                 if (autofillHint != null) {
                     editText.setAutofillHints(autofillHint)
                 }
