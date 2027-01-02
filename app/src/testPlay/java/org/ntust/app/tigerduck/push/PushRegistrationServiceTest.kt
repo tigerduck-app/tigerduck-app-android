@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -47,6 +48,12 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.backend.ApiBase
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.notification.BackgroundSyncWorker
+import org.ntust.app.tigerduck.library.LibrarySession
+import org.ntust.app.tigerduck.ui.AppState
+import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsViewModel
+import org.ntust.app.tigerduck.util.bare
+import org.ntust.app.tigerduck.util.set
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -713,6 +720,61 @@ class PushRegistrationServiceTest {
         assertEquals(emptyList<FakeBackend.Received>(), backend.received(ANNOUNCE))
     }
 
+    /** The settings page closed with the request out: its view model's scope is cancelled. */
+    @Test
+    fun `a server push choice is kept once the backend takes it, though the page that asked has gone`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val page = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+
+        page.cancel()
+        held.release(200)
+        page.join()
+
+        assertTrue(service.isServerPushOptedOut())
+    }
+
+    /** Each page builds its own flows, as its view model does. */
+    @Test
+    fun `a page opened while a server push change is out shows it under way, then how it went`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val first = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+        first.cancel()
+
+        val on = service.serverPush.isOn(backgroundScope)
+        val changing = service.serverPush.isChanging(backgroundScope)
+        assertEquals(false, on.value)
+        assertTrue("no tap meanwhile", changing.value)
+        held.release(200)
+        first.join()
+        runCurrent()
+
+        assertEquals(false, on.value)
+        assertEquals(false, changing.value)
+    }
+
+    @Test
+    fun `a page opened while a server push change is out goes back to the kept choice once it is refused`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val first = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+        first.cancel()
+        val on = service.serverPush.isOn(backgroundScope)
+        var failures = 0
+        backgroundScope.launch { service.serverPush.failures.collect { failures++ } }
+        runCurrent()
+        held.release(400)
+        first.join()
+        runCurrent()
+
+        assertTrue(on.value)
+        assertEquals(1, failures)
+    }
+
     // The sign-out's unregister
 
     private fun departing() = DepartingSession(
@@ -758,6 +820,37 @@ class PushRegistrationServiceTest {
 
         assertTrue(service.isServerPushOptedOut())
         assertEquals(emptyList<Any>(), backend.received(PREFERENCES))
+    }
+
+    /** The settings page's view model over [service]; of its other collaborators the switch reaches none. */
+    private fun settingsPage(service: PushRegistrationService): SettingsViewModel {
+        val sessions = testSessions(context)
+        return SettingsViewModel(
+            appState = bare<AppState>().also { it.set("librarySession", bare<LibrarySession>()) },
+            analyticsLogger = bare(), authService = bare(), libraryService = bare(), credentials = credentials, prefs = prefs,
+            courseColorStore = bare(), wearBridge = bare(), identity = PushIdentity(prefs, context, credentials),
+            pushRegistration = service, pushApiClient = bare(), syncApiClient = bare(), semesterCatalog = bare(), dataCache = bare(),
+            signOutLossCheck = bare(), debugFixtures = bare(), demoAccount = bare(), courseIgnoreSync = bare(), unsentMarks = bare(),
+            pendingCourseOverrides = bare(), termResets = bare(), reenableCheck = bare(), importedClassTableStore = bare(),
+            appScope = CoroutineScope(Dispatchers.Unconfined), context = context, pinManager = bare(), sessions = sessions, signOutPlans = bare(),
+        )
+    }
+
+    @Test
+    fun `the demo's server push switch on the settings page turns off and on again`() = runTest {
+        val service = service()
+        auth.session.signIns.startDemo()
+        val page = settingsPage(service)
+        assertTrue(page.serverPushOn.value)
+
+        page.setServerPushOn(false)
+        assertEquals(false, page.serverPushOn.value)
+        assertTrue(service.isServerPushOptedOut())
+
+        page.setServerPushOn(true)
+        assertTrue(page.serverPushOn.value)
+        assertEquals(false, service.isServerPushOptedOut())
+        assertEquals(false, page.isTogglingServerPush.value)
     }
 
     @Test

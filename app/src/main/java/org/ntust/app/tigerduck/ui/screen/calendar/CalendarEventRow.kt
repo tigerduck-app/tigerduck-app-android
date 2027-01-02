@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.shared.time.DateText
+import org.ntust.app.tigerduck.ui.component.RowSwitch
 import org.ntust.app.tigerduck.ui.component.STACKED_ROW_FONT_SCALE
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -105,7 +107,11 @@ private fun EventRowTrailing(
         // The switch is labelled rather than bare: on its own it asked
         // the user to guess what it governed, and a screen reader had
         // only the accessibility string to go on.
-        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        // The label and the switch are one thing to TalkBack and to a tap.
+        Row(
+            modifier.toggleable(notifyOnHoliday, role = Role.Switch, onValueChange = onNotifyOnHolidayChange),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 stringResource(R.string.calendar_holiday_notify_title),
                 style = MaterialTheme.typography.labelSmall,
@@ -113,10 +119,7 @@ private fun EventRowTrailing(
                 maxLines = 1,
             )
             Spacer(Modifier.width(8.dp))
-            Switch(
-                checked = notifyOnHoliday,
-                onCheckedChange = onNotifyOnHolidayChange,
-            )
+            RowSwitch(notifyOnHoliday)
         }
     } else if (!event.isAllDay) {
         // A whole day has no time worth showing: "00:00" read as a

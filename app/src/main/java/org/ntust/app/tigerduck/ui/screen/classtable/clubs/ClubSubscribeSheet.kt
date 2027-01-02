@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubCard
 import org.ntust.app.tigerduck.clubs.ClubDirectoryState
+import org.ntust.app.tigerduck.network.isOffline
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
@@ -161,7 +162,10 @@ private fun ClubListStatus(directory: ClubDirectoryState, loading: Boolean) {
         )
         loading -> ClubStatusText(stringResource(R.string.class_table_club_searching))
         directory.failure != null -> ClubStatusText(
-            stringResource(R.string.class_table_club_search_failed, directory.failure.localizedMessage.orEmpty()),
+            stringResource(
+                R.string.class_table_club_search_failed,
+                stringResource(if (isOffline(directory.failure)) R.string.error_network_unavailable else R.string.error_invalid_server_response),
+            ),
         )
     }
 }

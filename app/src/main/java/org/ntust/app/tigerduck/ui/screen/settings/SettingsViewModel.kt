@@ -8,12 +8,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import android.util.Log
@@ -95,24 +92,11 @@ class SettingsViewModel @Inject constructor(
     private val _syncDiagnostic = MutableStateFlow(PushDiagnostic(false, false, null))
     val syncDiagnostic: StateFlow<PushDiagnostic> = _syncDiagnostic
 
-    private val _serverPushOn = MutableStateFlow(!pushRegistration.isServerPushOptedOut())
-    val serverPushOn: StateFlow<Boolean> = _serverPushOn
+    val serverPushOn: StateFlow<Boolean> = pushRegistration.serverPush.isOn(viewModelScope)
+    val isTogglingServerPush: StateFlow<Boolean> = pushRegistration.serverPush.isChanging(viewModelScope)
 
-    private val _isTogglingPush = MutableStateFlow(false)
-    val isTogglingServerPush: StateFlow<Boolean> = _isTogglingPush
-
-    /**
-     * One-shot signal for [CloudSyncSettingsScreen] to surface
-     * `settings_server_push_update_failed` (e.g. via a Toast) when the
-     * server rejects a server-push preference change. Not a [StateFlow]:
-     * there is no "current" failure to replay to a screen that
-     * recomposes after the fact, only an event to react to once.
-     */
-    private val _serverPushUpdateFailed = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-    val serverPushUpdateFailed: SharedFlow<Unit> = _serverPushUpdateFailed.asSharedFlow()
+    /** For [CloudSyncSettingsScreen] to say `settings_server_push_update_failed`, e.g. in a Toast. */
+    val serverPushUpdateFailed: SharedFlow<Unit> = pushRegistration.serverPush.failures
 
     init {
         pushRegistration.diagnostic
@@ -121,30 +105,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Optimistically flips the switch, then reverts it to [previous] if the
-     * backend rejects the change — a rejected PATCH must not leave the UI
-     * claiming a preference took effect when it didn't. This only needs to
-     * revert the in-memory flag: `PushRegistrationService.updateServerPushOptOut`
-     * defers its own persisted write until the backend accepts the change,
-     * so a rejected PATCH never reaches storage in the first place — see
-     * `applyOptOutIfAccepted`.
+     * The switch shows [isOn] at once, and the kept choice again if the backend rejects the change,
+     * on this page and on one opened while the request is out ([ServerPushSwitch]).
      */
     fun setServerPushOn(isOn: Boolean) {
-        if (_isTogglingPush.value || _serverPushOn.value == isOn) return
-        val previous = _serverPushOn.value
-        _serverPushOn.value = isOn
-        _isTogglingPush.value = true
-        viewModelScope.launch {
-            try {
-                val success = pushRegistration.updateServerPushOptOut(optOut = !isOn)
-                if (!success) {
-                    _serverPushOn.value = previous
-                    _serverPushUpdateFailed.tryEmit(Unit)
-                }
-            } finally {
-                _isTogglingPush.value = false
-            }
-        }
+        if (isTogglingServerPush.value || serverPushOn.value == isOn) return
+        viewModelScope.launch { pushRegistration.updateServerPushOptOut(optOut = !isOn) }
     }
 
     fun pushCloudSyncEnabled(enabled: Boolean) {

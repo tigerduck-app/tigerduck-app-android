@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -118,5 +120,15 @@ class SwipeableBulletinCardTest {
         composeRule.waitForIdle()
         assertEquals(composeRule.activity.getString(R.string.bulletin_mark_as_unread_action), action().label)
         assertEquals(1, toggles)
+    }
+
+    @Test
+    fun `TalkBack says the card is unread, and nothing of it once read`() {
+        show()
+        val unread = hasContentDescription(composeRule.activity.getString(R.string.bulletin_unread_dot_label))
+
+        card().assert(unread)
+        composeRule.runOnIdle { isRead = true }
+        card().assert(!unread)
     }
 }

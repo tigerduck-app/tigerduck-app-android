@@ -3,14 +3,19 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 import android.app.Application
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.runBlocking
@@ -82,14 +87,14 @@ class AnnouncementsHeaderTest {
 
     private val readState = BulletinReadStateStore(context)
 
-    private fun announcements(signedIn: Boolean) {
+    private fun announcements(signedIn: Boolean, show: (@Composable () -> Unit) -> Unit = composeRule::setContent) {
         runBlocking { cache.save((1..30).map { bulletin(it) }) }
         val vm = AnnouncementsViewModel(
             SavedStateHandle(), api(), cache, BulletinRepository(), readState,
             testSessions(context),
             AppReturns(now = { 0L }, register = {}),
         )
-        composeRule.setContent {
+        show {
             TigerDuckAppTheme(darkTheme = false) {
                 AnnouncementsScreen(onOpenBulletin = {}, signedIn = signedIn, onOpenSignInSettings = {}, viewModel = vm)
             }
@@ -161,5 +166,24 @@ class AnnouncementsHeaderTest {
     fun `the header hides as the list scrolls`() {
         announcements(signedIn = true)
         composeRule.assertHeaderScrollsAway(text(R.string.feature_announcements), density)
+    }
+
+    @Test
+    fun `the list keeps its place when it is shown again, and starts at the top for a new filter`() {
+        val restoration = StateRestorationTester(composeRule)
+        announcements(signedIn = true, show = restoration::setContent)
+        // All posted at once, so the newest id comes first: 30 at the top, 10 a long way down.
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Bulletin 10"))
+        composeRule.onNodeWithText("Bulletin 10").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Bulletin 10").assertIsDisplayed()
+        composeRule.onNodeWithText("Bulletin 30").assertDoesNotExist()
+
+        composeRule.onNodeWithContentDescription(text(R.string.bulletin_show_unread_only_action)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Bulletin 30").assertIsDisplayed()
     }
 }
