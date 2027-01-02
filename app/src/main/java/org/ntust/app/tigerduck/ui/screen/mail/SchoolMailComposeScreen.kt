@@ -183,7 +183,7 @@ fun SchoolMailComposeScreen(
         oneLineTitle = true,
         onBack = leave,
         actions = {
-            MailAttachMenu(fieldsEnabled, viewModel.photos::newPhoto, viewModel::addPicked)
+            MailAttachMenu(fieldsEnabled, viewModel)
             // A pick still being described/measured off the io dispatcher shows its own
             // spinner here, distinct from the send spinner -- Send/Save must not run
             // against a form whose attachment list isn't done changing yet.

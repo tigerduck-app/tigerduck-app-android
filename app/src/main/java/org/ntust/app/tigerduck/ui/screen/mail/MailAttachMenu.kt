@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.DropdownMenu
@@ -30,22 +31,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import java.io.File
-import java.time.LocalDateTime
 
-/** The compose page's paperclip: a file, photos from the library, or a photo taken now. Each picked one goes to [onPicked]. */
+/** The compose page's paperclip: a file, a document scanned now, photos from the library, or a photo taken now, each joining [viewModel]'s mail. */
 @Composable
-internal fun MailAttachMenu(enabled: Boolean, newPhoto: () -> File, onPicked: (List<Uri>) -> Unit) {
+internal fun MailAttachMenu(enabled: Boolean, viewModel: SchoolMailComposeViewModel, scanner: DocumentScanner? = rememberBuildScanner()) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
+    val onPicked: (List<Uri>) -> Unit = { viewModel.addPicked(it) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
+    val scanName = stringResource(R.string.school_mail_scan_document) + ".pdf"
+    val scan = rememberDocumentScan(scanner, viewModel.captures.scanner, enabled) { pdf ->
+        viewModel.addPicked(listOf(pdf)) { it?.path?.let { path -> context.applicationContext.uriOf(viewModel.captures.takeScan(File(path), scanName)) } }
+    }
     // Photos through the system Photo Picker, the usual way to send one, as the iPhone's Photos
     // picker sits beside its file importer. The same size checks as a picked file.
     val pickPhotos = rememberPhotoPicker(onPicked)
-    val takePhoto = rememberCamera(newPhoto) { onPicked(listOf(it)) }
+    val takePhoto = rememberCamera(viewModel.captures::newPhoto) { onPicked(listOf(it)) }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
 
     @Composable
@@ -61,6 +65,7 @@ internal fun MailAttachMenu(enabled: Boolean, newPhoto: () -> File, onPicked: (L
         // Closed with the button turned off: nothing in it may still attach.
         DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }, shape = PageDefaults.MenuShape) {
             Item(R.string.school_mail_add_attachment, Icons.AutoMirrored.Filled.InsertDriveFile) { pickFiles.launch(arrayOf("*/*")) }
+            if (hasCamera && scan != null) Item(R.string.school_mail_scan_document, Icons.Filled.DocumentScanner, scan)
             Item(R.string.school_mail_photo_library, Icons.Filled.PhotoLibrary, pickPhotos)
             if (hasCamera) Item(R.string.school_mail_take_photo, Icons.Filled.PhotoCamera, takePhoto)
         }
@@ -80,7 +85,7 @@ private fun rememberCamera(newPhoto: () -> File, onTaken: (Uri) -> Unit): () -> 
     }
     fun open() {
         runCatching {
-            val photo = FileProvider.getUriForFile(context, fileProviderAuthority(context), newPhoto())
+            val photo = context.uriOf(newPhoto())
             taking = photo.toString()
             camera.launch(photo)
         }.onFailure { Toast.makeText(context, R.string.school_mail_error_generic, Toast.LENGTH_SHORT).show() }
@@ -92,20 +97,13 @@ private fun rememberCamera(newPhoto: () -> File, onTaken: (Uri) -> Unit): () -> 
     return { if (context.mayUseCamera()) open() else permission.launch(Manifest.permission.CAMERA) }
 }
 
+@Composable
+private fun rememberBuildScanner(): DocumentScanner? {
+    val context = LocalContext.current.applicationContext
+    return remember { DocumentScannerBuild.scanner(context) }
+}
+
+private fun Context.uriOf(file: File): Uri = FileProvider.getUriForFile(this, fileProviderAuthority(this), file)
+
 private fun Context.mayUseCamera() =
     ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-
-/** The photos taken for one mail, in [cache]'s attachment folders until its composer closes; a held send has copies of its own. */
-internal class ComposePhotos(private val cache: MailCache) {
-    private val slots = mutableListOf<File>()
-
-    fun newPhoto(): File {
-        val slot = cache.newAttachmentSlot().also { slots += it }
-        return File(slot, "IMG_" + PHOTO_NAME_TIME.format(LocalDateTime.now()) + ".jpg")
-    }
-
-    fun delete() = slots.forEach {
-        it.deleteRecursively()
-        cache.releaseAttachmentSlot(it)
-    }
-}

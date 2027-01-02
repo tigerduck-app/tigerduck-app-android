@@ -623,6 +623,9 @@ dependencies {
     "playImplementation"(libs.play.app.update.ktx)
     // In-app review (issue #332): Play only, as fdroid has no Play Store to rate on.
     "playImplementation"(libs.play.review)
+    // School Mail's Scan document: Google's scanner, whose page, camera and models are in Play services.
+    // Scanning stays on the phone, but ML Kit reports its use to Google, as no other camera here does.
+    "playImplementation"(libs.play.services.mlkit.document.scanner)
     // WearScheduleBridge / WearDebugClockBridge use kotlinx.coroutines.tasks.await();
     // declare it directly instead of leaning on firebase-messaging's transitive edge.
     "playImplementation"(libs.kotlinx.coroutines.play.services)

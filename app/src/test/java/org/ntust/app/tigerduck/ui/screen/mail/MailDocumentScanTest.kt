@@ -1,0 +1,441 @@
+package org.ntust.app.tigerduck.ui.screen.mail
+
+import android.app.Activity
+import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Looper
+import android.webkit.MimeTypeMap
+import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.mail.FakeDemoGate
+import org.ntust.app.tigerduck.mail.FakeMailServer
+import org.ntust.app.tigerduck.mail.FakeSchoolMailRepository
+import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
+import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
+import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.RecordingNotifier
+import org.ntust.app.tigerduck.mail.RecordingScheduler
+import org.ntust.app.tigerduck.mail.SentCopyNotices
+import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
+import org.ntust.app.tigerduck.mail.compose.ComposeRules
+import org.ntust.app.tigerduck.mail.schoolMailSite
+import org.ntust.app.tigerduck.mail.store.HeldSendStore
+import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.mail.testApplicationScope
+import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
+import org.ntust.app.tigerduck.util.forgetFileProviderRoots
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowToast
+import java.io.File
+import java.io.RandomAccessFile
+
+/** Scan document in the compose page's paperclip, over the real view model and file provider and a scanner made up here. */
+@RunWith(RobolectricTestRunner::class)
+// A plain Application: the real one is a Hilt app these tests do not need.
+@Config(application = Application::class)
+class MailDocumentScanTest {
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+    @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val appScope = testApplicationScope()
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val reads = HeldDispatcher()
+    private val cache by lazy { MailCache(File(app.cacheDir, "mail")) }
+    private lateinit var vm: SchoolMailComposeViewModel
+    private val vmStore = ViewModelStore()
+    private var enabled by mutableStateOf(true)
+    private val scanner = FakeScanner()
+
+    /** What the scanner's page closes with; null keeps it open, until [close]. */
+    private var answer: Int? = null
+    private var open: Int? = null
+    private val registry = object : ActivityResultRegistry(), ActivityResultRegistryOwner {
+        override val activityResultRegistry get() = this
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            assertTrue(contract is StartIntentSenderForResult)
+            open = requestCode
+            answer?.let(::close)
+        }
+    }
+
+    private fun close(resultCode: Int, data: Intent? = Intent()) {
+        registry.dispatchResult(open!!, resultCode, data)
+        open = null
+    }
+
+    /** Google's scanner as its documentation has it: it is downloaded first, and leaves the PDF as a file in the app's cache. */
+    private inner class FakeScanner : DocumentScanner {
+        var offered = true
+        var downloads = false
+        var failure: DocumentScannerException? = null
+        val downloaded = CompletableDeferred<Unit>()
+        var tell: (Float) -> Unit = {}
+        var opened = 0
+        var calledOff = 0
+        var pdf: File? = null
+
+        override fun isOffered() = offered
+
+        override suspend fun open(activity: Activity, onDownload: (Float) -> Unit): IntentSender {
+            opened++
+            if (downloads) {
+                tell = onDownload
+                onDownload(0f)
+                try { downloaded.await() } catch (e: CancellationException) { calledOff++; throw e }
+            }
+            failure?.let { throw it }
+            return PendingIntent.getActivity(activity, 0, Intent("scan"), PendingIntent.FLAG_IMMUTABLE).intentSender
+        }
+
+        override fun scanIn(answer: Intent?): Uri? = pdf?.let(Uri::fromFile)
+    }
+
+    @Before
+    fun setUp() {
+        forgetFileProviderRoots()
+        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("pdf", "application/pdf")
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+    }
+
+    @After
+    fun stopTheAppScope() = appScope.cancelAndJoinBlocking()
+
+    private fun text(@StringRes id: Int) = app.getString(id)
+
+    private fun show(fontScale: Float = 1f, restoration: StateRestorationTester? = null, withScanner: Boolean = true) {
+        val account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), FakeMailServer().factory(), cache,
+            FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope)
+        vm = SchoolMailComposeViewModel(SavedStateHandle(mapOf("mode" to "NEW")), FakeSchoolMailRepository(), account, cache,
+            ContentResolverAttachmentReader(app), SentCopyNotices(account, appScope), reads, HeldSendStore(File(tmp.root, "held")))
+        vmStore.put("vm", vm)
+        val content = @Composable {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides registry,
+                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+            ) {
+                TigerDuckAppTheme(darkTheme = false) { MailAttachMenu(enabled, vm, scanner.takeIf { withScanner }) }
+            }
+        }
+        if (restoration == null) composeRule.setContent(content) else restoration.setContent(content)
+        composeRule.waitForIdle()
+        settle()
+    }
+
+    private fun settle() {
+        composeRule.runOnIdle { reads.drain() }
+        composeRule.waitForIdle()
+    }
+
+    private val paperclip get() = composeRule.onNodeWithContentDescription(text(R.string.school_mail_attachments))
+    private val item get() = composeRule.onNodeWithText(text(R.string.school_mail_scan_document))
+    private val cancel get() = composeRule.onNode(hasText(text(R.string.action_cancel)) and hasAnyAncestor(isDialog()))
+
+    private fun tapScan() {
+        paperclip.performClick()
+        composeRule.waitUntil(5_000) { runCatching { item.assertExists() }.isSuccess }
+        item.performClick()
+        composeRule.waitForIdle()
+    }
+
+    /** A scan as the scanner leaves it, outside what the app's file provider shares. */
+    private fun scanned(bytes: Long = 5): File = File(app.cacheDir, "scanner/1/scan.pdf").also { file ->
+        file.parentFile!!.mkdirs()
+        RandomAccessFile(file, "rw").use { it.setLength(bytes) }
+        scanner.pdf = file
+    }
+
+    private val files get() = vm.state.value.attachments
+    private val kept get() = cache.attachmentsDir.walkTopDown().filter { it.isFile }.toList()
+
+    @Test
+    fun `it sits after Attach file, as on the iPhone`() {
+        show()
+        paperclip.performClick()
+        composeRule.waitUntil(5_000) { runCatching { item.assertExists() }.isSuccess }
+        val order = listOf(R.string.school_mail_add_attachment, R.string.school_mail_scan_document, R.string.school_mail_photo_library, R.string.school_mail_take_photo)
+        val tops = order.map { composeRule.onNodeWithText(text(it)).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+    }
+
+    @Test
+    fun `a build without a scanner does not offer it`() {
+        show(withScanner = false)
+        paperclip.performClick()
+        composeRule.onNodeWithText(text(R.string.school_mail_photo_library)).assertExists()
+        item.assertDoesNotExist()
+    }
+
+    @Test
+    fun `nor does a phone the scanner does not run on`() {
+        scanner.offered = false
+        show()
+        paperclip.performClick()
+        composeRule.waitForIdle()
+        item.assertDoesNotExist()
+    }
+
+    @Test
+    fun `nor does a phone without a camera`() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
+        show()
+        paperclip.performClick()
+        composeRule.waitForIdle()
+        item.assertDoesNotExist()
+    }
+
+    @Test
+    fun `a scan joins the mail as a PDF under the iPhone's name, out of the scanner's own file`() {
+        answer = Activity.RESULT_OK
+        val left = scanned()
+        show()
+        tapScan()
+        assertEquals("the mail is not sent without it", 1, vm.state.value.pendingPicks)
+        settle()
+
+        val file = files.single()
+        assertEquals("Scan document.pdf", file.fileName)
+        assertEquals("application/pdf", file.contentType)
+        assertEquals(5L, file.sizeBytes)
+        assertEquals(5, (file.source as ComposeAttachment.Source.Local).open().use { it.readBytes() }.size)
+        assertFalse("nothing is left behind", left.exists())
+        assertEquals(listOf("Scan document.pdf"), kept.map { it.name })
+    }
+
+    @Test
+    fun `two scans are two files`() {
+        answer = Activity.RESULT_OK
+        show()
+        repeat(2) {
+            scanned()
+            tapScan()
+            settle()
+        }
+        assertEquals(2, files.distinctBy { it.id }.size)
+    }
+
+    @Test
+    fun `a scan goes with its composer`() {
+        answer = Activity.RESULT_OK
+        scanned()
+        show()
+        tapScan()
+        settle()
+        assertEquals(1, kept.size)
+        composeRule.runOnIdle { vmStore.clear() }
+        settle()
+        assertEquals(emptyList<File>(), kept)
+    }
+
+    @Test
+    fun `one still being taken as the composer closes leaves nothing`() {
+        val scan = scanned()
+        show()
+        composeRule.runOnIdle {
+            vm.captures.delete()
+            assertTrue(runCatching { vm.captures.takeScan(scan, "Scan document.pdf") }.isFailure)
+        }
+        assertFalse(scan.exists())
+        assertEquals(emptyList<File>(), kept)
+    }
+
+    @Test
+    fun `a scan called off changes nothing`() {
+        answer = Activity.RESULT_CANCELED
+        show()
+        tapScan()
+        settle()
+        assertEquals(1, scanner.opened)
+        assertEquals(emptyList<ComposeAttachment>(), files)
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.hasChanges)
+        assertNull(ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `a scan that is not there, or is over the mail's limit, says so as on the iPhone`() {
+        answer = Activity.RESULT_OK
+        show()
+        tapScan()
+        settle()
+        assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, vm.state.value.error)
+
+        var tooBig = 1L
+        while (ComposeRules.fitsSizeLimit("", listOf(tooBig))) tooBig *= 2
+        scanned(tooBig)
+        tapScan()
+        settle()
+        assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, vm.state.value.error)
+        assertEquals(emptyList<ComposeAttachment>(), files)
+    }
+
+    @Test
+    fun `a page that fails to open says so`() {
+        answer = Activity.RESULT_FIRST_USER
+        show()
+        tapScan()
+        assertEquals(text(R.string.school_mail_error_generic), ShadowToast.getTextOfLatestToast())
+
+        answer = null
+        tapScan()
+        composeRule.runOnIdle {
+            close(Activity.RESULT_CANCELED, Intent().putExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION, IntentSender.SendIntentException()))
+        }
+        assertEquals(2, ShadowToast.shownToastCount())
+        assertEquals(emptyList<ComposeAttachment>(), files)
+    }
+
+    @Test
+    fun `the first use shows the download, then the scanner`() {
+        scanner.downloads = true
+        show()
+        tapScan()
+        composeRule.onNodeWithText("Downloading · 0%").assertIsDisplayed()
+        assertNull("not before it is there", open)
+        composeRule.runOnIdle { scanner.tell(0.456f) }
+        composeRule.onNodeWithText("Downloading · 46%").assertIsDisplayed()
+        scanner.downloaded.complete(Unit)
+        composeRule.waitForIdle()
+        cancel.assertDoesNotExist()
+        assertTrue(open != null)
+    }
+
+    @Test
+    fun `the download can be called off, by its button or by going back, at the largest text size too`() {
+        scanner.downloads = true
+        show(fontScale = 2f)
+        tapScan()
+        cancel.assertIsDisplayed()
+        cancel.performClick()
+        composeRule.waitForIdle()
+        cancel.assertDoesNotExist()
+        assertEquals(1, scanner.calledOff)
+        composeRule.runOnIdle { scanner.tell(0.5f) }
+        cancel.assertDoesNotExist()
+
+        tapScan()
+        cancel.assertIsDisplayed()
+        composeRule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        cancel.assertDoesNotExist()
+        assertEquals(2, scanner.calledOff)
+        assertFalse("the page under it stays", composeRule.activity.isFinishing)
+        assertNull(open)
+    }
+
+    @Test
+    fun `without a network it says so, and can be tried again`() {
+        scanner.failure = DocumentScannerException(DocumentScannerException.Reason.OFFLINE)
+        show()
+        tapScan()
+        assertEquals(text(R.string.error_network_unavailable), ShadowToast.getTextOfLatestToast())
+        scanner.failure = null
+        tapScan()
+        assertTrue(open != null)
+    }
+
+    @Test
+    fun `a phone the scanner turns down is told, and not offered it again`() {
+        scanner.failure = DocumentScannerException(DocumentScannerException.Reason.UNSUPPORTED)
+        show()
+        tapScan()
+        assertEquals(text(R.string.school_mail_error_generic), ShadowToast.getTextOfLatestToast())
+        paperclip.performClick()
+        composeRule.onNodeWithText(text(R.string.school_mail_photo_library)).assertExists()
+        item.assertDoesNotExist()
+    }
+
+    @Test
+    fun `it does not open over a mail being sent or saved meanwhile`() {
+        scanner.downloads = true
+        show()
+        tapScan()
+        enabled = false
+        composeRule.waitForIdle()
+        scanner.downloaded.complete(Unit)
+        composeRule.waitForIdle()
+        assertNull(open)
+        cancel.assertDoesNotExist()
+    }
+
+    @Test
+    fun `nor over another app, but on the way back`() {
+        scanner.downloads = true
+        show()
+        tapScan()
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        scanner.downloaded.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(open)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+        assertTrue(open != null)
+    }
+
+    @Test
+    fun `a page made anew goes on with the download, and takes the scan it was left for`() {
+        scanner.downloads = true
+        val restoration = StateRestorationTester(composeRule)
+        show(restoration = restoration)
+        tapScan()
+        restoration.emulateSavedInstanceStateRestore()
+        cancel.assertIsDisplayed()
+        scanner.downloaded.complete(Unit)
+        composeRule.waitForIdle()
+        assertTrue(open != null)
+
+        restoration.emulateSavedInstanceStateRestore()
+        scanned()
+        composeRule.runOnIdle { close(Activity.RESULT_OK) }
+        settle()
+        assertEquals(listOf("Scan document.pdf"), files.map { it.fileName })
+    }
+}
