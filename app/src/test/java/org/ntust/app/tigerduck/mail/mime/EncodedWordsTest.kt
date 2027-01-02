@@ -48,6 +48,12 @@ class EncodedWordsTest {
     }
 
     @Test
+    fun `words that each say their own byte order are read by it, and one that says none by the last`() {
+        assertEquals("AB", EncodedWords.decode("=?UTF-16?Q?=FE=FF=00=41?= =?UTF-16?Q?=FF=FE=42=00?="))
+        assertEquals("AB", EncodedWords.decode("=?UTF-16?Q?=FF=FE=41=00=42?= =?UTF-16?Q?=00?="))
+    }
+
+    @Test
     fun `words of two charsets, and words with text between them, stay apart`() {
         assertEquals("中文中文", EncodedWords.decode("=?big5?B?pKSk5Q==?= =?UTF-8?B?5Lit5paH?="))
         assertEquals("中 - 文", EncodedWords.decode("=?UTF-8?B?5Lit?= - =?UTF-8?B?5paH?="))

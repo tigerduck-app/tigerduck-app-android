@@ -9,7 +9,8 @@ import java.util.Base64
  * to plain Big5).
  *
  * Adjacent words of one charset are decoded as one: a sender that cuts its words by length alone, as
- * the school's sign-in notices do, leaves half a character at the end of one and half in the next.
+ * the school's sign-in notices do, leaves half a character at the end of one and half in the next. Not a word with a byte order mark
+ * of its own (UTF-16): that one is whole, and its order may be another.
  */
 object EncodedWords {
     private val FOLD = Regex("\r?\n[ \t]")
@@ -17,6 +18,10 @@ object EncodedWords {
 
     // Whitespace between two adjacent encoded words is not displayed (RFC 2047 §6.2).
     private val BETWEEN_WORDS = Regex("(\\?=)\\s+(=\\?)")
+
+    /** U+FEFF in UTF-16, the big end first; the other way round, the little one. */
+    private const val BE_FIRST = 0xFE.toByte()
+    private const val BE_SECOND = 0xFF.toByte()
 
     /** The bytes of the words read last, which more of the same [label] may follow. */
     private class Run(val label: String) {
@@ -37,7 +42,8 @@ object EncodedWords {
         for (word in WORD.findAll(joined)) {
             val label = word.groupValues[1].substringBefore('*') // RFC 2231 language suffix
             val bytes = bytes(word)
-            if (word.range.first > read || bytes == null || run?.label.equals(label, ignoreCase = true).not()) endRun()
+            val goesOn = bytes != null && word.range.first == read && run?.label.equals(label, ignoreCase = true) && !bytes.hasByteOrderMark()
+            if (!goesOn) endRun()
             out.append(joined, read, word.range.first)
             read = word.range.last + 1
             if (bytes == null) out.append(word.value) else (run ?: Run(label).also { run = it }).bytes.write(bytes)
@@ -45,6 +51,9 @@ object EncodedWords {
         endRun()
         return out.append(joined, read, joined.length).toString()
     }
+
+    private fun ByteArray.hasByteOrderMark() =
+        size >= 2 && (this[0] to this[1]).let { it == (BE_FIRST to BE_SECOND) || it == (BE_SECOND to BE_FIRST) }
 
     /** What [word] holds, or null for a broken one, which is shown as it was written. */
     private fun bytes(word: MatchResult): ByteArray? {
