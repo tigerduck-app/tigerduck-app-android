@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.auth
 import android.content.Context
 import android.content.SharedPreferences
 import dagger.Lazy
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -158,6 +159,8 @@ internal fun accountWorld(
     network: ((CookieJar) -> OkHttpClient)? = null,
     /** Where a typed sign-in runs, for a world whose [appScope] never runs a thing. */
     signInScope: CoroutineScope = appScope,
+    /** Where the imported class tables are read and written, which a typed sign-in waits for before it shows. */
+    importedOn: CoroutineDispatcher = Dispatchers.Unconfined,
     /** Runs as the school takes a password, before its answer comes back; last, for a trailing lambda. */
     schoolAnswering: () -> Unit = {},
 ): AccountWorld {
@@ -177,7 +180,7 @@ internal fun accountWorld(
     val dataCache = DataCache(context, academicCalendar)
     val bulletinCache = BulletinCache(context)
     val portalLinksCache = PortalLinksCache(context)
-    val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { credentials.ntustStudentId }, Dispatchers.Unconfined)
+    val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { credentials.ntustStudentId }, importedOn)
 
     /** One read loop, as the app's: the demo shows its pen pal's assignments in it, and the sign-out forgets them. */
     val penPalRefresh by lazy { quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals())) }

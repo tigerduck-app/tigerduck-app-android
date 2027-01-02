@@ -51,6 +51,7 @@ import org.ntust.app.tigerduck.library.LibraryQRCache
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.demo.DemoFixture
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.FullReset
 import org.ntust.app.tigerduck.util.testSignIn
@@ -300,6 +301,43 @@ class AccountSwitchTest {
         assertTrue(w.auth.login(SECOND, "second-password"))
         assertEquals(AppFeature.defaultTabs, w.appPrefs.configuredTabs)
         assertTrue(w.appPrefs.showClassroomInClassTable)
+    }
+
+    /** Runs [before], once, ahead of the next block it is sent. */
+    private class CutIn : CoroutineDispatcher() {
+        var before: (() -> Unit)? = null
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            before?.also { before = null }?.invoke()
+            block.run()
+        }
+    }
+
+    @Test
+    fun `a sign-in a sign-out ends before it shows, another student's or the demo's, takes no display choices`() = runBlocking {
+        val cutIn = CutIn()
+        val w = accountWorld(context, signedInAsFirst(), signOutScope, idleScope, importedOn = cutIn).also { it.effects.start(effectsScope) }
+        w.displayChoices.start(FIRST)
+        w.displayChoices.setTabs(listOf(AppFeature.HOME), w.sessions.school.signIns.current)
+        val signOut = { w.plans.signOut(SignOutReason.SCHOOL) }
+        signOut()
+        withTimeout(10_000) { w.sessions.school.awaitOpen() }
+
+        val demo = DemoFixture.parse(context.assets.open("demo.json").bufferedReader().use { it.readText() }, DemoFixture.LANG_EN)
+        for ((studentId, password) in listOf(SECOND to "second-password", demo.studentId!! to demo.schoolPassword!!)) {
+            cutIn.before = signOut
+            assertFalse(w.auth.login(studentId, password))
+            assertNull("the sign-out landed within it", cutIn.before)
+            withTimeout(10_000) { w.sessions.school.awaitOpen() }
+            assertEquals(listOf(AppFeature.HOME), w.appPrefs.configuredTabs)
+        }
+        assertTrue(w.auth.login(FIRST, "first-password"))
+        assertEquals(listOf(AppFeature.HOME), w.appPrefs.configuredTabs)
+        assertTrue("with what was not sent yet", w.displayChoices.homeLayout.hasUnsentChanges)
+
+        // One that goes through takes them, the demo's as well.
+        assertTrue(w.auth.login(demo.studentId, demo.schoolPassword))
+        assertEquals(AppFeature.defaultTabs, w.appPrefs.configuredTabs)
     }
 
     private val mark = UnsentMark("7", "ignored", madeAtMs = 1L)

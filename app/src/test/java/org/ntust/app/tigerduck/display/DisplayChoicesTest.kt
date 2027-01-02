@@ -483,6 +483,32 @@ class DisplayChoicesTest {
     }
 
     @Test
+    fun `a sign-in that has ended, another student's or the demo's, takes nothing`() {
+        val phone = Phone().apply { choices.start(STUDENT) }
+        phone[ClassTableSwitch.ROOM] = false
+        for (isDemo in listOf(false, true)) {
+            val series = SignInSeries(demo = isDemo)
+            val ended = series.current
+            series.end()
+            phone.choices.studentDidSignIn(OTHER, ended)
+            assertFalse(phone[ClassTableSwitch.ROOM])
+            assertTrue(phone.unsent)
+        }
+    }
+
+    @Test
+    fun `a read of them as another student finds none, and takes none from their owner`() {
+        val phone = Phone().apply { choices.start(STUDENT) }
+        phone[ClassTableSwitch.ROOM] = false
+        phone.stored = OTHER
+        assertEquals(emptyMap<ClassTableSwitch, Any>(), phone.choices.scheduleDisplay.toSend().switches)
+        phone.stored = STUDENT
+        assertEquals(setOf(ClassTableSwitch.ROOM), phone.choices.scheduleDisplay.toSend().switches.keys)
+        assertFalse(phone[ClassTableSwitch.ROOM])
+        assertTrue(phone.unsent)
+    }
+
+    @Test
     fun `the demo's first edit, before its sign-in has taken the student's choices, takes them`() {
         val phone = Phone().apply { choices.start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
@@ -494,7 +520,7 @@ class DisplayChoicesTest {
     }
 
     @Test
-    fun `a sync as another student than the choices' owner takes them away before it reads them`() {
+    fun `a sync as another student than the choices' owner sends none of them, and takes them away`() {
         val phone = Phone().apply { choices.start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         phone.choices.setTabs(listOf(HOME, CALENDAR), signIn)

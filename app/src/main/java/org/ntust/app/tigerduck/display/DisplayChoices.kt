@@ -43,7 +43,7 @@ import javax.inject.Singleton
  * taken from the server. They stay on the phone through a sign-out for the same student's return.
  *
  * Whose they are is written with them: a student's, the demo's, or nobody's, as on a new phone or
- * one updated while signed out. Each start, sign-in, edit and sync checks it first ([claim], iOS's
+ * one updated while signed out. Each start, sign-in, edit and sync checks it ([claim], iOS's
  * `DisplayChoicesOwner`): nobody's become the student's, and anyone else's go.
  */
 @Singleton
@@ -90,7 +90,11 @@ class DisplayChoices internal constructor(
     ) : StampedDocumentStore<D> {
         override val hasUnsentChanges: Boolean get() = unsent()
 
-        override fun toSend(): D = synchronized(lock) { claimForStored(); saved() }
+        override fun toSend(): D = synchronized(lock) {
+            // None while they are not the stored account's: the claim is a write's, under its sign-in.
+            val student = storedStudent()?.let { owner(it, sends = true) }
+            if (student == null || student == prefs.getString(KEY_OWNER, null)) saved() else codec.read(JsonObject())
+        }
 
         override suspend fun adopt(synced: D, signIn: SignIn): Boolean {
             signIn.ifCurrent {
@@ -222,13 +226,15 @@ class DisplayChoices internal constructor(
     /**
      * Before a typed sign-in, [signIn], shows, the demo's included: the student whose choices the
      * phone holds finds them, with what the backend had not taken yet, and for anyone else the
-     * phone starts as a new one.
+     * phone starts as a new one. A sign-in a sign-out has ended since, which never shows, takes none.
      */
-    fun studentDidSignIn(studentId: String, signIn: SignIn): Unit = synchronized(lock) {
-        claim(owner(studentId, sends = !signIn.keepsDocumentsHere))
+    fun studentDidSignIn(studentId: String, signIn: SignIn) {
+        val _ = signIn.ifCurrent {
+            synchronized(lock) { claim(owner(studentId, sends = !signIn.keepsDocumentsHere)) }
+        }
     }
 
-    /** [claim]s them for the account stored, before a read or an edit of them under its sign-in. */
+    /** [claim]s them for the account stored, before a write of them under its sign-in, inside [SignIn.ifCurrent]. */
     private fun claimForStored() {
         storedStudent()?.let { claim(owner(it, sends = true)) }
     }
