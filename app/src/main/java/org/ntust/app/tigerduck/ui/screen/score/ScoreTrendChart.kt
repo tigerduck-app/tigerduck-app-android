@@ -458,35 +458,26 @@ private fun TrendSummaryRow(
             .fillMaxWidth()
             .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+        // The numbers stay in line beside a title of two lines.
+        verticalAlignment = Alignment.Bottom
     ) {
-        SummaryCell(
-            title = gpaTitle,
-            value = gpa.shown,
-            modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = "$gpaTitle, ${gpa.spoken}" }
-        )
-        SummaryCell(
-            title = stringResource(R.string.score_rank_class),
-            value = stats.classRank?.toString() ?: "—",
-            modifier = Modifier.weight(1f)
-        )
-        SummaryCell(
-            title = stringResource(R.string.score_rank_department),
-            value = stats.deptRank?.toString() ?: "—",
-            modifier = Modifier.weight(1f)
-        )
+        SummaryCell(gpaTitle, gpa.shown, Modifier.weight(1f), spoken = gpa.spoken)
+        SummaryCell(stringResource(R.string.score_rank_class), stats.classRank?.toString() ?: "—", Modifier.weight(1f))
+        SummaryCell(stringResource(R.string.score_rank_department), stats.deptRank?.toString() ?: "—", Modifier.weight(1f))
     }
 }
 @Composable
-private fun SummaryCell(title: String, value: String, modifier: Modifier = Modifier) {
+private fun SummaryCell(title: String, value: String, modifier: Modifier = Modifier, spoken: String = value) {
     Column(
-        modifier = modifier,
+        // One stop for TalkBack: the value's rolling digits are a text each.
+        modifier = modifier.clearAndSetSemantics { contentDescription = "$title, $spoken" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        RollingText(
-            value = title,
+        Text(
+            title,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(4.dp))
         RollingText(
@@ -502,8 +493,10 @@ private fun SummaryCell(title: String, value: String, modifier: Modifier = Modif
  * Each position runs its own [AnimatedContent]. When a digit increases
  * (e.g. 5 → 7) it rolls upward — new digit slides in from below, old digit
  * slides out upward. When it decreases, it rolls downward. Non-digit swaps
- * (or digit↔non-digit) default to the upward direction so text transitions
- * (e.g. "最新 GPA" → "114-上 GPA") stay visually coherent.
+ * (or digit↔non-digit) default to the upward direction.
+ *
+ * For numbers alone: words drawn a character at a time neither wrap nor join
+ * their letters.
  */
 @Composable
 private fun RollingText(

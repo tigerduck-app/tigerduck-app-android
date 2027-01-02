@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -41,6 +42,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -142,7 +147,7 @@ fun LanguagePickerScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
 
-            SearchField(
+            LanguageSearchField(
                 query = query,
                 onQueryChange = { query = it },
                 placeholder = stringResource(R.string.action_search),
@@ -193,7 +198,7 @@ fun LanguagePickerScreen(
 }
 
 @Composable
-private fun SearchField(
+internal fun LanguageSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String,
@@ -225,11 +230,13 @@ private fun SearchField(
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
             )
             if (query.isEmpty()) {
                 Text(
                     text = placeholder,
+                    // The field is named with it already.
+                    modifier = Modifier.clearAndSetSemantics {},
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                 )
@@ -238,18 +245,18 @@ private fun SearchField(
         if (query.isNotEmpty()) {
             Icon(
                 Icons.Filled.Clear,
-                contentDescription = null,
+                contentDescription = stringResource(R.string.action_clear_text),
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                 modifier = Modifier
                     .size(18.dp)
-                    .clickable { onQueryChange("") },
+                    .clickable(role = Role.Button) { onQueryChange("") },
             )
         }
     }
 }
 
 @Composable
-private fun LanguagePickerRow(
+internal fun LanguagePickerRow(
     title: String,
     subtitle: String?,
     selected: Boolean,
@@ -259,7 +266,7 @@ private fun LanguagePickerRow(
         modifier = Modifier
             .fillMaxWidth()
             .flashOnRequest(title)
-            .clickable { onClick() }
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -60,6 +60,16 @@ class MailCharsetsTest {
     }
 
     @Test
+    fun `text cut inside a character is read in its own charset, without that character`() {
+        for (label in listOf("utf-8", "us-ascii", null)) {
+            assertEquals("課程公", MailCharsets.decode("課程公告".toByteArray().dropLast(1).toByteArray(), label, cut = true))
+        }
+        assertEquals("課程公", MailCharsets.decode("課程公告".toByteArray(big5).dropLast(1).toByteArray(), "big5", cut = true))
+        // Only the end may be unfinished.
+        assertEquals("課程公", MailCharsets.decode("課程公告".toByteArray(big5).dropLast(1).toByteArray(), null, cut = true))
+    }
+
+    @Test
     fun `unlabelled text tries UTF-8, then Big5-HKSCS, then ISO-8859-1`() {
         assertEquals("中文", MailCharsets.decode("中文".toByteArray(Charsets.UTF_8), null))
         assertEquals("中文", MailCharsets.decode("中文".toByteArray(big5), ""))
