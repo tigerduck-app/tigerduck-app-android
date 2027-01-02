@@ -118,7 +118,7 @@ class DisplaySizeContentTest {
     fun `the class table's course name size shows its size and opens its page`() {
         show(courseNameScale = 1.2f)
 
-        composeRule.onNodeWithText("1.20×").assertIsDisplayed()
+        composeRule.onNodeWithText("120%").assertIsDisplayed()
         composeRule.onNodeWithText("Course name size").performClick()
 
         assertTrue(openedCourseNameSize)

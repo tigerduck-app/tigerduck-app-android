@@ -301,7 +301,7 @@ class SchoolMailMessageViewModel @Inject constructor(
                     // The folder list only once the mail is on screen ([OpenMailFolders]): a cold start offline never got past it.
                     openFolders.fromPhone(signIn)
                     version.fromPhone()
-                    val summary = repository.summary(folder, uid, signIn).also { reader.ensure(signIn) } ?: throw MailError.Protocol("message is gone")
+                    val summary = repository.row(folder, uid, signIn).also { reader.ensure(signIn) }?.let(version::header) ?: throw MailError.Protocol("message is gone")
                     update { it.copy(content = Content.LoadingBody(summary)) }
                     // A body we cannot parse is still readable as its source (spec §9.1): null.
                     summary to try { repository.body(folder, uid, signIn) } catch (e: MailError.Protocol) { version.unreadable(e); null }

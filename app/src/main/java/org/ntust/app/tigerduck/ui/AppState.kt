@@ -421,8 +421,8 @@ class AppState @Inject constructor(
     /**
      * Live-observable course-name scale (0.8…1.6×). Reads recompose every
      * call site that touches it (e.g. `CourseCard`'s name `Text`), so the
-     * slider in `CourseNameSizeSettingsScreen` updates the class table
-     * mid-drag. Always normalized on write so the persisted value never
+     * buttons in `CourseNameSizeSettingsScreen` resize the class table
+     * over which they float. Always normalized on write so the persisted value never
      * drifts off the 0.05× ticks. Also mirrored to [TigerDuckTheme] so
      * unrelated component files can read it without DI, and pushes a widget
      * refresh so the launcher tiles re-read the new scale on the next render.

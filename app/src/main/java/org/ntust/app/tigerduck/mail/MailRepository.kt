@@ -37,6 +37,7 @@ import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailPage
+import org.ntust.app.tigerduck.mail.model.MailRow
 import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.smtp.MailSender
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
@@ -355,13 +356,12 @@ class MailRepository @Inject constructor(
 
     override suspend fun <T> ahead(block: suspend () -> T): T = holder.ahead(block)
 
-    override suspend fun summary(folder: String, uid: Long, signIn: SignIn?): MailSummary? {
+    override suspend fun row(folder: String, uid: Long, signIn: SignIn?): MailRow? {
         // Read under [signIn], read before anything is: once it has ended, nothing, from the phone or the server.
         val asked = signIn ?: account.currentSignIn
-        cachedPage(folder).also { readUnder(asked) }?.messages?.firstOrNull { it.uid == uid }?.let { return it }
-        if (account.isDemo) return null
-        // Begun before it asks: a mark made since stands over the server's answer (#840). Given only while [asked] stands.
-        return MarkLedger.reading { since -> withSession({ asked.isCurrent }) { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull().also { readUnder(asked) }
+        cachedPage(folder).also { readUnder(asked) }?.let { page -> page.messages.firstOrNull { it.uid == uid }?.let { return MailRow(folder, it, page.uidValidity) } }
+        // Begun before it asks: a mark made since stands over the server's answer (#840). Given only while [asked] stands. Nothing in the demo mailbox.
+        return searchPage(folder, listOf(uid)) { asked.isCurrent }.run { messages.firstOrNull()?.let { MailRow(folder, it, uidValidity) } }.also { readUnder(asked) }
     }
 
     override suspend fun body(folder: String, uid: Long, signIn: SignIn?): MailBody {

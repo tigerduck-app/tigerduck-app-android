@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.mail.mime
 
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -29,22 +30,31 @@ object MailCharsets {
      * Strict UTF-8 runs before the lenient labeled decode because Mail2000 often labels a
      * UTF-8 part `us-ascii`; a lenient US-ASCII decode would turn every non-ASCII byte into
      * U+FFFD. Same order as iOS `Mail/Rules/MailCharset.swift:20-29`.
+     *
+     * With [cut], [bytes] may end inside a character, which is then left out: otherwise that alone
+     * would have a whole unlabeled UTF-8 part read as Big5 or ISO-8859-1.
      */
-    fun decode(bytes: ByteArray, label: String?): String {
+    fun decode(bytes: ByteArray, label: String?, cut: Boolean = false): String {
         val labeled = resolve(label)
-        return labeled?.let { strict(bytes, it) }
-            ?: strict(bytes, Charsets.UTF_8)
+        return labeled?.let { strict(bytes, it, cut) }
+            ?: strict(bytes, Charsets.UTF_8, cut)
             ?: labeled?.let { String(bytes, it) }
-            ?: strict(bytes, BIG5_HKSCS)
+            ?: strict(bytes, BIG5_HKSCS, cut)
             ?: String(bytes, Charsets.ISO_8859_1)
     }
 
-    private fun strict(bytes: ByteArray, charset: Charset): String? = try {
-        charset.newDecoder()
+    private fun strict(bytes: ByteArray, charset: Charset, cut: Boolean): String? = try {
+        val decoder = charset.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
+        if (cut) {
+            // Told that more input follows, the decoder leaves an unfinished character unread.
+            val out = CharBuffer.allocate((bytes.size * decoder.maxCharsPerByte()).toInt() + 1)
+            decoder.decode(ByteBuffer.wrap(bytes), out, false).run { if (isError) throwException() }
+            out.flip().toString()
+        } else {
+            decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        }
     } catch (_: CharacterCodingException) {
         null
     }
