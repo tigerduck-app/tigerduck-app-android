@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
@@ -132,8 +133,9 @@ internal fun PenPalCodeSheet(
             try {
                 sheetState.hide()
             } finally {
-                // Caught on its way down and pulled back up: a later Close only closes it.
-                if (!sheetState.isClosed) leaving = null
+                // Caught on its way down and pulled back up: a later Close only closes it. One cut off
+                // with the activity keeps why, which the next one finds.
+                if (isActive && !sheetState.isClosed) leaving = null
             }
         }
     }
