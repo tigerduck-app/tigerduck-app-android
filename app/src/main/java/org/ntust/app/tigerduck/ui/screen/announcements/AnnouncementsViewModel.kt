@@ -39,13 +39,6 @@ import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 
 /**
- * When the announcement list fetches on its own — see [RefreshPolicy]. The
- * default: on the first visit after launch only. Bulletins arrive a few a
- * day, and the ones a user subscribes to are pushed.
- */
-internal val AnnouncementsRefreshPolicy = RefreshPolicy()
-
-/**
  * Drives AnnouncementsScreen. Ports BulletinsViewModel.swift faithfully:
  * disk-cache seed → network refresh → background prefetch chain → filter
  * intersection. Sort key is `(postedAt DESC, id DESC)` so server pages and
@@ -135,7 +128,11 @@ class AnnouncementsViewModel @Inject constructor(
 
     init {
         readState.readIds
-            .onEach { ids -> _state.update { withDisplayed(it.copy(readIds = ids)) } }
+            .onEach { ids ->
+                _state.update { withDisplayed(it.copy(readIds = ids)) }
+                // Read marks empty an unread-only list, whose older bulletins may be unread still.
+                if (_state.value.unreadOnly) searchOlder()
+            }
             .launchIn(viewModelScope)
         // A search left behind for more than five minutes in the background is cleared, so coming
         // back later does not open on a stale filtered list; a quick switch to another app keeps
@@ -260,17 +257,11 @@ class AnnouncementsViewModel @Inject constructor(
      * once stopped doing (#376).
      */
     private fun savedOrgs(taxonomy: TaxonomyResponse?): Set<String> =
-        savedIds(KEY_SELECTED_ORGS, taxonomy?.orgs?.map { it.id })
+        savedState.ids(KEY_SELECTED_ORGS, taxonomy?.orgs?.map { it.id })
 
     /** The categories this entry has selected; see [savedOrgs]. */
     private fun savedTags(taxonomy: TaxonomyResponse?): Set<String> =
-        savedIds(KEY_SELECTED_TAGS, taxonomy?.tags?.map { it.id })
-
-    private fun savedIds(key: String, known: List<String>?): Set<String> {
-        if (known == null) return emptySet()
-        val saved = savedState.get<Array<String>>(key) ?: return emptySet()
-        return saved.toSet() intersect known.toSet()
-    }
+        savedState.ids(KEY_SELECTED_TAGS, taxonomy?.tags?.map { it.id })
 
     fun refresh() {
         // The demo account's bulletins are the ones its sign-in cached, and
@@ -428,6 +419,14 @@ class AnnouncementsViewModel @Inject constructor(
             cache.pruneDetails(ids.toSet())
         }
         return true
+    }
+
+    /** The failed list's Retry: on from the older page that failed, or the first page again. */
+    fun retry() {
+        if (!_state.value.olderFailed || nextCursor == null) return refresh()
+        older.onRetried()
+        _state.update { it.copy(olderFailed = false) }
+        walkOlder(pause = 0)
     }
 
     private fun showAwaited() =

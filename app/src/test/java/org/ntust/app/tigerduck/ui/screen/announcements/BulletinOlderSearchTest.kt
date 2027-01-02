@@ -243,6 +243,70 @@ class BulletinOlderSearchTest {
         assertNull(bulletinPlaceholder(vm.state.value))
     }
 
+    /** The search's last page but one fails, with a match on the page after it. */
+    private fun failedLate(): AnnouncementsViewModel {
+        failing = 25
+        val vm = loaded()
+        vm.setSearch("Page 26")
+        eventually("the search stops") { asked.lastOrNull() == 25 && !vm.state.value.isPaginating }
+        assertEquals(BulletinPlaceholder.FAILED, bulletinPlaceholder(vm.state.value))
+        failing = 0
+        asked.clear()
+        return vm
+    }
+
+    @Test
+    fun `Retry goes on from the page that failed`() {
+        val vm = failedLate()
+
+        vm.retry()
+        assertEquals(BulletinPlaceholder.SEARCHING, bulletinPlaceholder(vm.state.value))
+        eventually("it is found") { vm.titles() == listOf("Page 26") }
+        settles()
+
+        assertEquals(listOf(25, 26), asked)
+    }
+
+    @Test
+    fun `a pull after a failed page gets past it too`() {
+        val vm = failedLate()
+
+        vm.refresh()
+        eventually("it is found") { vm.titles() == listOf("Page 26") }
+        settles()
+
+        assertEquals((1..26).toList(), asked)
+    }
+
+    @Test
+    fun `Retry with no older page to go on from reads the first again`() {
+        pages = 1
+        failing = 1
+        val vm = viewModel()
+        vm.load()
+        eventually("the load fails") { vm.state.value.loadState is LoadState.Failed }
+
+        failing = 0
+        vm.retry()
+        eventually("the list loads") { vm.state.value.loadState == LoadState.Loaded }
+    }
+
+    @Test
+    fun `all marked read, an unread-only list goes on to older bulletins`() {
+        pages = 8
+        val vm = loaded()
+        vm.setUnreadOnly(true)
+        settles()
+        assertEquals("a screenful is unread", 6, asked.size)
+
+        vm.markAllRead()
+        eventually("the older ones show") { vm.state.value.displayed.size == 2 * PAGE_SIZE }
+
+        settles()
+        assertEquals((1..8).toList(), asked)
+        assertNull(bulletinPlaceholder(vm.state.value))
+    }
+
     @Test
     fun `unread only looks for older unread bulletins`() {
         pages = 8

@@ -17,10 +17,21 @@ internal class OlderBulletins {
     private var goal = SCREENFUL
     private var failed = false
 
+    /** Older pages loaded since the last refresh, which starts again at the first. */
+    private var loaded = 0
+
     /** A refresh's first page is in; anything older than these pages is a scroll's or a search's to ask for. */
     fun onRefreshed() {
         ahead = PAGES_AHEAD
         scrolled = false
+        failed = false
+        // A search cut short reads these again before it gets to what it has not seen.
+        if (searchLeft > 0) searchLeft += loaded
+        loaded = 0
+    }
+
+    /** Retry after a page failed: the search goes on with what it has left. */
+    fun onRetried() {
         failed = false
     }
 
@@ -40,6 +51,7 @@ internal class OlderBulletins {
     }
 
     fun onPage() {
+        loaded++
         if (ahead > 0) ahead--
         if (searchLeft > 0) searchLeft--
         scrolled = false

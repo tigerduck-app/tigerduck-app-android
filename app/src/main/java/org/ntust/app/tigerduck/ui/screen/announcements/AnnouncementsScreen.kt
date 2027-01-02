@@ -231,7 +231,7 @@ fun AnnouncementsScreen(
                         val placeholder = bulletinPlaceholder(state)
                         when {
                             placeholder != null -> if (canShowEmptyState) {
-                                bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::refresh, onOpenSignInSettings)
+                                bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::retry, onOpenSignInSettings)
                             }
 
                             else -> {
