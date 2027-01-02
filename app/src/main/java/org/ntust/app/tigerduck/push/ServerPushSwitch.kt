@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -21,7 +22,14 @@ class ServerPushSwitch internal constructor(
     /** The choice as kept, read each time: a full reset clears it under a running app. */
     private val kept: () -> Boolean,
 ) {
-    private val asked = MutableStateFlow<Boolean?>(null)
+    /**
+     * The choice [asked] for while its request is out, and how many changes have [ended]: one kept
+     * without a request, as the demo's is, ends before a collector sees it begin, and the count
+     * alone then tells it to read the kept choice again.
+     */
+    private data class Change(val asked: Boolean? = null, val ended: Int = 0)
+
+    private val change = MutableStateFlow(Change())
 
     private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -29,10 +37,10 @@ class ServerPushSwitch internal constructor(
     val failures: SharedFlow<Unit> = _failures.asSharedFlow()
 
     /** The choice asked for while its request is out, and the kept one otherwise. */
-    fun isOn(scope: CoroutineScope): StateFlow<Boolean> = asked.shown(scope) { it ?: kept() }
+    fun isOn(scope: CoroutineScope): StateFlow<Boolean> = shown(scope) { it ?: kept() }
 
     /** Whether a request is out. */
-    fun isChanging(scope: CoroutineScope): StateFlow<Boolean> = asked.shown(scope) { it != null }
+    fun isChanging(scope: CoroutineScope): StateFlow<Boolean> = shown(scope) { it != null }
 
     /**
      * Turns the switch [on] with [send], which keeps the choice once the backend took it and says
@@ -40,14 +48,14 @@ class ServerPushSwitch internal constructor(
      * request after the caller left.
      */
     internal suspend fun change(on: Boolean, send: suspend () -> Boolean): Boolean = withContext(NonCancellable) {
-        asked.value = on
+        change.update { it.copy(asked = on) }
         try {
             send().also { if (!it) _failures.tryEmit(Unit) }
         } finally {
-            asked.value = null
+            change.update { Change(ended = it.ended + 1) }
         }
     }
-}
 
-private fun StateFlow<Boolean?>.shown(scope: CoroutineScope, read: (Boolean?) -> Boolean): StateFlow<Boolean> =
-    map(read).stateIn(scope, SharingStarted.Eagerly, read(value))
+    private fun shown(scope: CoroutineScope, read: (asked: Boolean?) -> Boolean): StateFlow<Boolean> =
+        change.map { read(it.asked) }.stateIn(scope, SharingStarted.Eagerly, read(change.value.asked))
+}
