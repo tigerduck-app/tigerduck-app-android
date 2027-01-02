@@ -5,11 +5,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
  * Asks the page on screen before the app moves away from it by anything but its own back: a
  * bottom-bar tap or a link from a reminder, a widget or the Live Update, either of which would pop
- * it. The mail being written asks whether to save its draft; with no page asking, the move is made
+ * it. The mail being written asks whether to save its draft, and an editor with changes whether to
+ * discard them; with no page asking, the move is made
  * at once.
  */
 @Stable
@@ -45,6 +47,9 @@ class LeaveGuard {
         if (asker === ask) asker = null
     }
 }
+
+/** The app's [LeaveGuard], for an editor deep in a page; null where nothing but Back leaves it. */
+internal val LocalLeaveGuard = staticCompositionLocalOf<LeaveGuard?> { null }
 
 /**
  * While composed, a move away from this page that [guard] is asked about goes through [onLeave],

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -127,5 +128,32 @@ class PenPalBlockAndReportTest {
 
         composeRule.onNodeWithText("What happened").assertExists()
         assertEquals(emptyList<String>(), done)
+    }
+
+    private fun back() {
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `a report with nothing written closes at once, whatever is picked`() {
+        showReport()
+        tap(R.string.pen_pal_report_other)
+        back()
+        assertEquals(listOf("back"), done)
+    }
+
+    @Test
+    fun `a report with text in it asks before it is dropped`() {
+        showReport()
+        composeRule.onNode(hasSetTextAction()).performTextInput("What happened")
+        back()
+        assertEquals(emptyList<String>(), done)
+        tap(R.string.action_keep_editing)
+        composeRule.onNodeWithText("What happened").assertExists()
+
+        back()
+        tap(R.string.action_discard_changes)
+        assertEquals(listOf("back"), done)
     }
 }

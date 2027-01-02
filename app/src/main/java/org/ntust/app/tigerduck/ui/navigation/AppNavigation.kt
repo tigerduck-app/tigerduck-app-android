@@ -569,7 +569,7 @@ internal fun MainNavigation(
             }
             schoolAccountPages(courseSheet, browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
             page(Screen.More.route) { MorePage(navController) }
-            settingsPages(navController, classTableSheets.exportRow)
+            settingsPages(navController, leaveGuard, classTableSheets.exportRow)
             if (BuildConfig.DEBUG) {
                 page(Screen.Debug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.DebugScreen(
@@ -661,7 +661,7 @@ internal fun MainNavigation(
             page(Screen.LanguagePicker.route) { LanguagePickerScreen(onBack = { navController.popBackStack() }) }
             page(Screen.AccentColor.route) { AccentColorScreen(onBack = { navController.popBackStack() }) }
             classTablePages(navController, classTableViewModel.ownName) { classTableViewModel.studentId }
-            penPalPages(navController, classTableSheets.codes::open, classTableImportViewModel::start, openSignInSettings) {
+            penPalPages(navController, leaveGuard, classTableSheets.codes::open, classTableImportViewModel::start, openSignInSettings) {
                 openTab(Screen.ClassTable.route)
             }
             page(Screen.TabEditor.route) {

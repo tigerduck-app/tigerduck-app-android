@@ -261,7 +261,7 @@ class SchoolMailComposeScreenTest {
         composeRule.runOnIdle { vm.updateRecipients(SchoolMailComposeViewModel.RecipientSlot.TO) { RecipientField.of("a@x.tw") } }
         composeRule.onNodeWithText(text(R.string.school_mail_send)).assertIsEnabled().performClick()
         composeRule.onNodeWithText(text(R.string.school_mail_empty_subject_title)).assertExists()
-        tap(R.string.school_mail_keep_editing)
+        tap(R.string.action_keep_editing)
         assertTrue(repo.sent.isEmpty())
     }
 
@@ -272,7 +272,7 @@ class SchoolMailComposeScreenTest {
         showDraft()
         field("Subject").performTextInput("new ")
         back()
-        tap(R.string.school_mail_discard_changes)
+        tap(R.string.action_discard_changes)
 
         assertEquals(1, left)
         assertTrue(repo.drafts.isEmpty() && repo.deleted.isEmpty() && repo.discardedDrafts.isEmpty())
@@ -310,7 +310,7 @@ class SchoolMailComposeScreenTest {
         show()
         field("Subject").performTextInput("new")
         back()
-        composeRule.onNodeWithText(text(R.string.school_mail_discard_changes)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.action_discard_changes)).assertDoesNotExist()
         tap(R.string.school_mail_delete_draft)
         assertEquals(1, left)
         assertTrue(repo.deleted.isEmpty())
@@ -322,7 +322,7 @@ class SchoolMailComposeScreenTest {
         showDraft()
         field("Subject").performTextInput("new")
         back()
-        composeRule.onNodeWithText(text(R.string.school_mail_discard_changes)).assertExists()
+        composeRule.onNodeWithText(text(R.string.action_discard_changes)).assertExists()
         composeRule.onNodeWithText(text(R.string.school_mail_delete_draft)).assertDoesNotExist()
     }
 
@@ -356,7 +356,7 @@ class SchoolMailComposeScreenTest {
         back()
         tap(R.string.school_mail_save_draft)
         back()
-        tap(R.string.school_mail_keep_editing)
+        tap(R.string.action_keep_editing)
         settle()
 
         assertTrue(repo.drafts.isEmpty())

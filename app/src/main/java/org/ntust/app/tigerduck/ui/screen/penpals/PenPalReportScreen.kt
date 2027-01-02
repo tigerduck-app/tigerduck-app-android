@@ -54,6 +54,7 @@ import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
+import org.ntust.app.tigerduck.ui.component.rememberEditorClose
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalFailureDialog
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSectionTitle
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsToggleRow
@@ -109,7 +110,8 @@ class PenPalReportViewModel internal constructor(
 
 /**
  * The report of a student to TigerDuck's administrators (iOS PenPalReportView.swift): the reason, what
- * happened, and whether to block them too, as it does unless turned off.
+ * happened, and whether to block them too, as it does unless turned off. With text in it, leaving asks
+ * first ([rememberEditorClose]).
  */
 @Composable
 fun PenPalReportScreen(onBack: () -> Unit, viewModel: PenPalReportViewModel = hiltViewModel()) {
@@ -118,10 +120,12 @@ fun PenPalReportScreen(onBack: () -> Unit, viewModel: PenPalReportViewModel = hi
     var details by rememberSaveable { mutableStateOf("") }
     var blocks by rememberSaveable { mutableStateOf(true) }
     val enabled = state != PenPalReportViewModel.State.Sending
+    // Nothing to lose once it is on its way: it is sent whether this page stays or not.
+    val close = rememberEditorClose(hasChanges = details.isNotEmpty() && enabled && state != PenPalReportViewModel.State.Sent, onBack)
     ClosesAtSignOut(viewModel.signedIn, onBack)
     PageScaffold(
         title = stringResource(R.string.pen_pal_report),
-        onBack = onBack,
+        onBack = close,
         actions = {
             TextButton(onClick = { val _ = viewModel.send(reason, details, blocks) }, enabled = enabled) {
                 Text(stringResource(R.string.action_send))
