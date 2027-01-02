@@ -5,6 +5,7 @@ import org.jsoup.nodes.Element
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
+import org.ntust.app.tigerduck.util.MarkdownEmphasis
 
 /**
  * Moodle's HTML, such as an announcement's message, as the app shows it: Markdown for the body,
@@ -49,7 +50,7 @@ object MoodleHtmlText {
         if (html.isEmpty()) return ""
         val body = runCatching { Jsoup.parseBodyFragment(html).body() }.getOrNull()
             ?: return escaped(collapsed(html))
-        return MarkdownWriter(baseUrl, style, run).blocks(body).joinToString("\n\n")
+        return MarkdownEmphasis.written(MarkdownWriter(baseUrl, style, run).blocks(body).joinToString("\n\n"))
     }
 
     /**

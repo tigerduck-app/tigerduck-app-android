@@ -316,20 +316,23 @@ internal fun PageTitle(text: String, onBack: (() -> Unit)?, modifier: Modifier =
 /** The browser's own sheet, for tests to tell one sheet from another. */
 internal const val BROWSER_SHEET_TAG = "browserSheet"
 
+/** The mark of a page's [connection]: the lock of a secure page on no other. */
+@Composable
+internal fun ConnectionIcon(connection: PageConnection, modifier: Modifier = Modifier) {
+    val icon = when (connection) {
+        PageConnection.SECURE -> Icons.Filled.Lock
+        PageConnection.PLAIN -> Icons.Filled.LockOpen
+        PageConnection.UNTRUSTED -> Icons.Filled.GppBad
+    }
+    Icon(icon, contentDescription = null, modifier = modifier.testTag(connection.name))
+}
+
 /** The page's host and title at the top of a sheet that acts on it. */
 @Composable
 private fun PageHeader(state: BrowserPageState, onCertificate: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val lock: @Composable () -> Unit = {
-            Icon(
-                when {
-                    state.certificateRefused || state.atRisk -> Icons.Filled.GppBad
-                    state.isHttps -> Icons.Filled.Lock
-                    else -> Icons.Filled.LockOpen
-                },
-                contentDescription = null,
-                modifier = Modifier.padding(9.dp),
-            )
+            ConnectionIcon(state.connection, Modifier.padding(9.dp))
         }
         val shape = RoundedCornerShape(18.dp)
         val color = MaterialTheme.colorScheme.surfaceVariant
@@ -502,7 +505,7 @@ internal fun BrowserMenuPage(
             MenuRow(Icons.Filled.Print, stringResource(R.string.browser_print), enabled = state.canUsePage) { act(actions::print) }
             MenuRow(Icons.Filled.Download, stringResource(R.string.browser_downloads), showArrow = true, onClick = onDownloads)
             MenuRow(
-                if (state.certificateRefused || state.atRisk) Icons.Filled.GppBad else Icons.Filled.VerifiedUser,
+                if (state.connection == PageConnection.UNTRUSTED) Icons.Filled.GppBad else Icons.Filled.VerifiedUser,
                 stringResource(R.string.browser_security),
                 enabled = url != null,
                 showArrow = true,
@@ -650,14 +653,11 @@ internal fun BrowserPageDialog(dialog: PageDialog, actions: BrowserActions) {
     )
 }
 
-/** Cards over the page for the downloads running now and the last one done. */
+/** Cards over the page for the downloads running now and the last one to finish, until closed ([BrowserDownload.showsCard]). */
 @Composable
 internal fun DownloadCards(downloads: List<BrowserDownload>, actions: BrowserActions, modifier: Modifier = Modifier) {
-    var dismissed by remember { mutableStateOf(setOf<Long>()) }
-    val shown = downloads.filter { it.id !in dismissed }.let { list ->
-        list.filter { it.state == BrowserDownload.State.RUNNING } +
-            list.filter { it.state != BrowserDownload.State.RUNNING }.take(1)
-    }.take(3)
+    val (running, finished) = downloads.filter { it.showsCard }.partition { it.state == BrowserDownload.State.RUNNING }
+    val shown = (running + finished).take(3)
     if (shown.isEmpty()) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { download ->
@@ -677,11 +677,11 @@ internal fun DownloadCards(downloads: List<BrowserDownload>, actions: BrowserAct
                             TextButton(onClick = { actions.openDownload(download) }) {
                                 Text(stringResource(R.string.browser_download_open), color = MaterialTheme.colorScheme.inversePrimary)
                             }
-                            IconButton(onClick = { dismissed = dismissed + download.id }) {
+                            IconButton(onClick = { actions.closeDownloadCard(download.id) }) {
                                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
                             }
                         }
-                        else -> IconButton(onClick = { dismissed = dismissed + download.id }) {
+                        else -> IconButton(onClick = { actions.closeDownloadCard(download.id) }) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
                         }
                     }
