@@ -51,7 +51,6 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.penpal.PenPalClass
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.DateText
-import org.ntust.app.tigerduck.ui.component.PersonAvatar
 import org.ntust.app.tigerduck.ui.component.STACKED_ROW_FONT_SCALE
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
 import org.ntust.app.tigerduck.ui.screen.classtable.PausedPenPalIcon
@@ -78,6 +77,7 @@ internal fun PenPalCards(
     isPaused: (ImportedPerson) -> Boolean,
     classOf: (ImportedPerson, Instant) -> PenPalClass?,
     actions: PenPalCardActions,
+    pictures: PenPalListPicturesViewModel,
     list: LazyListState,
     itemKey: Any,
 ) {
@@ -116,6 +116,7 @@ internal fun PenPalCards(
                             person = person,
                             shown = if (isPaused(person)) null else remember(person, now) { classOf(person, now) },
                             isPaused = isPaused(person),
+                            pictures = pictures,
                             onOpen = { actions.open(person) },
                             held = held,
                             accessibilityActions = listOfNotNull(
@@ -163,6 +164,7 @@ private fun PenPalCard(
     person: ImportedPerson,
     shown: PenPalClass?,
     isPaused: Boolean,
+    pictures: PenPalListPicturesViewModel,
     onOpen: () -> Unit,
     held: Modifier,
     accessibilityActions: List<CustomAccessibilityAction>,
@@ -186,7 +188,7 @@ private fun PenPalCard(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PersonAvatar(person.penPal?.name, person.studentId, 48.dp)
+        PenPalAvatar(person.penPal?.name, person.studentId, person.penPal?.moodleUserId, 48.dp, pictures)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             TwoParts(stacked, { m -> CardText(person.nickname, stacked, m, isTitle = true) }, shown?.let { at -> { CardDetail(at.time) } })
             if (shown != null) {

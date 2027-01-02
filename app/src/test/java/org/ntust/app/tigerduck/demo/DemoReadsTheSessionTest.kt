@@ -40,6 +40,15 @@ class DemoReadsTheSessionTest {
         )
     }
 
+    /** They are made up, and their student IDs may be a real student's. */
+    @Test
+    fun `no picture is asked for of the demo's pen pals`() {
+        assertTrue(
+            "account = { authService.storedStudentId?.takeIf { it.isNotBlank() && authService.canAskSchool } }" in
+                source("data/moodle/PenPalPictures.kt"),
+        )
+    }
+
     @Test
     fun `the browser's Moodle key and private token are not asked for in the demo`() {
         val autologin = source("network/moodle/MoodleAutologin.kt")

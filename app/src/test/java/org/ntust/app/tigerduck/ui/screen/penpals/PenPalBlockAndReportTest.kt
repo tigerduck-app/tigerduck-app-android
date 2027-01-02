@@ -58,7 +58,7 @@ class PenPalBlockAndReportTest {
 
     private fun showBlocked() {
         val viewModel = PenPalBlockedViewModel(PenPalBlocks(backend, DemoPenPalBlocks()) { false }, MutableStateFlow(true), signIn, scope)
-        composeRule.setContent { MaterialTheme { PenPalBlockedScreen({ done += "back" }, viewModel) } }
+        composeRule.setContent { MaterialTheme { PenPalBlockedScreen({ done += "back" }, viewModel, noPictures()) } }
         composeRule.waitForIdle()
     }
 
