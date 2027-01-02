@@ -428,7 +428,7 @@ internal fun BrowserMenuPage(
         Row(Modifier.fillMaxWidth().then(aside).padding(horizontal = 8.dp)) {
             QuickAction(Icons.Filled.ContentCopy, stringResource(R.string.browser_copy_short), enabled = url != null, onClick = { act { url?.let(actions::copy) } }, modifier = Modifier.weight(1f))
             QuickAction(Icons.Filled.Share, stringResource(R.string.browser_share_short), enabled = url != null, onClick = { act { url?.let(actions::share) } }, modifier = Modifier.weight(1f))
-            QuickAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external_short), enabled = url != null, onClick = { act { url?.let(actions::openExternal) } }, modifier = Modifier.weight(1f))
+            QuickAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external_short), enabled = actions.opensExternally(url), onClick = { act { url?.let(actions::openExternal) } }, modifier = Modifier.weight(1f))
             QuickAction(Icons.Filled.Refresh, stringResource(R.string.browser_reload), onClick = { act(actions::reload) }, modifier = Modifier.weight(1f))
         }
         HorizontalDivider(aside.padding(horizontal = 20.dp, vertical = 4.dp))
@@ -564,7 +564,7 @@ internal fun BrowserLinkSheet(url: String, actions: BrowserActions) {
         )
         MenuRow(Icons.Filled.Search, stringResource(R.string.browser_link_open)) { act { actions.open(url) } }
         MenuRow(Icons.Filled.ContentCopy, stringResource(R.string.browser_copy_link)) { act { actions.copy(url) } }
-        MenuRow(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external)) { act { actions.openExternal(url) } }
+        if (actions.opensExternally(url)) MenuRow(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.browser_open_external)) { act { actions.openExternal(url) } }
         MenuRow(Icons.Filled.Share, stringResource(R.string.browser_share_link)) { act { actions.share(url) } }
     }
 }

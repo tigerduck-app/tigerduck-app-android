@@ -69,7 +69,7 @@ internal fun BrowserErrorPage(error: BrowserError, actions: BrowserActions, modi
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Button(onClick = countedRefresh(actions::retry), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_retry)) }
-                OutlinedButton(onClick = actions::openCurrentExternal, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.browser_open_external)) }
+                if (actions.opensExternally("https://$host/")) OutlinedButton(onClick = actions::openCurrentExternal, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.browser_open_external)) }
             }
         }
         is BrowserError.BadCertificate -> StatusPage(

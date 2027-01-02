@@ -305,7 +305,7 @@ class DemoAccount @Inject constructor(
         val report = fixture.scores?.let { DemoFeatures.scoreReport(it, term, enrolled) }
         if (studentId != null && report != null) dataCache.saveScoreReport(report, studentId, signIn)
         // Each page of the portal where its scrape keeps it, which the page shows while the demo
-        // refuses the scrape. A service opens as any school page does in the demo: signed in to nothing.
+        // refuses the scrape. A service opens on a page made here for it ([DemoSchoolPages]).
         if (studentId != null) {
             fixture.informationSystem?.forEach { (lang, links) -> portalLinks.save(PortalLinksSnapshot(links, null, studentId), lang, signIn) }
         }
