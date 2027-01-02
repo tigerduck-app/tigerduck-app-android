@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.notification.TermCourseSync
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableTermReset
 import org.ntust.app.tigerduck.ui.screen.home.commitFetchedTerm
 import org.ntust.app.tigerduck.ui.screen.settings.PushCourseSyncBackend
@@ -48,6 +49,7 @@ import org.ntust.app.tigerduck.ui.screen.settings.keepLocalCourses
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
 import java.util.Date
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * When an upload derived from a school or Moodle fetch goes (`sync-order`, "A refresh reads the
@@ -138,14 +140,39 @@ class SchoolUploadsTest {
         assignmentId = id, courseNo = CS1, courseName = "DS", title = "A$id", dueDate = Date(1_790_600_000_000L),
     )
 
-    /**
-     * Until [count] uploads wait, their [parked] runs at the gate (one replaced still parks), so
-     * none can go before the test says.
-     */
-    private suspend fun untilParked(count: Int, parked: Int = count) {
-        withTimeoutOrNull(10_000) { while (gate.waiting != parked || uploads.waitingUploads != count) delay(1) }
-        assertEquals("runs parked at the gate", parked, gate.waiting)
+    /** Until [count] uploads wait, each run at the gate (a replaced one leaves it), so none can go before the test says. */
+    private suspend fun untilParked(count: Int) {
+        withTimeoutOrNull(10_000) { while (gate.waiting != count || uploads.waitingUploads != count) delay(1) }
+        assertEquals("runs parked at the gate", count, gate.waiting)
         assertEquals("uploads waiting", count, uploads.waitingUploads)
+    }
+
+    /** [appScope], running [then] once as an upload is made ready on it: past its first look at its sign-in, before it waits. */
+    private class Interrupted(private val scope: CoroutineScope, private var then: (() -> Unit)?) : CoroutineScope {
+        override val coroutineContext get() = scope.coroutineContext.also { then.also { then = null }?.invoke() }
+    }
+
+    @Test
+    fun `an upload overtaken by a sign-out leaves the next account's waiting`() = runBlocking {
+        val sent = CopyOnWriteArrayList<String>()
+        lateinit var uploads: SchoolUploads
+        val departing = signIn
+        suspend fun ask(who: String, signIn: SignIn) =
+            uploads.afterFirstPull(signIn, "assignments", now = { sent += "$who at once" }, later = { sent += "$who later" })
+        uploads = SchoolUploads(
+            gate,
+            Interrupted(appScope) {
+                auth.session.signIns.end()
+                auth.session.signIns.open()
+                runBlocking { ask("next", signIn) }
+            },
+            cache,
+        ) { _, _ -> }
+
+        ask("departing", departing)
+        withTimeoutOrNull(10_000) { while (gate.waiting != 1) delay(1) }
+        gate.notePull(signIn)
+        until("the next account's goes, and nothing else") { sent.toList() == listOf("next later") }
     }
 
     private suspend fun until(what: String, done: () -> Boolean) {
@@ -235,7 +262,7 @@ class SchoolUploadsTest {
         val sync = termSync()
         sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
         sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
-        untilParked(1, parked = 2)
+        untilParked(1)
         // What the pull merges in: a course another device added by hand.
         cache.saveCourses(cache.loadCourses(TERM) + Course(courseNo = HAND, courseName = "Added elsewhere", isManual = true), TERM, signIn)
 
@@ -554,7 +581,7 @@ class SchoolUploadsTest {
         caller.launch { uploads.assignments(listOf(assignment("701"), assignment("702")), signIn) }.join()
         caller.cancel()
         uploads.assignments(listOf(assignment("701")), signIn)
-        untilParked(1, parked = 2)
+        untilParked(1)
 
         gate.notePull(signIn)
 

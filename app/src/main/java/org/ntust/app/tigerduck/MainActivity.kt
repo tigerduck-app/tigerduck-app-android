@@ -406,7 +406,7 @@ class MainActivityHost : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         liveActivityManager.refresh()
-        applyRotationPreference()
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED) applyRotationPreference() // the library page's lock
         if (!RequestStop.isStopped) askServersOnReturn()
     }
 
@@ -595,10 +595,10 @@ class MainActivityHost : AppCompatActivity() {
     }
 
     private fun importSharedClassTable(text: String) {
-        // As a widget's tap opens it, on the user's own table; the import, once saved, shows the
-        // person it added.
+        // As a widget's tap opens it, on the user's own table, and the import with it; once saved,
+        // that shows the person it added.
+        classTableImport.linkArrived(text)
         widgetStartRoute.value = Screen.ClassTable.route
-        classTableImport.openLink(text)
     }
 
     /**

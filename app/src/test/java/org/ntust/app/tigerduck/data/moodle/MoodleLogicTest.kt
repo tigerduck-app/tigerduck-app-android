@@ -47,7 +47,7 @@ class MoodleLogicTest {
         assertEquals(
             listOf(
                 MoodleSectionRow(MoodleSectionRow.Kind.ANNOUNCEMENTS, 3, hasUnread = true),
-                MoodleSectionRow(MoodleSectionRow.Kind.GRADES, 1, hasUnread = false),
+                MoodleSectionRow(MoodleSectionRow.Kind.GRADES, 2, hasUnread = false),
             ),
             rows,
         )
@@ -56,8 +56,12 @@ class MoodleLogicTest {
     }
 
     @Test
-    fun `a course with a total but no graded activity shown keeps its grades row`() {
-        val onlyTotal = MoodleCourseGrades(listOf(grade(2, grade = null), grade(3, type = "course")))
+    fun `the grades row counts what is not graded yet too, and a total alone keeps it`() {
+        val ungraded = MoodleCourseGrades(listOf(grade(1), grade(2, grade = null), grade(4, hidden = true), grade(5, type = "category")))
+        assertEquals(3, MoodleSections.rows(null, 5, ungraded, null).single().count)
+        assertEquals(listOf(1, 2, 4), MoodleGrades.listed(ungraded).map { it.id })
+
+        val onlyTotal = MoodleCourseGrades(listOf(grade(3, type = "course")))
 
         assertEquals(
             MoodleSectionRow(MoodleSectionRow.Kind.GRADES, 0, false),

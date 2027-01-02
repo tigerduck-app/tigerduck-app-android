@@ -60,7 +60,7 @@ class SettingsCatalogTest {
                 case,
                 listOfNotNull(
                     SettingsRow.CLASS_TABLE_EXPORT.takeIf { school },
-                    SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM, SettingsRow.OUTLINE_REQUIRED_COURSES,
+                    SettingsRow.PIN_TODAY_COURSES, SettingsRow.MARK_NOW, SettingsRow.SHOW_CLASSROOM, SettingsRow.OUTLINE_REQUIRED_COURSES,
                     SettingsRow.SHOW_ALL_PERIODS, SettingsRow.SHOW_WITHDRAWN_COURSES, SettingsRow.COURSE_NAME_SIZE,
                     SettingsRow.REASSIGN_COURSE_COLORS, SettingsRow.CLASS_TABLE_STORAGE,
                 ).associateWith { null },

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,14 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -65,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.BrightScreenForCode
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -102,22 +98,7 @@ fun LibraryScreen(
         }
     }
 
-    // Hold the screen at full brightness while a QR is on screen — handheld
-    // scanners struggle with dim panels. Restore the previous value (which may
-    // be the platform default, BRIGHTNESS_OVERRIDE_NONE = -1f) when the user
-    // navigates away or logs out.
-    DisposableEffect(activity, isLoggedIn) {
-        val window = activity?.window
-        if (window == null || !isLoggedIn) {
-            onDispose { }
-        } else {
-            val previous = window.attributes.screenBrightness
-            window.attributes = window.attributes.apply { screenBrightness = 1.0f }
-            onDispose {
-                window.attributes = window.attributes.apply { screenBrightness = previous }
-            }
-        }
-    }
+    BrightScreenForCode(isShown = isLoggedIn)
 
     // Keep the library QR — a credential-equivalent token — out of screenshots
     // and screen recordings the whole time it is on screen (issue #88). Keyed
@@ -295,15 +276,7 @@ private fun LibraryQRCodeCard(
                     }
 
                     qrBitmap != null -> {
-                        Image(
-                            bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = stringResource(R.string.library_qr_content_description),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None,
-                        )
+                        LibraryCodeImage(qrBitmap, Modifier.fillMaxSize())
                     }
 
                     else -> {

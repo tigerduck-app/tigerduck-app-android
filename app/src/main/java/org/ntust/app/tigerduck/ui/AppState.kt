@@ -27,6 +27,7 @@ import org.ntust.app.tigerduck.data.model.EventSource
 import org.ntust.app.tigerduck.data.preferences.AccentPolicy
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.ClassTableSwitch
 import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.preferences.DisplayScale
@@ -129,6 +130,7 @@ class AppState @Inject constructor(
     private val courseChangeStore: org.ntust.app.tigerduck.coursechanges.CourseChangeStore,
     private val crashReports: org.ntust.app.tigerduck.crash.CrashReports,
     private val appHome: org.ntust.app.tigerduck.apphome.AppHomeRefresh,
+    displayEdits: org.ntust.app.tigerduck.display.DisplayEdits,
 ) {
     /**
      * Whether the process started in the demo: for the onboarding skip below and rewriting the demo
@@ -167,7 +169,6 @@ class AppState @Inject constructor(
             DataMigration.Outcome.NeedsUserReset -> _needsUserReset.value = true
             DataMigration.Outcome.Ok -> Unit
         }
-        settleBottomBar(prefs)
         // Before flipToLibraryEnabled is read below, so the switch it may
         // store is the one this process starts with.
         FlipToLibraryDefaultOffMigration.runIfNeeded(prefs)
@@ -280,49 +281,35 @@ class AppState @Inject constructor(
             visualPresetSetting.value = value
         }
 
-    private var alwaysShowAllPeriodsState by mutableStateOf(prefs.alwaysShowAllPeriods)
+    private val displayChoices = DisplayChoiceStates(prefs, displayEdits, scope, ::signInNow)
+
+    @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
+    private fun signInNow() = session.current
 
     /** Keep every period on the timetable even when empty. */
     var alwaysShowAllPeriods: Boolean
-        get() = alwaysShowAllPeriodsState
-        set(value) {
-            if (alwaysShowAllPeriodsState == value) return
-            alwaysShowAllPeriodsState = value
-            prefs.alwaysShowAllPeriods = value
-        }
-
-    private var showClassroomInClassTableState by mutableStateOf(prefs.showClassroomInClassTable)
+        get() = displayChoices[ClassTableSwitch.ALL_PERIODS]
+        set(value) { displayChoices[ClassTableSwitch.ALL_PERIODS] = value }
 
     /** Print each course's room in the corner of its class-table cell. */
     var showClassroomInClassTable: Boolean
-        get() = showClassroomInClassTableState
-        set(value) {
-            if (showClassroomInClassTableState == value) return
-            showClassroomInClassTableState = value
-            prefs.showClassroomInClassTable = value
-        }
-
-    private var pinTodayCoursesOnClassTableState by mutableStateOf(prefs.pinTodayCoursesOnClassTable)
+        get() = displayChoices[ClassTableSwitch.ROOM]
+        set(value) { displayChoices[ClassTableSwitch.ROOM] = value }
 
     /** Show today's courses above the class table's grid. */
     var pinTodayCoursesOnClassTable: Boolean
-        get() = pinTodayCoursesOnClassTableState
-        set(value) {
-            if (pinTodayCoursesOnClassTableState == value) return
-            pinTodayCoursesOnClassTableState = value
-            prefs.pinTodayCoursesOnClassTable = value
-        }
-
-    private var outlineRequiredCoursesState by mutableStateOf(prefs.outlineRequiredCourses)
+        get() = displayChoices[ClassTableSwitch.PIN_TODAY]
+        set(value) { displayChoices[ClassTableSwitch.PIN_TODAY] = value }
 
     /** Outline each required course's class-table cell. */
     var outlineRequiredCourses: Boolean
-        get() = outlineRequiredCoursesState
-        set(value) {
-            if (outlineRequiredCoursesState == value) return
-            outlineRequiredCoursesState = value
-            prefs.outlineRequiredCourses = value
-        }
+        get() = displayChoices[ClassTableSwitch.OUTLINE_REQUIRED]
+        set(value) { displayChoices[ClassTableSwitch.OUTLINE_REQUIRED] = value }
+
+    /** Keep a course withdrawn from in the second round on the class table, grey and marked. */
+    var showWithdrawnCourses: Boolean
+        get() = displayChoices[ClassTableSwitch.WITHDRAWN]
+        set(value) { displayChoices[ClassTableSwitch.WITHDRAWN] = value }
 
     private var useEnglishCourseAbbreviationState by mutableStateOf(prefs.useEnglishCourseAbbreviation)
 
@@ -531,15 +518,10 @@ class AppState @Inject constructor(
     // another object and shows again. Not persisted.
     var dismissedPasswordRejection by mutableStateOf<StoredPasswordLatch.Rejection?>(null)
 
-    private var configuredTabsState by mutableStateOf(prefs.configuredTabs)
-
+    /** The bottom bar's tabs. */
     var configuredTabs: List<AppFeature>
-        get() = configuredTabsState
-        set(value) {
-            if (configuredTabsState == value) return
-            configuredTabsState = value
-            prefs.configuredTabs = value
-        }
+        get() = displayChoices.tabs
+        set(value) { displayChoices.tabs = value }
 
     private val hapticStrengthStates: SnapshotStateMap<HapticScenario, Int> =
         mutableStateMapOf<HapticScenario, Int>().apply {
@@ -635,10 +617,6 @@ class AppState @Inject constructor(
             privacyPage.reload()
             accentSetting.reload()
             visualPresetSetting.reload()
-            alwaysShowAllPeriodsState = prefs.alwaysShowAllPeriods
-            showClassroomInClassTableState = prefs.showClassroomInClassTable
-            pinTodayCoursesOnClassTableState = prefs.pinTodayCoursesOnClassTable
-            outlineRequiredCoursesState = prefs.outlineRequiredCourses
             useEnglishCourseAbbreviationState = prefs.useEnglishCourseAbbreviation
             useEnglishClassroomAbbreviationState = prefs.useEnglishClassroomAbbreviation
             classroomMandarinDisplayState = prefs.classroomMandarinDisplay
@@ -654,7 +632,6 @@ class AppState @Inject constructor(
             flipToLibrary.reload()
             cloudSyncEnabledState = prefs.cloudSyncEnabled
             disableScreenCaptureProtectionState = prefs.disableScreenCaptureProtection
-            configuredTabsState = prefs.configuredTabs
             HapticScenario.tunable.forEach { scenario ->
                 hapticStrengthStates[scenario] = prefs.hapticStrength(scenario)
                 hapticDurationStates[scenario] = prefs.hapticDurationMs(scenario)

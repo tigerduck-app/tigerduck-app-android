@@ -42,6 +42,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.countedRefresh
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalFailureDialog
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
@@ -77,6 +78,7 @@ class PenPalBlockedViewModel internal constructor(
     val state: StateFlow<State> = _state.asStateFlow()
 
     fun load(): Job = viewModelScope.launch {
+        _state.update { it.copy(hasFailed = false) }
         try {
             val read = blocks.read(signIn)
             if (signIn.isCurrent) _state.update { it.copy(blocks = read, hasFailed = false) }
@@ -123,19 +125,22 @@ fun PenPalBlockedScreen(onBack: () -> Unit, viewModel: PenPalBlockedViewModel = 
     }
     ClosesAtSignOut(viewModel.signedIn, onBack)
     PageScaffold(title = stringResource(R.string.pen_pal_blocked_title), onBack = onBack) { padding ->
-        PenPalBlockedList(state, onUnblock = { val _ = viewModel.unblock(it) }, modifier = Modifier.padding(padding))
+        PenPalBlockedList(state, onUnblock = { val _ = viewModel.unblock(it) }, onRetry = { val _ = viewModel.load() }, modifier = Modifier.padding(padding))
     }
     state.failure?.let { PenPalFailureDialog(it, viewModel::dismissFailure) }
 }
 
 @Composable
-internal fun PenPalBlockedList(state: PenPalBlockedViewModel.State, onUnblock: (PenPalBlock) -> Unit, modifier: Modifier = Modifier) {
+internal fun PenPalBlockedList(state: PenPalBlockedViewModel.State, onUnblock: (PenPalBlock) -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val blocks = state.blocks
     if (blocks.isNullOrEmpty()) {
         InPageMiddle(modifier) {
             when {
                 blocks != null -> EmptyStateView(Icons.Filled.Block, stringResource(R.string.pen_pal_blocked_empty), message = null)
-                state.hasFailed -> EmptyStateView(Icons.Filled.CloudOff, stringResource(R.string.error_network_unavailable), message = null)
+                state.hasFailed -> EmptyStateView(
+                    Icons.Filled.CloudOff, stringResource(R.string.error_network_unavailable), message = null,
+                    actionLabel = stringResource(R.string.action_retry), onAction = countedRefresh(onRetry),
+                )
                 else -> CircularProgressIndicator()
             }
         }

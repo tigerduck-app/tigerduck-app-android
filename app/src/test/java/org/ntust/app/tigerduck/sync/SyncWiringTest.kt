@@ -355,7 +355,7 @@ class SyncWiringTest {
     @Test
     fun `a full sync runs the stamped documents' syncs, and a poll runs one that is owed`() {
         for (rel in listOf("sync/ForegroundSteps.kt", "sync/BackgroundSteps.kt")) {
-            assertCalls(rel, "afterSync", "documents?.afterFullSync(pass.signIn, pass.result.currentRevision)")
+            assertCalls(rel, "afterSync", "documents?.afterFullSync(pass.signIn, pass.result.currentRevision, pass.result.settingsDocuments)")
         }
         assertCalls("ui/screen/home/HomeViewModel.kt", "pollRevision", "backendSync.retryOwedSettings(signInNow())")
         assertCalls("ui/screen/home/HomeBackendSync.kt", "sendWhatWaits", "retryOwedSettings(signIn)")

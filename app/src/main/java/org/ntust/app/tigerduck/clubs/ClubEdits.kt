@@ -38,6 +38,10 @@ class ClubEdits @Inject constructor(
 
     fun setColor(color: Int, id: Int, signIn: SignIn) = edit(signIn) { it.setColor(color, id, signIn) }
 
+    /** Ignores [occurrence] on its day, or stops. */
+    fun setIgnored(ignore: Boolean, occurrence: ClubOccurrence, signIn: SignIn) =
+        edit(signIn) { it.setIgnored(ignore, occurrence.id, occurrence.day, signIn) }
+
     private fun edit(signIn: SignIn, make: (ClubSubscriptions) -> ClubSubscriptions.Change) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val change = order.withLock { make(stores.subscriptions()) }

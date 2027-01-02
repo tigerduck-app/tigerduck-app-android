@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.auth
 import android.content.Context
 import android.content.SharedPreferences
 import dagger.Lazy
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,7 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.display.DisplayChoices
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageFiles
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
@@ -123,6 +125,7 @@ internal class AccountWorld(
     val penPalRefresh: PenPalRefresh,
     val sso: SsoLoginService,
     val moodle: MoodleTokenService,
+    val displayChoices: DisplayChoices,
 )
 
 internal class DemoShows(
@@ -156,6 +159,8 @@ internal fun accountWorld(
     network: ((CookieJar) -> OkHttpClient)? = null,
     /** Where a typed sign-in runs, for a world whose [appScope] never runs a thing. */
     signInScope: CoroutineScope = appScope,
+    /** Where the imported class tables are read and written, which a typed sign-in waits for before it shows. */
+    importedOn: CoroutineDispatcher = Dispatchers.Unconfined,
     /** Runs as the school takes a password, before its answer comes back; last, for a trailing lambda. */
     schoolAnswering: () -> Unit = {},
 ): AccountWorld {
@@ -175,7 +180,7 @@ internal fun accountWorld(
     val dataCache = DataCache(context, academicCalendar)
     val bulletinCache = BulletinCache(context)
     val portalLinksCache = PortalLinksCache(context)
-    val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { credentials.ntustStudentId }, Dispatchers.Unconfined)
+    val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { credentials.ntustStudentId }, importedOn)
 
     /** One read loop, as the app's: the demo shows its pen pal's assignments in it, and the sign-out forgets them. */
     val penPalRefresh by lazy { quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals())) }
@@ -233,6 +238,7 @@ internal fun accountWorld(
         SettingsDocumentApiClient(refusing, appPrefs, tokens), liveUpdate, appPrefs, tokens, credentials,
         assignmentReminders, dataCache, idleScope,
     )
+    val displayChoices = DisplayChoices(context, appPrefs, credentials)
     val widgetUpdater = WidgetUpdater(
         context, dataCache, WidgetBoundaryScheduler(context, academicCalendar),
         AnalyticsLogger(context, appPrefs), idleScope, uiLanguage,
@@ -255,6 +261,7 @@ internal fun accountWorld(
         moodleTokenService = moodleTokens,
         storedPasswordLatch = latch,
         importedClassTables = imported,
+        displayChoices = displayChoices,
         appScope = signInScope,
         demoAccount = demoAccount,
         sessions = sessions,
@@ -332,7 +339,7 @@ internal fun accountWorld(
     return AccountWorld(
         appPrefs, credentials, dataCache, bulletinCache, portalLinksCache, imported, tokens, auth, browserClearings, sessions, effects,
         pushApi, notificationSettingsSync, courseService, SemesterCatalog(sessionManager, appPrefs, credentials), widgetUpdater,
-        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh, sso, moodleTokens,
+        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh, sso, moodleTokens, displayChoices,
     )
 }
 

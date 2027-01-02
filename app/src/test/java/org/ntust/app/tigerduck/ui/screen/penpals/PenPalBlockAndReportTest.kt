@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -85,6 +86,10 @@ class PenPalBlockAndReportTest {
 
         composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertExists()
         composeRule.onNodeWithText(string(R.string.pen_pal_blocked_empty)).assertDoesNotExist()
+
+        backend.answer("blocks") { listOf(PenPalBlock("B11300001", "林小美")) }
+        tap(R.string.action_retry)
+        composeRule.onNodeWithText("林小美").assertExists()
     }
 
     private fun showReport() {
@@ -127,5 +132,50 @@ class PenPalBlockAndReportTest {
 
         composeRule.onNodeWithText("What happened").assertExists()
         assertEquals(emptyList<String>(), done)
+    }
+
+    private fun back() {
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `a report as it opened, or put back so, closes at once`() {
+        showReport()
+        tap(R.string.pen_pal_report_other)
+        tap(R.string.pen_pal_report_block)
+        tap(R.string.pen_pal_report_harassment)
+        tap(R.string.pen_pal_report_block)
+        back()
+        assertEquals(listOf("back"), done)
+    }
+
+    @Test
+    fun `a report with another reason picked, or the block off, asks before it is dropped, as iOS's`() {
+        showReport()
+        for ((change, putBack) in listOf(
+            R.string.pen_pal_report_other to R.string.pen_pal_report_harassment,
+            R.string.pen_pal_report_block to R.string.pen_pal_report_block,
+        )) {
+            tap(change)
+            back()
+            assertEquals(emptyList<String>(), done)
+            tap(R.string.action_keep_editing)
+            tap(putBack)
+        }
+    }
+
+    @Test
+    fun `a report with text in it asks before it is dropped`() {
+        showReport()
+        composeRule.onNode(hasSetTextAction()).performTextInput("What happened")
+        back()
+        assertEquals(emptyList<String>(), done)
+        tap(R.string.action_keep_editing)
+        composeRule.onNodeWithText("What happened").assertExists()
+
+        back()
+        tap(R.string.action_discard_changes)
+        assertEquals(listOf("back"), done)
     }
 }

@@ -58,7 +58,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/moodle/MoodleCourseStore.kt",
     "kind": "long-file",
-    "count": 726
+    "count": 692
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/moodle/MoodleLogic.kt",
@@ -119,7 +119,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailRepository.kt",
     "kind": "demo-check",
-    "count": 25
+    "count": 24
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailRepository.kt",
@@ -642,7 +642,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/coursemoodle/MoodleMemberScreen.kt",
     "kind": "long-file",
-    "count": 553
+    "count": 541
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/coursemoodle/MoodleMemberScreen.kt",
@@ -820,19 +820,19 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",
     "kind": "long-file",
-    "count": 461
+    "count": 434
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",
     "kind": "long-function",
     "name": "LibraryQRCodeCard(android.graphics.Bitmap?, String?, Int, Boolean)",
-    "lines": 93
+    "lines": 85
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",
     "kind": "long-function",
     "name": "LibraryScreen(LibraryViewModel)",
-    "lines": 153
+    "lines": 138
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",
@@ -887,13 +887,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailMessageScreen.kt",
     "kind": "long-file",
-    "count": 677
+    "count": 669
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailMessageScreen.kt",
     "kind": "long-function",
     "name": "SchoolMailMessageScreen(String, ()->Unit, (mode:ComposeMode,folder:String,uid:Long)->Unit, (folder:String,uid:Long,href:String)->Unit, SchoolMailMessageViewModel)",
-    "lines": 345
+    "lines": 337
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailMessageViewModel.kt",
@@ -903,7 +903,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailScreen.kt",
     "kind": "long-file",
-    "count": 864
+    "count": 861
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailScreen.kt",
@@ -914,8 +914,8 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailScreen.kt",
     "kind": "long-function",
-    "name": "SchoolMailScreen(String, (folder:String,uid:Long)->Unit, (mode:ComposeMode,folder:String,uid:Long)->Unit, ()->Unit, SchoolMailListViewModel, MailAccountViewModel, SchoolMailSettingsViewModel)",
-    "lines": 324
+    "name": "SchoolMailScreen(String, (folder:String,uid:Long)->Unit, (mode:ComposeMode,folder:String,uid:Long)->Unit, ()->Unit, SchoolMailListViewModel, MailAccountViewModel, SchoolMailSettingsViewModel, @Composable(row:MailRow,onOpen:()->Unit)->Unit)",
+    "lines": 322
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/onboarding/OnboardingScreen.kt",

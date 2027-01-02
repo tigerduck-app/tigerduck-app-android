@@ -8,6 +8,11 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import org.ntust.app.tigerduck.ui.screen.files.FileViewerActivity
+import org.ntust.app.tigerduck.ui.screen.files.FilesBeside
+import org.ntust.app.tigerduck.ui.screen.files.ViewedFile
+
+/** A file on the phone to open, by its address, type and name. */
+data class FileToOpen(val uri: Uri, val mimeType: String, val name: String)
 
 /**
  * Opens a downloaded file: in the app's own viewer when [FileViewing] says it can show it,
@@ -20,15 +25,26 @@ object FileViewer {
     /**
      * Shows [uri], a file of the app's own or a download it saved, named [name] and typed
      * [mimeType], in the viewer if it can; [elsewhere] otherwise. Returns whether something opened.
+     * The viewer swipes on to the files [beside] it that it can show too, in their order, which
+     * has this one among them.
      */
-    fun open(context: Context, uri: Uri, mimeType: String, name: String, elsewhere: () -> Boolean): Boolean {
+    fun open(
+        context: Context, uri: Uri, mimeType: String, name: String,
+        beside: List<FileToOpen> = emptyList(), elsewhere: () -> Boolean,
+    ): Boolean {
         return when (val opening = FileViewing.opening(mimeType, name)) {
             // A web page would run in whatever browser or app took it, so every
             // caller sends it to the share sheet, never to [elsewhere].
             FileOpening.ShareOnly -> start(context, shareIntent(uri, mimeType, name))
-            is FileOpening.InApp -> start(context, intent(context, uri, mimeType, name, opening.kind)) || elsewhere()
+            is FileOpening.InApp -> start(context, FilesBeside.put(intent(context, uri, mimeType, name, opening.kind), shown(beside, uri))) || elsewhere()
             FileOpening.OtherApp -> elsewhere()
         }
+    }
+
+    /** Those of [files] the viewer shows. One only its bytes can say is text shows when it is [opened] itself. */
+    private fun shown(files: List<FileToOpen>, opened: Uri): List<ViewedFile> = files.mapNotNull { file ->
+        val kind = (FileViewing.opening(file.mimeType, file.name) as? FileOpening.InApp)?.kind
+        kind?.takeIf { it != ViewerKind.TEXT_IF_READABLE || file.uri == opened }?.let { ViewedFile(file.uri, file.mimeType, file.name, it) }
     }
 
     /** Starts [intent]; from outside a screen it needs a task of its own to start in. */

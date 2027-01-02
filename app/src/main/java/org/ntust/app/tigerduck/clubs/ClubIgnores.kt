@@ -1,13 +1,12 @@
 package org.ntust.app.tigerduck.clubs
 
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.time.LocalDate
 
 /**
- * The stored form of the ignored club activities, the iPhone's `[String: String]`: a JSON object
- * of each activity's id to its day, `{"1234": "2026-11-05"}`. A future sync can read and write the
- * same shape.
+ * The ignored club activities as a build before 4.3 stored them, on that phone alone: a JSON object
+ * of each activity's id to its day, `{"1234": "2026-11-05"}`, which [ClubSubscriptions] takes into
+ * its document.
  */
 internal object ClubIgnores {
     /** [json] as ids and days; an entry this build cannot read, or a file it cannot, is left out. */
@@ -22,7 +21,4 @@ internal object ClubIgnores {
         }
         return read
     }
-
-    fun json(ignored: Map<Int, String>): String =
-        JsonObject().apply { ignored.forEach { (id, day) -> addProperty(id.toString(), day) } }.toString()
 }

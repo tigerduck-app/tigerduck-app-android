@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
@@ -51,8 +52,8 @@ internal const val LIFTED_TAG = "tab_editor_lifted"
  * little larger and casting a shadow. Under the finger where it took it, it is a tile's face, or a
  * tab's icon and label. Over a tab or the slot it would land on, it turns into a tab of the
  * bar's size and joins the bar's row, following the finger along it and only a little up or down,
- * as iOS's (tigerduck-app#1363); its place in the row is empty meanwhile. Over the grid, a tab that would leave the bar shows the
- * remove mark; the bar's last tab, which may not, shakes once and shows a block mark.
+ * as iOS's (tigerduck-app#1363); its place in the row is empty meanwhile. Over the grid, a tab that would leave the bar
+ * turns into its tile, as iOS's does into its card (tigerduck-app#1387), with the remove mark; the bar's last tab, which may not, shakes once and shows a block mark.
  */
 @Composable
 internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
@@ -60,23 +61,9 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
     LaunchedEffect(lift) { lifting.animateTo(LIFTED_SCALE, spring(stiffness = Spring.StiffnessMediumLow)) }
     val overBar = drag.target.let { it is DropTarget.Tab || it == DropTarget.Slot }
     val docked = animateFloatAsState(if (overBar) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "docked")
-    // A short shake as the bar refuses it (its last tab over the grid).
-    val shake = remember(lift) { Animatable(0f) }
-    LaunchedEffect(drag.refused) {
-        if (drag.refused) {
-            shake.animateTo(
-                0f,
-                keyframes {
-                    durationMillis = 360
-                    -8f at 60
-                    8f at 120
-                    -6f at 180
-                    6f at 240
-                    -3f at 300
-                },
-            )
-        }
-    }
+    // A tab held over the grid turns into the tile it will be there.
+    val carded = animateFloatAsState(if (lift.fromBar && drag.target == DropTarget.Grid) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "carded")
+    val shake = refusalShake(lift, drag.refused)
     val colors = MaterialTheme.colorScheme
     val chipColor = if (lift.fromBar) colors.surfaceContainer else colors.surface
     Box(
@@ -89,7 +76,9 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
                 val give = (drag.pointer.y - barTop - cell.height / 2) * ACROSS_BAR
                 val most = MOST_ACROSS_BAR.toPx()
                 val inBar = Rect(Offset(drag.pointer.x - cell.width / 2, barTop + give.coerceIn(-most, most)), cell)
-                val bounds = lerp(chip, inBar, docked.value)
+                val tile = drag.tiles.values.firstOrNull()?.size ?: lift.bounds.size
+                val card = Rect(drag.pointer - Offset(tile.width / 2, tile.height / 2), tile)
+                val bounds = lerp(lerp(chip, card, carded.value), inBar, docked.value)
                 val placeable = measurable.measure(Constraints.fixed(bounds.width.roundToInt(), bounds.height.roundToInt()))
                 layout(placeable.width, placeable.height) { placeable.place((bounds.topLeft - origin).round()) }
             }
@@ -101,12 +90,12 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
                 shape = TileShape
                 clip = true
             }
-            .drawBehind { drawRect(lerp(chipColor, colors.surfaceContainer, docked.value)) }
+            .drawBehind { drawRect(lerp(lerp(chipColor, colors.surface, carded.value), colors.surfaceContainer, docked.value)) }
             .testTag(LIFTED_TAG),
     ) {
-        if (!lift.fromBar) {
+        if (!lift.fromBar || carded.value > 0f) {
             Column(
-                Modifier.fillMaxSize().graphicsLayer { alpha = 1f - docked.value }.padding(TILE_PADDING),
+                Modifier.fillMaxSize().graphicsLayer { alpha = if (lift.fromBar) carded.value else 1f - docked.value }.padding(TILE_PADDING),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) { TileFace(lift.feature) }
@@ -114,7 +103,7 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
         Column(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = if (lift.fromBar) 1f else docked.value }
+                .graphicsLayer { alpha = if (lift.fromBar) 1f - carded.value else docked.value }
                 .padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -131,4 +120,26 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
             )
         }
     }
+}
+
+/** A short shake, in dp, as the bar refuses the lifted feature (its last tab over the grid). */
+@Composable
+private fun refusalShake(lift: Lift, refused: Boolean): Animatable<Float, AnimationVector1D> {
+    val shake = remember(lift) { Animatable(0f) }
+    LaunchedEffect(refused) {
+        if (refused) {
+            shake.animateTo(
+                0f,
+                keyframes {
+                    durationMillis = 360
+                    -8f at 60
+                    8f at 120
+                    -6f at 180
+                    6f at 240
+                    -3f at 300
+                },
+            )
+        }
+    }
+    return shake
 }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -56,22 +55,25 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.penpal.PenPalLinkModel
 import org.ntust.app.tigerduck.penpal.PenPalStudent
+import org.ntust.app.tigerduck.ui.component.BrightScreenForCode
 import org.ntust.app.tigerduck.ui.component.CenteredTitleRow
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
 import org.ntust.app.tigerduck.ui.component.DetentSheetValue
 import org.ntust.app.tigerduck.ui.component.PageDefaults
+import org.ntust.app.tigerduck.ui.component.RoundedQrCode
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
-/** The code's side, as the share sheet's. */
-private val CODE_SIDE = 260.dp
+/** The code's card: iOS's 236 points of code, with the light margin around it. */
+private val CARD_SIDE = 296.dp
 
 /** The sheet's icon buttons, a whole touch target each. */
 private val HEADER_BUTTON_SIZE = 48.dp
@@ -131,12 +133,14 @@ internal fun PenPalCodeSheet(
             try {
                 sheetState.hide()
             } finally {
-                // Caught on its way down and pulled back up: a later Close only closes it.
-                if (!sheetState.isClosed) leaving = null
+                // Caught on its way down and pulled back up: a later Close only closes it. One cut off
+                // with the activity keeps why, which the next one finds.
+                if (isActive && !sheetState.isClosed) leaving = null
             }
         }
     }
     ReadsWhileStarted(model)
+    BrightScreenForCode(state.link != null)
     DetentSheet(
         // Not for a sheet gone meanwhile, as a link closes it: it never comes to rest closed.
         onDismissed = { left(leaving) },
@@ -225,7 +229,7 @@ private fun CodeHeader(onScan: () -> Unit, onClose: () -> Unit) {
 /** The code, or why there is none yet, and its owner. */
 @Composable
 private fun CodeBody(state: PenPalLinkModel.State, icon: AppIcon) {
-    val code = remember(state.link) { state.link?.let(PenPalQrCode::bitmap) }
+    val code = remember(state.link) { state.link?.let(PenPalQrCode::of) }
     val failure = state.failure?.takeIf { it.mayPassByItself }
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -234,10 +238,10 @@ private fun CodeBody(state: PenPalLinkModel.State, icon: AppIcon) {
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = CODE_SIDE)
+                .widthIn(max = CARD_SIDE)
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedQrCode.CardShape)
                 // White in dark mode too: a scanner wants dark modules on light.
                 .background(Color.White),
             contentAlignment = Alignment.Center,

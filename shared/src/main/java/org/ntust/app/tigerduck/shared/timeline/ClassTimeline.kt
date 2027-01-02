@@ -57,13 +57,14 @@ object ClassTimeline {
      * The first class that starts after [now]: today's, or else the earliest of the next days, up
      * to [daysAhead] days past today (0 reads today alone, 7 reaches the same weekday next week).
      * A class starting at [now] is on, not next. A day [meetsOn] turns down, a holiday or one
-     * outside the term, is passed over whole.
+     * outside the term, is passed over whole, and a class [counts] turns down by itself.
      */
     fun next(
         courses: List<Course>,
         now: Instant,
         changes: CourseChanges,
         daysAhead: Int,
+        counts: (ClassSlot) -> Boolean = { true },
         meetsOn: (LocalDate) -> Boolean = { true },
     ): ClassSlot? {
         val today = now.atZone(TaipeiClock.zone).toLocalDate()
@@ -71,7 +72,7 @@ object ClassTimeline {
             val day = today.plusDays(offset)
             if (!meetsOn(day)) continue
             val first = meetings(courses, day, changes)
-                .firstOrNull { !it.isCancelled && it.startsAt > now }
+                .firstOrNull { !it.isCancelled && it.startsAt > now && counts(it) }
             if (first != null) return first
         }
         return null

@@ -44,7 +44,7 @@ import org.ntust.app.tigerduck.browser.BrowserDownload
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.util.replaceIosArg
 
-/** This run's downloads. One held offers to delete its file. */
+/** The browser's downloads, earlier runs' saved files among them. One held offers to delete its file. */
 @Composable
 internal fun BrowserDownloadsPage(downloads: List<BrowserDownload>, actions: BrowserActions, onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth()) {

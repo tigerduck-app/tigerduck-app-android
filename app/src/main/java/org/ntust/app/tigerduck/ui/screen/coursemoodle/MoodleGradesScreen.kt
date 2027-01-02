@@ -1,12 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,23 +7,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Numbers
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,10 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -54,8 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
@@ -64,24 +45,38 @@ import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
- * A course's grades on Moodle for the signed-in student: the course total, then each graded item
- * in the gradebook's order. An item with feedback opens in place to show it, and a long press
- * opens the item's activity in Moodle.
+ * A course's grades on Moodle for the signed-in student: the course total, then each item in the
+ * gradebook's order, graded yet or not. An assignment opens its page, another item with feedback
+ * opens in place to show it, and a long press opens the item's activity in Moodle.
  */
 @Composable
 fun MoodleGradesScreen(
     browserPreference: String,
     onBack: () -> Unit,
+    onOpenRoute: (String) -> Unit,
     viewModel: MoodleCourseViewModel = hiltViewModel(),
 ) {
     val store by viewModel.store.collectAsStateWithLifecycle()
     MoodleSignedOutEffect(viewModel, onBack)
-    MoodleGradesPage(store, browserPreference, onBack)
+    val assignments by viewModel.assignments.collectAsStateWithLifecycle()
+    val courseId = store?.courseId
+    val entries by remember(assignments, courseId) {
+        courseId?.let { assignments?.entries(it) } ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(emptyList())
+    MoodleGradesPage(store, browserPreference, onBack, entries) { entry ->
+        courseId?.let { onOpenRoute(MoodleRoutes.assignment(it, entry.assignmentId)) }
+    }
 }
 
 /** The page of [store]'s grades, its bar included; null while the course's store is on its way. */
 @Composable
-internal fun MoodleGradesPage(store: MoodleCourseStore?, browserPreference: String, onBack: () -> Unit) {
+internal fun MoodleGradesPage(
+    store: MoodleCourseStore?,
+    browserPreference: String,
+    onBack: () -> Unit,
+    entries: List<MoodleAssignmentEntry> = emptyList(),
+    onOpen: (MoodleAssignmentEntry) -> Unit = {},
+) {
     MoodleListScaffold(
         title = stringResource(R.string.course_detail_moodle_grades_label),
         onBack = onBack,
@@ -95,13 +90,19 @@ internal fun MoodleGradesPage(store: MoodleCourseStore?, browserPreference: Stri
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (store == null) MoodleFirstLoad(null, {}) else GradesList(store, browserPreference)
+            if (store == null) MoodleFirstLoad(null, {}) else GradesList(store, browserPreference, entries, onOpen)
         }
     }
 }
 
 @Composable
-internal fun GradesList(store: MoodleCourseStore, browserPreference: String) {
+internal fun GradesList(
+    store: MoodleCourseStore,
+    browserPreference: String,
+    /** The course's assignments, which an item of theirs opens. */
+    entries: List<MoodleAssignmentEntry> = emptyList(),
+    onOpen: (MoodleAssignmentEntry) -> Unit = {},
+) {
     val state by store.grades.state.collectAsStateWithLifecycle()
     MoodleAutoRefresh(store, store.grades.ttlMs, store::awaitCache, { store.grades.state.value.fetchedAtMs }) {
         store.refreshGrades()
@@ -127,7 +128,7 @@ internal fun GradesList(store: MoodleCourseStore, browserPreference: String) {
                 item(key = "failure") { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshGrades() } }) }
             }
             val total = MoodleGrades.total(grades)
-            val items = MoodleGrades.graded(grades)
+            val items = MoodleGrades.listed(grades)
             total?.let { item(key = "total") { GradeTotalCard(it) } }
             if (total == null && items.isEmpty()) {
                 item(key = "empty") {
@@ -147,6 +148,7 @@ internal fun GradesList(store: MoodleCourseStore, browserPreference: String) {
                                 }
                                 GradeRow(
                                     item = gradeItem,
+                                    onOpen = assignmentOf(gradeItem, entries)?.let { entry -> { onOpen(entry) } },
                                     expanded = gradeItem.id in expanded,
                                     onToggle = {
                                         expanded = if (gradeItem.id in expanded) expanded - gradeItem.id else expanded + gradeItem.id
@@ -203,116 +205,6 @@ private fun GradeTotalCard(total: MoodleGradeItem) {
     }
 }
 
-/**
- * A graded item: its kind's icon, its name, and its grade over the most it could be. An item with
- * feedback is a button that shows the feedback under it; the rest cannot be tapped. Long-pressed,
- * an item an activity gives opens that activity in Moodle.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun GradeRow(item: MoodleGradeItem, expanded: Boolean, onToggle: () -> Unit, browserPreference: String) {
-    val context = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
-    val activity = MoodleGrades.activityPath(item)
-    val hasFeedback = item.feedback.isNotEmpty()
-    val openInMoodle = stringResource(R.string.action_open_in_moodle)
-    val spoken = spokenGrade(item)
-    val state = if (!hasFeedback) spoken else {
-        "$spoken, " + stringResource(if (expanded) R.string.course_moodle_grade_expanded else R.string.course_moodle_grade_collapsed)
-    }
-    Box {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .combinedClickable(
-                        enabled = hasFeedback || activity != null,
-                        role = Role.Button,
-                        onClickLabel = null,
-                        onLongClickLabel = if (activity != null) openInMoodle else null,
-                        onLongClick = if (activity != null) ({ menu = true }) else null,
-                        onClick = { if (hasFeedback) onToggle() },
-                    )
-                    .clearAndSetSemantics {
-                        contentDescription = item.name
-                        stateDescription = state
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = gradeIcon(item),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-                Box(Modifier.width(16.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                    )
-                    if (hasFeedback) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.Comment,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-                Box(Modifier.width(12.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = MoodleGrades.shownGrade(item).orEmpty(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    MoodleGrades.maxText(item)?.let {
-                        Text(
-                            text = "/ $it",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-                        )
-                    }
-                }
-            }
-            AnimatedVisibility(
-                visible = expanded && hasFeedback,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                MoodleMarkdown(
-                    markdown = item.feedback,
-                    browserPreference = browserPreference,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
-                    compact = true,
-                )
-            }
-        }
-        if (activity != null) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(openInMoodle) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
-                    onClick = {
-                        menu = false
-                        openMoodlePage(context, activity)
-                    },
-                )
-            }
-        }
-    }
-}
-
-private fun gradeIcon(item: MoodleGradeItem): ImageVector = when (item.module) {
-    "assign" -> Icons.Outlined.Description
-    "quiz" -> Icons.Outlined.Checklist
-    else -> Icons.Outlined.Numbers
-}
+/** The assignment among [entries] whose own grade [item] is, as an outcome it is also judged by is not. */
+private fun assignmentOf(item: MoodleGradeItem, entries: List<MoodleAssignmentEntry>): MoodleAssignmentEntry? =
+    if (item.isAssignmentGrade && item.cmid != null) entries.firstOrNull { it.record.cmid == item.cmid } else null

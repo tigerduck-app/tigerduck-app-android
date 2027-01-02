@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.push.DeviceRegisterRequest
 import org.ntust.app.tigerduck.push.HolidayOverrideRequest
 import org.ntust.app.tigerduck.push.PushApi
 import org.ntust.app.tigerduck.push.SettingsDocumentApi
+import org.ntust.app.tigerduck.push.settingsWriteBody
 import org.ntust.app.tigerduck.push.SyncApi
 
 /**
@@ -140,7 +141,7 @@ class BackendRequestsTest {
         val payload = mapOf("schema_version" to 1, "document" to mapOf("enabled" to true), "base_revision" to null)
         assertSameRequest(
             Request.Builder().url("$base/settings/notification").put(json(payload)).header("Authorization", auth).build(),
-            api.putDocument(auth, "notification", payload),
+            api.putDocument(auth, "notification", settingsWriteBody(Gson().toJsonTree(payload["document"]), baseRevision = null)),
         )
     }
 

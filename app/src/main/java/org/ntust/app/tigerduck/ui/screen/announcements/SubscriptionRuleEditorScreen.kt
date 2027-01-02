@@ -43,6 +43,7 @@ import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SwitchRow
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
+import org.ntust.app.tigerduck.ui.component.rememberEditorClose
 
 /**
  * Full-screen rule editor. Replaces the prior `AlertDialog`-based editor
@@ -53,7 +54,7 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
  * Lays out as a stack of clearly-separated sections in a `verticalScroll`,
  * matching iOS `SubscriptionRuleEditorView`'s `Form` layout. The Save action
  * lives in the top app bar so it's always reachable regardless of how tall
- * the picker grids grow.
+ * the picker grids grow. Cancel and Back ask before they drop changes ([rememberEditorClose]).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -71,24 +72,19 @@ fun SubscriptionRuleEditorScreen(
     var mode by remember { mutableStateOf(initial.mode) }
     var enabled by remember { mutableStateOf(initial.enabled) }
 
+    val edited = initial.copy(
+        name = name.trim().takeIf { it.isNotEmpty() }, orgs = orgs.toList(), tags = tags.toList(), mode = mode, enabled = enabled,
+    )
+    val cancel = rememberEditorClose(hasChanges = edited.differsFrom(initial), onCancel)
+
     PageScaffold(
         title = stringResource(
             if (isNew) R.string.bulletin_rule_add_title
             else R.string.bulletin_rule_edit_title
         ),
-        navigationIcon = { TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) } },
+        navigationIcon = { TextButton(onClick = cancel) { Text(stringResource(R.string.action_cancel)) } },
         actions = {
-            TextButton(onClick = {
-                onDone(
-                    initial.copy(
-                        name = name.trim().takeIf { it.isNotEmpty() },
-                        orgs = orgs.toList(),
-                        tags = tags.toList(),
-                        mode = mode,
-                        enabled = enabled,
-                    )
-                )
-            }) {
+            TextButton(onClick = { onDone(edited) }) {
                 Text(stringResource(R.string.action_done))
             }
         },
@@ -179,6 +175,11 @@ fun SubscriptionRuleEditorScreen(
         }
     }
 }
+
+/** Whether saving this over [other] would change it: an order of its picks, or no name and an empty one, is no change. */
+private fun SubscriptionRule.differsFrom(other: SubscriptionRule): Boolean =
+    name.orEmpty() != other.name.orEmpty() || orgs.toSet() != other.orgs.toSet() || tags.toSet() != other.tags.toSet() ||
+        mode != other.mode || enabled != other.enabled
 
 @Composable
 private fun SectionHeader(text: String) {

@@ -78,6 +78,18 @@ class ClassTableWiringTest {
         assertTrue("thisWeek is no longer ClassTableThisWeek.weeks over the store", weeks.containsMatchIn(text))
     }
 
+    /** The line at the current time goes with "Mark current time" on this page, whoever's table it shows; MarkNowPreferenceTest has the switch. */
+    @Test
+    fun `the grid's line at the current time follows its switch`() {
+        val text = source().joinToString("\n")
+        assertTrue(
+            "nowMinute is no longer ClassTableThisWeek.nowMinutes over the switch",
+            "val nowMinute: StateFlow<Int?> = ClassTableThisWeek.nowMinutes(_currentDayTime, appPreferences.marksNowOnClassTable.flow)" in text,
+        )
+        val page = source(rel.replace("ClassTableViewModel", "ClassTableScreen")).joinToString("\n")
+        assertTrue("the grid no longer takes that minute", "nowMinute = viewModel.nowMinute.collectAsStateWithLifecycle().value," in page)
+    }
+
     /** A resume realigns the ticks, and nothing else: no fetch, no guard. */
     @Test
     fun `coming back to the page only realigns the clock`() {

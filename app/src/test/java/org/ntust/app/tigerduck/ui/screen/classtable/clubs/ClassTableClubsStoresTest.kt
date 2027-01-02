@@ -104,7 +104,7 @@ class ClassTableClubsStoresTest {
     }
 
     @Test
-    fun `a block's ignore marks the activity, its unsubscribe drops the club, and the page's opening trims passed ignores`() = runBlocking {
+    fun `a block's ignore marks the activity, its unsubscribe drops the club, and the page's opening takes up earlier ignores`() = runBlocking {
         val today = TaipeiClock.today()
         ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)).subscribe(9001, testSignIn())
         val prefs = context.getSharedPreferences("club_activities", 0)
@@ -116,11 +116,9 @@ class ClassTableClubsStoresTest {
         val clubs = clubs()
         try {
             withTimeout(10_000) { while (clubs.week.value.isEmpty()) delay(5) }
-            // The page trims passed ignores in a coroutine of its own (dropPassedIgnores), which can
-            // land after the week shows: wait for it rather than read the file at once.
-            val trimmed = """{"8":"${today.plusDays(1)}"}"""
-            withTimeout(10_000) { while (prefs.getString("ignoredClubActivities", null) != trimmed) delay(5) }
-            assertEquals(trimmed, prefs.getString("ignoredClubActivities", null))
+            // The store takes up what an earlier build kept apart, less what has passed.
+            assertEquals(mapOf(8 to today.plusDays(1).toString()), counted.subscriptions.get().ignoredNow())
+            assertEquals(setOf(8), clubs.document.value.ignored.keys)
 
             clubs.setIgnored(true, clubs.week.value.values.flatten().single())
             withTimeout(10_000) { while (clubs.week.value.values.flatten().none { it.isIgnored }) delay(5) }

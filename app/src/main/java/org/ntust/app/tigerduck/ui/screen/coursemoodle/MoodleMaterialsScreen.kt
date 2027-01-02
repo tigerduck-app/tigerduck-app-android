@@ -140,7 +140,7 @@ internal fun MaterialsList(
     ScrollToTopOnSearch(search, listState)
     // The pull on both: a drag that starts on the drawer scrolls the list as one on the list does.
     Column(Modifier.fillMaxSize().searchPull(search.pull)) {
-        if (state.value != null) MaterialsSearchDrawer(search, listState)
+        if (state.value != null) ListSearchDrawer(search, listState)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             state = listState,
@@ -159,7 +159,7 @@ internal fun MaterialsList(
                 state.failureBesideCopy?.let { failure ->
                     item(key = FAILURE_KEY) { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshMaterials() } }) }
                 }
-                if (sections.isEmpty() && search.hasQuery) item(key = NO_MATCHES_KEY) { MaterialsNoMatches() }
+                if (sections.isEmpty() && search.hasQuery) item(key = NO_MATCHES_KEY) { SearchNoMatches() }
                 items(sections, key = { it.id }) { section ->
                     MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference, onOpenRoute)
                 }

@@ -139,32 +139,18 @@ object HtmlParser {
         // findOIDCBridgeForm treats as action="" and skips the form — silently
         // stalling the SSO bridge traversal.
         val dq = Regex("<$tag[^>]*$attribute=\"([^\"]*)\"[^>]*>", RegexOption.IGNORE_CASE)
-        dq.find(html)?.let { return decodeHtmlEntities(it.groupValues[1]) }
+        dq.find(html)?.let { return it.groupValues[1].decodeHtmlEntities() }
         val sq = Regex("<$tag[^>]*$attribute='([^']*)'[^>]*>", RegexOption.IGNORE_CASE)
-        return sq.find(html)?.groupValues?.getOrNull(1)?.let { decodeHtmlEntities(it) }
+        return sq.find(html)?.groupValues?.getOrNull(1)?.decodeHtmlEntities()
     }
 
     private fun extractTagAttribute(tag: String, attribute: String): String? {
         // Try double quotes
         val dq = Regex("$attribute=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
-        dq.find(tag)?.let { return decodeHtmlEntities(it.groupValues[1]) }
+        dq.find(tag)?.let { return it.groupValues[1].decodeHtmlEntities() }
         // Try single quotes
         val sq = Regex("$attribute='([^']*)'", RegexOption.IGNORE_CASE)
-        sq.find(tag)?.let { return decodeHtmlEntities(it.groupValues[1]) }
+        sq.find(tag)?.let { return it.groupValues[1].decodeHtmlEntities() }
         return null
     }
-
-    private fun decodeHtmlEntities(s: String): String =
-        s.replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&apos;", "'")
-            .replace(Regex("&#(\\d+);")) { m ->
-                m.groupValues[1].toIntOrNull()?.let { String(Character.toChars(it)) } ?: m.value
-            }
-            .replace(Regex("&#x([0-9a-fA-F]+);")) { m ->
-                m.groupValues[1].toIntOrNull(16)?.let { String(Character.toChars(it)) } ?: m.value
-            }
 }

@@ -12,13 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -119,22 +117,6 @@ internal fun <T : Any> MoodleSignedOutEffect(
     LifecycleResumeEffect(held) {
         if (shouldClose(signedIn.value)) latestClose()
         onPauseOrDispose { }
-    }
-}
-
-/**
- * "Open in Moodle" in a pushed Moodle screen's bar, for [moodlePath] when the screen has a page on
- * the site.
- */
-@Composable
-internal fun OpenInMoodleAction(moodlePath: String?, willOpenPage: () -> Unit = {}) {
-    if (moodlePath == null) return
-    val context = LocalContext.current
-    IconButton(onClick = {
-        willOpenPage()
-        openMoodlePage(context, moodlePath)
-    }) {
-        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.action_open_in_moodle))
     }
 }
 

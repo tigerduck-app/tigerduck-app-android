@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.mail
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,6 +34,7 @@ import org.ntust.app.tigerduck.ui.component.PAST_HALF_WAY
 import org.ntust.app.tigerduck.ui.component.SHORT_OF_HALF_WAY
 import org.ntust.app.tigerduck.ui.component.TO_THE_EDGE
 import org.ntust.app.tigerduck.ui.component.swipeAcross
+import org.ntust.app.tigerduck.ui.component.RestoreMidAnimation
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -53,9 +55,9 @@ class SwipeableMailCardTest {
     /** What the card is shown with; a test changes either while the card stays composed. */
     private var writing by mutableStateOf(false)
 
-    private fun show(writing: Boolean = false) {
+    private fun show(writing: Boolean = false, setContent: (@Composable () -> Unit) -> Unit = composeRule::setContent) {
         this.writing = writing
-        composeRule.setContent {
+        setContent {
             SwipeableMailCard(
                 row = MailRow("INBOX", mailSummary(1)),
                 mailDomain = "mail.ntust.edu.tw",
@@ -110,6 +112,29 @@ class SwipeableMailCardTest {
         composeRule.onNodeWithText(text(label)).performClick()
         composeRule.waitForIdle()
         return calls.toList()
+    }
+
+    /** As a rotation during the hide, which a pick waits out. */
+    @Test
+    fun `a pick made as the activity is made again still runs, once`() {
+        val restoration = RestoreMidAnimation(composeRule)
+        show { restoration.setContent(it) }
+        card().performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithText(text(R.string.school_mail_delete)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the sheet is on its way down", emptyList<String>(), calls)
+
+        restoration.restore()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(listOf("delete"), calls)
+
+        restoration.restore()
+        composeRule.waitForIdle()
+        assertEquals(listOf("delete"), calls)
+        composeRule.onNodeWithText(text(R.string.school_mail_delete)).assertDoesNotExist()
     }
 
     @Test
