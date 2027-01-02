@@ -6,6 +6,10 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.HomeSection
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -92,35 +96,46 @@ class DisplayChoices internal constructor(
         }
     }
 
-    // ---- the student's edits, each shown at once whoever is signed in; true when there is something new to send ----
+    // ---- the student's edits, each shown at once, signed in or out, unless its sign-in has ended; true when there is something new to send ----
 
-    fun set(switch: ClassTableSwitch, on: Boolean, signIn: SignIn): Boolean = synchronized(lock) {
-        if (shown.shown(switch).value == on) return false
+    private val _switched = MutableSharedFlow<ClassTableSwitch>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Each switch the student turns on this phone: one taken from the server, or put back for another student, is not here. */
+    val switched: SharedFlow<ClassTableSwitch> = _switched.asSharedFlow()
+
+    /** How many follow [switched], for a test. */
+    internal val watchers: Int get() = _switched.subscriptionCount.value
+
+    fun set(switch: ClassTableSwitch, on: Boolean, signIn: SignIn): Boolean = edit(signIn) {
+        if (shown.shown(switch).value == on) return@edit false
         shown.show(switch, on)
         val document = savedSchedule()
         val at = DocumentStamp.after(document.stamps, now())
         saveSchedule(ScheduleDisplayDocument(document.switches + (switch to Stamped(on, at))), !signIn.keepsDocumentsHere)
+        _switched.tryEmit(switch)
         true
     }
 
-    fun setSections(sections: List<HomeSection>, signIn: SignIn): Boolean = synchronized(lock) {
+    fun setSections(sections: List<HomeSection>, signIn: SignIn): Boolean = edit(signIn) {
         val before = shown.homeSections
         shown.homeSections = sections
         change(Part.LAYOUT, signIn, { HomeLayoutWire.layout(before, it) }) { HomeLayoutWire.layout(sections, it) }
     }
 
-    fun setTabs(tabs: List<AppFeature>, signIn: SignIn): Boolean = synchronized(lock) {
+    fun setTabs(tabs: List<AppFeature>, signIn: SignIn): Boolean = edit(signIn) {
         val before = shown.configuredTabs
         shown.configuredTabs = tabs
         change(Part.TABS, signIn, { HomeLayoutWire.tabValue(before, it) }) { HomeLayoutWire.tabValue(tabs, it) }
     }
 
-    /** Stamps [part]'s value, [next] over the stored one, unless it is what the document holds or, with none, what was shown [before]. */
+    private fun edit(signIn: SignIn, block: () -> Boolean): Boolean = signIn.ifCurrent { synchronized(lock) { block() } } ?: false
+
+    /** Stamps [part]'s value, [next] over the stored one, unless what was shown [before] makes the same. */
     private fun change(part: Part, signIn: SignIn, before: (JsonArray?) -> JsonArray, next: (JsonArray?) -> JsonArray): Boolean {
         val document = savedLayout()
         val stored = document.readable(part)
         val value = next(stored)
-        if (value == (stored ?: before(null))) return false
+        if (value == before(stored)) return false
         val at = DocumentStamp.after(document.stamps, now())
         saveLayout(document.with(part, Stamped(value, at)), !signIn.keepsDocumentsHere)
         return true
@@ -129,18 +144,23 @@ class DisplayChoices internal constructor(
     // ---- whose they are ----
 
     /**
-     * At each start, before anything syncs or signs in, and once: what this phone shows from before
-     * the sync becomes [studentId]'s, the student signed in. Each value that differs from its
-     * default is stamped older than any change, so that one made on any device since wins over it.
-     * With nobody signed in, or the demo, null: whose they are is not known, so they stay as they
-     * are on this phone and are sent as no one's.
+     * At each start, before anything syncs or signs in, for [studentId], the account the phone has
+     * stored: another than the choices' owner, as when the process ended within a sign-in, takes
+     * them over as [studentDidSignIn] does.
+     *
+     * The first one makes what this phone shows from before the sync theirs. Each value that
+     * differs from its default is stamped older than any change, so that one made on any device
+     * since wins over it. With nobody signed in, or the demo, which [sends] nothing, whose they are
+     * is not known, so they stay as they are on this phone and are sent as no one's.
      */
-    fun start(studentId: String?): Unit = synchronized(lock) {
+    fun start(studentId: String?, sends: Boolean = true): Unit = synchronized(lock) {
+        val isFirst = !prefs.getBoolean(KEY_STARTED, false)
+        val isOwned = prefs.contains(KEY_OWNER)
+        if (isFirst) prefs.edit().putBoolean(KEY_STARTED, true).apply()
+        // Owned at a first start: after a full reset, which clears the mark, and a sign-in since.
+        if (studentId != null && (isOwned || !isFirst && sends)) studentDidSignIn(studentId)
         showNewlyKnown()
-        if (prefs.getBoolean(KEY_STARTED, false)) return
-        prefs.edit().putBoolean(KEY_STARTED, true).apply()
-        // A full reset clears the mark above; a student who signed in since is the owner already.
-        if (studentId == null || prefs.contains(KEY_OWNER)) return
+        if (!isFirst || isOwned || studentId == null || !sends) return
         prefs.edit().putString(KEY_OWNER, mark(studentId)).apply()
         val before = DocumentStamp.of(Instant.EPOCH)
         val switches = ClassTableSwitch.entries.associateWith { shown.shown(it).value }.filter { (switch, on) -> on != switch.default }
@@ -175,11 +195,13 @@ class DisplayChoices internal constructor(
         val owner = prefs.getString(KEY_OWNER, null)
         val next = mark(studentId)
         if (owner == next) return
+        if (owner != null) {
+            ClassTableSwitch.entries.forEach { if (shown.shown(it).value != it.default) shown.show(it, it.default) }
+            shown.forgetArrangement()
+        }
+        // Last, and in one write: cut short before it, the choices are still the other student's, and the next start clears them.
         prefs.edit().putString(KEY_OWNER, next)
             .remove(KEY_SCHEDULE).remove(KEY_SCHEDULE_UNSENT).remove(KEY_LAYOUT).remove(KEY_LAYOUT_UNSENT).apply()
-        if (owner == null) return
-        ClassTableSwitch.entries.forEach { if (shown.shown(it).value != it.default) shown.show(it, it.default) }
-        shown.forgetArrangement()
     }
 
     // ---- storage ----

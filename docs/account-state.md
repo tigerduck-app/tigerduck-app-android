@@ -180,7 +180,8 @@ The display choices are the class table's switches, Home's sections and the bott
 either has yet to reach the backend, and a hash of the student ID they belong to. No sign-out clears
 them, as on iOS: the same student finds them again, a change not sent yet included, and any other
 typed sign-in, the demo's included, takes them all before it shows
-(`DisplayChoices.studentDidSignIn`), so that no student sees or sends another's. A full reset clears
+(`DisplayChoices.studentDidSignIn`), so that no student sees or sends another's; each start checks the
+stored account against the owner too, for a sign-in its process did not live to finish. A full reset clears
 them. What a phone showed with nobody signed in belongs to no one: it stays as it is at the next
 sign-in, and is sent only once the student changes it. The course name size is the phone's alone.
 

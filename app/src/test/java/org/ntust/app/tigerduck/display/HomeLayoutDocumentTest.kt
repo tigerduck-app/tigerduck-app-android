@@ -103,6 +103,23 @@ class HomeLayoutDocumentTest {
     }
 
     @Test
+    fun `a tab past the four shown is kept behind them, until there is room, where it would show unasked`() {
+        val stored = json("""["home", "classTable", "calendar", "library", "gpa"]""").asJsonArray
+        val four = HomeLayoutWire.tabs(HomeLayoutWire.tabNames(stored)!!)
+        assertEquals(stored, HomeLayoutWire.tabValue(four, stored))
+
+        val moved = listOf(AppFeature.LIBRARY, AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.CALENDAR)
+        val written = HomeLayoutWire.tabValue(moved, stored)
+        assertEquals(json("""["library", "home", "classTable", "calendar", "gpa"]"""), written)
+        assertEquals(moved, HomeLayoutWire.tabs(HomeLayoutWire.tabNames(written)!!))
+
+        // Put on the bar by hand it is there once, and a tab taken off leaves the bar as the student left it.
+        val picked = moved.dropLast(1) + AppFeature.SCORE
+        assertEquals(json("""["library", "home", "classTable", "gpa"]"""), HomeLayoutWire.tabValue(picked, written))
+        assertEquals(json("""["library", "home", "classTable"]"""), HomeLayoutWire.tabValue(moved.dropLast(1), written))
+    }
+
+    @Test
     fun `every feature has a name of its own on the wire, the iPhone's`() {
         assertEquals(AppFeature.entries.size, AppFeature.entries.map(HomeLayoutWire::name).toSet().size)
         assertTrue("gpa" in AppFeature.entries.map(HomeLayoutWire::name))

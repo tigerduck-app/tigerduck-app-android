@@ -173,7 +173,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @OptIn(StartsAccountWork::class)
     private fun startDisplayChoices() {
         settleBottomBar(appPreferences)
-        displayChoices.start(authService.storedStudentId.takeUnless { sessions.school.current.keepsDocumentsHere })
+        displayChoices.start(authService.storedStudentId, sends = !sessions.school.current.keepsDocumentsHere)
     }
 
     private fun startTlsPins() {
@@ -200,7 +200,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
     private fun startDeviceReports() {
         pushRegistration.startVersionReport()
         inUse.atEachReturn(appScope) { permissionReport.sendIfChanged(sessions.school.current) }
-        val _ = startWithdrawnTurns(this, appScope, appPreferences) { authService.authState.value }
+        val _ = startWithdrawnTurns(this, appScope, appPreferences, displayChoices) { authService.authState.value }
     }
 
     /**

@@ -93,15 +93,21 @@ internal object HomeLayoutWire {
 
     /** The bar [names] make here: the pages this build has, as many as the bar holds; the default for none. */
     fun tabs(names: List<String>): List<AppFeature> =
-        names.mapNotNull(featuresByName::get).filter { it.isImplemented }.distinct()
+        names.filter(::isTab).mapNotNull(featuresByName::get).distinct()
             .take(AppFeature.MAX_CUSTOM_TABS).ifEmpty { AppFeature.defaultTabs }
 
-    /** [tabs] as a tab list's value, over the names they were read from, [stored], if any. */
+    /**
+     * [tabs] as a tab list's value, over the names they were read from, [stored], if any. Those past
+     * the most the bar holds stay behind it while it is full; with room they would show on it unasked.
+     */
     fun tabValue(tabs: List<AppFeature>, stored: JsonArray?): JsonArray {
         val before = stored?.let(::tabNames).orEmpty()
-        val names = withUnshown(tabs.map(::name), before, { it }) { featuresByName[it]?.isImplemented != true }
-        return array(names.distinct().map(::JsonPrimitive))
+        val names = withUnshown(tabs.map(::name), before, { it }) { !isTab(it) }
+        val past = if (tabs.size < AppFeature.MAX_CUSTOM_TABS) emptyList() else before.filter(::isTab).distinct().drop(AppFeature.MAX_CUSTOM_TABS)
+        return array((names + past).distinct().map(::JsonPrimitive))
     }
+
+    private fun isTab(name: String): Boolean = featuresByName[name]?.isImplemented == true
 
     /** [shown] with each of [before] that is [unshown] here put back after the one it followed, or last once that is gone. */
     private fun <T> withUnshown(shown: List<T>, before: List<T>, id: (T) -> String, unshown: (T) -> Boolean): List<T> {

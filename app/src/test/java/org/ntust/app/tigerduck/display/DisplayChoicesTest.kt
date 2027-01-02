@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.display
 
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
@@ -345,6 +347,110 @@ class DisplayChoicesTest {
         assertEquals(HomeSection.defaults(), phone.prefs.homeSectionsShown.value)
         phone.sync()
         assertEquals(0, writes)
+    }
+
+    /** The files of [context], whose process ends at the [edits]th write after [dying] is set. */
+    private class DyingContext(private val files: JvmContext, private var edits: Int) : ContextWrapper(files) {
+        var dying = false
+
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+            val file = files.getSharedPreferences(name, mode)
+            return object : SharedPreferences by file {
+                override fun edit(): SharedPreferences.Editor {
+                    check(!dying || edits-- > 0) { "the process ended" }
+                    return file.edit()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a process that ends anywhere in the next student's sign-in leaves them nothing of the one before`() {
+        for (edits in 0..12) {
+            val files = JvmContext()
+            Phone(files).apply {
+                choices.start(STUDENT)
+                ClassTableSwitch.entries.forEach { set(it, !it.default) }
+                choices.setTabs(listOf(HOME, CALENDAR), signIn)
+                choices.setSections(HomeSection.defaults() + custom, signIn)
+            }
+            val context = DyingContext(files, edits)
+            val dying = DisplayChoices(AppPreferences(context), context.getSharedPreferences("tigerduck_prefs", 0))
+            context.dying = true
+            val _ = runCatching { dying.studentDidSignIn(OTHER) }
+
+            // The next start: the stored account is theirs, from before the choices were asked about.
+            val next = Phone(files).apply { choices.start(OTHER) }
+
+            ClassTableSwitch.entries.forEach { assertEquals("$it after $edits", it.default, next[it]) }
+            assertEquals("after $edits", AppFeature.defaultTabs, next.prefs.configuredTabs)
+            assertEquals("after $edits", HomeSection.defaults(), next.prefs.homeSections)
+            next.sync()
+            assertEquals("after $edits", 0, writes)
+        }
+    }
+
+    @Test
+    fun `a process that ends in the demo's sign-in leaves it nothing of the student before`() {
+        val phone = Phone().apply { choices.start(STUDENT) }
+        phone[ClassTableSwitch.ROOM] = false
+        val demo = phone.restarted().apply { choices.start("DEMO", sends = false) }
+        assertTrue(demo[ClassTableSwitch.ROOM])
+        assertFalse(demo.unsent)
+    }
+
+    @Test
+    fun `a start as the same student, signed in or out, or in a demo from before the update, changes nothing`() {
+        val phone = Phone().apply { choices.start(STUDENT) }
+        phone[ClassTableSwitch.ROOM] = false
+        for (studentId in listOf(STUDENT, null, STUDENT)) assertFalse(phone.restarted().apply { choices.start(studentId) }[ClassTableSwitch.ROOM])
+
+        val demo = Phone().apply { prefs.showClassroomInClassTable = false }
+        repeat(2) { demo.restarted().choices.start("DEMO", sends = false) }
+        val after = demo.restarted().apply { choices.studentDidSignIn(STUDENT) }
+        assertFalse("the phone looks as it did before the update", after[ClassTableSwitch.ROOM])
+        assertFalse(after.unsent)
+    }
+
+    @Test
+    fun `an edit under a sign-in that has ended changes nothing, and one made signed out is kept`() {
+        val series = SignInSeries()
+        val departing = series.current
+        val phone = Phone().apply { choices.start(STUDENT) }
+        series.end()
+        assertFalse(phone.choices.set(ClassTableSwitch.ROOM, false, departing))
+        assertFalse(phone.choices.setTabs(listOf(HOME, CALENDAR), departing))
+        assertFalse(phone.choices.setSections(HomeSection.defaults().reversed(), departing))
+        assertTrue(phone[ClassTableSwitch.ROOM])
+        assertEquals(AppFeature.defaultTabs, phone.prefs.configuredTabs)
+        assertEquals(HomeSection.defaults(), phone.prefs.homeSections)
+        assertFalse(phone.unsent)
+
+        // Signed out: the time until the next sign-in is that one's.
+        series.open()
+        assertTrue(phone.choices.set(ClassTableSwitch.ROOM, false, series.current))
+        assertTrue(phone.choices.setTabs(listOf(HOME, CALENDAR), series.current))
+        assertFalse(phone[ClassTableSwitch.ROOM])
+        assertEquals(listOf(HOME, CALENDAR), phone.restarted().prefs.configuredTabs)
+    }
+
+    @Test
+    fun `a fifth tab another device put on the bar stays through a reorder here, off the bar`() {
+        layout.hold("""{"tabs": {"value": ["home", "classTable", "calendar", "parking", "library", "gpa"], "format": 1, "at": "2026-11-01T00:00:00.000Z"}}""")
+        val phone = Phone().apply { choices.start(STUDENT); sync() }
+        val four = listOf(HOME, CLASS_TABLE, CALENDAR, AppFeature.LIBRARY)
+        assertEquals(four, phone.prefs.configuredTabs)
+        assertFalse("the same four are no change", phone.choices.setTabs(four, signIn))
+
+        phone.choices.setTabs(four.reversed(), signIn)
+        phone.sync()
+
+        assertEquals(
+            listOf("library", "calendar", "parking", "classTable", "home", "gpa"),
+            layout.document.getAsJsonObject("tabs").getAsJsonArray("value").map { it.asString },
+        )
+        val tablet = Phone().apply { choices.start(STUDENT); sync() }
+        assertEquals("the four as they were put", four.reversed(), tablet.prefs.configuredTabs)
     }
 
     @Test

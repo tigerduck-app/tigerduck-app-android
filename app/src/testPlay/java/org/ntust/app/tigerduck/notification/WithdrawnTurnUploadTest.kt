@@ -29,6 +29,10 @@ import org.ntust.app.tigerduck.auth.AccountWorld
 import org.ntust.app.tigerduck.auth.ScriptedBackend
 import org.ntust.app.tigerduck.auth.accountWorld
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.ClassTableSwitch
+import org.ntust.app.tigerduck.display.ScheduleDisplayDocument
+import org.ntust.app.tigerduck.push.DocumentStamp
+import org.ntust.app.tigerduck.push.Stamped
 import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
@@ -46,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -115,9 +120,9 @@ class WithdrawnTurnUploadTest {
             uploadOwedWithdrawn = { semester, signIn -> rig.pushApi.uploadOwedWithdrawn(w.dataCache, semester, emptyList(), signIn) },
         )
         workers = backgroundSyncWorkerFactory(context, w, rig.home, settingsSyncAt(context, w, client, idleScope), idleScope, termSync)
-        val _ = startWithdrawnTurns(context, appScope, w.appPrefs) { w.auth.authState.value }
-        // The watch has begun once the switch's flow has it.
-        until("nothing watches the switch") { w.appPrefs.showWithdrawnCourses.watchers > 0 }
+        val _ = startWithdrawnTurns(context, appScope, w.appPrefs, w.displayChoices) { w.auth.authState.value }
+        // The watch has begun once the switches' flow has it.
+        until("nothing watches the switch") { w.displayChoices.watchers > 0 }
     }
 
     @After
@@ -142,7 +147,7 @@ class WithdrawnTurnUploadTest {
     /** Turns the switch, gives the sync that queues its network, and waits for the run's end. */
     private fun turn(on: Boolean, rows: JSONArray = JSONArray()) {
         backend.answer("GET /sync/full", 200, JSONObject().put("current_revision", 3).put("server_hlc", 1_793_000_000_000_000L).put("assignments", JSONArray()).put("courses", rows).put("course_tombstones", JSONArray()).toString())
-        w.appPrefs.showWithdrawnCourses.value = on
+        assertTrue(w.displayChoices.set(ClassTableSwitch.WITHDRAWN, on, signIn))
         until("no sync was queued") { syncs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 } }
         val sync = syncs().single { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 }
         WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(sync.id)
@@ -196,6 +201,18 @@ class WithdrawnTurnUploadTest {
 
         turn(on = false)
         assertEquals("the backend keeps a mark whatever an empty term says", 1, uploads().size)
+    }
+
+    /** As it lands in a run of the class table's settings, which may itself follow a sync. */
+    @Test
+    fun `the switch as another device turned it syncs nothing more, and the next sync says what it says`() {
+        runBlocking { w.dataCache.saveCourses(listOf(course(TAKEN), course(LEFT)), term, signIn) }
+        val pulled = ScheduleDisplayDocument(mapOf(ClassTableSwitch.WITHDRAWN to Stamped(true, DocumentStamp.of(Instant.now()))))
+        val _ = runBlocking { w.displayChoices.scheduleDisplay.adopt(pulled, signIn) }
+        assertTrue(w.appPrefs.showWithdrawnCourses.value)
+        repeat(50) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+        assertEquals(0, syncs().size)
+        assertTrue(backend.endpoints().none { it.startsWith("POST /sync") || it == "GET /sync/full" })
     }
 
     private companion object {

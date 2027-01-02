@@ -18,7 +18,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
  * full reset change it too. An edit goes through [edits], under the sign-in of the moment.
  */
 internal class DisplayChoiceStates(
-    prefs: AppPreferences,
+    private val prefs: AppPreferences,
     private val edits: DisplayEdits,
     scope: CoroutineScope,
     private val signInNow: () -> SignIn,
@@ -35,13 +35,14 @@ internal class DisplayChoiceStates(
 
     operator fun set(switch: ClassTableSwitch, on: Boolean) {
         edits.set(switch, on, signInNow())
-        switches.getValue(switch).value = on
+        // What is stored: an edit under a sign-in that just ended is dropped.
+        switches.getValue(switch).value = prefs.shown(switch).value
     }
 
     var tabs: List<AppFeature>
         get() = tabsState
         set(value) {
             edits.setTabs(value, signInNow())
-            tabsState = value
+            tabsState = prefs.configuredTabs
         }
 }

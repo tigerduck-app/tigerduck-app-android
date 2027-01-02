@@ -124,6 +124,7 @@ internal class AccountWorld(
     val penPalRefresh: PenPalRefresh,
     val sso: SsoLoginService,
     val moodle: MoodleTokenService,
+    val displayChoices: DisplayChoices,
 )
 
 internal class DemoShows(
@@ -234,6 +235,7 @@ internal fun accountWorld(
         SettingsDocumentApiClient(refusing, appPrefs, tokens), liveUpdate, appPrefs, tokens, credentials,
         assignmentReminders, dataCache, idleScope,
     )
+    val displayChoices = DisplayChoices(context, appPrefs)
     val widgetUpdater = WidgetUpdater(
         context, dataCache, WidgetBoundaryScheduler(context, academicCalendar),
         AnalyticsLogger(context, appPrefs), idleScope, uiLanguage,
@@ -256,7 +258,7 @@ internal fun accountWorld(
         moodleTokenService = moodleTokens,
         storedPasswordLatch = latch,
         importedClassTables = imported,
-        displayChoices = DisplayChoices(context, appPrefs),
+        displayChoices = displayChoices,
         appScope = signInScope,
         demoAccount = demoAccount,
         sessions = sessions,
@@ -334,7 +336,7 @@ internal fun accountWorld(
     return AccountWorld(
         appPrefs, credentials, dataCache, bulletinCache, portalLinksCache, imported, tokens, auth, browserClearings, sessions, effects,
         pushApi, notificationSettingsSync, courseService, SemesterCatalog(sessionManager, appPrefs, credentials), widgetUpdater,
-        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh, sso, moodleTokens,
+        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh, sso, moodleTokens, displayChoices,
     )
 }
 
