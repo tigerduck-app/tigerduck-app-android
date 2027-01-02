@@ -91,6 +91,7 @@ internal fun ImageViewer(uri: Uri, onFailed: (ViewerFailure) -> Unit) {
     }
     val picture = drawable ?: return Reading()
     val zoom = remember(uri) { ZoomState() }
+    HoldFileSwipe(zoom.scale > ZoomState.MIN)
     DisposableEffect(picture) {
         (picture as? AnimatedImageDrawable)?.start()
         onDispose { (picture as? AnimatedImageDrawable)?.stop() }

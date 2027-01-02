@@ -1,5 +1,10 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.geometry.Offset
 import android.app.Application
 import android.content.Intent
@@ -128,5 +133,26 @@ class FilePagerTest {
 
         swipe(left = true)
         composeRule.onNodeWithText("b.pdf").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a file swiped away from keeps its state as the app's is saved on another one`() {
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            FilePager(files, opened = files[0]) { file, _ ->
+                var count by rememberSaveable { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxSize().clickable { count++ }) { Text("${file.name} $count") }
+            }
+        }
+        composeRule.onNodeWithText("a.pdf 0").performClick()
+        swipe(left = true)
+        swipe(left = true)
+        composeRule.onNodeWithText("c.pdf 0").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        swipe(left = false)
+        swipe(left = false)
+        composeRule.onNodeWithText("a.pdf 1").assertIsDisplayed()
     }
 }

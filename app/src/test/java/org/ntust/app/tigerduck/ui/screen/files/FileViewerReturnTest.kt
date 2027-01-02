@@ -1,5 +1,12 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
+import android.graphics.Bitmap
+import android.widget.ImageView
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.swipe
+import java.io.ByteArrayOutputStream
 import android.app.Application
 import android.view.View
 import android.view.ViewGroup
@@ -46,6 +53,7 @@ import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A file swiped away from and back to is as it was left. */
 @OptIn(UnstableApi::class)
@@ -191,5 +199,37 @@ class FileViewerReturnTest {
             assertTrue(again.playWhenReady)
             assertTrue("${again.currentPosition}", again.currentPosition >= 40_000)
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a picture zoomed in is not swiped away from over its name`() {
+        val png = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        show(file("photo.png", ViewerKind.IMAGE, png), notes)
+        composeRule.waitUntil(5_000) { composeRule.runOnUiThread { composeRule.activity.window.decorView.picture()?.drawable != null } }
+
+        fun swipeOverName() {
+            composeRule.onNodeWithTag(FILE_PAGER_TAG).performTouchInput {
+                swipe(Offset(width * 0.7f, height * 0.04f), Offset(width * 0.05f, height * 0.04f), 150)
+            }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag(FILE_PAGER_TAG).performTouchInput { doubleClick(center) }
+        composeRule.waitForIdle()
+        swipeOverName()
+        composeRule.onNodeWithText("photo.png").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(FILE_PAGER_TAG).performTouchInput { doubleClick(center) }
+        composeRule.waitForIdle()
+        swipeOverName()
+        awaitText("only;")
+    }
+
+    private fun View.picture(): ImageView? = when (this) {
+        is ImageView -> this
+        is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).picture() }
+        else -> null
     }
 }

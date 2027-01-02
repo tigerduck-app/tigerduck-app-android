@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -65,6 +66,8 @@ internal fun HoldFileSwipe(held: Boolean) {
 internal fun FilePager(files: List<ViewedFile>, opened: ViewedFile, page: @Composable (ViewedFile, isShown: Boolean) -> Unit) {
     if (files.size < 2) return page(opened, true)
     val pager = rememberPagerState(files.indexOfFirst { it.uri == opened.uri }.coerceAtLeast(0)) { files.size }
+    // Above the pager, whose own forgets the pages off screen each time the app's state is saved.
+    val states = rememberSaveableStateHolder()
     // One for each page: a neighbor that comes in, loads or goes says nothing of the one shown.
     val held = remember { files.map { mutableStateOf(false) } }
     HorizontalPager(
@@ -74,7 +77,9 @@ internal fun FilePager(files: List<ViewedFile>, opened: ViewedFile, page: @Compo
         // By place too: one file can be listed twice.
         key = { "$it ${files[it].uri}" },
     ) { index ->
-        CompositionLocalProvider(LocalSwipeHeld provides held[index]) { page(files[index], index == pager.settledPage) }
+        states.SaveableStateProvider(index) {
+            CompositionLocalProvider(LocalSwipeHeld provides held[index]) { page(files[index], index == pager.settledPage) }
+        }
     }
 }
 
