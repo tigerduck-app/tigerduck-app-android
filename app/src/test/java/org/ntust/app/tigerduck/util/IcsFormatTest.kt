@@ -24,6 +24,13 @@ class IcsFormatTest {
     }
 
     @Test
+    fun `escaped text reads as it was, on one line`() {
+        assertEquals("Exam; room A, B", IcsFormat.unescaped("Exam\\; room A\\, B"))
+        assertEquals("a\\n b", IcsFormat.unescaped("a\\\\n\\nb"))
+        assertEquals("C:\\x", IcsFormat.unescaped("C:\\x"))
+    }
+
+    @Test
     fun `text escapes a backslash, a semicolon and a comma, writes line breaks as n and drops other control characters`() {
         assertEquals("a\\\\b\\;c\\,d\\ne\\nf\tg", IcsFormat.escaped("a\\b;c,d\r\ne\nf\tg\u0007\u007F"))
         assertEquals("one\\ntwo", IcsFormat.escaped("one\rtwo"))
