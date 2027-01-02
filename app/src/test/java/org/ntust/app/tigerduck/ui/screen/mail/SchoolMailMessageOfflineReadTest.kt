@@ -41,6 +41,8 @@ import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.Content
 import org.ntust.app.tigerduck.util.JvmContext
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The message screen with the real repository (#840): opening an unread mail with no network reads
@@ -156,11 +158,17 @@ class SchoolMailMessageOfflineReadTest {
         }
         offline = true
         val notifier = RecordingNotifier()
+        // The mail shows and its notification goes in one turn of the app's main thread. Here that turn
+        // runs on the repository's thread, so this one can look in between: always, held until it has.
+        val seenOnScreen = CountDownLatch(1)
+        notifier.onCancelMessage = { seenOnScreen.await(10, TimeUnit.SECONDS) }
         val (account, repo) = run(notifier)
         val vm = opened(uid, repo, account, notifier, cache)
 
         vm.load()
         waitFor { vm.state.value.content !is Content.Loading && vm.state.value.content !is Content.LoadingBody }
+        seenOnScreen.countDown()
+        waitFor { notifier.cancelledUids.isNotEmpty() }
 
         assertEquals("a", (vm.state.value.content as Content.Ready).summary.subject)
         // The folders the phone kept: the inbox is known as the inbox, and the menu can move the mail.
