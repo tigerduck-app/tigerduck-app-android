@@ -63,8 +63,8 @@ class SettingsPageItemsTest {
     }
 
     @Test
-    fun `the course name size page shows its sections`() = assertShowsItems(SettingsLink.COURSE_NAME_SIZE) {
-        CourseNameSizeContent(persistedScale = 1f, onCommit = {}, onStep = {}, onBack = {})
+    fun `the course name size page shows its buttons`() = assertShowsItems(SettingsLink.COURSE_NAME_SIZE) {
+        CourseNameSizeContent(scale = 1f, onPick = {}, onBack = {}) {}
     }
 
     @Test
