@@ -120,6 +120,8 @@ data class BrowserDownload(
     val state: State = State.RUNNING,
     /** The saved file, once [State.DONE]. */
     val uri: Uri? = null,
+    /** Whether its card is over the page: while it runs, and then as the last to finish, until closed. */
+    val showsCard: Boolean = true,
 ) {
     enum class State { RUNNING, DONE, FAILED, CANCELLED }
 }
@@ -165,12 +167,12 @@ class BrowserDownloads(
                 val uri = transfer.download(plan) { bytes, total ->
                     change(id) { if (it.state == BrowserDownload.State.RUNNING) it.copy(bytes = bytes, total = total) else it }
                 }
-                change(id) { it.copy(state = BrowserDownload.State.DONE, uri = uri) }
+                finish(id, BrowserDownload.State.DONE, uri)
             } catch (e: CancellationException) {
-                change(id) { it.copy(state = BrowserDownload.State.CANCELLED) }
+                finish(id, BrowserDownload.State.CANCELLED)
                 throw e
             } catch (_: Exception) {
-                change(id) { it.copy(state = BrowserDownload.State.FAILED) }
+                finish(id, BrowserDownload.State.FAILED)
             } finally {
                 synchronized(jobs) { jobs.remove(id) }
             }
@@ -183,8 +185,15 @@ class BrowserDownloads(
     fun cancel(id: Long) {
         // Registered until it has stopped, which its finally says: a clearing waits for it till then.
         synchronized(jobs) { jobs[id] }?.cancel()
-        change(id) { if (it.state == BrowserDownload.State.RUNNING) it.copy(state = BrowserDownload.State.CANCELLED) else it }
+        finish(id, BrowserDownload.State.CANCELLED)
     }
+
+    /** Takes download [id]'s card away for the rest of the run, as the student closed it or opened the file. */
+    fun closeCard(id: Long) = change(id) { it.copy(showsCard = false) }
+
+    /** Takes every finished download's card away, as the browser closes, so the next page opens without one. */
+    fun closeFinishedCards() =
+        state.update { list -> list.map { it.copy(showsCard = it.state == BrowserDownload.State.RUNNING) } }
 
     /** Deletes a finished download's file, and then its row; the row stays when the file could not be. */
     fun delete(id: Long) {
@@ -207,6 +216,22 @@ class BrowserDownloads(
         running.forEach { it.cancel() }
         running.joinAll()
         state.value = emptyList()
+    }
+
+    /**
+     * Ends download [id] as [end], its card now the only one a finished download shows. One that
+     * ended already stays as it is, but for a file saved just as it was cancelled.
+     */
+    private fun finish(id: Long, end: BrowserDownload.State, uri: Uri? = null) = state.update { list ->
+        val ran = list.any { it.id == id && it.state == BrowserDownload.State.RUNNING }
+        if (!ran && end != BrowserDownload.State.DONE) return@update list
+        list.map {
+            when {
+                it.id == id -> it.copy(state = end, uri = uri)
+                ran && it.state != BrowserDownload.State.RUNNING -> it.copy(showsCard = false)
+                else -> it
+            }
+        }
     }
 
     private fun change(id: Long, edit: (BrowserDownload) -> BrowserDownload) {

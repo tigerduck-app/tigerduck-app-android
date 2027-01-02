@@ -154,6 +154,17 @@ class ClassTimelineTest {
         assertNull(ClassTimeline.next(courses, now("17:00"), cancelledNextWeek, daysAhead = 13))
     }
 
+    @Test
+    fun `a day classes do not meet on is passed over, today included`() {
+        val holiday = setOf(thursday, thursday.plusWeeks(1))
+
+        assertEquals(
+            "CC900_20261119_2",
+            ClassTimeline.next(courses, now("08:00"), CourseChanges.EMPTY, daysAhead = 14) { it !in holiday }?.id,
+        )
+        assertNull(ClassTimeline.next(courses, now("08:00"), CourseChanges.EMPTY, daysAhead = 13) { it !in holiday })
+    }
+
     // Meetings and boundaries
 
     @Test

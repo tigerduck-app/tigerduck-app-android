@@ -7,6 +7,7 @@ import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.data.preferences.FullResetOwed
 import org.ntust.app.tigerduck.push.SyncPreferencePatches
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncCategory
@@ -90,9 +91,10 @@ class DataMigration @Inject constructor(
         // If Keystore corruption forced CredentialManager to rebuild the
         // credential store from scratch, the user's logins are gone and
         // the app is effectively logged out. Surface it so the dialog
-        // fires even though SharedPreferences look fine.
-        if (credentials.wasRecreatedDueToCorruption) {
-            prefs.dataSchemaVersion = CURRENT_SCHEMA
+        // fires even though SharedPreferences look fine, in every process
+        // until the reset ran. No step runs and no schema is stamped until
+        // then: the reset stamps it, with nothing left to migrate.
+        if (credentials.wasRecreatedDueToCorruption || FullResetOwed.isOwed(context)) {
             Log.w(TAG, "Credential store was recreated; prompting for reset")
             return Outcome.NeedsUserReset
         }

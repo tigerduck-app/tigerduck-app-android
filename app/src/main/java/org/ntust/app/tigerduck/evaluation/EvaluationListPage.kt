@@ -17,7 +17,7 @@ internal object EvaluationListPage {
     private val ROW = Regex("<tr>(.*?)</tr>", RegexOption.DOT_MATCHES_ALL)
     private val CELL = Regex("""<td class="center">(.*?)</td>""", RegexOption.DOT_MATCHES_ALL)
     private val COURSE_NO = Regex("[A-Z0-9]{9}")
-    private val LINK = Regex("""post\('([^']*)',\{courseNo:'([^']*)',subKind:'([^']*)',givelessonteach:'([^']*)'}\)""")
+    private val LINK = Regex("""post\('([^']*)',\{courseNo:'([^']*)',subKind:'([^']*)',givelessonteach:'([^']*)'\}\)""")
     private val ANY_ROW = Regex("""<tr[\s>]""")
 
     fun parse(page: String, term: EvaluationTerm, rules: EvaluationRules = BuiltInEvaluationRules.rules): EvaluationList {

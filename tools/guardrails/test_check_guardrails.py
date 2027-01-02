@@ -836,6 +836,30 @@ class GuardrailsTest(unittest.TestCase):
         self.assertEqual(self.run_cli("--introduce", "api-version-literal"), 1)
         self.assertEqual(self.run_cli("--update-baseline"), 1)
 
+    def test_a_bare_brace_in_a_pattern_counts(self):
+        self.write(APP + "A.kt", '''
+            val a = Regex("""post\\(\\{no:'([^']*)'}\\)""")
+            val b = Regex("\\\\{x}")
+            val c = """a{""".toRegex()
+            val d = Pattern.compile("a" + "}")
+            val e = Regex ("}")
+            val f = Regex(pattern = "}")
+        ''')
+        self.assertEqual(cg.scan(self.root)[(APP + "A.kt", "regex-brace", "")], 6)
+
+    def test_a_brace_with_a_place_in_a_pattern_passes(self):
+        self.write(APP + "A.kt", '''
+            // Regex("}")
+            val a = Regex("""\\{x\\}[A-Z0-9]{9} {1,}[^{}]\\p{L}\\x{1F600}""", RegexOption.IGNORE_CASE)
+            val b = Regex("\\\\d{3,4}\\\\}")
+            val c = Regex("a${b}c")
+            val d = "}".trim()
+            val e = Regex("(}", RegexOption.LITERAL)
+            val f = Pattern.compile("}", Pattern.LITERAL)
+            val g = "}".toRegex(RegexOption.LITERAL)
+        ''')
+        self.assertNotIn((APP + "A.kt", "regex-brace", ""), cg.scan(self.root))
+
     def test_the_four_counting_sync_kinds_can_be_introduced(self):
         self.write(APP + "ui/A.kt",
                    "val a = prefs.syncCourses\nclient.deleteCourse(k, s)\n"
