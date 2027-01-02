@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
@@ -20,6 +21,7 @@ import org.ntust.app.tigerduck.AppLink
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.AssignmentReminderPrefs
@@ -221,9 +223,23 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
 
             // Unique per (assignment × offset) so reminders for the same
             // assignment don't collapse into one another in the shade.
-            val notifId = (assignmentId + "::" + (offset?.rawValue ?: "legacy")).hashCode() and 0x7FFFFFFF
-            notificationManager.notify(notifId, notification)
+            notificationManager.notify(notificationId(assignmentId, offset), notification)
             NotificationGroup.ASSIGNMENT.postSummary(context, timeoutAfterMs = timeLeftMs)
+        }
+
+        private fun notificationId(assignmentId: String, offset: AssignmentReminderOffset?): Int =
+            (assignmentId + "::" + (offset?.rawValue ?: "legacy")).hashCode() and 0x7FFFFFFF
+
+        /** Takes the reminders in the shade of those of [assignments] whose deadline is past out of it. */
+        fun removePastDue(context: Context, assignments: List<Assignment>) {
+            val shown = NotificationManagerCompat.from(context).activeNotifications
+                .filter { it.notification.group == NotificationGroup.ASSIGNMENT.key }.map { it.id }.toSet()
+            if (shown.isEmpty()) return
+            val now = AppClock.nowMillis()
+            assignments.filter { it.studentDueDate?.let { due -> due.time <= now } == true }
+                .flatMap { past -> (AssignmentReminderOffset.entries + null).map { notificationId(past.assignmentId, it) } }
+                .filter { it in shown }
+                .forEach { NotificationGroup.ASSIGNMENT.cancel(context, it) }
         }
     }
 }

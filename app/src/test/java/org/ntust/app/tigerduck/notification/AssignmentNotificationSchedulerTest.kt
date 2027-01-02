@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.notification
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import org.junit.Assert.assertTrue
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
@@ -121,5 +125,34 @@ class AssignmentNotificationSchedulerTest {
         )
 
         assertEquals(listOf("dated"), armedIds())
+    }
+
+    /** What the shade holds of the assignments' reminders, the stack's summary aside, by title. */
+    private fun shade(): List<String> =
+        shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+            .filter { it.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            .map { it.extras.getString(Notification.EXTRA_TEXT).orEmpty() }
+
+    private fun remindOf(assignment: Assignment) = AssignmentNotificationReceiver.post(
+        context, "en", assignment.title, assignment.courseName, assignment.assignmentId,
+        AssignmentReminderOffset.HR2, assignment.dueDate?.time,
+    )
+
+    @Test
+    fun `a reminder in the shade goes when its deadline was moved to a time already past`() {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        NotificationChannelRegistrar(context, AppPreferences(context)).ensureRegistered()
+        val (moved, kept) = listOf(dueInDays("moved", 1), dueInDays("kept", 1))
+        remindOf(moved)
+        remindOf(kept)
+        assertEquals(2, shade().size)
+
+        val earlier = moved.copy(dueDate = Date(AppClock.nowMillis() - 60_000))
+        scheduler.scheduleAll(listOf(earlier, kept), setOf(AssignmentReminderOffset.HR2))
+        assertEquals(1, shade().size)
+        assertTrue(shade().single(), "Task kept" in shade().single())
+
+        scheduler.scheduleAll(listOf(earlier, kept.copy(dueDate = Date(AppClock.nowMillis() - 1))), emptySet())
+        assertEquals("the stack goes with its last reminder", 0, shadowOf(context.getSystemService(NotificationManager::class.java)).size())
     }
 }
