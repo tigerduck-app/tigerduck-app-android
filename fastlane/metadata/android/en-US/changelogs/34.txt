@@ -2,7 +2,7 @@
 • Pen pals page, and invitations by student ID (Google Play).
 • School Mail: new writing page, previews, scan paper to PDF (Google Play).
 • Estimate your GPA before grades are out.
-• Files: more video and audio formats, RAR archives.
+• Files: open RAR archives.
 • Moodle: search discussions, swipe between files.
 • Home layout and tabs sync (Google Play).
 • 65 new app icons.
