@@ -45,6 +45,7 @@ import org.ntust.app.tigerduck.data.model.AppFeature.CALENDAR
 import org.ntust.app.tigerduck.data.model.AppFeature.CLASS_TABLE
 import org.ntust.app.tigerduck.data.model.AppFeature.HOME
 import org.ntust.app.tigerduck.data.model.AppFeature.LIBRARY
+import org.ntust.app.tigerduck.data.model.AppFeature.MORE
 import org.ntust.app.tigerduck.data.model.AppFeature.SCHOOL_MAIL
 import org.ntust.app.tigerduck.data.model.AppFeature.SCORE
 import org.robolectric.RobolectricTestRunner
@@ -827,6 +828,32 @@ class TabBarEditorTest {
             assertEquals(case, shown, boundsOf(BAR_TAG + moved.id))
             assertEquals(case, bar.toSet(), tabs().toSet())
         }
+    }
+
+    /**
+     * With three tabs, the closed up bar's More reaches over the left where the slot was. Coming down
+     * there, in one move, the finger is over the slot of the bar that opens again, not over More: the
+     * tab is the bar's last before the finger lifts, as on iOS, whose More slides back as well.
+     */
+    @Test
+    fun aTabBroughtDownOntoTheClosedUpBarsMoreIsOverTheOpenBarsSlotBeforeItIsLetGo() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL)
+        fun more() = rule.onNodeWithContentDescription(text(MORE.displayNameRes), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        hold(BAR_TAG + HOME.id, boundsOf(TILE_TAG + CALENDAR.id).center)
+        // More's cell starts where the slot's ends.
+        val onMore = boundsOf(SLOT_TAG).let { Offset(it.right + 12f, it.center.y) }
+        assertFalse("$onMore is still over the slot", boundsOf(SLOT_TAG).contains(onMore))
+
+        rule.onRoot().performTouchInput { moveTo(onMore) }
+        rule.waitForIdle()
+        assertTrue("$onMore is not over the slot, ${boundsOf(SLOT_TAG)}", boundsOf(SLOT_TAG).contains(onMore))
+        assertTrue("$onMore is not left of More, ${more()}", onMore.x < more().left)
+        val shown = boundsOf(BAR_TAG + HOME.id)
+
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(CLASS_TABLE, SCHOOL_MAIL, HOME), tabs())
+        assertEquals(shown, boundsOf(BAR_TAG + HOME.id))
     }
 
     @Test
