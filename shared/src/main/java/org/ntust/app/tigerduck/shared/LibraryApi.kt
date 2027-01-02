@@ -72,7 +72,7 @@ sealed class LibraryServiceError : Exception() {
         override val message: String get() = msg
     }
 
-    data class QRGenerationFailed(val msg: String) : LibraryServiceError() {
+    data class QRGenerationFailed(val msg: String, internal val tokenRefused: Boolean = false) : LibraryServiceError() {
         override val message: String get() = msg
     }
 }
