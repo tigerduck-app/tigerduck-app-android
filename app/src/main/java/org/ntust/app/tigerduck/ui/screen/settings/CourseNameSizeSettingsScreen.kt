@@ -160,6 +160,7 @@ private fun SizeButtons(percent: Int, onPick: (Int) -> Unit, modifier: Modifier)
             onChange = { if (it != percent) onPick(it) },
             modifier = Modifier.padding(4.dp),
             range = CourseNameScale.PERCENT_RANGE,
+            step = CourseNameScale.PERCENT_STEP,
             reset = reset,
             resetModifier = Modifier.flashOnRequest(reset, shape = ButtonDefaults.textShape),
         )

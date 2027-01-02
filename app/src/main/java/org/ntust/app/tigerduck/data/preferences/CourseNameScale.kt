@@ -6,13 +6,12 @@ import kotlin.math.roundToInt
  * Multiplier applied to the course-name font size on class-table cards.
  * 1.0× = the pre-feature baseline; the buttons in
  * `CourseNameSizeSettingsScreen` write a normalized value here via
- * [AppState.courseNameScale], in steps of 10 percent ([PERCENT_RANGE]).
+ * [AppState.courseNameScale], in steps of 5 percent ([PERCENT_STEP]).
  *
  * Range is intentionally narrow: below 0.8× names become unreadable
  * inside the cell, above 1.6× they overflow before Compose's clipping
  * rescues them. Values snap to 0.05× ticks, as the slider before the
- * buttons stored them: one of those, 1.05×, stays as it is until a button
- * moves it to the next 10 percent.
+ * buttons stored them, so each of those is one of the buttons' steps.
  *
  * Scope mirrors the iOS implementation: phone class-table cells only.
  * `CurrentClassCard` (Home hero) and the watch are intentionally
@@ -27,6 +26,9 @@ object CourseNameScale {
 
     /** [MIN] to [MAX] in percent, which the buttons step through. */
     val PERCENT_RANGE: IntRange = percent(MIN)..percent(MAX)
+
+    /** [STEP] in percent, half of a mail's text size step, as the iPhone's (tigerduck-app#1387). */
+    const val PERCENT_STEP = 5
 
     fun percent(scale: Float): Int = (normalize(scale) * 100).roundToInt()
 

@@ -36,8 +36,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Course name size: the class table itself under the text size buttons, in steps of ten percent
- * within the range the size always had (tigerduck-app#1386).
+ * Course name size: the class table itself under the text size buttons, in steps of five percent
+ * within the range the size always had (tigerduck-app#1386, #1387).
  */
 @RunWith(RobolectricTestRunner::class)
 // A plain Application: the real one is a Hilt app these tests do not need.
@@ -83,19 +83,19 @@ class CourseNameSizePageTest {
         composeRule.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     @Test
-    fun `each button moves ten percent, and the percentage goes back to 100`() {
+    fun `each button moves five percent, and the percentage goes back to 100`() {
         show()
         larger.performClick()
         larger.performClick()
-        composeRule.onNodeWithText("120%").assertExists()
+        composeRule.onNodeWithText("110%").assertExists()
         reset.performClick()
         smaller.performClick()
-        assertEquals(listOf(110, 120, 100, 90), picked)
+        assertEquals(listOf(105, 110, 100, 95), picked)
     }
 
     @Test
     fun `the buttons stop at the range the size always had`() {
-        show(1.5f)
+        show(1.55f)
         larger.performClick()
         larger.assertIsNotEnabled()
         assertEquals(listOf(160), picked)
@@ -105,7 +105,7 @@ class CourseNameSizePageTest {
     }
 
     @Test
-    fun `a size the old slider stored between two steps shows as it is, and moves to the next step`() {
+    fun `a size the old slider stored shows as it is, and is a step of the buttons`() {
         show(1.05f)
         composeRule.onNodeWithText("105%").assertExists()
         assertTrue("opening the page stores nothing", picked.isEmpty())
@@ -113,6 +113,13 @@ class CourseNameSizePageTest {
         composeRule.runOnIdle { scale = 1.05f }
         smaller.performClick()
         assertEquals(listOf(110, 100), picked)
+        // Every one of them, as 4.2.0 stored it, up from the smallest and down again.
+        composeRule.runOnIdle { scale = 0.8f; picked.clear() }
+        repeat(16) { larger.performClick() }
+        repeat(16) { smaller.performClick() }
+        val stored = (0..16).map { CourseNameScale.percent(CourseNameScale.normalize(CourseNameScale.MIN + it * CourseNameScale.STEP)) }
+        assertEquals((80..160 step 5).toList(), stored)
+        assertEquals(stored.drop(1) + stored.dropLast(1).reversed(), picked)
     }
 
     @Test

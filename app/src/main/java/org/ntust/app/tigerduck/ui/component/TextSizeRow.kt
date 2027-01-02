@@ -44,7 +44,7 @@ internal fun TextSizeRow(percent: Int, onChange: (Int) -> Unit) {
 
 /**
  * Smaller, the percentage, which puts the size back to 100% and is read as [reset], and larger, in
- * [PageZoom]'s steps within [range].
+ * steps of [step] percent within [range], [PageZoom]'s by default.
  */
 @Composable
 internal fun TextSizeButtons(
@@ -52,6 +52,7 @@ internal fun TextSizeButtons(
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     range: IntRange = PageZoom.RANGE,
+    step: Int = PageZoom.STEP,
     reset: String = stringResource(R.string.text_size_reset),
     resetModifier: Modifier = Modifier,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
@@ -59,7 +60,7 @@ internal fun TextSizeButtons(
     val locale = LocalConfiguration.current.locales[0]
     val label = remember(percent, locale) { PageZoom.label(percent, locale) }
     Row(modifier, horizontalArrangement, Alignment.CenterVertically) {
-        IconButton(onClick = { onChange(PageZoom.zoomOut(percent, range)) }, enabled = PageZoom.canZoomOut(percent, range)) {
+        IconButton(onClick = { onChange(PageZoom.zoomOut(percent, range, step)) }, enabled = PageZoom.canZoomOut(percent, range)) {
             Icon(Icons.Filled.TextDecrease, contentDescription = stringResource(R.string.text_size_smaller))
         }
         // Read as what a tap does, then the size it is at.
@@ -73,7 +74,7 @@ internal fun TextSizeButtons(
             // No narrower than 48dp, so the row stays put from 50% to 200%.
             Text(label, modifier = Modifier.widthIn(min = 48.dp), maxLines = 1, textAlign = TextAlign.Center)
         }
-        IconButton(onClick = { onChange(PageZoom.zoomIn(percent, range)) }, enabled = PageZoom.canZoomIn(percent, range)) {
+        IconButton(onClick = { onChange(PageZoom.zoomIn(percent, range, step)) }, enabled = PageZoom.canZoomIn(percent, range)) {
             Icon(Icons.Filled.TextIncrease, contentDescription = stringResource(R.string.text_size_larger))
         }
     }

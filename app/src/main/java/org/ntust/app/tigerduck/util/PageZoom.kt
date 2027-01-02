@@ -7,7 +7,7 @@ import java.util.Locale
  * A page's text size, in percent of the page's own, and the steps it moves through: the
  * TigerDuck browser's zoom and School Mail's text size, as the iPhone's `PageZoom`
  * (tigerduck-app#1047). Both apply it as the WebView's text zoom, which reflows the text to the
- * page's width. The class table's course names take the same steps within a range of their own.
+ * page's width. The class table's course names take a range and a step of their own.
  */
 object PageZoom {
     const val DEFAULT = 100
@@ -17,12 +17,12 @@ object PageZoom {
     val RANGE = MIN..MAX
 
     /** The next step up from [percent], or the end of [range]. Off-step values go to the step above. */
-    fun zoomIn(percent: Int, range: IntRange = RANGE): Int = ((percent.coerceIn(range) / STEP + 1) * STEP).coerceAtMost(range.last)
+    fun zoomIn(percent: Int, range: IntRange = RANGE, step: Int = STEP): Int = ((percent.coerceIn(range) / step + 1) * step).coerceAtMost(range.last)
 
     /** The next step down from [percent], or the start of [range]. Off-step values go to the step below. */
-    fun zoomOut(percent: Int, range: IntRange = RANGE): Int {
+    fun zoomOut(percent: Int, range: IntRange = RANGE, step: Int = STEP): Int {
         val p = percent.coerceIn(range)
-        val below = if (p % STEP == 0) p - STEP else p / STEP * STEP
+        val below = if (p % step == 0) p - step else p / step * step
         return below.coerceAtLeast(range.first)
     }
 
