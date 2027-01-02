@@ -8,6 +8,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import java.lang.reflect.Type
@@ -74,6 +75,11 @@ class MoodleGradesListTest {
 
     private fun row(id: Int) = composeRule.onNodeWithContentDescription("Item $id")
 
+    /** The Markdown a feedback is written in is parsed on a thread of its own, which the rule does not wait for. */
+    private fun awaitFeedback(text: String) = composeRule.waitUntil(5_000) {
+        composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
     private fun says(value: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
 
     @Test
@@ -104,7 +110,7 @@ class MoodleGradesListTest {
 
         feedback.assert(says(composeRule.activity.getString(R.string.course_moodle_grade_collapsed))).performClick()
 
-        composeRule.onNodeWithText("Good", useUnmergedTree = true).assertExists()
+        awaitFeedback("Good")
         feedback.assert(says(composeRule.activity.getString(R.string.course_moodle_grade_expanded)))
         assertEquals(emptyList<String>(), opened)
     }
