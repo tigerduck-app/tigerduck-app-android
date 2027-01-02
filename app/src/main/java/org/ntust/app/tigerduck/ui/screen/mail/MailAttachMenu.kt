@@ -32,6 +32,7 @@ import androidx.core.content.FileProvider
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.ui.component.PageDefaults
+import org.ntust.app.tigerduck.ui.launchOrSay
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import java.io.File
 import java.time.LocalDateTime
@@ -60,7 +61,7 @@ internal fun MailAttachMenu(enabled: Boolean, newPhoto: () -> File, onPicked: (L
         }
         // Closed with the button turned off: nothing in it may still attach.
         DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }, shape = PageDefaults.MenuShape) {
-            Item(R.string.school_mail_add_attachment, Icons.AutoMirrored.Filled.InsertDriveFile) { pickFiles.launch(arrayOf("*/*")) }
+            Item(R.string.school_mail_add_attachment, Icons.AutoMirrored.Filled.InsertDriveFile) { pickFiles.launchOrSay(context, arrayOf("*/*"), R.string.school_mail_error_generic) }
             Item(R.string.school_mail_photo_library, Icons.Filled.PhotoLibrary, pickPhotos)
             if (hasCamera) Item(R.string.school_mail_take_photo, Icons.Filled.PhotoCamera, takePhoto)
         }

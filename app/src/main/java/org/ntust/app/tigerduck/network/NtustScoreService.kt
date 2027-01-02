@@ -101,7 +101,8 @@ class NtustScoreService internal constructor(
             val cachedReport = cached?.report
             val cachedAt = cached?.cachedAt
             if (cachedReport != null && cachedAt != null &&
-                System.currentTimeMillis() - cachedAt.time < CACHE_TTL_MS
+                // A time ahead of the clock, which was set back since, is no age at all.
+                System.currentTimeMillis() - cachedAt.time in 0 until CACHE_TTL_MS
             ) return@withContext cachedReport
         }
 

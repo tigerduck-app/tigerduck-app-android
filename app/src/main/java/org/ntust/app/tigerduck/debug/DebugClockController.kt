@@ -70,6 +70,8 @@ class DebugClockController @Inject constructor(
         if (appPreferences.notifyAssignments) {
             val assignments = dataCache.loadOutstandingAssignments()
             if (assignments.isNotEmpty()) {
+                // A time the moved clock has passed is no reminder waiting to be delivered.
+                assignmentScheduler.cancelAllTracked()
                 assignmentScheduler.scheduleAll(
                     assignments,
                     appPreferences.notifyAssignmentOffsets,

@@ -14,13 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,8 +55,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
@@ -108,10 +103,7 @@ fun AnnouncementsScreen(
 
     val currentOnLastVisible by rememberUpdatedState(viewModel::loadMoreIfNeeded)
     LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.lastVisibleBulletinId() }
-            .filterNotNull()
-            .distinctUntilChanged()
-            .collect { id -> currentOnLastVisible(id) }
+        listState.scrolledOnTo().collect { id -> currentOnLastVisible(id) }
     }
 
     // Empty-state height = viewport - chrome. Both are measured via
@@ -221,10 +213,10 @@ fun AnnouncementsScreen(
                         // them; this is what opens the list on those rather than on the cache's first.
                         listTopAnchor()
                         val displayed = state.displayed
-                        val placeholder = bulletinPlaceholder(state.items.isNotEmpty(), displayed.isNotEmpty(), state.loadState)
+                        val placeholder = bulletinPlaceholder(state)
                         when {
                             placeholder != null -> if (canShowEmptyState) {
-                                bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::refresh, onOpenSignInSettings)
+                                bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::retry, onOpenSignInSettings, viewModel::loadMore)
                             }
 
                             else -> {
@@ -247,16 +239,7 @@ fun AnnouncementsScreen(
                                         ),
                                     )
                                 }
-                                if (state.isPaginating) {
-                                    item(key = "pagination-spinner") {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 16.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) { CircularProgressIndicator() }
-                                    }
-                                }
+                                bulletinListEnd(state, viewModel::retry, viewModel::loadMore)
                                 item(key = "bottom-spacer") { Spacer(Modifier.height(8.dp)) }
                             }
                         }
@@ -615,18 +598,3 @@ internal fun spokenBulletinDate(raw: String, locale: Locale): String =
  */
 private fun bulletinDay(raw: String): LocalDate? =
     runCatching { Instant.parse(raw).atZone(AppConstants.TAIPEI_ZONE).toLocalDate() }.getOrNull()
-
-/**
- * The id of the last bulletin on screen, which is what asks for the next page.
- *
- * By the item's key, not by where the item sits in the list: a place in the list is not a place
- * among the bulletins. The list carries a top anchor above them, and a header added later would
- * move them again -- so reading `displayed[index]`, which this used to do, went one past the end
- * of the bulletins exactly as the last of them came into view, found nothing, and never asked for
- * the page that was due. The key *is* the id (`key = { it.id }`), so this is still the O(1) it was
- * meant to be and is right whatever else the list puts above the bulletins. Picking out the Int
- * keys is what passes over the anchor, the pagination spinner and the bottom spacer, which the
- * list keys by String.
- */
-internal fun LazyListLayoutInfo.lastVisibleBulletinId(): Int? =
-    visibleItemsInfo.lastOrNull { it.key is Int }?.key as? Int
