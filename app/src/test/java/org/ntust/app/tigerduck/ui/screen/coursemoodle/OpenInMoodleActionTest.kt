@@ -65,11 +65,10 @@ class OpenInMoodleActionTest {
         composeRule.onNodeWithContentDescription(label).performTouchInput { longClick() }
 
         composeRule.onNodeWithText(inBrowser).assertIsDisplayed().assertIsNotSelected()
-        assertEquals("letting go of the long press is no tap", 0, told)
+        assertEquals("a file still downloading could open over the choice", 1, told)
         assertNull(shadowOf(composeRule.activity).nextStartedActivity)
 
         composeRule.onNodeWithText(inApp).assertIsSelected().performClick()
-        assertEquals(1, told)
         val opened = shadowOf(composeRule.activity).nextStartedActivity
         assertEquals(MoodlePage.deepLink("/mod/forum/view.php?id=1"), opened.dataString)
         composeRule.onNodeWithText(inApp).assertDoesNotExist()

@@ -91,11 +91,12 @@ fun MoodleAnnouncementScreen(
         }
     }
 
+    val files = store?.let { rememberMoodleFileOpener(it, browserPreference) }
     PageScaffold(
         title = "",
         onBack = onBack,
         floatingActionButton = {
-            OpenInMoodleFab(MoodlePage.discussion(discussionId))
+            OpenInMoodleFab(MoodlePage.discussion(discussionId), willOpenPage = { files?.forgetPendingOpen() })
         },
     ) { padding ->
         Box(
@@ -104,10 +105,10 @@ fun MoodleAnnouncementScreen(
                 .padding(padding),
         ) {
             val current = store
-            if (discussion == null || current == null) {
+            if (discussion == null || current == null || files == null) {
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
-                AnnouncementBody(current, discussion, browserPreference, onOpenRoute)
+                AnnouncementBody(current, discussion, files, browserPreference, onOpenRoute)
             }
         }
     }
@@ -117,6 +118,7 @@ fun MoodleAnnouncementScreen(
 private fun AnnouncementBody(
     store: MoodleCourseStore,
     discussion: MoodleDiscussion,
+    files: MoodleFileOpener,
     browserPreference: String,
     onOpenRoute: (String) -> Unit,
 ) {
@@ -140,7 +142,7 @@ private fun AnnouncementBody(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         rememberMoodleMarkdown(discussion.message)?.let { MoodleMarkdown(it, browserPreference, Modifier.fillMaxWidth()) }
         if (discussion.attachments.isNotEmpty()) {
-            Attachments(store, discussion, browserPreference)
+            Attachments(store, discussion, files)
         }
     }
 }
@@ -194,9 +196,8 @@ private fun AuthorRow(store: MoodleCourseStore, discussion: MoodleDiscussion, on
  * opens as its own link. A long press offers Share and "Open in Moodle".
  */
 @Composable
-private fun Attachments(store: MoodleCourseStore, discussion: MoodleDiscussion, browserPreference: String) {
+private fun Attachments(store: MoodleCourseStore, discussion: MoodleDiscussion, files: MoodleFileOpener) {
     val context = LocalContext.current
-    val files = rememberMoodleFileOpener(store, browserPreference)
     val snapshot = store.downloads?.snapshot?.collectAsStateWithLifecycle()?.value
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Spacer(Modifier.height(4.dp))

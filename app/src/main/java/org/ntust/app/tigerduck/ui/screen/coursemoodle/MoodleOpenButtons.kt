@@ -65,7 +65,8 @@ internal fun OpenInMoodleFab(
 /**
  * A [button] that opens [path] where the Open Moodle in setting says, and held, this once in the
  * Moodle app or the TigerDuck browser, the setting's own checked. As iOS's `MoodleOpenButton`:
- * without the Moodle app there is no choice, and no menu. [willOpen] is told before any opens.
+ * without the Moodle app there is no choice, and no menu. [willOpen] is told before one opens, and
+ * as the choice is offered, which a file that ends downloading would otherwise open over.
  */
 @Composable
 private fun MoodleOpenChoice(
@@ -82,7 +83,10 @@ private fun MoodleOpenChoice(
     }
     if (!hasMoodleApp) return button(Modifier, open)
     Box {
-        button(Modifier.tabLongPress(stringResource(R.string.action_more_actions)) { offers = true }, open)
+        button(Modifier.tabLongPress(stringResource(R.string.action_more_actions)) {
+            willOpen()
+            offers = true
+        }, open)
         DropdownMenu(expanded = offers, onDismissRequest = { offers = false }, shape = PageDefaults.MenuShape) {
             MoodleOpenItem(stringResource(R.string.action_open_in_moodle_app), inApp = true, context) {
                 offers = false
