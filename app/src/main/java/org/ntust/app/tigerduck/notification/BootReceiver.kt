@@ -11,9 +11,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import org.ntust.app.tigerduck.widget.WidgetUpdater
 import javax.inject.Inject
@@ -36,6 +39,9 @@ class BootReceiver : BroadcastReceiver() {
     @Inject
     lateinit var liveActivityManager: LiveActivityManager
 
+    @Inject
+    lateinit var sessions: AccountSessions
+
     override fun onReceive(context: Context, intent: Intent) {
         // Alarms & reminders taken away deletes every exact alarm, as a reboot does all of them; given
         // back, this is told, and arms them again.
@@ -44,19 +50,14 @@ class BootReceiver : BroadcastReceiver() {
         ) return
 
         val pendingResult = goAsync()
+        // Whose assignments are read below: a sign-out meanwhile arms none of them.
+        @OptIn(StartsAccountWork::class)
+        val signIn = sessions.school.current
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
             try {
                 withTimeout(10_000) {
-                    if (appPreferences.notifyAssignments) {
-                        val assignments = dataCache.loadOutstandingAssignments()
-                        if (assignments.isNotEmpty()) {
-                            scheduler.scheduleAll(
-                                assignments,
-                                appPreferences.notifyAssignmentOffsets,
-                            )
-                        }
-                    }
+                    armReminders(signIn)
                     // AlarmManager alarms don't survive reboot; without this
                     // the widget's class-boundary refresh stays dead until the
                     // user opens the app or BackgroundSyncWorker fires. The
@@ -78,4 +79,6 @@ class BootReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    internal suspend fun armReminders(signIn: SignIn) = scheduler.rescheduleFromCache(dataCache, appPreferences, signIn)
 }

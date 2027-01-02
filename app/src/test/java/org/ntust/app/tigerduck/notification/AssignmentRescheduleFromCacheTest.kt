@@ -134,6 +134,27 @@ class AssignmentRescheduleFromCacheTest {
         assertEquals(listOf("2"), armedIds())
     }
 
+    /** Exact alarms given back, or a reboot, whose cache read a sign-out overtook: the departing student's titles stay unarmed. */
+    @Test
+    fun `the receiver arms nothing it read for an account that signed out meanwhile`() = runBlocking {
+        val series = SignInSeries()
+        val signIn = series.current
+        dataCache.saveAssignments(listOf(dueInThreeDays("1")), signIn)
+        val receiver = BootReceiver().also {
+            it.scheduler = scheduler
+            it.dataCache = dataCache
+            it.appPreferences = prefs
+        }
+        receiver.armReminders(signIn)
+        assertTrue("armed while signed in", reminders().isNotEmpty())
+
+        scheduler.cancelAllTracked()
+        series.end()
+        receiver.armReminders(signIn)
+
+        assertTrue(reminders().isEmpty())
+    }
+
     @Test
     fun `reminders armed again for an account that signed out leave the next account's alone`() = runBlocking {
         val series = SignInSeries()

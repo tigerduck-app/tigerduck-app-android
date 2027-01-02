@@ -15,6 +15,7 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.clock.ClockOverride
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -98,6 +99,31 @@ class AssignmentNotificationSchedulerTest {
         // Still tracked, so a full cancel finds them.
         scheduler.cancelAllTracked()
         assertEquals(emptyList<String?>(), armedIds())
+    }
+
+    @Test
+    fun `a reminder due but not delivered yet outlives a rebuild, while its homework still stands`() {
+        val offsets = setOf(AssignmentReminderOffset.HR24, AssignmentReminderOffset.HR2)
+        val homework = listOf(dueInDays("1", 3), dueInDays("2", 3))
+        scheduler.scheduleAll(homework, offsets)
+        // Half an hour past the 24-hour ones, which Doze still holds: nothing was delivered.
+        val late = AppClock.nowMillis() + 2 * 86_400_000L + 30 * 60_000
+        AppClock.setOverride(ClockOverride(late, frozen = true, savedAtRealMillis = System.currentTimeMillis()))
+        try {
+            scheduler.scheduleAll(homework, offsets)
+            assertEquals(mapOf("1" to 2, "2" to 2), armedIds().groupingBy { it }.eachCount())
+
+            // Handed in meanwhile, it is reminded of no more; and the other goes with a full cancel.
+            scheduler.scheduleAll(homework.drop(1), offsets)
+            assertEquals(mapOf("2" to 2), armedIds().groupingBy { it }.eachCount())
+            scheduler.scheduleAll(homework.drop(1), setOf(AssignmentReminderOffset.HR2))
+            assertEquals("its offset turned off", listOf("2"), armedIds())
+            scheduler.scheduleAll(homework.drop(1), offsets)
+            scheduler.cancelAllTracked()
+            assertEquals(emptyList<String?>(), armedIds())
+        } finally {
+            AppClock.setOverride(null)
+        }
     }
 
     @Test
