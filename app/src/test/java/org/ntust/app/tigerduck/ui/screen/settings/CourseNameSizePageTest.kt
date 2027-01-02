@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -26,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
@@ -68,7 +70,7 @@ class CourseNameSizePageTest {
                         picked += CourseNameScale.percent(scale)
                     },
                     onBack = {},
-                ) { SizedClassTable(table, emptyMap(), scale, showRoomHints = false, outlineRequiredCourses = false, showAllPeriods = false) }
+                ) { SizedClassTable(table, emptyList(), emptyMap(), scale, showRoomHints = false, outlineRequiredCourses = false, showAllPeriods = false) }
             }
         }
     }
@@ -141,5 +143,19 @@ class CourseNameSizePageTest {
         val pill = composeRule.onNodeWithContentDescription("Size").fetchSemanticsNode().config
         assertEquals("120%", pill[SemanticsProperties.StateDescription])
         assertEquals("120%", reset.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+    }
+
+    @Test
+    fun `a term with nothing but a course withdrawn from shows it as withdrawn, not the sample`() {
+        // On a Saturday evening, a column and a row the table has for a course there alone.
+        val left = Course(courseNo = "CW5", courseName = "Left", scheduleJson = """{"6":["A"]}""")
+        composeRule.setContent {
+            TigerDuckAppTheme {
+                SizedClassTable(emptyList(), listOf(left), emptyMap(), 1f, showRoomHints = false, outlineRequiredCourses = false, showAllPeriods = false)
+            }
+        }
+        val mark = composeRule.activity.getString(R.string.score_grade_withdrew)
+        composeRule.onNode(hasContentDescription("Left", substring = true) and hasContentDescription(mark, substring = true)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_font_size_preview_course_name)).assertDoesNotExist()
     }
 }

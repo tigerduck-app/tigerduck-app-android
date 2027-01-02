@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.MoodleColorStore
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -21,10 +22,11 @@ import org.ntust.app.tigerduck.ui.theme.buildCourseColorAssignments
 import javax.inject.Inject
 
 /**
- * A term's [courses] with the color of each, `0xRRGGBB` by course number: its own, as the colors the
+ * A term's [courses] and the ones [withdrawn] from, apart as the class table page has them
+ * (`ShownClassTable`), with the color of each of [courses], `0xRRGGBB` by course number: its own, as the colors the
  * screens share ([TigerDuckTheme]) are by number too, and Home's may be another term's.
  */
-class OwnClassTable(val courses: List<Course>, val colors: Map<String, Int>)
+class OwnClassTable(val courses: List<Course>, val withdrawn: List<Course>, val colors: Map<String, Int>)
 
 /**
  * The class table the course name size page draws: the student's own as it is stored, on the term
@@ -36,6 +38,7 @@ class CourseNameSizeViewModel @Inject constructor(
     private val moodleColorStore: MoodleColorStore,
     private val prefs: AppPreferences,
     private val semesterCatalog: SemesterCatalog,
+    private val authService: AuthService,
 ) : ViewModel() {
 
     private val _table = MutableStateFlow<OwnClassTable?>(null)
@@ -49,10 +52,14 @@ class CourseNameSizeViewModel @Inject constructor(
                 prefs.school.classTableSelectedSemester.get(), dataCache.currentSemesterCode(), semesterCatalog.availableSemesters(),
             )
             val locale = AppLanguageManager.resolvedCourseApiLanguage(prefs.appLanguage)
-            val own = CourseNameOverrides.resolve(dataCache.loadCourses(term), dataCache.loadCourseCustomNames(), locale)
+            val customNames = dataCache.loadCourseCustomNames()
+            val own = CourseNameOverrides.resolve(dataCache.loadCourses(term), customNames, locale)
+            // While the class table shows them (ClassTableViewModel.showsWithdrawn), from where it takes them.
+            val showsWithdrawn = authService.authState.value && prefs.showWithdrawnCourses.value
+            val withdrawn = if (showsWithdrawn) CourseNameOverrides.resolve(dataCache.withdrawnRows.toUpload(term), customNames, locale) else emptyList()
             moodleColorStore.ensureLoaded()
             MoodleColorBook.shared.reconcile(own, term)
-            _table.value = OwnClassTable(own, buildCourseColorAssignments(own).mapValues { it.value.toArgb() and 0xFFFFFF })
+            _table.value = OwnClassTable(own, withdrawn, buildCourseColorAssignments(own).mapValues { it.value.toArgb() and 0xFFFFFF })
         }
     }
 }

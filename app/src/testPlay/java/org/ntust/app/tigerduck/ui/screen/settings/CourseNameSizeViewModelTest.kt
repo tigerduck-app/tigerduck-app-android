@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,11 +68,35 @@ class CourseNameSizeViewModelTest {
         TigerDuckTheme.buildCourseColorMap(w.dataCache.loadCourses(now), now)
         val store = MoodleColorStore(File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null }
 
-        val viewModel = CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog)
+        val viewModel = CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth)
         val table = withTimeout(10_000) { viewModel.table.first { it != null } }!!
 
         assertEquals(mapOf("CS1" to 0x222222), table.colors)
         assertEquals(Color(0xFF111111), TigerDuckTheme.courseColorVibrant("CS1"))
+    }
+
+    @Test
+    fun `the courses withdrawn from show as the class table shows them, with the setting on alone`() = runBlocking {
+        val w = accountWorld(context, context.getSharedPreferences("tigerduck_credentials", Context.MODE_PRIVATE), appScope, idleScope)
+        assertTrue(w.auth.login("B11000001", "made-up-password"))
+        val signIn = w.sessions.school.signIns.current
+        w.appPrefs.semesterCatalogTerms = listOf(w.dataCache.currentSemesterCode(), PAST)
+        w.appPrefs.school.classTableSelectedSemester.set(PAST, signIn)
+        // Nothing but courses withdrawn from: one this phone knows, one by its number alone, which no table shows.
+        w.dataCache.withdrawnRows.update(PAST, signIn) { listOf(Course(courseNo = "CW5", courseName = "Left"), Course(courseNo = "CW6", courseName = "")) }
+        w.dataCache.updateCourseCustomNames(signIn) { it + ("CW5" to mapOf("en" to "Gone")) }
+        suspend fun table(): OwnClassTable {
+            val store = MoodleColorStore(File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null }
+            val viewModel = CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth)
+            return withTimeout(10_000) { viewModel.table.first { it != null } }!!
+        }
+
+        assertEquals(emptyList<Course>(), table().withdrawn)
+        w.appPrefs.showWithdrawnCourses.value = true
+        val shown = table()
+
+        assertEquals(listOf("Gone"), shown.withdrawn.map { it.displayName })
+        assertEquals("apart from the term's own", emptyList<Course>(), shown.courses)
     }
 
     private companion object {

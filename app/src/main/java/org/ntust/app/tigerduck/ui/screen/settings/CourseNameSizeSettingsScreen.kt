@@ -84,6 +84,7 @@ fun CourseNameSizeSettingsScreen(
         table?.let {
             SizedClassTable(
                 courses = it.courses,
+                withdrawn = it.withdrawn,
                 colors = it.colors,
                 scale = appState.courseNameScale,
                 showRoomHints = appState.showClassroomInClassTable,
@@ -165,26 +166,33 @@ private fun SizeButtons(percent: Int, onPick: (Int) -> Unit, modifier: Modifier)
     }
 }
 
-/** [courses] in their [colors] as the class table page draws them, at the size it takes too; a sample without any. */
+/**
+ * [courses] in their [colors] and the ones [withdrawn] from in grey, as the class table page draws
+ * them, at the size it takes too; a sample without any.
+ */
 @Composable
 internal fun SizedClassTable(
     courses: List<Course>,
+    withdrawn: List<Course>,
     colors: Map<String, Int>,
     scale: Float,
     showRoomHints: Boolean,
     outlineRequiredCourses: Boolean,
     showAllPeriods: Boolean,
 ) {
-    if (courses.none { it.schedule.isNotEmpty() }) {
+    // For the rows and the columns, as ShownClassTable.drawnCourses.
+    val drawn = remember(courses, withdrawn) { courses + withdrawn }
+    if (drawn.none { it.schedule.isNotEmpty() }) {
         Box(Modifier.padding(horizontal = 16.dp)) { PreviewRow(scale) }
         return
     }
     CompositionLocalProvider(LocalOwnerCourseColors provides colors) {
         TimetableGrid(
             courses = courses,
+            withdrawn = withdrawn,
             showRoomHints = showRoomHints,
-            weekdays = remember(courses) { ClassTableCellLayout.activeWeekdays(courses) },
-            periods = remember(courses, showAllPeriods) { ClassTableCellLayout.activePeriods(courses, showAllPeriods) },
+            weekdays = remember(drawn) { ClassTableCellLayout.activeWeekdays(drawn) },
+            periods = remember(drawn, showAllPeriods) { ClassTableCellLayout.activePeriods(drawn, showAllPeriods) },
             courseNosWithAssignments = emptySet(),
             outlineRequiredCourses = outlineRequiredCourses,
             editable = false,
