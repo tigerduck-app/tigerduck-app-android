@@ -141,6 +141,7 @@ data class DemoFixture(
         fun parse(json: String, lang: String): DemoFixture {
             val root = JsonParser.parseString(json).asJsonObject
             val qr = root.obj("libraryQr")
+            val moodle = DemoMoodleFixture.parse(root, lang)
             return DemoFixture(
                 studentId = root.str("studentId"),
                 department = root.str("department"),
@@ -149,10 +150,10 @@ data class DemoFixture(
                 libraryQrContent = qr?.str("content"),
                 libraryFakeSignedIn = qr?.bool("fakeLoggedIn", true) ?: false,
                 courses = root.list("courses") { o, _ -> parseCourse(o, lang) },
-                assignments = root.list("assignments") { o, _ -> parseAssignment(o, lang) },
+                assignments = root.list("assignments") { o, _ -> parseAssignment(o, lang) }?.let { DemoMoodleFixture.onMoodle(it, moodle) },
                 bulletins = root.list("bulletins") { o, i -> parseBulletin(o, i) },
                 calendar = root.list("calendar") { o, i -> parseCalendarEvent(o, i) },
-                moodle = DemoMoodleFixture.parse(root, lang),
+                moodle = moodle,
                 classmates = root.list("classmates") { o, _ -> parseClassmate(o, lang) },
                 courseChanges = DemoFeatures.parseCourseChanges(root),
                 scores = DemoFeatures.parseScores(root, lang),
