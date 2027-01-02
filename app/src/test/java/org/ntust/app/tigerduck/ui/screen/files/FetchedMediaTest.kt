@@ -31,6 +31,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -54,6 +56,9 @@ class FetchedMediaTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val store = FakeDecoderInstaller()
+
+    /** Until this, libVLC is still at opening the file. */
+    private var isOpened = CountDownLatch(0)
     private val audio = shadowOf(RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java))
     private val app = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
@@ -69,7 +74,7 @@ class FetchedMediaTest {
         val resume = rememberSaveable(saver = Resume.Saver) { Resume(4_000, true) }
         FetchedMedia(
             film.uri, audio = true, isShown, resume, store, onOpenElsewhere = {},
-            available = { store.loadable }, open = { _, _ -> SoftwarePlayerTest.FakeDecoder() },
+            available = { store.loadable }, open = { _, _ -> isOpened.await(10, TimeUnit.SECONDS); SoftwarePlayerTest.FakeDecoder() },
         ) { throw AssertionError(it.toString()) }
     }
 
@@ -289,6 +294,75 @@ class FetchedMediaTest {
         app(Lifecycle.State.CREATED)
         app(Lifecycle.State.RESUMED)
         composeRule.mainClock.autoAdvance = true
+        assertOpenAndPaused()
+    }
+
+    /** A sheet over the page, or Play's own question: the page is seen under it, and not in front. */
+    private fun cover() = app(Lifecycle.State.STARTED)
+
+    @Test
+    fun `a download that ends under the share sheet plays nothing, nor once it is gone`() {
+        showAlone()
+        tapDownload()
+        cover()
+        finish()
+        assertOpenAndPaused()
+        app(Lifecycle.State.RESUMED)
+        assertOpenAndPaused()
+    }
+
+    @Test
+    fun `a download that ends under the share sheet plays nothing, though the sheet is gone before the file is open`() {
+        isOpened = CountDownLatch(1)
+        showAlone()
+        tapDownload()
+        cover()
+        finish()
+        settle()
+        app(Lifecycle.State.RESUMED)
+        isOpened.countDown()
+        assertOpenAndPaused()
+    }
+
+    @Test
+    fun `the share sheet opened before the file was open keeps it paused`() {
+        isOpened = CountDownLatch(1)
+        showAlone()
+        tapDownload()
+        finish()
+        settle()
+        cover()
+        isOpened.countDown()
+        assertOpenAndPaused()
+        app(Lifecycle.State.RESUMED)
+        assertOpenAndPaused()
+    }
+
+    @Test
+    fun `a screen turned off before the file was open, and then made again by the system, has it paused`() {
+        isOpened = CountDownLatch(1)
+        showAlone()
+        tapDownload()
+        finish()
+        settle()
+        app(Lifecycle.State.CREATED)
+        makeAgain()
+        app(Lifecycle.State.RESUMED)
+        isOpened.countDown()
+        assertOpenAndPaused()
+    }
+
+    @Test
+    fun `a page swiped away in the moment its download ends waits to be played, also once back`() {
+        showAlone()
+        tapDownload()
+        composeRule.mainClock.autoAdvance = false
+        finish()
+        settleUndrawn()
+        isShown = false
+        composeRule.mainClock.autoAdvance = true
+        assertOpenAndPaused()
+        turn(shown = true)
         assertOpenAndPaused()
     }
 

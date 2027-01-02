@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -155,9 +157,10 @@ internal fun FetchedMedia(
     onFailed: (ViewerFailure) -> Unit,
 ) {
     // Before there is a player too: a screen turned off as the download ends draws none until it is back on.
-    PausedInBackground({ null }, resume)
+    PausedInBackground(resume)
     val onFetched = {
-        resume.left = false
+        // By the download's page, and left like a player's if it is swiped away before there is one.
+        resume.wasShown = true
         resume.playing = true
     }
     NeedsDecoder(installer, isShown, onOpenElsewhere, onMissing = { resume.playing = false }, onFetched, available) {
@@ -209,7 +212,6 @@ private fun PhoneMedia(
     var partly by remember(player) { mutableStateOf(false) }
     fun toSoftware(failure: ViewerFailure?) {
         resume.keep(player)
-        resume.left = false
         onSoftware(failure)
     }
     DisposableEffect(player) {
@@ -241,7 +243,7 @@ private fun PhoneMedia(
             player.release()
         }
     }
-    PausedInBackground({ player }, resume)
+    PausedInBackground(resume)
     PlayedWhileShown(player, isShown, resume)
     Box {
         MediaPage(player, audio)
@@ -261,7 +263,7 @@ internal fun SoftwareMedia(
 ) {
     val context = LocalContext.current
     val latestOnFailed by rememberUpdatedState(onFailed)
-    val isShownNow by rememberUpdatedState(isShown)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player by produceState<SoftwarePlayer?>(null, uri) {
         var opened: Result<SoftwareDecoder>? = null
         try {
@@ -276,7 +278,7 @@ internal fun SoftwareMedia(
             latestOnFailed(ViewerFailure(it))
             return@produceState
         }
-        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.starts && isShownNow, HeardAlone(context))
+        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, playing = false, HeardAlone(context))
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
         })
@@ -284,15 +286,20 @@ internal fun SoftwareMedia(
         value = made
         awaitDispose { made.release() }
     }
-    PausedInBackground({ player }, resume)
     PlayedWhileShown(player, isShown, resume)
-    player?.let { MediaPage(it, audio, prepares = true) } ?: Reading()
+    val opened = player ?: return Reading()
+    MediaPage(opened, audio) {
+        // It took a while: under a share sheet by now, it does not start, nor take the phone's sound.
+        if (lifecycle.currentState != Lifecycle.State.RESUMED) resume.playing = false
+        opened.playWhenReady = resume.starts && isShown
+        opened.prepare()
+    }
 }
 
-/** [player]'s picture and controls. With [prepares] it opens its file only once the picture has a view to go to. */
+/** [player]'s picture and controls; [onView] once the picture has a view to go to. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun MediaPage(player: Player, audio: Boolean, prepares: Boolean = false) {
+private fun MediaPage(player: Player, audio: Boolean, onView: () -> Unit = {}) {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (audio) {
             Icon(
@@ -314,7 +321,7 @@ private fun MediaPage(player: Player, audio: Boolean, prepares: Boolean = false)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         showController()
                     }
-                    if (prepares) player.prepare()
+                    onView()
                 }
             },
             modifier = Modifier.fillMaxSize(),

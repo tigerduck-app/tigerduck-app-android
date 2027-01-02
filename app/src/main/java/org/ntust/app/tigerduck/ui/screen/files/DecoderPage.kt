@@ -41,7 +41,7 @@ import org.ntust.app.tigerduck.ui.screen.browser.downloadProgress
 /**
  * [player] once libVLC is there to play with; until then, as [onMissing] hears, the page that gets it
  * ([DecoderPage]). Only the page [isShown] goes to the store; a download goes on without it, and
- * [onFetched] hears of one that ends while the page, and the app, is on screen.
+ * [onFetched] hears of one that ends on the page in front.
  */
 @Composable
 internal fun NeedsDecoder(
@@ -56,7 +56,7 @@ internal fun NeedsDecoder(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val isShownNow by rememberUpdatedState(isShown)
     val download = rememberDecoderDownload(installer, isShown, available, onMissing) {
-        if (isShownNow && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) onFetched()
+        if (isShownNow && lifecycle.currentState == Lifecycle.State.RESUMED) onFetched()
     }
     val state by download.state.collectAsStateWithLifecycle()
     when (state) {
