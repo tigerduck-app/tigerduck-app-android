@@ -202,8 +202,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         deliverPicks(uris)
     }
     private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val uri = cameraFile
-        cameraFile = null
+        val uri = cameraFile.also { cameraFile = null }
         deliverPicks(if (taken && uri != null) listOf(uri) else emptyList(), cameraShot = uri)
     }
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
