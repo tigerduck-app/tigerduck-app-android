@@ -4,15 +4,9 @@
 
 package org.ntust.app.tigerduck.ui.screen.home
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -23,7 +17,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonColors
@@ -34,24 +27,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
@@ -60,12 +47,12 @@ import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.AssignmentItem
 import org.ntust.app.tigerduck.ui.component.AssignmentRowState
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.RowSwipe
+import org.ntust.app.tigerduck.ui.component.SwipeableRow
 import org.ntust.app.tigerduck.ui.navigation.icon
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePage
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.util.Date
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -171,10 +158,9 @@ internal fun AssignmentsEmptyState(
 }
 /**
  * Assignment row with a long-press menu and a left swipe, both offered by its state
- * ([AssignmentRowActions], tigerduck-app-android#930). The swipe toggles ignore (gray eye on the
- * right edge, shut while not yet ignored, open once it is) and follows the SlotCard pattern (0.6×
- * drag damping, 100dp threshold, tween-out + snap-reset on commit, spring-back otherwise). The row
- * does not move to the right, where nothing waits.
+ * ([AssignmentRowActions], tigerduck-app-android#930). The swipe toggles ignore, half way across
+ * ([SwipeableRow]): a gray eye, shut while not yet ignored, open once it is. The row does not move
+ * to the right, where nothing waits.
  *
  * A submitted row, and one ignored with its course, take no swipe: neither takes an ignore of its
  * own. [isIgnored] is the assignment's own mark, [isCourseIgnored] its course's ignore.
@@ -194,7 +180,6 @@ internal fun SwipeableAssignmentRow(
         AssignmentRowState.of(assignment, isIgnored, isCourseIgnored, Date(AppClock.nowMillis()))
     }
     val ignoreAction = AssignmentRowActions.ignoreSwipe(state)
-    val swipeEnabled = ignoreAction != null
     val menu = AssignmentRowActions.menu(
         state = state,
         courseIgnored = isCourseIgnored,
@@ -202,10 +187,6 @@ internal fun SwipeableAssignmentRow(
         canIgnoreCourse = actions.canIgnoreCourse(assignment),
     )
     var menuOpen by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val thresholdPx = with(density) { 100.dp.toPx() }
-    val swipeOffset = remember(assignment.assignmentId) { Animatable(0f) }
-    val coroutineScope = rememberCoroutineScope()
     // The swipe is a drag, and the menu a long press, TalkBack, Switch Access
     // and a keyboard cannot perform, so the menu's actions, the swipe's among
     // them, are offered as accessibility actions in the menu's order, as iOS
@@ -217,50 +198,14 @@ internal fun SwipeableAssignmentRow(
         }
     }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        val progress = (abs(swipeOffset.value) / thresholdPx).coerceIn(0f, 1f)
-
-        // Right-edge ignore/unignore icon: revealed when the row is dragged left
-        // (negative offset).
-        if (swipeOffset.value < 0f && ignoreAction != null) {
-            SwipeIcon(ignoreAction, progress)
-        }
-
-        // Opaque row that slides over the indicators. Surface color matches
-        // the parent Card so no seam is visible at rest.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                .background(MaterialTheme.colorScheme.surface)
-                .pointerInput(assignment.assignmentId, swipeEnabled) {
-                    if (!swipeEnabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            coroutineScope.launch {
-                                val action = ignoreAction?.takeIf { swipeOffset.value <= -thresholdPx }
-                                if (action == null) {
-                                    swipeOffset.animateTo(0f, animationSpec = spring())
-                                    return@launch
-                                }
-                                swipeOffset.animateTo(-2000f, animationSpec = tween(durationMillis = 200))
-                                latestActions.perform(action, latestAssignment)
-                                swipeOffset.snapTo(0f)
-                            }
-                        },
-                        onDragCancel = {
-                            coroutineScope.launch {
-                                swipeOffset.animateTo(0f, animationSpec = spring())
-                            }
-                        },
-                        onHorizontalDrag = { _, delta ->
-                            coroutineScope.launch {
-                                swipeOffset.snapTo((swipeOffset.value + delta * 0.6f).coerceAtMost(0f))
-                            }
-                        },
-                    )
-                },
-        ) {
+    SwipeableRow(
+        key = assignment.assignmentId,
+        leading = null,
+        trailing = ignoreAction?.let { RowSwipe(it.icon, stringResource(it.label), SWIPE_TINT) { latestActions.perform(it, latestAssignment) } },
+        enabled = ignoreAction != null,
+    ) {
+        // Opaque, over the icon. Surface color matches the parent Card so no seam is visible at rest.
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
             AssignmentItem(
                 assignment = assignment,
                 // On the row's own clickable node, so the actions belong to
@@ -284,24 +229,3 @@ internal fun SwipeableAssignmentRow(
 
 /** The swipe's color, as iOS's: systemGray. */
 private val SWIPE_TINT = Color(0xFF8E8E93)
-
-/** The swipe's icon at the row's right edge, growing in as the drag nears its threshold ([progress]). */
-@Composable
-private fun BoxScope.SwipeIcon(action: AssignmentRowAction, progress: Float) {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        Icon(
-            imageVector = action.icon,
-            contentDescription = stringResource(action.label),
-            tint = SWIPE_TINT,
-            modifier = Modifier
-                .size(26.dp)
-                .alpha(progress)
-                .scale(0.5f + 0.5f * progress),
-        )
-    }
-}

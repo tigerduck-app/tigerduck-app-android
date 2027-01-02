@@ -43,7 +43,6 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material3.Button
@@ -687,7 +686,7 @@ internal fun SwipeableMailCard(
         // Two folders can hand out the same UID: the folder is part of the key.
         key = row.key,
         leading = RowSwipe(readToggleIcon(isRead = isRead), readDescription, RowSwipe.ReadTint) { latestToggle() },
-        trailing = RowSwipe(Icons.Filled.Delete, deleteDescription, MaterialTheme.colorScheme.error) { latestDelete() },
+        trailing = RowSwipe.delete(deleteDescription, MaterialTheme.colorScheme.error) { latestDelete() },
         modifier = modifier.alpha(if (writing) ContentAlpha.DISABLED else 1f),
         enabled = !writing,
     ) {

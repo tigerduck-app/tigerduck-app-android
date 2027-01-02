@@ -18,8 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -223,7 +223,7 @@ private fun ClubBlockMenuItems(club: ClubOccurrence, menu: ClubBlockMenu, close:
     DropdownMenuItem(
         text = { Text(stringResource(R.string.class_table_club_unsubscribe_action), color = MaterialTheme.colorScheme.error) },
         leadingIcon = {
-            Icon(Icons.Filled.RemoveCircleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
         },
         onClick = { close(); menu.onUnsubscribe(club) },
     )

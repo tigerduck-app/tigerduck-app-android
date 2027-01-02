@@ -11,8 +11,8 @@ import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
 import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -104,7 +104,7 @@ internal fun MailDeleteItem(onClick: () -> Unit) {
     val red = MaterialTheme.colorScheme.error
     DropdownMenuItem(
         text = { Text(stringResource(R.string.school_mail_delete), color = red) },
-        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = red) },
+        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = red) },
         onClick = onClick,
     )
 }

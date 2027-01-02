@@ -81,7 +81,7 @@ private fun PersonRow(person: ImportedPerson, actions: ClassTableListActions, dr
     val rename = CustomAccessibilityAction(stringResource(R.string.class_table_rename_title)) { actions.onRename(person); true }
     val offered = listOf(rename) + moves(person, actions)
     val deleteLabel = stringResource(R.string.class_table_remove)
-    SwipeToRemove(onRemove = { actions.onRemove(person) }) {
+    SwipeToRemove(person.id, deleteLabel, onRemove = { actions.onRemove(person) }) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -107,7 +107,7 @@ private fun PenPalRow(row: ClassTableListRows.Person, actions: ClassTableListAct
     val person = row.person
     val end = stringResource(R.string.pen_pal_end)
     val offered = moves(person, actions) + CustomAccessibilityAction(end) { actions.onRemove(person); true }
-    SwipeToRemove(onRemove = { actions.onRemove(person) }) {
+    SwipeToRemove(person.id, end, onRemove = { actions.onRemove(person) }) {
         Row(
             Modifier
                 .fillMaxWidth()
