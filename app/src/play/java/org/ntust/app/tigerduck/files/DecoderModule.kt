@@ -241,7 +241,8 @@ class DecoderModule(
             // Asked for and without a number yet, it is stopped once it has one.
             if (session == null && asked != null) runCatching { asked.await() }.onSuccess(::take)
             val id = session
-            if ((id == null || stop(id)) && isOpen && session == id) tell(Step.Canceled)
+            // One finished unheard is over even if Play refuses: only the [work] ended above went on with it.
+            if ((id == null || stop(id) || isUnheard()) && isOpen && session == id) tell(Step.Canceled)
         }
     }
 

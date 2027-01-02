@@ -163,6 +163,20 @@ class DecoderModuleReturnTest : OverPlay() {
     }
 
     @Test
+    fun `a cancel ends one that finished unheard even if Play refuses, as nothing more comes of it`() {
+        plays(state(SplitInstallSessionStatus.DOWNLOADED, 20, 20, id = 3))
+        onStop = { Tasks.forException(SplitInstallException(SplitInstallErrorCode.INVALID_REQUEST)) }
+        val steps = follow { it.last() == Step.Running(20, 20) }
+        module.cancel()
+        pass(Duration.ofSeconds(1))
+        assertEquals(Step.Canceled, steps.last())
+        pass(Duration.ofSeconds(30))
+        assertEquals("nothing starts without a tap", 0, started)
+        say(state(SplitInstallSessionStatus.INSTALLED, 20, 20, id = 3))
+        assertEquals("it was on its way after all", Step.Installed, steps.last())
+    }
+
+    @Test
     fun `a download that finished while the app was not running is fetched to its end with no viewer open`() {
         follow()
         say(state(SplitInstallSessionStatus.DOWNLOADING, 5, 20))
