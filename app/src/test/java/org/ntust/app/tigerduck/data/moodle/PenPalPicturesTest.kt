@@ -53,7 +53,7 @@ class PenPalPicturesTest {
     private val pictures = newPictures()
 
     /** As each start of the app makes them, over the same files. */
-    private fun newPictures() = PenPalPictures(
+    private fun newPictures(small: suspend () -> String = { this.small() }) = PenPalPictures(
         account = { account }, picturesDir = { shownDir }, openedPicturesDir = { openedDir },
         coursemate = { _, studentId -> coursemates[studentId] },
         fetch = { userId, isLarge, _ -> asked += userId to isLarge; (if (isLarge) large() else small()).toByteArray() },
@@ -88,6 +88,24 @@ class PenPalPicturesTest {
 
         assertEquals(listOf(null), shown(pictures = newPictures()))
         assertEquals(emptyList<String?>(), shownDir.list().orEmpty().toList() + openedDir.list().orEmpty())
+    }
+
+    @Test
+    fun `the phone's copy does not wait for Moodle`() {
+        shown()
+        val answer = CompletableDeferred<String>()
+        val slow = newPictures(small = { answer.await() })
+        runBlocking {
+            val seen = mutableListOf<String?>()
+            val page = launch(Dispatchers.Unconfined) { slow.of(ming, signIn).collect { seen += it?.let(decoded::get) } }
+            assertEquals(listOf("small"), seen)
+            // Opened meanwhile, it is the copy of the picture shown, whatever the answer then is.
+            val inViewer = slow.open(ming, "王小明", signIn)!!.file
+            answer.complete("new")
+            page.join()
+            assertEquals(listOf("small", "new"), seen)
+            assertEquals("large", inViewer.readText())
+        }
     }
 
     /** The page asks Moodle while the viewer it opened may already be reading the phone's copy. */
