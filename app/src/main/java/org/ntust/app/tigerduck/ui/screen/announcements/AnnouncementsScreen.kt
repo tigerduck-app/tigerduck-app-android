@@ -39,7 +39,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -49,6 +48,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -104,14 +104,7 @@ fun AnnouncementsScreen(
     val isLoading = state.loadState is AnnouncementsViewModel.LoadState.Loading
     val appBar = rememberAppBarState()
     val chromeScope = rememberCoroutineScope()
-    LaunchedEffect(state.unreadOnly, state.selectedOrgs, state.selectedTags, state.searchText) {
-        // The bar first, then the jump. `scrollToItem` does not dispatch a single nested-scroll
-        // delta, so a bar left part way up by the scroll that preceded the filter tap would stay
-        // there over a list now at its very top -- a band of bare `contentPadding` where the
-        // chrome belongs, until some later gesture happened to bring it back.
-        appBar.snapToRest()
-        listState.scrollToItem(0)
-    }
+    ScrollToTopOnFilter(state, listState, appBar)
 
     val currentOnLastVisible by rememberUpdatedState(viewModel::loadMoreIfNeeded)
     LaunchedEffect(listState) {
@@ -440,12 +433,7 @@ private fun BulletinCard(
             // --- Top row: unread dot + org + importance + withdrawn + date.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!isRead) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(cs.primary),
-                    )
+                    UnreadDot()
                     Spacer(Modifier.width(6.dp))
                 }
                 item.canonicalOrg?.let { orgId ->
@@ -529,6 +517,12 @@ internal fun SwipeableBulletinCard(
             modifier = Modifier.semantics { customActions = readActions },
         )
     }
+}
+
+@Composable
+private fun UnreadDot() {
+    val unread = stringResource(R.string.bulletin_unread_dot_label)
+    Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape).semantics { contentDescription = unread })
 }
 
 @Composable

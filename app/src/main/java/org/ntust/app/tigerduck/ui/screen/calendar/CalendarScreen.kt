@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +49,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CalendarEvent
-import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -63,6 +64,8 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.time.LocalDate
 import java.util.Calendar
 import java.util.Date
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +83,7 @@ fun CalendarScreen(
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
     val dayEvents by viewModel.selectedDateEvents.collectAsStateWithLifecycle()
     val openable by viewModel.openableAssignmentIds.collectAsStateWithLifecycle()
+    val today by rememberToday()
     val resources = LocalResources.current
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -133,6 +137,7 @@ fun CalendarScreen(
                         MonthCalendar(
                             displayedMonth = displayedMonth,
                             selectedDate = selectedDate,
+                            today = today,
                             eventsByDay = eventsByDay,
                             onDateSelected = { viewModel.selectDate(it) },
                             onMonthChanged = { viewModel.setDisplayedMonth(it) }
@@ -149,10 +154,7 @@ fun CalendarScreen(
                     }
 
                     item {
-                        CalendarDayHeading(
-                            date = selectedDate.taipeiDate(),
-                            today = Date(AppClock.nowMillis()).taipeiDate(),
-                        )
+                        CalendarDayHeading(date = selectedDate.taipeiDate(), today = today)
                     }
 
                     if (dayEvents.isEmpty()) {
@@ -192,6 +194,12 @@ fun CalendarScreen(
     }
 }
 
+/** Taipei's day, followed past midnight while the page is open and read again as the app comes back. */
+@Composable
+internal fun rememberToday(): State<LocalDate> =
+    remember { TaipeiClock.minuteTicks().map { it.toLocalDate() }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(initialValue = TaipeiClock.today())
+
 /**
  * The selected date over its events, as the iPhone heads the list: after a
  * swipe to another month the grid alone no longer says which day this is.
@@ -209,6 +217,7 @@ internal fun CalendarDayHeading(date: LocalDate, today: LocalDate) {
 internal fun CalendarGrid(
     monthDate: Date,
     selectedDate: Date,
+    today: LocalDate,
     eventsByDay: Map<LocalDate, List<CalendarEvent>>,
     onDateSelected: (Date) -> Unit
 ) {
@@ -227,7 +236,6 @@ internal fun CalendarGrid(
     val totalCells = startDow + daysInMonth
     val rows = (totalCells + 6) / 7
     val selectedDay = selectedDate.taipeiDate()
-    val today = Date(AppClock.nowMillis()).taipeiDate()
     val locale = LocalConfiguration.current.locales[0]
     val dayDescription = stringResource(R.string.a11y_calendar_day)
 
