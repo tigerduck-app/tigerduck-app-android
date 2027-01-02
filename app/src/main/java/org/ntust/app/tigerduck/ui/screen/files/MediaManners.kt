@@ -19,13 +19,18 @@ import androidx.media3.exoplayer.ExoPlayer
  * it. Media3 leaves that to the app, and a screen that times out stops the page, which pauses it.
  */
 internal fun View.keepScreenOnWhilePlaying(player: Player) {
-    keepScreenOn = player.isPlaying
+    keepScreenOn = player.isUnderWay
     player.addListener(object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            keepScreenOn = isPlaying
+        override fun onEvents(player: Player, events: Player.Events) {
+            keepScreenOn = player.isUnderWay
         }
     })
 }
+
+/** Whether it plays, or will by itself once it has read on, which [Player.isPlaying] leaves out. */
+private val Player.isUnderWay: Boolean
+    get() = playWhenReady && playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+        (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING)
 
 /** The player gives way to a call or another app's sound, and pauses as the headphones come out. */
 @OptIn(UnstableApi::class)
@@ -51,10 +56,12 @@ internal class HeardAlone(private val context: Context, private val player: Play
 
     init {
         player.addListener(this)
-        onIsPlayingChanged(player.isPlaying)
+        follow()
     }
 
-    override fun onIsPlayingChanged(isPlaying: Boolean) = if (isPlaying) hold() else letGo()
+    override fun onEvents(player: Player, events: Player.Events) = follow()
+
+    private fun follow() = if (player.isUnderWay) hold() else letGo()
 
     /** Before the player is released. */
     fun close() {

@@ -100,6 +100,31 @@ class MediaMannersTest {
     }
 
     @Test
+    fun `headphones that come out while it reads on pause it too`() {
+        val decoder = StillDecoder()
+        val player = SoftwarePlayer(Looper.getMainLooper(), decoder, 0, true).apply { prepare() }
+        val page = View(context)
+        page.keepScreenOnWhilePlaying(player)
+        val _ = HeardAlone(context, player)
+        decoder.tell(SoftwareDecoder.Event.Ready)
+        idle()
+        decoder.tell(SoftwareDecoder.Event.Waiting)
+        idle()
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+        assertTrue(page.keepScreenOn)
+        assertNull("the sound is still held", audio.lastAbandonedAudioFocusRequest)
+
+        context.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        idle()
+        decoder.tell(SoftwareDecoder.Event.Ready)
+        idle()
+
+        assertFalse(player.playWhenReady)
+        assertFalse(player.isPlaying)
+        assertFalse(page.keepScreenOn)
+    }
+
+    @Test
     fun `refused the sound, as during a call, it does not play`() {
         audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         val player = playing()
