@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -237,18 +239,20 @@ internal const val PORTAL_LINK_ARROW_TAG = "portal_link_arrow"
 /**
  * A service that does not open ([opens]) reads as disabled, as on the iPhone (tigerduck-app#1181):
  * its name at half the secondary text's strength, no arrow, and no tap. One that answers only on
- * the school's network ([isCampusOnly]) has a graduation cap, which TalkBack reads after its name.
+ * the school's network ([isCampusOnly]) has a graduation cap, which TalkBack says after its name.
  */
 @Composable
 private fun PortalLinkRow(link: PortalLink, onClick: () -> Unit) {
     val opens = link.opens
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val campusOnly = if (link.isCampusOnly) stringResource(R.string.information_system_campus_network_only) else null
     Surface(
         onClick = onClick,
         enabled = opens,
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
+        // The row's state, not the cap's description, which TalkBack would read in place of the name.
+        modifier = Modifier.fillMaxWidth().semantics { if (campusOnly != null) stateDescription = campusOnly },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -260,10 +264,10 @@ private fun PortalLinkRow(link: PortalLink, onClick: () -> Unit) {
                 color = if (opens) onSurface else onSurface.copy(alpha = ContentAlpha.SECONDARY / 2),
                 modifier = Modifier.weight(1f),
             )
-            if (link.isCampusOnly) {
+            if (campusOnly != null) {
                 Icon(
                     Icons.Outlined.School,
-                    contentDescription = stringResource(R.string.information_system_campus_network_only),
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.padding(start = 8.dp),
                 )

@@ -3,11 +3,12 @@ package org.ntust.app.tigerduck.ui.screen.informationsystem
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,12 +92,16 @@ class InformationSystemRowsTest {
     }
 
     @Test
-    fun `a service on the campus network only says so after its name, and still opens`() {
+    fun `a service on the campus network only is read by its name, then says so, and still opens`() {
         show(listOf(transcript, software))
 
         val mark = composeRule.activity.getString(R.string.information_system_campus_network_only)
-        composeRule.onNodeWithText(software.name).assertContentDescriptionEquals(mark).performClick()
+        // A content description would be read in place of the name.
+        composeRule.onNodeWithText(software.name)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, mark))
+            .performClick()
         assertEquals(listOf(software.url), opened)
-        assertEquals(1, composeRule.onAllNodesWithContentDescription(mark).fetchSemanticsNodes().size)
+        composeRule.onNodeWithText(transcript.name).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 }
