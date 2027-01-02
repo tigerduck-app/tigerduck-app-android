@@ -38,7 +38,7 @@ class MailPeekViewModel @Inject constructor(
     internal suspend fun ownAddress(): String? = withContext(io) { account.ownAddress }
 
     /**
-     * [row]'s body drawn on [theme], with no remote image. The phone's stored copy costs no request;
+     * [row]'s body drawn on [theme], with no remote image and its links as text. The phone's stored copy costs no request;
      * without one the body is fetched, the one thing asked for, and kept for the mail's own page.
      */
     internal suspend fun read(row: MailRow, theme: MailHtmlTheme): MailPeek {
@@ -47,7 +47,9 @@ class MailPeekViewModel @Inject constructor(
             val body = repository.ahead { repository.body(row.folder, row.uid, signIn) }
             // The folder was made anew since the list read it: the UID names another mail there.
             if (row.uidValidity != null && body.uidValidity != row.uidValidity) throw MailError.FolderChanged()
-            val mail = withContext(io) { renderMail(row.summary, body, allowRemote = false, app = theme, chosen = null, mailDomain = mailDomain) }
+            val mail = withContext(io) {
+                renderMail(row.summary, body, allowRemote = false, app = theme, chosen = null, mailDomain = mailDomain).withoutLinks()
+            }
             if (!signIn.isCurrent) throw MailError.Abandoned()
             MailPeek.Shown(mail)
         } catch (_: MailError.Protocol) {

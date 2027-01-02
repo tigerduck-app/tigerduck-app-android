@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.mail
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
+import org.jsoup.Jsoup
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,6 +76,23 @@ class MailPeekViewModelTest {
         assertTrue(repo.seenCalls.isEmpty())
         assertFalse(repo.mail.getValue("INBOX").single().flags.seen)
         assertTrue(notifier.cancelledUids.isEmpty())
+    }
+
+    /** A tap anywhere on the preview opens the mail, so TalkBack must find no link there to open instead. */
+    @Test
+    fun `a mail's links are text in its preview`() = runTest {
+        repo.bodies[5] = MailBody("""<p>see <a href="https://a.example/x">the page</a></p>""", null, emptyList(), emptyMap())
+        val page = (vm().read(row, MailHtmlTheme.LIGHT) as MailPeek.Shown).mail.content.document!!
+        assertEquals(0, page.links.size)
+        val anchor = Jsoup.parse(page.html).select("a").single()
+        assertEquals("the page", anchor.text())
+        assertFalse(anchor.hasAttr("href"))
+        assertTrue("in the color it was judged readable in", "a[${anchor.attributes().single().key}]{color:${MailHtmlTheme.LIGHT.link}}" in page.html)
+
+        repo.bodies[5] = MailBody(null, "see https://a.example/x or write to a@a.example", emptyList(), emptyMap())
+        val plain = (vm().read(row, MailHtmlTheme.LIGHT) as MailPeek.Shown).mail.content
+        assertEquals("see https://a.example/x or write to a@a.example", plain.plain)
+        assertEquals(0, plain.plainLinks.size)
     }
 
     /** The row is in hand, so the body, which the repository has from the phone first, is all there is to ask for. */
