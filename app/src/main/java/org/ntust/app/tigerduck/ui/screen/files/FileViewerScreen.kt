@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,9 @@ internal fun FileViewerScreen(
         failed = true
     }
     val fail: (ViewerFailure) -> Unit = ::failWith
+    // Once shown, it is there again as it comes back in, as it was left, a player paused.
+    var wasShown by rememberSaveable(file.uri) { mutableStateOf(isShown) }
+    if (isShown) SideEffect { wasShown = true }
     PageScaffold(
         title = file.name,
         onBack = onBack,
@@ -94,7 +98,7 @@ internal fun FileViewerScreen(
         barWindowInsets = PageDefaults.systemBarWindowInsets,
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (!isShown && file.kind.waitsToBeShown) {
+            if (!isShown && !wasShown && file.kind.waitsToBeShown) {
                 Reading()
             } else if (failed) {
                 CannotShow(reason, details?.let { ShownFailure(it, unsupportedEncoding) }, onOpenElsewhere)
@@ -102,8 +106,8 @@ internal fun FileViewerScreen(
                 when (file.kind) {
                     ViewerKind.PDF -> PdfViewer(file.uri, onFailed = fail)
                     ViewerKind.IMAGE -> ImageViewer(file.uri, onFailed = fail)
-                    ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, onFailed = fail)
-                    ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, onFailed = fail)
+                    ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, isShown, onFailed = fail)
+                    ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, isShown, onFailed = fail)
                     ViewerKind.TEXT, ViewerKind.CODE, ViewerKind.TEXT_IF_READABLE -> TextViewer(file, textOptions, onFailed = fail, onUnreadable)
                     ViewerKind.MARKDOWN -> MarkdownViewer(file.uri, browserPreference, onFailed = fail)
                     ViewerKind.DOCX, ViewerKind.PPTX -> OfficeViewer(file.uri, file.kind, onFailed = fail)

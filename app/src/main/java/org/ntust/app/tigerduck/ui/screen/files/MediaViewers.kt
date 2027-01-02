@@ -114,25 +114,42 @@ private class Resume(at: Long, playing: Boolean, var speed: Float = 1f) {
     /** Whether the app left the screen since: what is made for this screen after that waits to be played. */
     var left = false
 
+    /** Whether the app is off the screen now, its place kept as it left. */
+    var inBackground = false
+
+    /** The player there is, for a page that is swiped away: it is saved as it goes, ahead of its player's release. */
+    var player: () -> Player? = { null }
+
     fun keep(player: Player) {
         at = player.currentPosition
         playing = player.playWhenReady
         speed = player.playbackParameters.speed
     }
 
+    /** A page swiped away comes back paused where it was; one saved with the app plays on if it did. */
+    private fun saved(): List<Any> {
+        if (!inBackground) {
+            player()?.let(::keep)
+            playing = false
+        }
+        return listOf(at, playing, speed)
+    }
+
     companion object {
-        val Saver = listSaver<Resume, Any>({ listOf(it.at, it.playing, it.speed) }, { Resume(it[0] as Long, it[1] as Boolean, it[2] as Float) })
+        val Saver = listSaver<Resume, Any>({ it.saved() }, { Resume(it[0] as Long, it[1] as Boolean, it[2] as Float) })
     }
 }
 
 /**
  * A video or a sound, in Media3's player with its own controls; a sound, which has no picture,
  * keeps them up under a note. Paused when the screen goes to the background, and released when it
- * closes. A file the phone's decoders do not play goes on with software ones ([SoftwarePlayback]).
+ * closes; and paused once it is not the file [isShown], to stand there when it is again. A file the
+ * phone's decoders do not play goes on with software ones ([SoftwarePlayback]).
  */
 @Composable
-internal fun MediaViewer(uri: Uri, audio: Boolean, onFailed: (ViewerFailure) -> Unit) {
+internal fun MediaViewer(uri: Uri, audio: Boolean, isShown: Boolean = true, onFailed: (ViewerFailure) -> Unit) {
     val resume = rememberSaveable(uri, saver = Resume.Saver) { Resume(0L, true) }
+    LaunchedEffect(isShown) { if (!isShown) resume.player()?.pause() }
     var software by rememberSaveable(uri) { mutableStateOf(false) }
     // What the phone's decoders failed on, which says more of the file than libVLC does.
     var refusal by remember(uri) { mutableStateOf<ViewerFailure?>(null) }
@@ -255,15 +272,21 @@ private fun PausedInBackground(player: () -> Player?, resume: Resume) {
     DisposableEffect(lifecycle) {
         // Stopped before the screen's state is saved, so the place is in it.
         val pause = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) resume.inBackground = false
             if (event != Lifecycle.Event.ON_STOP) return@LifecycleEventObserver
             latest()?.let {
                 resume.keep(it)
                 it.pause()
             }
             resume.left = true
+            resume.inBackground = true
         }
         lifecycle.addObserver(pause)
-        onDispose { lifecycle.removeObserver(pause) }
+        resume.player = { latest() }
+        onDispose {
+            lifecycle.removeObserver(pause)
+            resume.player = { null }
+        }
     }
 }
 

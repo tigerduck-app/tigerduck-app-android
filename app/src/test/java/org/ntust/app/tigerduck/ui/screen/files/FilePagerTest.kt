@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
+import androidx.compose.ui.geometry.Offset
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -49,7 +50,7 @@ class FilePagerTest {
         composeRule.setContent {
             FilePager(files, opened = files[1]) { file, isShown ->
                 if (isShown) shown += file.name
-                HoldFileSwipe(holds() && isShown)
+                HoldFileSwipe(holds() && file.name == "b.pdf")
                 Box(Modifier.fillMaxSize()) { Text(file.name) }
             }
         }
@@ -106,5 +107,26 @@ class FilePagerTest {
     fun `a file with none beside it opens alone`() {
         assertEquals(listOf(viewed("b.pdf")), FilesBeside.read(opening("b.pdf"), viewed("b.pdf")))
         assertEquals(listOf(viewed("b.pdf")), FilesBeside.read(opening("b.pdf", "b.pdf"), viewed("b.pdf")))
+    }
+
+    @Test
+    fun `a neighbor that comes in and goes again leaves the zoomed file its swipe`() {
+        var zoomed by mutableStateOf(false)
+        show { zoomed }
+        val pager = composeRule.onNodeWithTag(FILE_PAGER_TAG)
+        // A little of the next file comes in, and goes again once the finger is up.
+        pager.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(-width * 0.02f, 0f), delayMillis = 50) }
+        }
+        composeRule.onNodeWithText("c.pdf").assertExists()
+        zoomed = true
+        composeRule.waitForIdle()
+        pager.performTouchInput { advanceEventTime(500); up() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("c.pdf").assertDoesNotExist()
+
+        swipe(left = true)
+        composeRule.onNodeWithText("b.pdf").assertIsDisplayed()
     }
 }

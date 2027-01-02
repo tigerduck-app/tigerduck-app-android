@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -44,10 +43,10 @@ internal object FilesBeside {
     }
 }
 
-/** True while what a viewer shows is zoomed in, when a finger across it is to look at it, not to leave it. */
+/** True while what a page's viewer shows is zoomed in, when a finger across it is to look at it, not to leave it. Each page's own. */
 private val LocalSwipeHeld = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
-/** Keeps a swipe from going to the next file while [held]. */
+/** Keeps a swipe from going to the next file while [held], once the page this is on is the one shown. */
 @Composable
 internal fun HoldFileSwipe(held: Boolean) {
     val state = LocalSwipeHeld.current ?: return
@@ -66,16 +65,16 @@ internal fun HoldFileSwipe(held: Boolean) {
 internal fun FilePager(files: List<ViewedFile>, opened: ViewedFile, page: @Composable (ViewedFile, isShown: Boolean) -> Unit) {
     if (files.size < 2) return page(opened, true)
     val pager = rememberPagerState(files.indexOfFirst { it.uri == opened.uri }.coerceAtLeast(0)) { files.size }
-    val held = remember { mutableStateOf(false) }
-    val isHeld by held
-    CompositionLocalProvider(LocalSwipeHeld provides held) {
-        HorizontalPager(
-            pager,
-            Modifier.testTag(FILE_PAGER_TAG),
-            userScrollEnabled = !isHeld,
-            // By place too: one file can be listed twice.
-            key = { "$it ${files[it].uri}" },
-        ) { index -> page(files[index], index == pager.settledPage) }
+    // One for each page: a neighbor that comes in, loads or goes says nothing of the one shown.
+    val held = remember { files.map { mutableStateOf(false) } }
+    HorizontalPager(
+        pager,
+        Modifier.testTag(FILE_PAGER_TAG),
+        userScrollEnabled = !held[pager.settledPage].value,
+        // By place too: one file can be listed twice.
+        key = { "$it ${files[it].uri}" },
+    ) { index ->
+        CompositionLocalProvider(LocalSwipeHeld provides held[index]) { page(files[index], index == pager.settledPage) }
     }
 }
 
