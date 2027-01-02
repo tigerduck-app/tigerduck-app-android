@@ -1,20 +1,15 @@
 // 已訂閱: the subscribed clubs in priority order. A long press on a row's handle drags it to a new
 // place, as the tab editor's rows move (iPhone #971 shows the handle); a swipe to the start shows
-// Unsubscribe as a red icon and takes the club off once it passes the threshold, as Home's
-// assignment rows swipe (iPhone #972); the color square opens the club's color.
+// Unsubscribe as a red icon and takes the club off half way across, as Home's assignment
+// rows swipe (iPhone #972); the color square opens the club's color.
 
 package org.ntust.app.tigerduck.ui.screen.classtable.clubs
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -33,34 +27,29 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubCard
+import org.ntust.app.tigerduck.ui.component.RowSwipe
+import org.ntust.app.tigerduck.ui.component.SwipeableRow
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** The red of the Unsubscribe swipe, the iPhone's system red, as Home's swipes take the iPhone's colors. */
 private val UNSUBSCRIBE_RED = Color(0xFFFF3B30)
@@ -150,9 +139,6 @@ private fun SubscribedClubRow(
     onDragEnd: () -> Unit,
 ) {
     val latestUnsubscribe by rememberUpdatedState(onUnsubscribe)
-    val threshold = with(LocalDensity.current) { 100.dp.toPx() }
-    val swipe = remember(club.id) { Animatable(0f) }
-    val scope = rememberCoroutineScope()
     val unsubscribeLabel = stringResource(R.string.class_table_club_unsubscribe_action)
     val moveUp = stringResource(R.string.desktop_settings_sidebar_move_up)
     val moveDown = stringResource(R.string.desktop_settings_sidebar_move_down)
@@ -162,30 +148,16 @@ private fun SubscribedClubRow(
         if (canMoveUp) add(CustomAccessibilityAction(moveUp) { onMove(-1); true })
         if (canMoveDown) add(CustomAccessibilityAction(moveDown) { onMove(1); true })
     }
-    Box(modifier = Modifier.fillMaxWidth()) {
-        if (swipe.value < 0f) UnsubscribeIcon(progress = (abs(swipe.value) / threshold).coerceIn(0f, 1f), unsubscribeLabel)
+    SwipeableRow(
+        key = club.id,
+        leading = null,
+        // Subscribing again brings the club back.
+        trailing = RowSwipe.delete(unsubscribeLabel, UNSUBSCRIBE_RED, isHardToUndo = false) { latestUnsubscribe() },
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(swipe.value.roundToInt(), 0) }
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .pointerInput(club.id) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            scope.launch {
-                                if (swipe.value <= -threshold) {
-                                    swipe.animateTo(-2000f, tween(durationMillis = 200))
-                                    latestUnsubscribe()
-                                    swipe.snapTo(0f)
-                                } else {
-                                    swipe.animateTo(0f, spring())
-                                }
-                            }
-                        },
-                        onDragCancel = { scope.launch { swipe.animateTo(0f, spring()) } },
-                        onHorizontalDrag = { _, delta -> scope.launch { swipe.snapTo(minOf(0f, swipe.value + delta * 0.6f)) } },
-                    )
-                }
                 .semantics(mergeDescendants = true) { customActions = actions }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -195,19 +167,6 @@ private fun SubscribedClubRow(
             ClubNameLabel(name, club.tagline, Modifier.weight(1f))
             DragHandle(club.id, onDragStart, onDrag, onDragEnd)
         }
-    }
-}
-
-/** The red Unsubscribe icon a swipe uncovers at the row's end, growing in as it nears the threshold. */
-@Composable
-private fun BoxScope.UnsubscribeIcon(progress: Float, label: String) {
-    Box(Modifier.matchParentSize().padding(end = 20.dp), contentAlignment = Alignment.CenterEnd) {
-        Icon(
-            Icons.Filled.RemoveCircleOutline,
-            contentDescription = label,
-            tint = UNSUBSCRIBE_RED,
-            modifier = Modifier.size(26.dp).alpha(progress).scale(0.5f + 0.5f * progress),
-        )
     }
 }
 

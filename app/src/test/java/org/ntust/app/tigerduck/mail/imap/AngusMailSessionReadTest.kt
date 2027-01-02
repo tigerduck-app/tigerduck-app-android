@@ -175,6 +175,7 @@ class AngusMailSessionReadTest {
 
             val failure = runCatching { s.fetchBody("INBOX", summary.uid) }.exceptionOrNull()
             assertTrue("expected a MailError, got $failure", failure is MailError.Protocol)
+            assertEquals(s.uidValidity("INBOX"), (failure as MailError.Protocol).uidValidity)
 
             // Spec §12.3: a MIME parse failure falls back to the raw source, so that has to work.
             val raw = ByteArrayOutputStream().also { s.writeRawSource("INBOX", summary.uid, it) }.toString("UTF-8")
@@ -192,8 +193,9 @@ class AngusMailSessionReadTest {
             val body = s.fetchBody("INBOX", summary.uid)
             assertEquals("plain outside", body.plain?.trim())
             assertTrue(body.html!!.contains("deep <b>html</b>"))
-            assertEquals(listOf("deep.pdf"), body.attachments.map { it.fileName })
-            assertEquals("image/png", body.inlineImages.getValue("deep@x").contentType)
+            // The HTML does not name the picture beside it, so that is an attachment too.
+            assertEquals(listOf("image.png", "deep.pdf"), body.attachments.map { it.fileName })
+            assertTrue(body.inlineImages.isEmpty())
         }
     }
 
