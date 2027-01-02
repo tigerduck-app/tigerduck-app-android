@@ -24,10 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.ComposeMode
@@ -80,42 +83,66 @@ internal fun MailRowMenu(
 ) {
     val sheet = rememberDetentSheetState()
     val scope = rememberCoroutineScope()
-    var picked by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun closing(action: () -> Unit): () -> Unit = {
+    // Kept across the activity being made again, which may come before the sheet has closed.
+    var picked by rememberSaveable { mutableStateOf<MailRowPick?>(null) }
+    val closed: () -> Unit = {
+        onDismiss()
+        when (picked) {
+            MailRowPick.OPEN -> onOpen()
+            MailRowPick.REPLY -> onAnswer?.invoke(ComposeMode.REPLY)
+            MailRowPick.REPLY_ALL -> onAnswer?.invoke(ComposeMode.REPLY_ALL)
+            MailRowPick.FORWARD -> onAnswer?.invoke(ComposeMode.FORWARD)
+            MailRowPick.READ -> onToggleRead()
+            MailRowPick.FLAG -> onToggleFlag()
+            MailRowPick.MOVE -> onMove()
+            MailRowPick.DELETE -> onDelete()
+            null -> Unit
+        }
+    }
+    // Made again while it was closing, as a rotation during the hide: the pick runs at once.
+    if (remember { picked != null }) {
+        LaunchedEffect(Unit) { closed() }
+        return
+    }
+    fun closing(pick: MailRowPick): () -> Unit = {
         // Once: a second pick would cancel the first's close.
         if (picked == null) {
-            picked = action
+            picked = pick
             scope.launch {
                 try {
                     sheet.hide()
                 } finally {
-                    // Caught on its way down and pulled back up: a later close only closes it.
-                    if (!sheet.isClosed) picked = null
+                    // Caught on its way down and pulled back up: a later close only closes it. One cut
+                    // off with the activity keeps its pick, which the next one finds.
+                    if (isActive && !sheet.isClosed) picked = null
                 }
             }
         }
     }
     DetentSheet(
-        onDismissed = { onDismiss(); picked?.invoke() },
+        onDismissed = closed,
         state = sheet,
         // The page's, under the preview's card.
         containerColor = MaterialTheme.colorScheme.background,
     ) {
-        PreviewOverMenu(preview = { preview(closing(onOpen)) }) {
+        PreviewOverMenu(preview = { preview(closing(MailRowPick.OPEN)) }) {
             if (onAnswer != null) {
-                MenuRow(stringResource(R.string.school_mail_reply), Icons.AutoMirrored.Filled.Reply, closing { onAnswer(ComposeMode.REPLY) })
-                MenuRow(stringResource(R.string.school_mail_reply_all), Icons.AutoMirrored.Filled.ReplyAll, closing { onAnswer(ComposeMode.REPLY_ALL) })
-                MenuRow(stringResource(R.string.school_mail_forward), Icons.AutoMirrored.Filled.Forward, closing { onAnswer(ComposeMode.FORWARD) })
+                MenuRow(stringResource(R.string.school_mail_reply), Icons.AutoMirrored.Filled.Reply, closing(MailRowPick.REPLY))
+                MenuRow(stringResource(R.string.school_mail_reply_all), Icons.AutoMirrored.Filled.ReplyAll, closing(MailRowPick.REPLY_ALL))
+                MenuRow(stringResource(R.string.school_mail_forward), Icons.AutoMirrored.Filled.Forward, closing(MailRowPick.FORWARD))
                 HorizontalDivider()
             }
-            MenuRow(readLabel, readToggleIcon(isRead), closing(onToggleRead))
-            if (flagLabel != null) MenuRow(flagLabel, Icons.Filled.Flag, closing(onToggleFlag))
-            MenuRow(stringResource(R.string.school_mail_move_to), Icons.AutoMirrored.Filled.DriveFileMove, closing(onMove))
+            MenuRow(readLabel, readToggleIcon(isRead), closing(MailRowPick.READ))
+            if (flagLabel != null) MenuRow(flagLabel, Icons.Filled.Flag, closing(MailRowPick.FLAG))
+            MenuRow(stringResource(R.string.school_mail_move_to), Icons.AutoMirrored.Filled.DriveFileMove, closing(MailRowPick.MOVE))
             HorizontalDivider()
-            MenuRow(stringResource(R.string.school_mail_delete), Icons.Outlined.Delete, closing(onDelete), MaterialTheme.colorScheme.error)
+            MenuRow(stringResource(R.string.school_mail_delete), Icons.Outlined.Delete, closing(MailRowPick.DELETE), MaterialTheme.colorScheme.error)
         }
     }
 }
+
+/** What was picked from a held card's sheet, which runs once the sheet has closed. */
+private enum class MailRowPick { OPEN, REPLY, REPLY_ALL, FORWARD, READ, FLAG, MOVE, DELETE }
 
 /**
  * [preview] in the room [menu] leaves it, whatever it holds: a height that followed the mail would

@@ -675,7 +675,7 @@ internal fun SwipeableMailCard(
         }
     }
 
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
 
     SwipeableRow(
         // Two folders can hand out the same UID: the folder is part of the key.
