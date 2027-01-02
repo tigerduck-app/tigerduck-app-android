@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.launchOrSay
 import org.ntust.app.tigerduck.ui.screen.mail.DocumentScannerException.Reason
 import org.ntust.app.tigerduck.ui.screen.settings.percentLabel
 import org.ntust.app.tigerduck.util.replaceIosArg
@@ -61,7 +62,7 @@ internal fun rememberDocumentScan(scanner: DocumentScanner?, opening: ScannerOpe
         if (!opening.isOn) return@LaunchedEffect
         try {
             val start = scanner.open(activity, opening::downloading)
-            lifecycle.withResumed { if (mayOpen) page.launch(IntentSenderRequest.Builder(start).build()) }
+            lifecycle.withResumed { if (mayOpen) page.launchOrSay(context, IntentSenderRequest.Builder(start).build(), R.string.school_mail_error_generic) }
         } catch (e: DocumentScannerException) {
             if (e.reason == Reason.UNSUPPORTED) offered = false
             tell(if (e.reason == Reason.OFFLINE) R.string.error_network_unavailable else R.string.school_mail_error_generic)

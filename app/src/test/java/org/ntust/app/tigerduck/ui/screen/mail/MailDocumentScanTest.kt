@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.mail
 import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageManager
@@ -98,10 +99,14 @@ class MailDocumentScanTest {
     /** What the scanner's page closes with; null keeps it open, until [close]. */
     private var answer: Int? = null
     private var open: Int? = null
+
+    /** Whether the phone has the page the scanner names, as it has not once Google Play services is turned off. */
+    private var hasPage = true
     private val registry = object : ActivityResultRegistry(), ActivityResultRegistryOwner {
         override val activityResultRegistry get() = this
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
             assertTrue(contract is StartIntentSenderForResult)
+            if (!hasPage) throw ActivityNotFoundException()
             open = requestCode
             answer?.let(::close)
         }
@@ -331,6 +336,17 @@ class MailDocumentScanTest {
         }
         assertEquals(2, ShadowToast.shownToastCount())
         assertEquals(emptyList<ComposeAttachment>(), files)
+    }
+
+    @Test
+    fun `a phone without the scanner's page is told so, and the mail stays open`() {
+        hasPage = false
+        show()
+        tapScan()
+        assertEquals(text(R.string.school_mail_error_generic), ShadowToast.getTextOfLatestToast())
+        hasPage = true
+        tapScan()
+        assertTrue("it can be tried again", open != null)
     }
 
     @Test
