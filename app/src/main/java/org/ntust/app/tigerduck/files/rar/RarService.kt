@@ -7,6 +7,7 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.Os
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -30,7 +31,7 @@ class RarService : Service() {
                 archive.use {
                     ParcelFileDescriptor.AutoCloseOutputStream(answer).use { out ->
                         // One archive for one process: what this one held may still be in its memory.
-                        if (!asked.getAndSet(true)) RarServing.answer({ LibarchiveReader(archive) }, entry, out)
+                        if (!asked.getAndSet(true)) RarServing.answer({ LibarchiveReader(archive) }, entry, RarStart.isSolid(head(archive)), out)
                     }
                 }
             }
@@ -42,6 +43,15 @@ class RarService : Service() {
         super.onCreate()
         // The manifest's doing: should it ever be undone, nothing is read at all.
         check(Process.isIsolated()) { "Not isolated" }
+        // An error nothing here catches is one more archive that can't be read: left to the system, it would
+        // be a crash of the app, to report and to tell the student of. What it was is in the log by then.
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> Process.killProcess(Process.myPid()) }
+    }
+
+    /** The archive's first bytes, read without moving its place. */
+    private fun head(archive: ParcelFileDescriptor): ByteArray {
+        val head = ByteArray(HEAD_BYTES)
+        return head.copyOf(maxOf(Os.pread(archive.fileDescriptor, head, 0, head.size, 0), 0))
     }
 
     override fun onBind(intent: Intent): IBinder = binder
@@ -54,6 +64,7 @@ class RarService : Service() {
     companion object {
         private const val INTERFACE = "org.ntust.app.tigerduck.files.rar.RarService"
         private const val READ = IBinder.FIRST_CALL_TRANSACTION
+        private const val HEAD_BYTES = 64
 
         /**
          * Hands [service] the [archive] to read and the pipe it writes its [answer] to, for the

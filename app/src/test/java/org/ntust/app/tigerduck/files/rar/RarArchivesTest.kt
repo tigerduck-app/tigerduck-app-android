@@ -6,52 +6,22 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.files.ArchiveFormat
 import org.ntust.app.tigerduck.files.ArchiveItem
 import org.ntust.app.tigerduck.files.ArchiveLimits
-import org.ntust.app.tigerduck.files.ArchiveListing
 import org.ntust.app.tigerduck.files.ArchiveProblem
 import org.ntust.app.tigerduck.files.ArchiveProblemException
 import org.ntust.app.tigerduck.files.Archives
+import kotlin.random.Random
 import java.io.DataOutputStream
 import java.io.File
-import java.io.InterruptedIOException
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
-import kotlin.random.Random
 
 /**
  * A RAR archive as the file viewer reads it: what the process that decodes it says, taken for no
- * more than the archive's own word, and that process ended whatever it does.
+ * more than the archive's own word. How long it is waited for is [RarPassTest]'s.
  */
-class RarArchivesTest {
-
-    @get:Rule
-    val temp = TemporaryFolder()
-
-    private fun list(processes: RarProcesses?, limits: ArchiveLimits = ArchiveLimits(), head: ByteArray = rar5()): ArchiveListing =
-        Archives.list(rarSource(processes, head), limits)
-
-    private fun extract(
-        processes: RarProcesses,
-        item: ArchiveItem,
-        limits: ArchiveLimits = ArchiveLimits(),
-        size: Long = 1_000,
-        into: File = temp.newFolder(),
-    ): File = Archives.extract(rarSource(processes, size = size), item, into, limits)
-
-    private fun problem(block: () -> Any): ArchiveProblem = try {
-        block()
-        throw AssertionError("nothing was wrong")
-    } catch (e: ArchiveProblemException) {
-        e.problem
-    }
-
-    private fun item(path: String, index: Int = 0, size: Long? = 4) =
-        ArchiveItem(index, path, size, modified = null, isDirectory = false, problem = null)
+class RarArchivesTest : RarTestCase() {
 
     @Test
     fun `a rar lists its files and folders with their sizes and dates, old format and new`() {
@@ -122,7 +92,22 @@ class RarArchivesTest {
         }
 
         assertEquals(ArchiveProblem.BROKEN, problem { list(processes) })
-        assertEquals(ArchiveProblem.BROKEN, problem { list(FakeRarProcesses.holding(rarFile("n".repeat(70_000)))) })
+        assertEquals(ArchiveProblem.BROKEN, problem { list(FakeRarProcesses.holding(rarFile("n".repeat(5_000)))) })
+        assertEquals(ArchiveProblem.BROKEN, problem { list(FakeRarProcesses.holding(rarFile("課".repeat(1_400)))) })
+    }
+
+    @Test(timeout = 20_000)
+    fun `names without end stop the list before they fill the memory`() {
+        val processes = FakeRarProcesses { _, answer ->
+            val writer = RarFrames.Writer(answer)
+            while (true) writer.entry(rarFile("n".repeat(4_000)).entry)
+        }
+
+        val listing = list(processes)
+
+        assertEquals(524, listing.items.size)
+        assertTrue(listing.truncated)
+        assertTrue(processes.started.single().awaitEnd())
     }
 
     @Test
@@ -207,114 +192,6 @@ class RarArchivesTest {
     }
 
     @Test
-    fun `every pass has a process of its own, ended once it is over`() {
-        val processes = FakeRarProcesses.holding(rarFile("a.txt"))
-
-        val item = list(processes).items.single()
-        assertTrue(processes.started.single().ended)
-        extract(processes, item)
-        extract(processes, item)
-
-        assertEquals(3, processes.started.size)
-        assertTrue(processes.started.all { it.ended })
-    }
-
-    @Test(timeout = 20_000)
-    fun `a process that reads nothing more and says nothing is ended, and the archive is damaged`() {
-        val looping = FakeRarProcesses { _, answer ->
-            RarFrames.Writer(answer).entry(rarFile("a.txt").entry)
-            hang()
-        }
-
-        assertEquals(ArchiveProblem.BROKEN, problem { list(looping, ArchiveLimits(stallMillis = 300)) })
-        assertEquals(ArchiveProblem.BROKEN, problem { extract(looping, item("a.txt"), ArchiveLimits(stallMillis = 300)) })
-        assertTrue(looping.started.all { it.ended })
-    }
-
-    @Test(timeout = 20_000)
-    fun `one that won't end holds nothing up`() {
-        val processes = FakeRarProcesses { _, _ -> survivesItsEnd = true; hang() }
-
-        assertEquals(ArchiveProblem.BROKEN, problem { list(processes, ArchiveLimits(stallMillis = 300)) })
-    }
-
-    @Test(timeout = 20_000)
-    fun `one still reading the archive is left to, until the pass takes too long`() {
-        fun slow(millis: Long) = FakeRarProcesses { entry, answer ->
-            val until = System.currentTimeMillis() + millis
-            while (System.currentTimeMillis() < until) {
-                readTo++
-                Thread.sleep(20)
-            }
-            RarServing.answer({ FakeRarReader(listOf(rarFile("a.txt"))) }, entry, answer)
-        }
-
-        assertEquals("fake", extract(slow(millis = 1_500), item("a.txt"), ArchiveLimits(stallMillis = 500)).readText())
-        // Too slow to read, as any other archive is.
-        assertEquals(ArchiveProblem.TOO_LARGE, problem { list(slow(millis = 10_000), ArchiveLimits(stallMillis = 500, timeLimitMillis = 1_000)) })
-    }
-
-    @Test(timeout = 20_000)
-    fun `leaving the page ends the process at once`() {
-        val processes = FakeRarProcesses { _, _ -> hang() }
-        val thrown = AtomicReference<Throwable>()
-        val interrupted = AtomicReference<Boolean>()
-
-        val caller = thread {
-            try {
-                list(processes)
-            } catch (e: Throwable) {
-                thrown.set(e)
-                interrupted.set(Thread.currentThread().isInterrupted)
-            }
-        }
-        while (processes.started.isEmpty() || caller.state != Thread.State.TIMED_WAITING) Thread.sleep(5)
-        caller.interrupt()
-        caller.join(5_000)
-
-        assertTrue(thrown.get().toString(), thrown.get() is InterruptedIOException)
-        // Still marked, which is how the page tells a stop from a damaged archive.
-        assertEquals(true, interrupted.get())
-        assertTrue(processes.started.single().ended)
-    }
-
-    @Test(timeout = 20_000)
-    fun `a process that dies is an archive that can't be read, with nothing left of the file`() {
-        val silent = FakeRarProcesses { _, _ -> }
-        val halfway = FakeRarProcesses { _, answer ->
-            val writer = RarFrames.Writer(answer)
-            writer.entry(rarFile("a.txt", ByteArray(10)).entry)
-            writer.bytes(ByteArray(4), 4)
-        }
-        val folder = temp.newFolder()
-
-        assertEquals(ArchiveProblem.BROKEN, problem { list(silent) })
-        assertEquals(ArchiveProblem.BROKEN, problem { list(halfway) })
-        assertEquals(ArchiveProblem.BROKEN, problem { extract(halfway, item("a.txt"), into = folder) })
-        assertEquals(0, folder.listFiles().orEmpty().size)
-    }
-
-    @Test(timeout = 20_000)
-    fun `an answer that is none is a damaged archive`() {
-        val answers = listOf(
-            byteArrayOf(99), // no such frame
-            byteArrayOf(2, -1, -1, -1, -1), // bytes, minus one of them
-            byteArrayOf(2, 127, 0, 0, 0), // or two billion
-            byteArrayOf(4, 120, 0, 0), // a problem there is none of
-        )
-        for (answer in answers) {
-            val processes = FakeRarProcesses { _, out -> out.write(answer); out.flush(); hang() }
-            assertEquals(answer.contentToString(), ArchiveProblem.BROKEN, problem { list(processes) })
-        }
-        // A file's bytes where its name should be, and the other way around.
-        val bytesFirst = FakeRarProcesses { _, out -> RarFrames.Writer(out).bytes(ByteArray(4), 4); hang() }
-        assertEquals(ArchiveProblem.BROKEN, problem { list(bytesFirst) })
-        assertEquals(ArchiveProblem.BROKEN, problem { extract(bytesFirst, item("a.txt")) })
-        val twoNames = FakeRarProcesses { _, out -> repeat(2) { RarFrames.Writer(out).entry(rarFile("a.txt").entry) }; hang() }
-        assertEquals(ArchiveProblem.BROKEN, problem { extract(twoNames, item("a.txt")) })
-    }
-
-    @Test
     fun `what the process says is wrong is what the page says`() {
         for (said in ArchiveProblem.entries) {
             val processes = FakeRarProcesses { _, answer -> RarFrames.Writer(answer).problem(said, "RAR solid archive support\u0000 unavailable.\u202E" + "x".repeat(900)) }
@@ -345,6 +222,17 @@ class RarArchivesTest {
         // Solid, locked, with a recovery record: whether those can be read shows when they are.
         assertEquals(1, list(processes, head = rar5(flags = 0x1C)).items.size)
         assertEquals(1, list(processes, head = rar4(flags = 0x004C)).items.size)
+    }
+
+    @Test
+    fun `a rar says in its first bytes whether its files are packed as one`() {
+        assertTrue(RarStart.isSolid(rar5(flags = 0x04)))
+        assertTrue(RarStart.isSolid(rar5(flags = 0x0C, extra = true)))
+        assertFalse(RarStart.isSolid(rar5(flags = 0x1B)))
+        assertFalse(RarStart.isSolid(rar5(flags = 0x04, headerType = 4)))
+        assertFalse(RarStart.isSolid(rar5().copyOf(9)))
+        // Not one of the older kind: a file in such is refused, not read through.
+        assertFalse(RarStart.isSolid(rar4(flags = 0x0008)))
     }
 
     @Test

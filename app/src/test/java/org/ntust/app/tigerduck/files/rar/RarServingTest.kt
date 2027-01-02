@@ -20,9 +20,9 @@ class RarServingTest {
     private fun reader(vararg entries: FakeRarEntry) = FakeRarReader(entries.asList()) { asked += it }
 
     /** What is said of the archive [open] opens, a word for each frame. */
-    private fun said(entry: Int?, open: () -> RarReader): List<String> {
+    private fun said(entry: Int?, solid: Boolean = false, open: () -> RarReader): List<String> {
         val out = ByteArrayOutputStream()
-        RarServing.answer(open, entry, out)
+        RarServing.answer(open, entry, solid, out)
         val input = DataInputStream(ByteArrayInputStream(out.toByteArray()))
         return buildList {
             while (true) {
@@ -36,6 +36,7 @@ class RarServingTest {
                         is RarFrame.Entry -> String(frame.entry.name)
                         is RarFrame.Bytes -> "${frame.bytes.size} bytes"
                         is RarFrame.Problem -> "${frame.problem}: ${frame.detail}"
+                        RarFrame.GettingOn -> "getting on"
                         RarFrame.End -> "end"
                     },
                 )
@@ -55,14 +56,45 @@ class RarServingTest {
     fun `a file is named and given, in pieces, and nothing after it is read`() {
         val reader = reader(rarFile("a.txt"), rarFile("b.bin", ByteArray(100_000)), rarFile("c.txt"))
 
-        assertEquals(listOf("b.bin", "65536 bytes", "34464 bytes", "end"), said(entry = 1) { reader })
+        assertEquals(listOf("getting on", "b.bin", "65536 bytes", "34464 bytes", "end"), said(entry = 1) { reader })
         assertEquals(listOf(0, 1), asked)
         assertTrue(reader.closed)
     }
 
     @Test
     fun `a file the archive doesn't hold is a damaged archive`() {
-        assertEquals(listOf("BROKEN: no entry 2"), said(entry = 2) { reader(rarFile("a.txt")) })
+        assertEquals(listOf("getting on", "BROKEN: no entry 2"), said(entry = 2) { reader(rarFile("a.txt")) })
+    }
+
+    /** To go on from an entry of a solid archive is to decode it, in one call that says nothing however long it takes. */
+    @Test
+    fun `a large file of a solid archive is read through on the way, a piece at a time`() {
+        val large = 33 shl 20
+        fun reader() = reader(rarFile("small", ByteArray(100)), rarFile("large", ByteArray(large)), rarFile("last"))
+
+        val listed = reader()
+        assertEquals(listOf("small", "large") + List(33) { "getting on" } + listOf("last", "end"), said(entry = null, solid = true) { listed })
+        assertEquals(listOf(0, large, 0), listed.given.toList())
+
+        val given = reader()
+        assertEquals(List(35) { "getting on" } + listOf("last", "4 bytes", "end"), said(entry = 2, solid = true) { given })
+
+        // Any other archive is gone on in with a seek.
+        val seeking = reader()
+        assertEquals(listOf("small", "large", "last", "end"), said(entry = null) { seeking })
+        assertEquals(listOf(0, 0, 0), seeking.given.toList())
+    }
+
+    @Test
+    fun `a file that can't be read through doesn't end a listing by itself`() {
+        val unreadable = object : RarReader {
+            private val entries = ArrayDeque(listOf(rarFile("locked", size = null, encrypted = true).entry, rarFile("open").entry))
+            override fun next() = entries.removeFirstOrNull()
+            override fun read(into: ByteArray) = throw ArchiveProblemException(ArchiveProblem.PASSWORD)
+            override fun close() = Unit
+        }
+
+        assertEquals(listOf("locked", "open", "end"), said(entry = null, solid = true) { unreadable })
     }
 
     @Test
@@ -81,6 +113,7 @@ class RarServingTest {
         assertEquals(listOf("UNSUPPORTED: UnsatisfiedLinkError"), said(entry = null) { throw UnsatisfiedLinkError("libarchive-jni.so") })
         assertEquals(listOf("TOO_LARGE: OutOfMemoryError"), said(entry = null) { throw OutOfMemoryError() })
         assertEquals(listOf("BROKEN: IllegalStateException"), said(entry = null) { error("/data/somewhere") })
+        assertEquals(listOf("BROKEN: StackOverflowError"), said(entry = null) { throw StackOverflowError() })
     }
 
     @Test
@@ -96,7 +129,7 @@ class RarServingTest {
             override fun close() = Unit
         }
 
-        RarServing.answer({ endless }, entry = 0, answer = gone)
+        RarServing.answer({ endless }, entry = 0, solid = false, answer = gone)
 
         assertTrue("$pieces", pieces <= 1)
     }

@@ -1,6 +1,16 @@
 package org.ntust.app.tigerduck.files.rar
 
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.files.ArchiveItem
+import org.ntust.app.tigerduck.files.ArchiveLimits
+import org.ntust.app.tigerduck.files.ArchiveListing
+import org.ntust.app.tigerduck.files.ArchiveProblem
+import org.ntust.app.tigerduck.files.ArchiveProblemException
 import org.ntust.app.tigerduck.files.ArchiveSource
+import org.ntust.app.tigerduck.files.Archives
+import kotlin.concurrent.thread
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.channels.Channels
@@ -8,7 +18,6 @@ import java.nio.channels.Pipe
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 
 /** An entry a [FakeRarReader] holds: what it says of itself, and the bytes it then gives. */
 internal class FakeRarEntry(val entry: RarEntry, val data: ByteArray = ByteArray(0))
@@ -35,12 +44,16 @@ internal class FakeRarReader(private val entries: List<FakeRarEntry>, private va
         return entries.getOrNull(index)?.entry
     }
 
+    /** How many bytes of each entry were read. */
+    val given = IntArray(entries.size)
+
     override fun read(into: ByteArray): Int {
         val data = entries[index].data
         if (at == data.size) return -1
         val count = minOf(into.size, data.size - at)
         data.copyInto(into, 0, at, at + count)
         at += count
+        given[index] += count
         return count
     }
 
@@ -72,7 +85,7 @@ internal class FakeRarProcesses(private val serve: FakeRarProcess.(entry: Int?, 
     companion object {
         /** Processes that read an archive of [entries] as the app's own do. */
         fun holding(vararg entries: FakeRarEntry) =
-            FakeRarProcesses { entry, answer -> RarServing.answer({ FakeRarReader(entries.asList()) }, entry, answer) }
+            FakeRarProcesses { entry, answer -> RarServing.answer({ FakeRarReader(entries.asList()) }, entry, solid = false, answer) }
     }
 }
 
@@ -125,3 +138,31 @@ internal fun rar4(flags: Int = 0): ByteArray =
 /** A RAR archive whose first bytes are [head], [size] bytes long, read by [processes]. */
 internal fun rarSource(processes: RarProcesses?, head: ByteArray = rar5(), size: Long = 1_000, name: String = "fake.rar") =
     ArchiveSource(name, size, processes) { org.apache.commons.compress.utils.SeekableInMemoryByteChannel(head) }
+
+/** What a test of RAR archives lists and takes out of one that [RarProcesses] read. */
+abstract class RarTestCase {
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    internal fun list(processes: RarProcesses?, limits: ArchiveLimits = ArchiveLimits(), head: ByteArray = rar5()): ArchiveListing =
+        Archives.list(rarSource(processes, head), limits)
+
+    internal fun extract(
+        processes: RarProcesses,
+        item: ArchiveItem,
+        limits: ArchiveLimits = ArchiveLimits(),
+        size: Long = 1_000,
+        into: File = temp.newFolder(),
+    ): File = Archives.extract(rarSource(processes, size = size), item, into, limits)
+
+    internal fun problem(block: () -> Any): ArchiveProblem = try {
+        block()
+        throw AssertionError("nothing was wrong")
+    } catch (e: ArchiveProblemException) {
+        e.problem
+    }
+
+    internal fun item(path: String, index: Int = 0, size: Long? = 4) =
+        ArchiveItem(index, path, size, modified = null, isDirectory = false, problem = null)
+}

@@ -6,14 +6,17 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.content.pm.ServiceInfo
+import android.os.Process
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowProcess
 import java.io.File
 
 /** The process a RAR archive is read in: on its own, and with nothing of the app's in it. */
@@ -53,6 +56,26 @@ class RarServiceTest {
         assertEquals(listOf(RarService::class.java.name), components.filter { it.processName == service().processName }.map { it.name })
         assertTrue(providers.isNotEmpty())
         assertEquals(emptyList<String>(), providers.filter(ProviderInfo::multiprocess).map { it.name })
+    }
+
+    /** Left to the system, an error there would be the app's: reported as one, and told the student as one. */
+    @Test
+    fun `an error nothing there catches ends its process, and is no crash of the app`() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        ShadowProcess.setUid(99_001)
+        try {
+            RarService().onCreate()
+            val handler = Thread.getDefaultUncaughtExceptionHandler()
+            assertNotSame(before, handler)
+            assertFalse(ShadowProcess.wasKilled(Process.myPid()))
+
+            handler!!.uncaughtException(Thread.currentThread(), AssertionError())
+
+            assertTrue(ShadowProcess.wasKilled(Process.myPid()))
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            ShadowProcess.reset()
+        }
     }
 
     /** The native library has known holes: only the isolated process may load it, which the class that names it does. */

@@ -19,10 +19,33 @@ internal object RarStart {
      */
     fun problem(head: ByteArray): ArchiveProblem? = if (head.startsWith(RAR5)) problemOf5(head) else problemOf4(head)
 
+    /**
+     * Whether its files are packed as one, each read only through those before it. Of RAR 5 alone:
+     * of an older archive of the kind, nothing here reads more than the first file.
+     */
+    fun isSolid(head: ByteArray): Boolean = head.startsWith(RAR5) && First5(head).run { type == RAR5_MAIN && archiveFlags and RAR5_SOLID != 0 }
+
     private fun problemOf5(head: ByteArray): ArchiveProblem? {
-        // Past the checksum of its first header, whose fields are numbers of varying length.
-        var at = RAR5.size + 4
-        fun number(): Int {
+        val first = First5(head)
+        return when {
+            first.type == RAR5_ENCRYPTION -> ArchiveProblem.PASSWORD
+            first.type == RAR5_MAIN && first.archiveFlags and RAR5_VOLUME != 0 -> ArchiveProblem.UNSUPPORTED
+            else -> null
+        }
+    }
+
+    /** The first header of a RAR 5, past its checksum: its fields are numbers of varying length, 0 where [head] ends before them. */
+    private class First5(private val head: ByteArray) {
+        private var at = RAR5.size + 4
+        private val size = number()
+        val type = number()
+        private val flags = number()
+        private val extraSize = if (flags and RAR5_HAS_EXTRA != 0) number() else 0
+
+        /** What the archive is, where the header is a [RAR5_MAIN] one. */
+        val archiveFlags = number()
+
+        private fun number(): Int {
             var value = 0
             for (shift in 0..28 step 7) {
                 val byte = head.getOrNull(at++)?.toInt() ?: return 0
@@ -30,15 +53,6 @@ internal object RarStart {
                 if (byte and 0x80 == 0) break
             }
             return value
-        }
-        number() // its size
-        val type = number()
-        val flags = number()
-        if (flags and RAR5_HAS_EXTRA != 0) number() // how large its extra area is
-        return when (type) {
-            RAR5_ENCRYPTION -> ArchiveProblem.PASSWORD
-            RAR5_MAIN -> if (number() and RAR5_VOLUME != 0) ArchiveProblem.UNSUPPORTED else null
-            else -> null
         }
     }
 
@@ -58,6 +72,7 @@ internal object RarStart {
     private const val RAR5_ENCRYPTION = 4
     private const val RAR5_HAS_EXTRA = 0x01
     private const val RAR5_VOLUME = 0x01
+    private const val RAR5_SOLID = 0x04
     private const val RAR4_MAIN = 0x73
     private const val RAR4_VOLUME = 0x0001
     private const val RAR4_PASSWORD = 0x0080

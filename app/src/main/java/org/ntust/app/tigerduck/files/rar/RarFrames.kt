@@ -15,6 +15,9 @@ internal sealed interface RarFrame {
     /** The next bytes of the entry asked for. */
     class Bytes(val bytes: ByteArray) : RarFrame
 
+    /** Nothing new, but that it gets on, where it would be silent for long. */
+    data object GettingOn : RarFrame
+
     /** All of it was said: an answer that stops without this one was cut short. */
     data object End : RarFrame
 
@@ -32,9 +35,10 @@ internal object RarFrames {
     private const val BYTES = 2
     private const val END = 3
     private const val PROBLEM = 4
+    private const val GETTING_ON = 5
 
-    /** As long as a zip's name may be: no RAR's is longer. */
-    private const val MAX_NAME_BYTES = 0xFFFF
+    /** Twice what RAR 5 lets a name have, and as long as Android's own paths may be. */
+    private const val MAX_NAME_BYTES = 4 shl 10
 
     /** The most of a file's bytes in one frame. */
     const val MAX_BYTES = 64 shl 10
@@ -60,6 +64,11 @@ internal object RarFrames {
             out.writeByte(BYTES)
             out.writeInt(count)
             out.write(bytes, 0, count)
+            out.flush()
+        }
+
+        fun gettingOn() {
+            out.writeByte(GETTING_ON)
             out.flush()
         }
 
@@ -89,6 +98,7 @@ internal object RarFrames {
             ),
         )
         BYTES -> RarFrame.Bytes(bytes(input, MAX_BYTES))
+        GETTING_ON -> RarFrame.GettingOn
         END -> RarFrame.End
         PROBLEM -> RarFrame.Problem(
             one(ArchiveProblem.entries, input.readUnsignedByte()),

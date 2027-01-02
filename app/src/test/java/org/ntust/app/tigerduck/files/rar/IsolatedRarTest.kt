@@ -22,6 +22,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import java.io.IOException
 import java.util.concurrent.Executor
 
 /** The app's side of the isolated process that reads a RAR: bound for one pass, and let go of after it. */
@@ -121,5 +124,31 @@ class IsolatedRarTest {
         binds = { throw SecurityException("no") }
         assertThrows(SecurityException::class.java) { rar().start(null) }
         assertFalse(opened.last().fileDescriptor.valid())
+    }
+
+    /** A phone with no file descriptor left to make a pipe of. */
+    @Implements(ParcelFileDescriptor::class)
+    class NoPipes {
+        companion object {
+            @Implementation
+            @JvmStatic
+            fun createPipe(): Array<ParcelFileDescriptor> = throw IOException("EMFILE")
+        }
+    }
+
+    @Test
+    @Config(shadows = [NoPipes::class])
+    fun `with no pipe to be had, the archive is closed again`() {
+        var closed = false
+        val archive = object : ParcelFileDescriptor(null) {
+            override fun close() {
+                closed = true
+            }
+        }
+
+        assertThrows(IOException::class.java) { IsolatedRar(context) { archive }.start(null) }
+
+        assertTrue(closed)
+        assertEquals(0, bindings.size)
     }
 }

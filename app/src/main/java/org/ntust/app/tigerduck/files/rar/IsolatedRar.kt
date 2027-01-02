@@ -10,6 +10,7 @@ import android.os.RemoteException
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
 
@@ -17,10 +18,19 @@ import java.util.UUID
 internal class IsolatedRar(context: Context, private val archive: () -> ParcelFileDescriptor) : RarProcesses {
     private val context = context.applicationContext
 
-    override fun start(entry: Int?): RarProcess = Pass(archive(), entry).apply { bind() }
+    override fun start(entry: Int?): RarProcess {
+        val archive = archive()
+        val pipe = try {
+            ParcelFileDescriptor.createPipe()
+        } catch (e: IOException) {
+            archive.close()
+            throw e
+        }
+        return Pass(archive, pipe, entry).apply { bind() }
+    }
 
-    private inner class Pass(private val archive: ParcelFileDescriptor, private val entry: Int?) : RarProcess, ServiceConnection {
-        private val pipe = ParcelFileDescriptor.createPipe()
+    private inner class Pass(private val archive: ParcelFileDescriptor, pipe: Array<ParcelFileDescriptor>, private val entry: Int?) :
+        RarProcess, ServiceConnection {
 
         /** The service's end of the pipe, here until it is given: once nobody holds it, the answer is over. */
         private var given: ParcelFileDescriptor? = pipe[1]
