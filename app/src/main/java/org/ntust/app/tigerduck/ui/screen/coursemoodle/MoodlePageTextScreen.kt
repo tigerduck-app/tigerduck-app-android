@@ -8,11 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,7 +69,6 @@ internal fun MoodlePageTextContent(
     browserPreference: String,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
     val state = store?.materials?.state?.collectAsStateWithLifecycle()?.value
     val materials = state?.value
     val entry = remember(materials, sectionId, moduleId) { materials?.let { MoodleMaterials.pageText(it, sectionId, moduleId) } }
@@ -98,11 +93,7 @@ internal fun MoodlePageTextContent(
         onBack = onBack,
         floatingActionButton = {
             store?.courseId?.let { courseId ->
-                ExtendedFloatingActionButton(
-                    onClick = { openMoodlePage(context, MoodlePage.course(courseId, entry?.anchor)) },
-                    icon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
-                    text = { Text(stringResource(R.string.action_open_in_moodle)) },
-                )
+                OpenInMoodleFab(MoodlePage.course(courseId, entry?.anchor))
             }
         },
     ) { padding ->

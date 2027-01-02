@@ -14,11 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,7 +63,6 @@ fun MoodleAnnouncementScreen(
     onOpenRoute: (String) -> Unit,
     viewModel: MoodleCourseViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val store by viewModel.store.collectAsStateWithLifecycle()
     MoodleSignedOutEffect(viewModel, onBack)
     val news = store?.newsForum?.collectAsStateWithLifecycle()?.value
@@ -100,11 +95,7 @@ fun MoodleAnnouncementScreen(
         title = "",
         onBack = onBack,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { openMoodlePage(context, MoodlePage.discussion(discussionId)) },
-                icon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
-                text = { Text(stringResource(R.string.action_open_in_moodle)) },
-            )
+            OpenInMoodleFab(MoodlePage.discussion(discussionId))
         },
     ) { padding ->
         Box(

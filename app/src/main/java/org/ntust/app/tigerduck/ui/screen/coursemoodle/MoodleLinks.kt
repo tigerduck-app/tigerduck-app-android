@@ -111,7 +111,7 @@ fun openMoodlePage(
 }
 
 /** Whether the Open Moodle in setting asks for the Moodle app, as it does until set otherwise. */
-private fun opensInMoodleApp(context: Context): Boolean =
+internal fun opensInMoodleApp(context: Context): Boolean =
     AppPreferences.storedMoodleOpenIn(context.applicationContext) != AppPreferences.MOODLE_OPEN_IN_BROWSER
 
 /**
