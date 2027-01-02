@@ -45,30 +45,6 @@ class LeaveGuardTest {
     }
 
     @Test
-    fun `a move over the page, as the scanner's, closes no page that did not ask, or let go at once`() {
-        var closes = 0
-        guard.leaveOver(closeAsker = { closes++ }, move = move)
-        guard.register { proceed -> proceed() }
-        guard.leaveOver(closeAsker = { closes++ }, move = move)
-
-        assertEquals(2, moves)
-        assertEquals(0, closes)
-    }
-
-    @Test
-    fun `a move over the page closes a page that asked and then let go, before it moves`() {
-        val done = mutableListOf<String>()
-        var held: (() -> Unit)? = null
-        guard.register { proceed -> held = proceed }
-
-        guard.leaveOver(closeAsker = { done += "close" }) { done += "move" }
-        assertEquals("waits on Save draft or Discard", emptyList<String>(), done)
-
-        held!!()
-        assertEquals(listOf("close", "move"), done)
-    }
-
-    @Test
     fun `a page that keeps its user, as Keep editing does, drops the move`() {
         composeRule.setContent { AskBeforeLeaving(guard) { } }
         composeRule.waitForIdle()
@@ -95,10 +71,11 @@ class LeaveGuardTest {
 class HeldMoveTest {
 
     private val held = HeldMove()
-    private var moves = 0
-    private val move = { moves++; Unit }
-    private var closes = 0
-    private val close = { closes++; Unit }
+    private val done = mutableListOf<String>()
+    private val moves get() = done.count { it == "move" }
+    private val move = { done += "move" }
+    private val closes get() = done.count { it == "close" }
+    private val close = { done += "close" }
 
     private fun ask(left: Boolean = false, cannotLeave: Boolean = false, nothingToLose: Boolean = false) =
         held.ask(move, left, cannotLeave, nothingToLose)
@@ -114,18 +91,16 @@ class HeldMoveTest {
         assertEquals(false, ask(cannotLeave = true))
         assertEquals(0, moves)
         held.release(close)
-        assertEquals(1, moves)
-        assertEquals(0, closes)
+        assertEquals(listOf("close", "move"), done)
     }
 
     @Test
-    fun `with text to lose, the move waits for Save draft or Discard, and is made once`() {
+    fun `with text to lose, the move waits for Save draft or Discard, and is made once the page is closed`() {
         assertEquals(true, ask())
         assertEquals(0, moves)
 
         held.release(close)
-        assertEquals(1, moves)
-        assertEquals(0, closes)
+        assertEquals("closed first, or Back from a link's page shows it again", listOf("close", "move"), done)
 
         held.release(close)
         assertEquals("not twice", 1, moves)

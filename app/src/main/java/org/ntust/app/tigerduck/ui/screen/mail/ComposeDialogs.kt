@@ -30,12 +30,12 @@ internal fun LeaveComposeDialog(
         title = stringResource(R.string.school_mail_leave_title),
         confirmText = stringResource(R.string.school_mail_save_draft),
         onConfirm = onSave,
-        dismissText = stringResource(R.string.school_mail_keep_editing),
+        dismissText = stringResource(R.string.action_keep_editing),
         onDismiss = onKeepEditing,
     ) {
         if (mode == ComposeMode.DRAFT) {
             TextButton(onClick = onDiscardChanges, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.school_mail_discard_changes))
+                Text(stringResource(R.string.action_discard_changes))
             }
         }
         if (mode != ComposeMode.DRAFT || opensStoredDraft) {
@@ -54,7 +54,7 @@ internal fun SendConfirmDialog(hasSubject: Boolean, onSend: () -> Unit, onKeepEd
         title = stringResource(if (hasSubject) R.string.school_mail_send_confirm_title else R.string.school_mail_empty_subject_title),
         confirmText = stringResource(R.string.school_mail_send),
         onConfirm = onSend,
-        dismissText = stringResource(R.string.school_mail_keep_editing),
+        dismissText = stringResource(R.string.action_keep_editing),
         onDismiss = onKeepEditing,
     )
 }

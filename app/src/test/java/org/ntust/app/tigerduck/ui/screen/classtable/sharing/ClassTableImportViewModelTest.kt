@@ -62,12 +62,13 @@ class ClassTableImportViewModelTest {
     private val backend = FakePenPalBackend()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private lateinit var sessions: AccountSessions
+    private lateinit var credentials: CredentialManager
     private lateinit var imports: ClassTableImportViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        val credentials = CredentialManager(context.getSharedPreferences("credentials-test", 0))
+        credentials = CredentialManager(context.getSharedPreferences("credentials-test", 0))
         credentials.ntustStudentId = ACCOUNT
         val auth = bare<AuthService>().also {
             it.set("authState", MutableStateFlow(true))
@@ -127,6 +128,37 @@ class ClassTableImportViewModelTest {
         assertEquals(Step.Confirm(OWNER), request.step.value)
         assertEquals(1, backend.count("look $CODE"))
         assertNull(imports.session.value)
+    }
+
+    @Test
+    fun `a link that arrived starts nothing until it is taken and opened, and is handed out once`() {
+        looking(Status.WAITING)
+        imports.linkArrived(LINK)
+        dispatcher.scheduler.runCurrent()
+        assertEquals(0, backend.count("look $CODE"))
+
+        val open = imports.takeLink()!!
+        assertNull(imports.takeLink())
+        dispatcher.scheduler.runCurrent()
+        assertEquals("the page on screen still asks", 0, backend.count("look $CODE"))
+
+        open()
+        dispatcher.scheduler.runCurrent()
+        assertEquals(Step.Confirm(OWNER), imports.pairing.value!!.step.value)
+    }
+
+    @Test
+    fun `a link whose sign-in ended while the page on screen asked opens nothing`() {
+        looking(Status.WAITING)
+        imports.linkArrived(LINK)
+        val open = imports.takeLink()!!
+        credentials.ntustStudentId = "B11300009"
+
+        open()
+        dispatcher.scheduler.runCurrent()
+
+        assertNull(imports.pairing.value)
+        assertEquals(0, backend.count("look $CODE"))
     }
 
     @Test

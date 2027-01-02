@@ -45,6 +45,7 @@ import org.ntust.app.tigerduck.data.model.AppFeature.CALENDAR
 import org.ntust.app.tigerduck.data.model.AppFeature.CLASS_TABLE
 import org.ntust.app.tigerduck.data.model.AppFeature.HOME
 import org.ntust.app.tigerduck.data.model.AppFeature.LIBRARY
+import org.ntust.app.tigerduck.data.model.AppFeature.MORE
 import org.ntust.app.tigerduck.data.model.AppFeature.SCHOOL_MAIL
 import org.ntust.app.tigerduck.data.model.AppFeature.SCORE
 import org.robolectric.RobolectricTestRunner
@@ -747,6 +748,130 @@ class TabBarEditorTest {
 
         drag(BAR_TAG + LIBRARY.id, grid)
         assertEquals(listOf(LIBRARY), tabs())
+    }
+
+    @Test
+    fun aTabHeldOverTheGridIsATile_andTheBarClosesUpUntilItComesBack() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val start = boundsOf(BAR_TAG + CLASS_TABLE.id)
+        val mailAt = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
+        val tile = boundsOf(TILE_TAG + CALENDAR.id)
+        rule.onNodeWithTag(SLOT_TAG).assertDoesNotExist()
+
+        hold(BAR_TAG + CLASS_TABLE.id, tile.center)
+
+        val held = boundsOf(LIFTED_TAG)
+        assertEquals(tile.width, held.width, tile.width * 0.1f)
+        assertEquals(tile.height, held.height, tile.height * 0.1f)
+        assertEquals(tile.center.x, held.center.x, 2f)
+        assertEquals(tile.center.y, held.center.y, 2f)
+        // Mail is where Class table was, and the slot is there, but nothing is stored yet.
+        assertEquals(start.center.x, boundsOf(BAR_TAG + SCHOOL_MAIL.id).center.x, 12f)
+        rule.onNodeWithTag(SLOT_TAG).assertExists()
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+
+        // Back over its own place, in the same drag: the bar as it was.
+        rule.onNodeWithTag(BAR_TAG + CLASS_TABLE.id).performTouchInput { moveBy(start.center - tile.center) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(SLOT_TAG).assertDoesNotExist()
+        assertEquals(start, boundsOf(BAR_TAG + CLASS_TABLE.id))
+        assertEquals(mailAt, boundsOf(BAR_TAG + SCHOOL_MAIL.id))
+
+        rule.onNodeWithTag(BAR_TAG + CLASS_TABLE.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
+    }
+
+    @Test
+    fun aTabThatWentOverTheGridStillLandsOnAnotherTabsPlace() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val homeAt = boundsOf(BAR_TAG + HOME.id).center
+        val tile = boundsOf(TILE_TAG + CALENDAR.id).center
+
+        hold(BAR_TAG + LIBRARY.id, tile)
+        rule.onNodeWithTag(SLOT_TAG).assertExists()
+        rule.onRoot().performTouchInput { moveTo(homeAt) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(SLOT_TAG).assertDoesNotExist()
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+
+        assertEquals(listOf(LIBRARY, HOME, CLASS_TABLE, SCHOOL_MAIL), tabs())
+    }
+
+    /**
+     * Each place of the bar closed up under a tab held over the grid, the finger brought back onto it:
+     * the bar opens again with the tab right there, and letting go leaves it where it is shown. So its
+     * places are the stored bar's, not the closed up one's, which is gone by then.
+     */
+    @Test
+    fun aTabBroughtBackOntoTheClosedUpBarLandsUnderTheFingerWhereTheBarShowsIt() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val tile = boundsOf(TILE_TAG + CALENDAR.id).center
+        val bars = listOf(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), listOf(HOME, CLASS_TABLE, SCHOOL_MAIL))
+        for (bar in bars) for (moved in bar) for (place in (bar - moved).map { BAR_TAG + it.id } + SLOT_TAG) {
+            rule.runOnIdle { edit = TabBarEdit(bar) }
+            rule.waitForIdle()
+            hold(BAR_TAG + moved.id, tile)
+            val back = boundsOf(place).center
+
+            rule.onRoot().performTouchInput { moveTo(back) }
+            rule.waitForIdle()
+            val shown = boundsOf(BAR_TAG + moved.id)
+            val case = "$moved of $bar onto $place at $back, shown at $shown"
+            // Past the last tab, over the slot, it is the bar's last: there is no tab's place further on.
+            val isLast = (bar - moved).none { boundsOf(BAR_TAG + it.id).left > shown.left }
+            assertTrue(case, back.x >= shown.left && (back.x <= shown.right || isLast))
+
+            rule.onRoot().performTouchInput { up() }
+            rule.waitForIdle()
+            assertEquals(case, shown, boundsOf(BAR_TAG + moved.id))
+            assertEquals(case, bar.toSet(), tabs().toSet())
+        }
+    }
+
+    /**
+     * With three tabs, the closed up bar's More reaches over the left where the slot was. Coming down
+     * there, in one move, the finger is over the slot of the bar that opens again, not over More: the
+     * tab is the bar's last before the finger lifts, as on iOS, whose More slides back as well.
+     */
+    @Test
+    fun aTabBroughtDownOntoTheClosedUpBarsMoreIsOverTheOpenBarsSlotBeforeItIsLetGo() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL)
+        fun more() = rule.onNodeWithContentDescription(text(MORE.displayNameRes), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        hold(BAR_TAG + HOME.id, boundsOf(TILE_TAG + CALENDAR.id).center)
+        // More's cell starts where the slot's ends.
+        val onMore = boundsOf(SLOT_TAG).let { Offset(it.right + 12f, it.center.y) }
+        assertFalse("$onMore is still over the slot", boundsOf(SLOT_TAG).contains(onMore))
+
+        rule.onRoot().performTouchInput { moveTo(onMore) }
+        rule.waitForIdle()
+        assertTrue("$onMore is not over the slot, ${boundsOf(SLOT_TAG)}", boundsOf(SLOT_TAG).contains(onMore))
+        assertTrue("$onMore is not left of More, ${more()}", onMore.x < more().left)
+        val shown = boundsOf(BAR_TAG + HOME.id)
+
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(CLASS_TABLE, SCHOOL_MAIL, HOME), tabs())
+        assertEquals(shown, boundsOf(BAR_TAG + HOME.id))
+    }
+
+    @Test
+    fun aTabLetGoOverTheGridLeavesTheBar_andTheNextDragFindsTheBarAsItIsNow() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val tile = boundsOf(TILE_TAG + CALENDAR.id).center
+        hold(BAR_TAG + CLASS_TABLE.id, tile)
+        val mailAt = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
+        val slotAt = boundsOf(SLOT_TAG)
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, SCHOOL_MAIL, LIBRARY), tabs())
+        // The bar had closed up already: letting go moves nothing further than the gap beside the tab.
+        assertEquals(mailAt.center.x, boundsOf(BAR_TAG + SCHOOL_MAIL.id).center.x, 12f)
+        assertEquals(slotAt.center.x, boundsOf(SLOT_TAG).center.x, 12f)
+
+        drag(BAR_TAG + LIBRARY.id, boundsOf(BAR_TAG + HOME.id).center)
+        assertEquals(listOf(LIBRARY, HOME, SCHOOL_MAIL), tabs())
     }
 
     @Test

@@ -122,6 +122,25 @@ class SchoolMailMuteSettingsTest {
     }
 
     @Test
+    fun `a rule being changed asks before Cancel drops it, and an unchanged one closes`() {
+        show(MailMuteSettings(rules = listOf(MailMuteRule("a", MailMuteRule.Field.FROM, MailMuteRule.Operator.IS, "x@example.com"))))
+        composeRule.onNodeWithText("x@example.com").performClick()
+        inDialog("Cancel").performClick()
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+
+        composeRule.onNodeWithText("x@example.com").performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("x@example.com")).performTextReplacement("y@example.com")
+        inDialog("Cancel").performClick()
+        inDialog("Keep editing").performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("y@example.com")).assertExists()
+
+        inDialog("Cancel").performClick()
+        inDialog("Discard changes").performClick()
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        assertEquals(emptyList<MailMuteRule>(), saved)
+    }
+
+    @Test
     fun `with TalkBack on, a quiet hours time is typed, to the minute`() {
         val accessibility = RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)
         shadowOf(accessibility).setTouchExplorationEnabled(true)

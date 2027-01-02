@@ -51,7 +51,7 @@ class NavTransitionsTest {
     @Test
     fun `a tab tap is matched by the entries it moved between`() {
         val tap = TabTap()
-        tap.record(fromId = "settings-entry", toId = "home-entry")
+        tap.record(setOf("settings-entry"), toId = "home-entry")
         assertTrue(tap.made(fromId = "settings-entry", toId = "home-entry"))
         assertFalse(tap.made(fromId = "other-settings-entry", toId = "home-entry"))
         assertFalse(tap.made(fromId = "home-entry", toId = "settings-entry"))
@@ -60,8 +60,8 @@ class NavTransitionsTest {
     @Test
     fun `a tab tap with no entry on either side records nothing`() {
         val tap = TabTap()
-        tap.record(fromId = "settings-entry", toId = "home-entry")
-        tap.record(fromId = null, toId = "home-entry")
+        tap.record(setOf("settings-entry"), toId = "home-entry")
+        tap.record(emptySet(), toId = "home-entry")
         assertFalse(tap.made(fromId = "settings-entry", toId = "home-entry"))
     }
 
