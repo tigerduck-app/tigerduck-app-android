@@ -10,7 +10,12 @@ import org.ntust.app.tigerduck.mail.warning.MailWarnings
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.Content
 
 /** What [renderMail] made, the page it chose for the mail if the mail had none yet, and the page it drew. */
-internal class RenderedMail(val content: Content.Ready, val viewInLight: Boolean?, val page: MailHtmlTheme)
+internal class RenderedMail(val content: Content.Ready, val viewInLight: Boolean?, val page: MailHtmlTheme) {
+    /** The mail with its links as text, for a page that opens none. */
+    fun withoutLinks() = RenderedMail(
+        content.copy(document = content.document?.let(MailHtmlDocument::withoutLinks), plainLinks = emptyList()), viewInLight, page,
+    )
+}
 
 /**
  * Turns a fetched body into the [Content.Ready] the screen renders, on the page this mail is

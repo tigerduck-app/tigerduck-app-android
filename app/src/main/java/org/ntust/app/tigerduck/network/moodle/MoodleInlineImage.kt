@@ -81,7 +81,7 @@ object MoodleInlineImage {
      * closing does not drain its body for the connection's reuse, and the close runs on IO, never on
      * the caller's thread.
      */
-    private suspend fun <T> leftBehind(call: Call, response: Response, read: (Response) -> T): T = try {
+    internal suspend fun <T> leftBehind(call: Call, response: Response, read: (Response) -> T): T = try {
         read(response)
     } finally {
         call.cancel()

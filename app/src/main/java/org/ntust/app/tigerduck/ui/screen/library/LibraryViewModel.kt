@@ -23,7 +23,6 @@ import org.ntust.app.tigerduck.library.LibraryPagePresence
 import org.ntust.app.tigerduck.library.LibraryQRBitmapCache
 import org.ntust.app.tigerduck.library.LibrarySession
 import org.ntust.app.tigerduck.library.libraryErrorMessage
-import org.ntust.app.tigerduck.shared.LibraryQRRenderer
 import org.ntust.app.tigerduck.shared.LibraryService
 import org.ntust.app.tigerduck.wear.WearScheduleBridge
 import javax.inject.Inject
@@ -58,9 +57,8 @@ class LibraryViewModel @Inject constructor(
         hasAccount = { page.hasAccount },
         codeAccount = { page.codeAccount },
         fetch = page::fetchCode,
-        // QR rendering scans 512*512 pixels — keep it off the main thread so
-        // the countdown animation and any ongoing gestures don't stutter.
-        render = { payload -> withContext(Dispatchers.Default) { generateQRBitmap(payload) } },
+        // Off the main thread, so the countdown and any ongoing gestures don't stutter.
+        render = { payload -> withContext(Dispatchers.Default) { libraryCode(payload) } },
         signedIn = librarySession.signedIn,
         signingIn = _isLoggingIn,
         refreshSession = { librarySession.refresh() },
@@ -176,9 +174,6 @@ class LibraryViewModel @Inject constructor(
     override fun onCleared() {
         pagePresence.disappear(this)
     }
-
-    private fun generateQRBitmap(content: String, size: Int = 512): Bitmap =
-        LibraryQRRenderer.render(content, size)
 
     companion object {
         const val QR_VALID_SECONDS = 30

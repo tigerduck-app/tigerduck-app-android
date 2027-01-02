@@ -1,12 +1,16 @@
 package org.ntust.app.tigerduck.ui.screen.penpals
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -14,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
@@ -61,6 +66,28 @@ class PenPalPageScreenTest {
             end = { done += "end" },
         )
         composeRule.setContent { MaterialTheme { PenPalPageContent(person, allows, busy, assignments, actions) } }
+    }
+
+    @Test
+    fun `their own picture opens from a button labeled for TalkBack, and initials open nothing`() {
+        val label = string(R.string.course_member_profile_picture)
+        var picture by mutableStateOf<ImageBitmap?>(null)
+        var opening by mutableStateOf(false)
+        composeRule.setContent {
+            MaterialTheme {
+                PenPalPageContent(
+                    penPal(MING), null, false, null, PenPalPageActions(openPicture = { done += "open" }),
+                    picture = picture, openingPicture = opening,
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription(label).assertDoesNotExist()
+
+        picture = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).asImageBitmap()
+        composeRule.onNodeWithContentDescription(label).assertHasClickAction().performClick()
+        opening = true
+        composeRule.onNodeWithContentDescription(label).assertIsNotEnabled().performClick()
+        assertEquals(listOf("open"), done)
     }
 
     private fun endRow() = composeRule.onNode(hasText(string(R.string.pen_pal_end_since).substringBefore("%"), substring = true))

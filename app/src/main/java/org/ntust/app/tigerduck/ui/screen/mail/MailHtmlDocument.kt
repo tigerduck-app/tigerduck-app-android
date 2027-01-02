@@ -147,6 +147,13 @@ object MailHtmlDocument {
         return Rewritten(LinkedHtml(doc.body().html(), emptyList()), stripped = true)
     }
 
+    /**
+     * [page], one [build] made, to be looked at alone: its links open nothing and take no focus, as
+     * text in the link color, the one each was judged readable in.
+     */
+    fun withoutLinks(page: LinkedHtml): LinkedHtml =
+        LinkedHtml(page.html.replace(" href=\"https://link.invalid/", " data-link=\"").replace("a[href]{", "a[data-link]{"), emptyList())
+
     private fun hrefsAndTexts(anchors: Elements): List<Pair<String, String>> = anchors.map { it.attr("href") to it.text() }
 
     /**
