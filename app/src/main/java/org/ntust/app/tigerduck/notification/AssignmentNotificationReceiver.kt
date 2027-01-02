@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.data.preferences.AssignmentReminderPrefs
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.openAppPendingIntent
 import org.ntust.app.tigerduck.pendingIntent
+import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 
@@ -76,10 +77,11 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
                 remindIfStillDue(
                     context,
                     appPreferences,
+                    dueAtMs = armedDueAtMs,
                     verdict = { reminderCheck.verdict(assignmentId, armedDueAtMs, signIn) },
                 ) {
                     notificationChannels.ensureRegistered()
-                    post(context, appPreferences.appLanguage, title, courseName, assignmentId, offset)
+                    post(context, appPreferences.appLanguage, title, courseName, assignmentId, offset, armedDueAtMs)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -119,20 +121,27 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
          * Runs [post] once [verdict], given [CHECK_BUDGET_MS], says the reminder
          * is still due, and the switch and the permission still allow it: either
          * can be turned off in the seconds the check takes. Anything else drops
-         * it. Returns what was decided.
+         * it, and so does [dueAtMs] passed, as Doze or a phone that was off can
+         * bring an alarm after it. Returns what was decided.
          */
         internal suspend fun remindIfStillDue(
             context: Context,
             prefs: AssignmentReminderPrefs,
+            dueAtMs: Long? = null,
             verdict: suspend () -> ReminderVerdict,
             post: () -> Unit,
         ): ReminderVerdict {
-            val checked = withTimeoutOrNull(CHECK_BUDGET_MS) { verdict() }
-                ?: ReminderVerdict.Drop(ReminderDropReason.TIMED_OUT)
-            val decided = if (checked == ReminderVerdict.Show && !mayPost(context, prefs)) {
-                ReminderVerdict.Drop(ReminderDropReason.TURNED_OFF)
+            fun isPastDue() = dueAtMs != null && dueAtMs <= AppClock.nowMillis()
+            val checked = if (isPastDue()) {
+                ReminderVerdict.Drop(ReminderDropReason.PAST_DUE)
             } else {
-                checked
+                withTimeoutOrNull(CHECK_BUDGET_MS) { verdict() } ?: ReminderVerdict.Drop(ReminderDropReason.TIMED_OUT)
+            }
+            val decided = when {
+                checked != ReminderVerdict.Show -> checked
+                !mayPost(context, prefs) -> ReminderVerdict.Drop(ReminderDropReason.TURNED_OFF)
+                isPastDue() -> ReminderVerdict.Drop(ReminderDropReason.PAST_DUE)
+                else -> checked
             }
             if (decided is ReminderVerdict.Drop) {
                 Log.i(TAG, "reminder dropped: ${decided.reason}")
@@ -163,6 +172,9 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
          * A tap opens the assignment's page in the app, through
          * `tigerduck://assignment/<id>`, as on iOS. An id no link can carry,
          * such as the preview's, opens the app.
+         *
+         * The system takes it out of the shade at [dueAtMs], when it has nothing
+         * left to remind of, as iOS does (tigerduck-app's `removeExpiredReminders`).
          */
         fun post(
             baseContext: Context,
@@ -171,6 +183,7 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
             courseName: String,
             assignmentId: String,
             offset: AssignmentReminderOffset?,
+            dueAtMs: Long? = null,
         ) {
             val context = AppLanguageManager.localizedContext(baseContext, appLanguage)
             val notificationManager =
@@ -193,6 +206,9 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
             val tap = AppLink.assignment(assignmentId)?.pendingIntent(context)
                 ?: openAppPendingIntent(context)
 
+            // 0 is no expiry, for a preview or an alarm armed without its due date.
+            val timeLeftMs = dueAtMs?.let { (AppClock.realTimeFor(it) - System.currentTimeMillis()).coerceAtLeast(1) } ?: 0L
+
             val notification = context.brandedNotification(CHANNEL_ID)
                 .setContentTitle(titleText)
                 .setContentText(bodyText)
@@ -200,13 +216,14 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
                 .setContentIntent(tap)
                 .setGroup(NotificationGroup.ASSIGNMENT.key)
+                .setTimeoutAfter(timeLeftMs)
                 .build()
 
             // Unique per (assignment × offset) so reminders for the same
             // assignment don't collapse into one another in the shade.
             val notifId = (assignmentId + "::" + (offset?.rawValue ?: "legacy")).hashCode() and 0x7FFFFFFF
             notificationManager.notify(notifId, notification)
-            NotificationGroup.ASSIGNMENT.postSummary(context)
+            NotificationGroup.ASSIGNMENT.postSummary(context, timeoutAfterMs = timeLeftMs)
         }
     }
 }
