@@ -1,5 +1,13 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import android.app.Application
 import androidx.activity.ComponentActivity
@@ -8,7 +16,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import java.lang.reflect.Type
@@ -57,6 +64,7 @@ class MoodleGradesListTest {
             item(3, "quiz", 30, grade = null),
             item(4, "assign", 20, grade = null, number = 1000),
             item(5, "quiz", 50, grade = "80.00", hidden = true, feedback = "Not yet"),
+            item(6, "assign", 60, grade = "70.00", feedback = "Late"),
         )
     }
 
@@ -113,5 +121,27 @@ class MoodleGradesListTest {
         awaitFeedback("Good")
         feedback.assert(says(composeRule.activity.getString(R.string.course_moodle_grade_expanded)))
         assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun `an assignment the app has no record of, as in a past term, shows its feedback at a tap and promises no page`() {
+        composeRule.onNodeWithText("Late").assertDoesNotExist()
+        row(6).performClick()
+        awaitFeedback("Late")
+        assertEquals(emptyList<String>(), opened)
+        composeRule.onAllNodesWithTag(GRADE_OPENS_TAG, useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    @Test
+    fun `a row with nothing to open or show is no button, and held still offers Moodle`() {
+        row(3).assertHasNoClickAction().assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Role))
+        row(3).performTouchInput { longClick() }
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.action_open_in_moodle)).assertExists()
+    }
+
+    @Test
+    fun `a screen reader can hold such a row too`() {
+        row(3).performSemanticsAction(SemanticsActions.OnLongClick)
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.action_open_in_moodle)).assertExists()
     }
 }

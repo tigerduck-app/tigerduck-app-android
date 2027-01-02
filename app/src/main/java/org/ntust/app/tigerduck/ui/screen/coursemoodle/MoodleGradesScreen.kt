@@ -1,12 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,26 +7,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.outlined.Comment
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Numbers
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,16 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -231,170 +205,6 @@ private fun GradeTotalCard(total: MoodleGradeItem) {
     }
 }
 
-/**
- * An item of the gradebook: its kind's icon, its name, and its grade over the most it could be, or
- * a dash while there is none. An assignment's opens its page, and its feedback here has a button of
- * its own ([FeedbackButton]); another with feedback shows it under the row; the rest cannot be
- * tapped. Long-pressed, an item an activity gives opens that activity in Moodle.
- */
-@Composable
-private fun GradeRow(
-    item: MoodleGradeItem,
-    /** Opens the item's assignment; null for an item that is none the app knows. */
-    onOpen: (() -> Unit)?,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    browserPreference: String,
-) {
-    val context = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
-    val activity = MoodleGrades.activityPath(item)
-    val hasFeedback = item.shownFeedback.isNotEmpty()
-    val showsFeedback = onOpen == null && hasFeedback
-    val openInMoodle = stringResource(R.string.action_open_in_moodle)
-    val spoken = spokenGrade(item).ifEmpty { stringResource(R.string.course_moodle_grade_pending) }
-    val state = if (!showsFeedback) spoken else {
-        "$spoken, " + stringResource(if (expanded) R.string.course_moodle_grade_expanded else R.string.course_moodle_grade_collapsed)
-    }
-    Box {
-        Column {
-            GradeSummary(
-                item = item,
-                opens = onOpen != null,
-                modifier = Modifier
-                    .combinedClickable(
-                        enabled = onOpen != null || showsFeedback || activity != null,
-                        role = Role.Button,
-                        onClickLabel = null,
-                        onLongClickLabel = if (activity != null) openInMoodle else null,
-                        onLongClick = if (activity != null) ({ menu = true }) else null,
-                        onClick = { if (onOpen != null) onOpen() else if (showsFeedback) onToggle() },
-                    )
-                    .clearAndSetSemantics {
-                        contentDescription = item.name
-                        stateDescription = state
-                    },
-            )
-            if (onOpen != null && hasFeedback) FeedbackButton(expanded, onToggle)
-            AnimatedVisibility(
-                visible = expanded && hasFeedback,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                MoodleMarkdown(
-                    markdown = item.shownFeedback,
-                    browserPreference = browserPreference,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
-                    compact = true,
-                )
-            }
-        }
-        if (activity != null) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(openInMoodle) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
-                    onClick = {
-                        menu = false
-                        openMoodlePage(context, activity)
-                    },
-                )
-            }
-        }
-    }
-}
-
-/**
- * Shows or hides the gradebook's feedback to an assignment, whose row opens its page: the page has
- * only the submission's own, and nothing before it was first opened with a connection.
- */
-@Composable
-private fun FeedbackButton(expanded: Boolean, onToggle: () -> Unit) {
-    val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-    val state = stringResource(if (expanded) R.string.course_moodle_grade_expanded else R.string.course_moodle_grade_collapsed)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onToggle)
-            .semantics { stateDescription = state }
-            .heightIn(min = 48.dp)
-            .padding(start = 56.dp, end = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.AutoMirrored.Outlined.Comment, contentDescription = null, tint = secondary, modifier = Modifier.size(16.dp))
-        Text(stringResource(R.string.assignment_detail_feedback), style = MaterialTheme.typography.labelLarge, color = secondary)
-        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = secondary)
-    }
-}
-
-/** The row itself; [opens] draws the chevron of one that leads to its assignment. */
-@Composable
-private fun GradeSummary(item: MoodleGradeItem, opens: Boolean, modifier: Modifier) {
-    val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-    val grade = MoodleGrades.shownGrade(item)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = gradeIcon(item),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp),
-        )
-        Box(Modifier.width(16.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (item.shownFeedback.isNotEmpty() && !opens) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.Comment,
-                    contentDescription = null,
-                    tint = secondary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-        Box(Modifier.width(12.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = grade ?: "—",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (grade == null) secondary else MaterialTheme.colorScheme.onSurface,
-            )
-            MoodleGrades.maxText(item)?.let {
-                Text(text = "/ $it", style = MaterialTheme.typography.labelMedium, color = secondary)
-            }
-        }
-        if (opens) {
-            Icon(
-                Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.DISABLED),
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        }
-    }
-}
-
 /** The assignment among [entries] whose own grade [item] is, as an outcome it is also judged by is not. */
 private fun assignmentOf(item: MoodleGradeItem, entries: List<MoodleAssignmentEntry>): MoodleAssignmentEntry? =
     if (item.isAssignmentGrade && item.cmid != null) entries.firstOrNull { it.record.cmid == item.cmid } else null
-
-private fun gradeIcon(item: MoodleGradeItem): ImageVector = when (item.module) {
-    "assign" -> Icons.Outlined.Description
-    "quiz" -> Icons.Outlined.Checklist
-    else -> Icons.Outlined.Numbers
-}
