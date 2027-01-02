@@ -154,7 +154,13 @@ internal fun FetchedMedia(
     open: (Context, Uri) -> SoftwareDecoder = ::VlcDecoder,
     onFailed: (ViewerFailure) -> Unit,
 ) {
-    NeedsDecoder(installer, isShown, onOpenElsewhere, onMissing = { resume.playing = false }, onFetched = { resume.playing = true }, available) {
+    // Before there is a player too: a screen turned off as the download ends draws none until it is back on.
+    PausedInBackground({ null }, resume)
+    val onFetched = {
+        resume.left = false
+        resume.playing = true
+    }
+    NeedsDecoder(installer, isShown, onOpenElsewhere, onMissing = { resume.playing = false }, onFetched, available) {
         MediaGround(uri, DecodersInUse.LIBVLC) { SoftwareMedia(uri, audio, isShown, resume, open, onFailed) }
     }
 }

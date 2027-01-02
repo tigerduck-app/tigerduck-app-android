@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.files
 
 import android.app.Application
 import android.media.AudioManager
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -12,16 +13,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -218,17 +217,14 @@ class FetchedMediaTest {
         composeRule.waitForIdle()
     }
 
-    private fun showAlone() {
-        var registry by mutableStateOf(SaveableStateRegistry(null) { true })
-        makeAgain = { registry = SaveableStateRegistry(registry.performSave()) { true } }
-        composeRule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides app, LocalSaveableStateRegistry provides registry) {
-                key(registry) { Film(isShown) }
-            }
-        }
+    private val restoration by lazy { StateRestorationTester(composeRule) }
+
+    private fun showAlone() = restoration.setContent {
+        CompositionLocalProvider(LocalLifecycleOwner provides app) { Film(isShown) }
     }
 
-    private var makeAgain = {}
+    /** The screen made again from what it saved. */
+    private fun makeAgain() = restoration.emulateSavedInstanceStateRestore()
 
     @Test
     fun `a download that ends on a page on its way out plays nothing`() {
@@ -268,12 +264,75 @@ class FetchedMediaTest {
         assertNull(audio.lastAudioFocusRequest)
     }
 
+    /** As [app], but the real activity's, which Compose itself stops drawing for. */
+    private fun activity(state: Lifecycle.State) {
+        composeRule.activityRule.scenario.moveToState(state)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** As [settle], with no frame drawn: what the page does by itself goes on without. */
+    private fun settleUndrawn() = repeat(20) {
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.mainClock.scheduler.runCurrent()
+        Thread.sleep(5)
+    }
+
+    @Test
+    fun `it is open and paused on the way back from Home, or from a screen turned off`() {
+        composeRule.setContent { Film(isShown = true) }
+        tapDownload()
+        activity(Lifecycle.State.CREATED)
+        finish()
+        settleUndrawn()
+        assertTrue(store.loadable)
+        activity(Lifecycle.State.RESUMED)
+        assertFalse(plays())
+        assertNull(audio.lastAudioFocusRequest)
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertDoesNotExist()
+        assertEquals("nothing more was asked of the store", listOf("install"), store.told)
+    }
+
+    @Test
+    fun `a download that ended just as the screen turned off plays nothing on the way back`() {
+        showAlone()
+        tapDownload()
+        // It ends, and no frame is drawn any more that would have made its player.
+        composeRule.mainClock.autoAdvance = false
+        finish()
+        settleUndrawn()
+        assertTrue(store.loadable)
+        app(Lifecycle.State.CREATED)
+        app(Lifecycle.State.RESUMED)
+        composeRule.mainClock.autoAdvance = true
+        assertFalse(plays())
+        assertNull(audio.lastAudioFocusRequest)
+    }
+
+    @Test
+    fun `a process that ended after the download did opens the file paused in the next one`() {
+        showAlone()
+        tapDownload()
+        app(Lifecycle.State.CREATED)
+        finish()
+        settle()
+        // The next one has to add the files to itself again.
+        store.loadable = false
+        store.told.clear()
+        store.looked = 0
+        makeAgain()
+        app(Lifecycle.State.RESUMED)
+        assertFalse(plays())
+        assertNull(audio.lastAudioFocusRequest)
+        assertEquals("the store is not asked", 0, store.looked)
+        assertEquals(emptyList<String>(), store.told)
+    }
+
     @Test
     fun `a download that ends after the app was away, or its screen made again, plays`() {
         showAlone()
         tapDownload()
         app(Lifecycle.State.CREATED)
-        composeRule.runOnUiThread { makeAgain() }
+        makeAgain()
         app(Lifecycle.State.RESUMED)
         await(R.string.browser_download_cancel)
         finish()
