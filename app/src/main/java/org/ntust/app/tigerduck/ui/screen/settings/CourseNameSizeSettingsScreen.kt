@@ -1,38 +1,41 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -40,179 +43,167 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import kotlin.math.roundToInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.CourseNameScale
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.TextSizeButtons
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.haptics.Haptics
+import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableCellLayout
+import org.ntust.app.tigerduck.ui.screen.classtable.LocalOwnerCourseColors
+import org.ntust.app.tigerduck.ui.screen.classtable.TimetableGrid
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableCellHeight
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableNameFontSize
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableNameLineHeight
-import org.ntust.app.tigerduck.ui.component.ContentCard
-import org.ntust.app.tigerduck.ui.component.PageScaffold
-import org.ntust.app.tigerduck.ui.component.SectionHeader
-import org.ntust.app.tigerduck.ui.component.flashOnRequest
-import org.ntust.app.tigerduck.ui.component.rememberFlashListState
-import org.ntust.app.tigerduck.ui.component.rememberHeldSliderState
-import org.ntust.app.tigerduck.ui.haptics.Haptics
-import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import org.ntust.app.tigerduck.util.PageZoom
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Room under the class table, so its last row scrolls clear of the buttons. */
+private val BUTTONS_ROOM = 96.dp
+
 @Composable
 fun CourseNameSizeSettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
+    sizeViewModel: CourseNameSizeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val appState = viewModel.appState
+    val table by sizeViewModel.table.collectAsStateWithLifecycle()
     CourseNameSizeContent(
-        persistedScale = viewModel.appState.courseNameScale,
-        onCommit = { viewModel.appState.courseNameScale = it },
-        // The lead-time slider's tick, as the iPhone ticks every 0.05x step.
-        onStep = { Haptics.sliderStep(context) },
+        scale = appState.courseNameScale,
+        onPick = {
+            appState.courseNameScale = it
+            Haptics.sliderStep(context)
+        },
         onBack = onBack,
-    )
-}
-
-/**
- * [CourseNameSizeSettingsScreen] without its view model. [onCommit] stores a
- * scale; [onStep] runs each time the slider moves onto another step.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun CourseNameSizeContent(
-    persistedScale: Float,
-    onCommit: (Float) -> Unit,
-    onStep: () -> Unit,
-    onBack: () -> Unit,
-) {
-    // Drag-local mirror so onValueChange can drive the preview at 60fps
-    // without firing a SharedPreferences write + widget rebuild on every
-    // frame. The persisted value is only updated on onValueChangeFinished
-    // (release) and on the reset row. Reset persistedScale when the source
-    // of truth changes from elsewhere (e.g. reset row, full-reset flow).
-    var dragScale by remember(persistedScale) { mutableFloatStateOf(persistedScale) }
-    val scale = dragScale
-    // The step the last tick was for. Slider reports every pointer move, many
-    // of them within one step, so only a move onto another step ticks.
-    var lastStep by remember(persistedScale) { mutableFloatStateOf(CourseNameScale.normalize(persistedScale)) }
-    // Compose Slider's `steps` is the count of discrete values *between*
-    // the two endpoints. For 0.8…1.6 at 0.05 we have 17 stops total →
-    // 15 in between.
-    val stepCount = ((CourseNameScale.MAX - CourseNameScale.MIN) / CourseNameScale.STEP).roundToInt() - 1
-    val name = stringResource(R.string.settings_font_size_title)
-    val percent = scaleLabel(scale)
-
-    PageScaffold(
-        title = stringResource(R.string.settings_font_size_title),
-        onBack = onBack,
-    ) { scaffoldPadding ->
-        LazyColumn(
-            state = rememberFlashListState(),
-            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
-        ) {
-            item {
-                SectionHeader(stringResource(R.string.settings_font_size_preview_section))
-            }
-            item {
-                ContentCard {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        PreviewRow(scale = scale)
-                    }
-                }
-            }
-            item {
-                Text(
-                    stringResource(R.string.settings_font_size_preview_footer),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                        .copy(alpha = ContentAlpha.SECONDARY),
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                )
-            }
-
-            item {
-                SectionHeader(stringResource(R.string.settings_font_size_picker_section))
-            }
-            item {
-                ContentCard {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "A",
-                                fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                                color = MaterialTheme.colorScheme.onSurface
-                                    .copy(alpha = ContentAlpha.SECONDARY),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Slider(
-                                state = rememberHeldSliderState(scale, stepCount, CourseNameScale.MIN..CourseNameScale.MAX),
-                                onValueChange = {
-                                    dragScale = it
-                                    val step = CourseNameScale.normalize(it)
-                                    if (step != lastStep) {
-                                        lastStep = step
-                                        onStep()
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    // Commit once on release — avoids ~17
-                                    // prefs writes + widget rebuilds per
-                                    // slider sweep. The AppState setter
-                                    // re-normalises and dedups internally.
-                                    onCommit(dragScale)
-                                },
-                                modifier = Modifier.weight(1f).semantics { contentDescription = name; stateDescription = percent },
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "A",
-                                fontSize = MaterialTheme.typography.titleLarge.fontSize,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                                    .copy(alpha = ContentAlpha.SECONDARY),
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = percent,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                                .copy(alpha = ContentAlpha.SECONDARY),
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth().flashOnRequest(stringResource(R.string.settings_font_size_reset_button))
-                                .heightIn(min = SettingRowHeight)
-                                .clickable(enabled = scale != CourseNameScale.DEFAULT) {
-                                    dragScale = CourseNameScale.DEFAULT
-                                    onCommit(CourseNameScale.DEFAULT)
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            val isDefault = scale == CourseNameScale.DEFAULT
-                            Text(
-                                stringResource(R.string.settings_font_size_reset_button),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                                    .copy(alpha = if (isDefault) ContentAlpha.DISABLED else 1f),
-                            )
-                        }
-                    }
-                }
-            }
+    ) {
+        // Nothing until the courses are read, rather than the sample for a moment.
+        table?.let {
+            SizedClassTable(
+                courses = it.courses,
+                withdrawn = it.withdrawn,
+                colors = it.colors,
+                scale = appState.courseNameScale,
+                showRoomHints = appState.showClassroomInClassTable,
+                outlineRequiredCourses = appState.outlineRequiredCourses,
+                showAllPeriods = appState.alwaysShowAllPeriods,
+            )
         }
     }
 }
 
 /**
- * Three mock cards approximating the timetable's solo cell + 2-course
- * conflict cluster from the iOS preview. Uses inline colors so the
- * preview doesn't depend on having a real `Course` to render.
+ * [CourseNameSizeSettingsScreen] without its view models: [table] to look at, scrolled and no more,
+ * with the mail's text size buttons floating over its foot, as iOS's page (tigerduck-app#1386).
+ * [onPick] stores a new scale, never the one it is at.
+ */
+@Composable
+internal fun CourseNameSizeContent(
+    scale: Float,
+    onPick: (Float) -> Unit,
+    onBack: () -> Unit,
+    table: @Composable () -> Unit,
+) {
+    PageScaffold(title = stringResource(R.string.settings_font_size_title), onBack = onBack) { scaffoldPadding ->
+        Box(Modifier.fillMaxSize().padding(scaffoldPadding)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = BUTTONS_ROOM)) {
+                OnlyLookedAt(table)
+            }
+            SizeButtons(
+                percent = CourseNameScale.percent(scale),
+                onPick = { onPick(it / 100f) },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            )
+        }
+    }
+}
+
+/** [content] out of TalkBack's and the keyboard's way, a drag on it scrolling the page and a tap doing nothing. */
+@Composable
+private fun OnlyLookedAt(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {}
+            .focusProperties { onEnter = { cancelFocusChange() } }
+            .focusGroup(),
+    ) {
+        content()
+        // Over the cells, which would take a tap or a long press; the page around still sees the drag.
+        Box(Modifier.matchParentSize().pointerInput(Unit) {})
+    }
+}
+
+/** The buttons in a pill of their own, which TalkBack names, and says the size of as it changes. */
+@Composable
+private fun SizeButtons(percent: Int, onPick: (Int) -> Unit, modifier: Modifier) {
+    val size = stringResource(R.string.settings_font_size_picker_section)
+    val reset = stringResource(R.string.settings_font_size_reset_button)
+    val locale = LocalConfiguration.current.locales[0]
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .semantics {
+                contentDescription = size
+                stateDescription = PageZoom.label(percent, locale)
+                liveRegion = LiveRegionMode.Polite
+            }
+            .flashOnRequest(size, shape = CircleShape),
+    ) {
+        TextSizeButtons(
+            percent = percent,
+            onChange = { if (it != percent) onPick(it) },
+            modifier = Modifier.padding(4.dp),
+            range = CourseNameScale.PERCENT_RANGE,
+            step = CourseNameScale.PERCENT_STEP,
+            reset = reset,
+            resetModifier = Modifier.flashOnRequest(reset, shape = ButtonDefaults.textShape),
+        )
+    }
+}
+
+/**
+ * [courses] in their [colors] and the ones [withdrawn] from in grey, as the class table page draws
+ * them, at the size it takes too; a sample without any.
+ */
+@Composable
+internal fun SizedClassTable(
+    courses: List<Course>,
+    withdrawn: List<Course>,
+    colors: Map<String, Int>,
+    scale: Float,
+    showRoomHints: Boolean,
+    outlineRequiredCourses: Boolean,
+    showAllPeriods: Boolean,
+) {
+    // For the rows and the columns, as ShownClassTable.drawnCourses.
+    val drawn = remember(courses, withdrawn) { courses + withdrawn }
+    if (drawn.none { it.schedule.isNotEmpty() }) {
+        Box(Modifier.padding(horizontal = 16.dp)) { PreviewRow(scale) }
+        return
+    }
+    CompositionLocalProvider(LocalOwnerCourseColors provides colors) {
+        TimetableGrid(
+            courses = courses,
+            withdrawn = withdrawn,
+            showRoomHints = showRoomHints,
+            weekdays = remember(drawn) { ClassTableCellLayout.activeWeekdays(drawn) },
+            periods = remember(drawn, showAllPeriods) { ClassTableCellLayout.activePeriods(drawn, showAllPeriods) },
+            courseNosWithAssignments = emptySet(),
+            outlineRequiredCourses = outlineRequiredCourses,
+            editable = false,
+        )
+    }
+}
+
+/**
+ * For a class table with no courses: three mock cards approximating the
+ * timetable's solo cell + 2-course conflict cluster from the iOS preview.
  */
 @Composable
 private fun PreviewRow(scale: Float) {
@@ -303,7 +294,3 @@ private fun PreviewCell(
         )
     }
 }
-
-/** Format `1.20×` with two decimals so the trailing-zero digit doesn't shift the column. */
-internal fun scaleLabel(scale: Float): String =
-    "%.2f×".format(CourseNameScale.normalize(scale))
