@@ -84,6 +84,7 @@ class AutomaticColors internal constructor(
         dropMovedOffColors(signIn)
         val terms = dataCache.loadEveryTermCourses()
         terms.forEach { (term, courses) -> book.reconcile(courses, term) }
+        book.forgetNumbers(terms.values.flatten())
         val colors = server.courseColors()
         val keeps = keeps(holds)
         val identOf = { color: SnapshotColor -> terms.courseOf(color)?.let(MoodleColorBook::identOf) }

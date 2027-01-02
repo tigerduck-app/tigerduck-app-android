@@ -119,6 +119,94 @@ class MoodleColorBookTest {
         assertEquals(mapOf("CS1" to "#AF8C4C"), late.late())
     }
 
+    private val byHand = course("CS1", moodle = false).copy(isManual = true)
+
+    /** [byHand] given its number's color, which the backend was sent and gave back, in a book that says what it keeps. */
+    private fun filledByHand(term: String, keeps: (MoodleColorState) -> Unit = {}): Pair<MoodleColorBook, Course> {
+        val book = book(known = emptyMap()).apply { persistWith(keeps) }
+        book.reconcile(listOf(byHand), term)
+        book.noteFilled(mapOf("CS1" to "#8F88E0"))
+        return book to byHand.copy(customColorHex = "#8F88E0")
+    }
+
+    @Test
+    fun `a course added by hand moves whether its Moodle id or its idnumber comes first, and leaves nothing under its number`() {
+        for (term in listOf("1151", "1101")) for (idFirst in listOf(true, false)) {
+            lateinit var kept: MoodleColorState
+            val (book, back) = filledByHand(term) { kept = it }
+            val listed = back.copy(moodleIdNumber = "${term}CS1")
+            if (!idFirst) book.reconcile(listOf(listed), term)
+            book.setIds(mapOf("${term}CS1" to 4127))
+            // One fetch: the ids are saved over the list as it was, then the idnumber is on the course.
+            if (idFirst) assertTrue(book.reconcile(listOf(back), term))
+            book.reconcile(listOf(listed))
+            book.forgetNumbers(listOf(listed))
+
+            val case = "$term, id first $idFirst"
+            assertEquals(case, mapOf("CS1" to 0xAF8C4C), book.colorsFor(listOf(listed)))
+            assertEquals("the old color shows nowhere: $case", null, book.pinOf(listed))
+            assertFalse(case, book.isPicked(listed))
+            assertEquals("and the move is sent: $case", mapOf("${term}CS1" to "#AF8C4C"), book.late())
+            assertEquals(case, listOf("${term}CS1"), kept.known)
+        }
+    }
+
+    @Test
+    fun `a course added by hand whose move the backend holds already is no pick once it has its idnumber`() {
+        val (book, back) = filledByHand("1151")
+        book.setIds(ids)
+        book.reconcile(listOf(back), "1151")
+        book.settle(setOf("CS1"))
+        val moved = course("CS1", pick = "#AF8C4C")
+
+        book.reconcile(listOf(moved))
+        book.forgetNumbers(listOf(moved))
+
+        assertFalse(book.isPicked(moved))
+        assertEquals(emptyMap<String, String>(), book.late())
+    }
+
+    @Test
+    fun `a pick on a course added by hand stays one once it has its idnumber`() {
+        val (book, _) = filledByHand("1151")
+        book.settle(setOf("CS1"))
+        book.setIds(ids)
+        book.reconcile(listOf(byHand.copy(customColorHex = "#123456")), "1151")
+        val listed = course("CS1", pick = "#123456")
+
+        assertFalse(book.reconcile(listOf(listed)))
+
+        assertTrue(book.isPicked(listed))
+        assertEquals("#123456", book.pinOf(listed))
+    }
+
+    @Test
+    fun `a course added by hand still waits and keeps its color once another term lists its number`() {
+        val (book, back) = filledByHand("1142")
+
+        book.reconcile(listOf(course("CS1")))
+        book.forgetNumbers(listOf(back, course("CS1")))
+
+        assertEquals(mapOf("CS1" to 0x8F88E0), book.colorsFor(listOf(back)))
+        assertFalse(book.isPicked(back))
+        book.setIds(mapOf("1142CS1" to 4127))
+        assertTrue(book.reconcile(listOf(back), "1142"))
+        assertEquals(mapOf("CS1" to 0xAF8C4C), book.colorsFor(listOf(back)))
+    }
+
+    @Test
+    fun `a past term's course added by hand keeps its move when the number is another term's course too`() {
+        val (book, back) = filledByHand("1142")
+        book.setIds(mapOf("1142CS1" to 4127, "1151CS1" to 5339))
+        book.reconcile(listOf(back), "1142")
+
+        book.reconcile(listOf(course("CS1")))
+
+        assertEquals(mapOf("CS1" to MoodleColorBook.forCourseId(5339)), book.colorsFor(listOf(course("CS1"))))
+        assertEquals(mapOf("CS1" to 0xAF8C4C), book.colorsFor(listOf(back)))
+        assertEquals(mapOf("CS1" to "#AF8C4C"), book.late())
+    }
+
     /** The iPhone keys its colors by course number alone: `ensureAssignments` colors only a number with none. */
     @Test
     fun `a number added by hand in two terms keeps the color it took first, as on the iPhone`() {

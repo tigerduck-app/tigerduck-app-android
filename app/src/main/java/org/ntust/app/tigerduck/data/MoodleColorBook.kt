@@ -102,16 +102,16 @@ class MoodleColorBook {
         var colorsChanged = false
         for (course in courses) {
             val ident = identOf(course)
-            // A course met before it had an idnumber was kept under its number.
-            if (ident != course.courseNo && ident !in known && course.courseNo in awaiting) {
-                known -= course.courseNo
-                awaiting -= course.courseNo
-                known += ident
-                awaiting += ident
-                filled.remove(course.courseNo)?.let { filled[ident] = it }
-                moodle.remove(course.courseNo)?.let { moodle[ident] = it }
-            }
             val color = colorOf(course, term)?.let(::formatHex)
+            // A course met before it had an idnumber was kept under its number: waiting, or in its Moodle color
+            // already, as the ids are saved before the idnumber is on the course. In another color it is another term's,
+            // which may keep the record in any color, so it stays there too: see forgetNumbers.
+            val no = course.courseNo
+            if (ident != no && ident !in known && (no in awaiting || no in known && color != null && moodle[no] == color)) {
+                listOf(known, awaiting, unsent).forEach { if (no in it) it += ident }
+                filled[no]?.let { filled[ident] = it }
+                moodle[no]?.let { moodle[ident] = it }
+            }
             when {
                 ident !in known -> {
                     known += ident
@@ -144,6 +144,22 @@ class MoodleColorBook {
         )
         change(next)
         return colorsChanged
+    }
+
+    /** Forgets what was kept under the number of a course that has its idnumber now, unless one of [courses], every term's, still has the number alone. */
+    @Synchronized
+    fun forgetNumbers(courses: List<Course>) {
+        val numbers = courses.mapTo(mutableSetOf()) { it.courseNo } - courses.mapTo(mutableSetOf(), ::identOf)
+        if (!loaded || numbers.isEmpty()) return
+        change(
+            state.copy(
+                known = state.known?.filter { it !in numbers },
+                awaiting = state.awaiting?.filter { it !in numbers },
+                moodle = state.moodle?.minus(numbers),
+                filled = state.filled?.minus(numbers)?.kept(),
+                unsent = state.unsent?.minus(numbers)?.ifEmpty { null },
+            ),
+        )
     }
 
     /**

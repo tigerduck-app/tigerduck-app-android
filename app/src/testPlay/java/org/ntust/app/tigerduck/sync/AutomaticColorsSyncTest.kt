@@ -445,6 +445,38 @@ class AutomaticColorsSyncTest {
         assertEquals("and no pull of its own", 5 * perPull + 1, requests.size)
     }
 
+    /** The class table's fetch: Moodle's ids are saved over the list as it was, and then the course has its idnumber. */
+    @Test
+    fun `a course added by hand here or on another device moves for all in the fetch that finds it on Moodle`() {
+        for (t in listOf(term, PAST)) for (elsewhere in listOf(false, true)) {
+            val case = "${if (t == term) "current" else "past"} term, added elsewhere $elsewhere"
+            server.dropAll()
+            patched.clear()
+            book.clear()
+            val added = Course(courseNo = "CH4", courseName = "By hand", isManual = true)
+            show(t, added)
+            if (elsewhere) setOnServer(t, "CH4", "#569E9E", 1_000L)
+            repeat(2) { pull() }
+            assertEquals(case, mapOf("CH4" to "#569E9E"), serverColors(t))
+
+            runBlocking {
+                val before = w.dataCache.loadCourses(t)
+                val store = CourseColorStore(w.dataCache, w.widgetUpdater, rig.home.overrides, MoodleColorStore(java.io.File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null })
+                store.saveMoodleIds(mapOf("${t}CH4" to 4127), setOf(4127), before, t, signIn)
+                val listed = before.map { it.copy(moodleIdNumber = "${t}CH4") }
+                w.dataCache.saveCourses(listed, t, signIn)
+                book.reconcile(listed)
+            }
+
+            assertEquals(case, mapOf("CH4" to "#AF8C4C"), shown(t))
+            repeat(2) { pull() }
+            assertEquals(case, mapOf("CH4" to "#AF8C4C"), serverColors(t))
+            assertEquals(case, mapOf("CH4" to "#AF8C4C"), shown(t))
+            assertEquals(case, emptyMap<String, String>(), book.late())
+            assertTrue(case, runBlocking { w.dataCache.loadCourses(t) }.none(book::isPicked))
+        }
+    }
+
     /** A pick made by an older build, which sent none of such a course, goes again as old as can be once the backend lost the term. */
     @Test
     fun `a color of a past term's course with no Moodle id goes up again once the backend holds nothing of the term`() = runBlocking {
