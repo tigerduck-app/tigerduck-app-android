@@ -36,7 +36,7 @@ class SettingsDocumentRequestsTest {
     private val tokens = V3TokenStore(context.getSharedPreferences("test_credentials", 0))
     private lateinit var manager: AuthTokenManager
     private lateinit var syncer: ScheduleDisplaySyncer
-    private val choices = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { null })
+    private val choices = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { "B11300000" })
     private var syncOn = true
 
     @Before

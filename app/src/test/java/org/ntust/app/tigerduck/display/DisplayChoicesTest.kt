@@ -47,9 +47,20 @@ class DisplayChoicesTest {
         var minute = 0L
         val prefs = AppPreferences(context)
 
-        /** Whose account the phone has stored, as far as a test needs it. */
+        /** Whose account the phone has stored. */
         var stored: String? = null
         val choices = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { stored }) { Instant.ofEpochSecond(1_793_620_800L + 60 * minute) }
+
+        fun start(studentId: String?, sends: Boolean = true) {
+            stored = studentId
+            choices.start(studentId, sends)
+        }
+
+        /** A typed sign-in, which stores the account first. */
+        fun signIn(studentId: String, signIn: SignIn) {
+            stored = studentId
+            choices.studentDidSignIn(studentId, signIn)
+        }
 
         /** The app after the next start of its process, over the same files. */
         fun restarted() = Phone(context).also { it.minute = minute }
@@ -85,7 +96,7 @@ class DisplayChoicesTest {
         phone.prefs.configuredTabs = listOf(HOME, CLASS_TABLE, SCHOOL_MAIL)
         phone.prefs.homeSections = HomeSection.defaults() + custom
 
-        phone.choices.start(STUDENT)
+        phone.start(STUDENT)
         phone.sync()
 
         assertFalse(phone[ClassTableSwitch.ROOM])
@@ -100,7 +111,7 @@ class DisplayChoicesTest {
     @Test
     fun `an update with everything at its default sends nothing, and takes what another device chose`() {
         val phone = Phone()
-        phone.choices.start(STUDENT)
+        phone.start(STUDENT)
         phone.sync()
         assertEquals(0, writes)
 
@@ -113,7 +124,7 @@ class DisplayChoicesTest {
     @Test
     fun `an old choice gives way to any change made after the update, and of two old ones the first sent stays`() {
         val phone = Phone()
-        phone.choices.start(STUDENT)
+        phone.start(STUDENT)
         phone[ClassTableSwitch.PIN_TODAY] = true
         phone[ClassTableSwitch.PIN_TODAY] = false
         phone.sync()
@@ -121,13 +132,13 @@ class DisplayChoicesTest {
         val tablet = Phone()
         tablet.prefs.pinTodayCoursesOnClassTable = true
         tablet.prefs.configuredTabs = listOf(HOME, CALENDAR)
-        tablet.choices.start(STUDENT)
+        tablet.start(STUDENT)
         tablet.sync()
         assertFalse("the tablet's old choice does not replace the phone's", tablet[ClassTableSwitch.PIN_TODAY])
 
         val third = Phone()
         third.prefs.configuredTabs = listOf(HOME, SCORE)
-        third.choices.start(STUDENT)
+        third.start(STUDENT)
         third.sync()
         assertEquals(listOf(HOME, CALENDAR), third.prefs.configuredTabs)
     }
@@ -135,10 +146,10 @@ class DisplayChoicesTest {
     @Test
     fun `the update's step runs once, and a later start leaves what was changed since`() {
         val phone = Phone()
-        phone.choices.start(STUDENT)
+        phone.start(STUDENT)
         phone[ClassTableSwitch.ROOM] = false
         val again = phone.restarted()
-        again.choices.start(STUDENT)
+        again.start(STUDENT)
         again.sync()
         assertFalse(OLDEST in schedule.document.toString())
         assertFalse(again[ClassTableSwitch.ROOM])
@@ -148,7 +159,7 @@ class DisplayChoicesTest {
     fun `a page an earlier build did not know shows after the update that brings it, and an edit then keeps it`() {
         val context = JvmContext()
         Phone(context).apply {
-            choices.start(STUDENT)
+            start(STUDENT)
             layout.hold(
                 """{"tabs": {"value": ["home", "gpa"], "format": 1, "at": "2026-11-01T00:00:00.000Z"}, "layout": {"value": [
                 {"id": "q", "type": "quickWidgets", "visible": true, "shortcuts": [{"id": "1", "feature": "gpa", "size": "large"}]}],
@@ -161,7 +172,7 @@ class DisplayChoicesTest {
         }
         context.getSharedPreferences("tigerduck_prefs", 0).edit().putString("displayChoicesFeatures", "home").apply()
 
-        val updated = Phone(context).apply { choices.start(STUDENT) }
+        val updated = Phone(context).apply { start(STUDENT) }
         assertEquals(listOf(HOME, SCORE), updated.prefs.configuredTabs)
         updated.choices.setSections(updated.prefs.homeSections + custom, signIn)
         updated.sync()
@@ -172,8 +183,8 @@ class DisplayChoicesTest {
 
     @Test
     fun `two switches changed apart both hold on both devices, and then no one writes again`() {
-        val phone = Phone().apply { choices.start(STUDENT); minute = 1 }
-        val tablet = Phone().apply { choices.start(STUDENT); minute = 2 }
+        val phone = Phone().apply { start(STUDENT); minute = 1 }
+        val tablet = Phone().apply { start(STUDENT); minute = 2 }
         phone[ClassTableSwitch.ROOM] = false
         tablet[ClassTableSwitch.OUTLINE_REQUIRED] = true
         phone.choices.setTabs(listOf(HOME, CALENDAR), signIn)
@@ -195,7 +206,7 @@ class DisplayChoicesTest {
 
     @Test
     fun `a change back to the default is a change, and one that changes nothing is not`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         assertFalse(phone.choices.set(ClassTableSwitch.ROOM, true, signIn))
         assertFalse(phone.choices.setTabs(AppFeature.defaultTabs, signIn))
         assertFalse(phone.choices.setSections(HomeSection.defaults(), signIn))
@@ -209,11 +220,11 @@ class DisplayChoicesTest {
 
     @Test
     fun `every switch travels under the iPhone's name`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         ClassTableSwitch.entries.forEach { phone[it] = !it.default }
         phone.sync()
         assertEquals(setOf("periods_abc", "room", "pin_today", "outline_required", "withdrawn"), schedule.document.keySet())
-        val tablet = Phone().apply { choices.start(STUDENT); sync() }
+        val tablet = Phone().apply { start(STUDENT); sync() }
         ClassTableSwitch.entries.forEach { assertEquals(it.name, !it.default, tablet[it]) }
     }
 
@@ -222,19 +233,19 @@ class DisplayChoicesTest {
         schedule.hold("""{"card_text_scale": {"value": 1.35, "at": "2026-12-09T02:05:00.000Z"}}""")
         val phone = Phone()
         phone.prefs.courseNameScale = 1.2f
-        phone.choices.start(STUDENT)
+        phone.start(STUDENT)
         phone.sync()
         assertEquals(1.2f, phone.prefs.courseNameScale, 0.0001f)
         assertEquals("nothing written for reading it, or for this phone's size", 0, writes)
 
-        phone.choices.studentDidSignIn(OTHER, signIn)
+        phone.signIn(OTHER, signIn)
         assertEquals(1.2f, phone.prefs.courseNameScale, 0.0001f)
     }
 
     @Test
     fun `the iPhone's text size and every other key it has stay as they are in a write`() {
         schedule.hold("""{"card_text_scale": {"value": 1.35, "at": "2026-12-09T02:05:00.000Z"}, "room": {"value": "odd", "at": "x", "by": 1}, "future": [1, 2]}""")
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.PIN_TODAY] = true
         phone.sync()
 
@@ -252,7 +263,7 @@ class DisplayChoicesTest {
                 {"id": "q", "type": "quickWidgets", "visible": true, "shortcuts": [{"id": "1", "feature": "gpa", "size": "large"}, {"id": "2", "feature": "parking", "size": "medium"}]},
                 {"id": "today-courses", "type": "todayCourses", "visible": true, "shortcuts": []}], "format": 1, "at": "2026-11-01T00:00:00.000Z", "by": "iPhone"}}""",
         )
-        val phone = Phone().apply { choices.start(STUDENT); sync() }
+        val phone = Phone().apply { start(STUDENT); sync() }
         assertEquals(listOf("q", "today-courses"), phone.prefs.homeSectionsShown.value.map { it.id })
         assertEquals(listOf(SCORE), phone.prefs.homeSections[0].widgets.map { it.feature })
         assertEquals(0, writes)
@@ -273,7 +284,7 @@ class DisplayChoicesTest {
         layout.hold(
             """{"layout": {"value": [], "format": 1, "at": "2026-11-01T00:00:00.000Z"}, "tabs": {"value": ["parking"], "format": 1, "at": "2026-11-01T00:00:00.000Z"}}""",
         )
-        val phone = Phone().apply { choices.start(STUDENT); sync() }
+        val phone = Phone().apply { start(STUDENT); sync() }
         assertEquals(HomeSection.defaults(), phone.prefs.homeSectionsShown.value)
         assertEquals(AppFeature.defaultTabs, phone.prefs.configuredTabsShown.value)
         assertEquals(0, writes)
@@ -283,7 +294,7 @@ class DisplayChoicesTest {
     fun `a newer format's part is not written over, and the phone keeps and changes its own`() {
         val newer = """{"value": [{"group": ["gpa"]}], "format": 2, "at": "2026-11-01T00:00:00.000Z"}"""
         layout.hold("""{"tabs": $newer}""")
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone.choices.setTabs(listOf(HOME, CALENDAR), signIn)
         phone.sync()
         assertEquals("nothing written for it alone", 0, writes)
@@ -299,7 +310,7 @@ class DisplayChoicesTest {
 
     @Test
     fun `a change made while a sync was out stays, and goes with the next one`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.PIN_TODAY] = true
         schedule.beforeWrite = { phone.minute = 5; phone[ClassTableSwitch.PIN_TODAY] = false }
         phone.sync()
@@ -312,7 +323,7 @@ class DisplayChoicesTest {
 
     @Test
     fun `a write another device got ahead of is merged with what that one wrote`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.PIN_TODAY] = true
         schedule.beforeWrite = { schedule.hold("""{"room": {"value": false, "at": "2026-11-01T00:00:00.000Z"}}""") }
         phone.sync()
@@ -324,11 +335,11 @@ class DisplayChoicesTest {
 
     @Test
     fun `the same student finds their choices again after a sign-out, with a change not sent yet`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         phone.choices.setTabs(listOf(HOME, CALENDAR), signIn)
         val again = phone.restarted()
-        again.choices.studentDidSignIn(STUDENT, signIn)
+        again.signIn(STUDENT, signIn)
         assertFalse(again[ClassTableSwitch.ROOM])
         assertEquals(listOf(HOME, CALENDAR), again.prefs.configuredTabs)
         again.sync()
@@ -337,13 +348,13 @@ class DisplayChoicesTest {
 
     @Test
     fun `anyone else starts as on a new phone, and nothing of the student before is sent as theirs`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         phone[ClassTableSwitch.WITHDRAWN] = true
         phone.choices.setTabs(listOf(HOME, CALENDAR), signIn)
         phone.choices.setSections(HomeSection.defaults() + custom, signIn)
 
-        phone.choices.studentDidSignIn(OTHER, signIn)
+        phone.signIn(OTHER, signIn)
 
         ClassTableSwitch.entries.forEach { assertEquals(it.name, it.default, phone[it]) }
         assertEquals(AppFeature.defaultTabs, phone.prefs.configuredTabsShown.value)
@@ -373,7 +384,7 @@ class DisplayChoicesTest {
         for (edits in 0..12) {
             val files = JvmContext()
             Phone(files).apply {
-                choices.start(STUDENT)
+                start(STUDENT)
                 ClassTableSwitch.entries.forEach { set(it, !it.default) }
                 choices.setTabs(listOf(HOME, CALENDAR), signIn)
                 choices.setSections(HomeSection.defaults() + custom, signIn)
@@ -384,7 +395,7 @@ class DisplayChoicesTest {
             val _ = runCatching { dying.studentDidSignIn(OTHER, signIn) }
 
             // The next start: the stored account is theirs, from before the choices were asked about.
-            val next = Phone(files).apply { choices.start(OTHER) }
+            val next = Phone(files).apply { start(OTHER) }
 
             ClassTableSwitch.entries.forEach { assertEquals("$it after $edits", it.default, next[it]) }
             assertEquals("after $edits", AppFeature.defaultTabs, next.prefs.configuredTabs)
@@ -396,19 +407,19 @@ class DisplayChoicesTest {
 
     @Test
     fun `a process that ends in the demo's sign-in leaves it nothing of the student before`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
-        val demo = phone.restarted().apply { choices.start("DEMO", sends = false) }
+        val demo = phone.restarted().apply { start("DEMO", sends = false) }
         assertTrue(demo[ClassTableSwitch.ROOM])
         assertFalse(demo.unsent)
     }
 
     @Test
     fun `a start as the same student, signed in or out, changes nothing`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         // As an older build may have stored the ID too, which a typed sign-in now puts in capitals.
-        for (studentId in listOf(STUDENT, null, STUDENT.lowercase(), STUDENT)) assertFalse(phone.restarted().apply { choices.start(studentId) }[ClassTableSwitch.ROOM])
+        for (studentId in listOf(STUDENT, null, STUDENT.lowercase(), STUDENT)) assertFalse(phone.restarted().apply { start(studentId) }[ClassTableSwitch.ROOM])
     }
 
     @Test
@@ -424,11 +435,11 @@ class DisplayChoicesTest {
             context.dying = true
             val _ = runCatching { dying.start(STUDENT) }
 
-            val next = Phone(files).apply { choices.start(STUDENT) }
+            val next = Phone(files).apply { start(STUDENT) }
             assertEquals("after $edits", listOf(false, true), listOf(next[ClassTableSwitch.ROOM], next.unsent))
             assertEquals("after $edits", setOf("room"), ScheduleDisplayCodec.json(next.choices.scheduleDisplay.toSend()).keySet())
             assertEquals("after $edits", setOf("tabs"), HomeLayoutCodec.json(next.choices.homeLayout.toSend()).keySet())
-            next.choices.studentDidSignIn(OTHER, signIn)
+            next.signIn(OTHER, signIn)
             assertTrue("after $edits", next[ClassTableSwitch.ROOM])
         }
     }
@@ -436,18 +447,18 @@ class DisplayChoicesTest {
     @Test
     fun `what the demo showed at the update, or arranged since, is not the next student's`() {
         val updated = Phone().apply { prefs.showClassroomInClassTable = false }
-        updated.choices.start("DEMO", sends = false)
+        updated.start("DEMO", sends = false)
         assertFalse("the demo looks as it did", updated[ClassTableSwitch.ROOM])
         updated.choices.setTabs(listOf(HOME, CALENDAR), demo)
 
-        val fresh = Phone().apply { choices.start(null); choices.studentDidSignIn("DEMO", demo) }
+        val fresh = Phone().apply { start(null); signIn("DEMO", demo) }
         fresh.choices.set(ClassTableSwitch.ROOM, false, demo)
         fresh.choices.setTabs(listOf(HOME, CALENDAR), demo)
 
         for (phone in listOf(updated, fresh)) {
             // Signed out of the demo, and at a start between: still the demo's.
-            val next = phone.restarted().apply { choices.start(null) }
-            next.choices.studentDidSignIn(STUDENT, signIn)
+            val next = phone.restarted().apply { start(null) }
+            next.signIn(STUDENT, signIn)
             assertTrue(next[ClassTableSwitch.ROOM])
             assertEquals(AppFeature.defaultTabs, next.prefs.configuredTabs)
             next.sync()
@@ -458,39 +469,39 @@ class DisplayChoicesTest {
     @Test
     fun `choices from before the update, or made signed out since, are the student's who signs in again, past a look at the demo`() {
         val phone = Phone().apply { prefs.showClassroomInClassTable = false }
-        phone.choices.start(null)
+        phone.start(null)
         phone.choices.setTabs(listOf(HOME, SCORE), signIn)
-        phone.choices.studentDidSignIn("DEMO", demo)
-        val again = phone.restarted().apply { choices.start("DEMO", sends = false) }
+        phone.signIn("DEMO", demo)
+        val again = phone.restarted().apply { start("DEMO", sends = false) }
 
-        again.choices.studentDidSignIn(STUDENT, signIn)
+        again.signIn(STUDENT, signIn)
         assertFalse(again[ClassTableSwitch.ROOM])
         assertEquals(listOf(HOME, SCORE), again.prefs.configuredTabs)
 
         // Theirs from then on.
-        again.choices.studentDidSignIn(OTHER, signIn)
+        again.signIn(OTHER, signIn)
         assertTrue(again[ClassTableSwitch.ROOM])
         assertEquals(AppFeature.defaultTabs, again.prefs.configuredTabs)
     }
 
     @Test
     fun `choices made signed out are their owner's, and no other student's`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
-        val signedOut = phone.restarted().apply { choices.start(null) }
+        val phone = Phone().apply { start(STUDENT) }
+        val signedOut = phone.restarted().apply { start(null) }
         signedOut[ClassTableSwitch.ROOM] = false
-        assertFalse(signedOut.restarted().apply { choices.start(STUDENT) }[ClassTableSwitch.ROOM])
-        assertTrue(signedOut.restarted().apply { choices.studentDidSignIn(OTHER, signIn) }[ClassTableSwitch.ROOM])
+        assertFalse(signedOut.restarted().apply { start(STUDENT) }[ClassTableSwitch.ROOM])
+        assertTrue(signedOut.restarted().apply { signIn(OTHER, signIn) }[ClassTableSwitch.ROOM])
     }
 
     @Test
     fun `a sign-in that has ended, another student's or the demo's, takes nothing`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         for (isDemo in listOf(false, true)) {
             val series = SignInSeries(demo = isDemo)
             val ended = series.current
             series.end()
-            phone.choices.studentDidSignIn(OTHER, ended)
+            phone.signIn(OTHER, ended)
             assertFalse(phone[ClassTableSwitch.ROOM])
             assertTrue(phone.unsent)
         }
@@ -498,7 +509,7 @@ class DisplayChoicesTest {
 
     @Test
     fun `a read of them as another student finds none, and takes none from their owner`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         phone.stored = OTHER
         assertEquals(emptyMap<ClassTableSwitch, Any>(), phone.choices.scheduleDisplay.toSend().switches)
@@ -510,10 +521,10 @@ class DisplayChoicesTest {
 
     @Test
     fun `the demo's first edit, before its sign-in has taken the student's choices, takes them`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         phone.choices.setTabs(listOf(HOME, CALENDAR), demo)
-        phone.choices.studentDidSignIn("DEMO", demo)
+        phone.signIn("DEMO", demo)
         assertTrue(phone[ClassTableSwitch.ROOM])
         assertEquals(listOf(HOME, CALENDAR), phone.prefs.configuredTabs)
         assertFalse(phone.unsent)
@@ -521,7 +532,7 @@ class DisplayChoicesTest {
 
     @Test
     fun `a sync as another student than the choices' owner sends none of them, and takes them away`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         phone.choices.setTabs(listOf(HOME, CALENDAR), signIn)
         phone.stored = OTHER
@@ -535,7 +546,7 @@ class DisplayChoicesTest {
     fun `an edit under a sign-in that has ended changes nothing, and one made signed out is kept`() {
         val series = SignInSeries()
         val departing = series.current
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         series.end()
         assertFalse(phone.choices.set(ClassTableSwitch.ROOM, false, departing))
         assertFalse(phone.choices.setTabs(listOf(HOME, CALENDAR), departing))
@@ -556,7 +567,7 @@ class DisplayChoicesTest {
     @Test
     fun `a fifth tab another device put on the bar stays through a reorder here, off the bar`() {
         layout.hold("""{"tabs": {"value": ["home", "classTable", "calendar", "parking", "library", "gpa"], "format": 1, "at": "2026-11-01T00:00:00.000Z"}}""")
-        val phone = Phone().apply { choices.start(STUDENT); sync() }
+        val phone = Phone().apply { start(STUDENT); sync() }
         val four = listOf(HOME, CLASS_TABLE, CALENDAR, AppFeature.LIBRARY)
         assertEquals(four, phone.prefs.configuredTabs)
         assertFalse("the same four are no change", phone.choices.setTabs(four, signIn))
@@ -568,7 +579,7 @@ class DisplayChoicesTest {
             listOf("library", "calendar", "parking", "classTable", "home", "gpa"),
             layout.document.getAsJsonObject("tabs").getAsJsonArray("value").map { it.asString },
         )
-        val tablet = Phone().apply { choices.start(STUDENT); sync() }
+        val tablet = Phone().apply { start(STUDENT); sync() }
         assertEquals("the four as they were put", four.reversed(), tablet.prefs.configuredTabs)
     }
 
@@ -576,10 +587,10 @@ class DisplayChoicesTest {
     fun `a run of the student before lands nothing once they are signed out`() {
         val series = SignInSeries()
         val departing = series.current
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         schedule.hold("""{"room": {"value": false, "at": "2026-11-01T00:00:00.000Z"}}""")
         series.end()
-        phone.choices.studentDidSignIn(OTHER, signIn)
+        phone.signIn(OTHER, signIn)
         phone.sync(departing)
         assertTrue(phone[ClassTableSwitch.ROOM])
     }
@@ -589,10 +600,10 @@ class DisplayChoicesTest {
         val phone = Phone()
         phone.prefs.showClassroomInClassTable = false
         phone.prefs.configuredTabs = listOf(HOME, CALENDAR)
-        phone.choices.start(null)
+        phone.start(null)
         phone.choices.setTabs(listOf(HOME, SCORE), signIn)
 
-        phone.choices.studentDidSignIn(STUDENT, signIn)
+        phone.signIn(STUDENT, signIn)
         phone.sync()
         assertFalse(phone[ClassTableSwitch.ROOM])
         assertEquals(listOf(HOME, SCORE), phone.prefs.configuredTabs)
@@ -605,7 +616,7 @@ class DisplayChoicesTest {
 
     @Test
     fun `the demo's changes stay here with nothing to send`() {
-        val phone = Phone().apply { choices.start(STUDENT); choices.studentDidSignIn("DEMO", demo) }
+        val phone = Phone().apply { start(STUDENT); signIn("DEMO", demo) }
         assertTrue(phone.choices.set(ClassTableSwitch.ROOM, false, demo))
         phone.choices.setTabs(listOf(HOME, CALENDAR), demo)
         assertFalse(phone[ClassTableSwitch.ROOM])
@@ -614,13 +625,13 @@ class DisplayChoicesTest {
 
     @Test
     fun `a full reset takes them all`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
+        val phone = Phone().apply { start(STUDENT) }
         phone[ClassTableSwitch.ROOM] = false
         phone.choices.setTabs(listOf(HOME, CALENDAR), signIn)
         phone.prefs.clearAllPrefs()
         assertFalse(phone.unsent)
         assertEquals(AppFeature.defaultTabs, phone.prefs.configuredTabsShown.value)
-        phone.choices.studentDidSignIn(OTHER, signIn)
+        phone.signIn(OTHER, signIn)
         phone.sync()
         assertEquals(0, writes)
     }
@@ -631,7 +642,7 @@ class DisplayChoicesTest {
         context.getSharedPreferences("tigerduck_prefs", 0).edit()
             .putString("scheduleDisplayDocument", "not json").putString("homeLayoutDocument", "[1]").apply()
         val phone = Phone(context)
-        phone.choices.start(STUDENT)
+        phone.start(STUDENT)
         phone.sync()
         assertEquals(0, writes)
     }

@@ -90,10 +90,12 @@ class DisplayChoices internal constructor(
     ) : StampedDocumentStore<D> {
         override val hasUnsentChanges: Boolean get() = unsent()
 
+        // The choices outlast a sign-out, and signed out they are sent for nobody.
+        override val sendsFor: String? get() = storedStudent()?.let { owner(it, sends = true) }
+
         override fun toSend(): D = synchronized(lock) {
             // None while they are not the stored account's: the claim is a write's, under its sign-in.
-            val student = storedStudent()?.let { owner(it, sends = true) }
-            if (student == null || student == prefs.getString(KEY_OWNER, null)) saved() else codec.read(JsonObject())
+            if (sendsFor == prefs.getString(KEY_OWNER, NOBODY)) saved() else codec.read(JsonObject())
         }
 
         override suspend fun adopt(synced: D, signIn: SignIn): Boolean {

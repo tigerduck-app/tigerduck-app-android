@@ -181,7 +181,9 @@ either has yet to reach the backend, and whose they are: a hash of the student I
 nobody. Each change is one write with its owner. No sign-out clears them, as on iOS: the same student
 finds them again, a change not sent yet included. Every typed sign-in, before it shows, every start,
 and every edit and sync check the owner against the account stored (`DisplayChoices.claim`), and
-anyone else's go, the demo's included, so that no student sees or sends another's. A full reset clears
+anyone else's go, the demo's included, so that no student sees or sends another's. Signed out, they
+are sent for nobody, and a sync asks again before each request whose they are, as one begun signed out
+would go on under whoever signs in (`StampedDocumentStore.sendsFor`). A full reset clears
 them. What a phone showed at its update, or was given since, with nobody signed in belongs to nobody,
 as whose it was is not known: the next student to sign in has it as it is, and sends it only once they
 change it. The course name size is the phone's alone.

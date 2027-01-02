@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.display
 
+import com.google.gson.JsonObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -16,7 +18,11 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.ClassTableSwitch
 import org.ntust.app.tigerduck.data.preferences.effectiveCloudSyncEnabled
 import org.ntust.app.tigerduck.push.DocumentServer
+import org.ntust.app.tigerduck.push.SettingsDocumentApiException
+import org.ntust.app.tigerduck.push.SettingsDocumentEnvelope
+import org.ntust.app.tigerduck.push.SettingsDocumentTransport
 import org.ntust.app.tigerduck.push.SettingsDocumentsSnapshot
+import org.ntust.app.tigerduck.push.SettingsWriteResult
 import org.ntust.app.tigerduck.push.StampedDocumentSyncs
 import org.ntust.app.tigerduck.push.parseFullSync
 import org.ntust.app.tigerduck.shared.account.SignInSeries
@@ -29,15 +35,32 @@ class DisplaySyncTest {
 
     private val context = JvmContext()
     private val prefs = AppPreferences(context)
-    private val choices = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { null }).apply { start("B11300000") }
+    private var stored: String? = STUDENT
+    private val choices = DisplayChoices(prefs, context.getSharedPreferences("tigerduck_prefs", 0), { stored }).apply { start(STUDENT) }
     private val schedule = DocumentServer()
     private val layout = DocumentServer()
     private val signIn = testSignIn()
     private var syncOn = true
 
+    /** Holds each request as it waits for its bearer, as one does while a sign-in is under way; then asked whether it still goes. */
+    private var bearer: CompletableDeferred<Unit>? = null
+
+    private inner class Bearing(private val server: DocumentServer) : SettingsDocumentTransport by server {
+        override suspend fun read(isCurrent: () -> Boolean): SettingsDocumentEnvelope<JsonObject>? {
+            bearer?.await()
+            if (!isCurrent()) throw SettingsDocumentApiException("read: no longer wanted")
+            return server.read()
+        }
+
+        override suspend fun write(document: JsonObject, baseRevision: Long?, isCurrent: () -> Boolean): SettingsWriteResult<JsonObject> {
+            bearer?.await()
+            return server.write(document, baseRevision, isCurrent)
+        }
+    }
+
     private inner class Syncs(scope: TestScope) {
-        val scheduleSyncer = ScheduleDisplaySyncer({ schedule }, choices, { syncOn }, scope)
-        val layoutSyncer = HomeLayoutSyncer({ layout }, choices, { syncOn }, scope)
+        val scheduleSyncer = ScheduleDisplaySyncer({ Bearing(schedule) }, choices, { syncOn }, scope)
+        val layoutSyncer = HomeLayoutSyncer({ Bearing(layout) }, choices, { syncOn }, scope)
         val all = StampedDocumentSyncs(listOf(scheduleSyncer, layoutSyncer), scope)
         val edits = DisplayEdits(choices, scheduleSyncer, layoutSyncer, scope)
     }
@@ -153,5 +176,68 @@ class DisplaySyncTest {
         syncs.all.afterFullSync(demo, revision = 1, snapshot()).join()
         assertEquals(listOf(0, 0, 0, 0), requests)
         assertTrue(choices.scheduleDisplay.hasUnsentChanges)
+    }
+
+    /** The time signed out is the next sign-in's ([SignInSeries]), so a run begun in it goes on under whoever signs in. */
+    private fun signedOut() { stored = null }
+
+    private fun signsIn(studentId: String) {
+        stored = studentId
+        choices.studentDidSignIn(studentId, signIn)
+    }
+
+    @Test
+    fun `a run begun signed out sends nothing of the last student's as the next one's, who gets a run of their own`() = runTest {
+        for (isSnapshot in listOf(true, false)) {
+            val before = requests
+            signsIn(STUDENT)
+            choices.setTabs(listOf(AppFeature.HOME), signIn)
+            val syncs = Syncs(this)
+            signedOut()
+            bearer = CompletableDeferred()
+            // An edit's run, a poll's, and a full sync's, which starts from its snapshot and waits at its write alone.
+            syncs.edits.set(ClassTableSwitch.ROOM, false, signIn)
+            if (isSnapshot) syncs.all.afterFullSync(signIn, revision = 1, snapshot()) else syncs.all.retryIfOwed(signIn)
+            advanceUntilIdle()
+
+            signsIn(OTHER)
+            bearer!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("nothing read or sent for nobody", before, requests)
+            assertTrue(prefs.showClassroomInClassTable)
+
+            syncs.edits.set(ClassTableSwitch.PIN_TODAY, !prefs.pinTodayCoursesOnClassTable, signIn)
+            syncs.all.afterFullSync(signIn, revision = 2)
+            advanceUntilIdle()
+            assertEquals(setOf("pin_today"), schedule.stored!!.document.keySet())
+            assertEquals("their own run reads the layout, and has nothing to send", 0, layout.writes.size)
+            assertEquals(before[2] + 1, layout.reads)
+        }
+    }
+
+    @Test
+    fun `an edit made signed out asks for nothing, and goes up once the same student is back`() = runTest {
+        val syncs = Syncs(this)
+        signedOut()
+        syncs.edits.set(ClassTableSwitch.ROOM, false, signIn)
+        syncs.edits.setTabs(listOf(AppFeature.HOME), signIn)
+        advanceUntilIdle()
+        syncs.all.retryIfOwed(signIn)
+        syncs.all.afterFullSync(signIn, revision = 1).join()
+        advanceUntilIdle()
+        assertEquals(listOf(0, 0, 0, 0), requests)
+        assertTrue(choices.scheduleDisplay.hasUnsentChanges && choices.homeLayout.hasUnsentChanges)
+
+        signsIn(STUDENT)
+        syncs.all.afterFullSync(signIn, revision = 1).join()
+        assertEquals(listOf(1, 1, 1, 1), requests)
+        assertEquals(setOf("room"), schedule.stored!!.document.keySet())
+        assertEquals(setOf("tabs"), layout.stored!!.document.keySet())
+        assertFalse(choices.scheduleDisplay.hasUnsentChanges || choices.homeLayout.hasUnsentChanges)
+    }
+
+    private companion object {
+        const val STUDENT = "B11300000"
+        const val OTHER = "B11300001"
     }
 }

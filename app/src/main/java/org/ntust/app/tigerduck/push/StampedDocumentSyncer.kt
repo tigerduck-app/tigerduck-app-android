@@ -20,6 +20,15 @@ interface StampedDocumentStore<D> {
     /** Whether a change made here has yet to reach the server. */
     val hasUnsentChanges: Boolean
 
+    /**
+     * Whom a run sends the copy for, or null for nobody, and then the run asks and sends nothing.
+     * A run asks it again wherever it asks whether its sign-in is current: the time signed out is
+     * the next sign-in's, so that alone does not tell a copy that outlasts a sign-out from the
+     * next student's. A store the sign-out empties, before the next sign-in opens, holds nothing of
+     * the last student's then and keeps this.
+     */
+    val sendsFor: String? get() = ""
+
     /** What a run sends: the device's copy, or less of it where a document says so. */
     fun toSend(): D
 
@@ -59,8 +68,9 @@ interface StampedDocumentSyncing {
  * time; calls during a run get one more run after it, which reads the server's copy again. Nothing of
  * the demo account's is read or sent.
  *
- * Every request carries the sign-in the run is for, and a write is sent only while that sign-in is
- * current and TigerSync is on, asked once its bearer is on it ([SettingsDocumentApiClient.write]).
+ * Every request carries the sign-in the run is for, and is sent only while that sign-in is current,
+ * TigerSync is on and the copy is still the same student's ([StampedDocumentStore.sendsFor]), asked
+ * once its bearer is on it ([SettingsDocumentApiClient.write]).
  * Edits made while it is off are kept all the same, and sent once it is on.
  *
  * Home builds it with its sync and calls its checks on the main thread, so the store is asked for
@@ -99,7 +109,8 @@ class StampedDocumentSyncer<D> internal constructor(
     override suspend fun sync(signIn: SignIn): SyncOutcome = sync(Wanted(signIn, held = null))
 
     private suspend fun sync(asked: Wanted): SyncOutcome {
-        if (!tigerSyncOn()) return SyncOutcome.SKIPPED
+        // One whose sign-in has ended would run as nothing, and in the place of a run wanted for the next.
+        if (!tigerSyncOn() || !asked.signIn.isCurrent) return SyncOutcome.SKIPPED
         wanted = asked
         return runLock.withLock {
             // A run that started after this call asked has covered it.
@@ -133,29 +144,42 @@ class StampedDocumentSyncer<D> internal constructor(
 
     private suspend fun run(asked: Wanted): SyncOutcome {
         val signIn = asked.signIn
-        val mayWrite = { signIn.isCurrent && tigerSyncOn() && !signIn.keepsDocumentsHere }
-        if (!mayWrite()) return SyncOutcome.SKIPPED
-        return try {
+        val mayRun = { signIn.isCurrent && tigerSyncOn() && !signIn.keepsDocumentsHere }
+        if (!mayRun()) return SyncOutcome.SKIPPED
+        // Whether the copy is still whose it was when the run read it.
+        var isTheirs = { true }
+        val mayWrite = { mayRun() && isTheirs() }
+        val outcome = try {
             val store = store()
+            val student = store.sendsFor ?: return SyncOutcome.SKIPPED
+            isTheirs = { store.sendsFor == student }
             // The store may take a while to build or load; TigerSync turned off meanwhile reads nothing.
-            if (!mayWrite()) return SyncOutcome.SKIPPED
-            val synced = syncStampedDocument(store.toSend(), codec, documents(signIn), asked.held, mayWrite = mayWrite)
-            if (synced == null || !mayWrite()) return SyncOutcome.SKIPPED
-            val follows = store.adopt(synced, signIn)
-            owed.set(false, signIn)
-            if (follows) scope.launch { afterAdopt(signIn) }
-            SyncOutcome.SYNCED
+            val synced = if (!mayWrite()) null else
+                syncStampedDocument(store.toSend(), codec, documents(signIn), asked.held, mayWrite = mayWrite)
+            if (synced == null || !mayWrite()) {
+                SyncOutcome.SKIPPED
+            } else {
+                val follows = store.adopt(synced, signIn)
+                owed.set(false, signIn)
+                if (follows) scope.launch { afterAdopt(signIn) }
+                SyncOutcome.SYNCED
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: NotSignedInException) {
             // No session with the backend to send with: the edits stay unsent, as iOS's run with no client.
             SyncOutcome.SKIPPED
         } catch (e: Exception) {
-            if (!mayWrite()) return SyncOutcome.SKIPPED
-            owed.set(true, signIn)
-            Log.w(TAG, "${codec.namespace} sync failed: ${e.logSummary()}")
-            SyncOutcome.FAILED
+            if (!mayWrite()) {
+                SyncOutcome.SKIPPED
+            } else {
+                owed.set(true, signIn)
+                Log.w(TAG, "${codec.namespace} sync failed: ${e.logSummary()}")
+                SyncOutcome.FAILED
+            }
         }
+        // The copy is another student's now, who gets a run of their own, from the server's copy read as them.
+        return if (outcome == SyncOutcome.SKIPPED && mayRun() && !isTheirs()) run(Wanted(signIn, held = null)) else outcome
     }
 
     private companion object {
