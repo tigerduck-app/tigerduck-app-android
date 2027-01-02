@@ -50,7 +50,10 @@ class PenPalPicturesTest {
 
     private val shownDir by lazy { File(tmp.root, "pictures") }
     private val openedDir by lazy { File(tmp.root, "opened") }
-    private val pictures = PenPalPictures(
+    private val pictures = newPictures()
+
+    /** As each start of the app makes them, over the same files. */
+    private fun newPictures() = PenPalPictures(
         account = { account }, picturesDir = { shownDir }, openedPicturesDir = { openedDir },
         coursemate = { _, studentId -> coursemates[studentId] },
         fetch = { userId, isLarge, _ -> asked += userId to isLarge; (if (isLarge) large() else small()).toByteArray() },
@@ -59,9 +62,9 @@ class PenPalPicturesTest {
     )
     private val ming = PenPalPictures.Student("B11300009", 43)
 
-    private fun shown(student: PenPalPictures.Student = ming) = runBlocking { pictures.of(student, signIn).toList().map { it?.let(decoded::get) } }
+    private fun shown(student: PenPalPictures.Student = ming, pictures: PenPalPictures = this.pictures) = runBlocking { pictures.of(student, signIn).toList().map { it?.let(decoded::get) } }
 
-    private fun opened() = runBlocking { pictures.open(ming, "王小明", signIn) }
+    private fun opened(pictures: PenPalPictures = this.pictures) = runBlocking { pictures.open(ming, "王小明", signIn) }
 
     @Test
     fun `the phone's copy shows at once, and Moodle is asked whether it is still theirs`() {
@@ -75,13 +78,59 @@ class PenPalPicturesTest {
     }
 
     @Test
-    fun `a pen pal who took their picture off loses the copies`() {
+    fun `a pen pal who took their picture off loses the copies, one in the viewer once the app starts anew`() {
         shown()
-        opened()
+        val inViewer = opened()!!.file
         small = { throw MoodlePublicPicture.NoOwnPicture() }
 
         assertEquals(listOf("small", null), shown())
+        assertEquals("large", inViewer.readText())
+
+        assertEquals(listOf(null), shown(pictures = newPictures()))
         assertEquals(emptyList<String?>(), shownDir.list().orEmpty().toList() + openedDir.list().orEmpty())
+    }
+
+    /** The page asks Moodle while the viewer it opened may already be reading the phone's copy. */
+    @Test
+    fun `a picture that changes leaves the file the viewer has, and the next open is the new one`() {
+        shown()
+        val inViewer = opened()!!.file
+        small = { "new" }
+        large = { "new large" }
+        shown()
+
+        assertEquals("large", inViewer.readText())
+        val newer = opened()!!.file
+        assertEquals("new large", newer.readText())
+        assertEquals("large", inViewer.readText())
+
+        // Nobody reads the old one by the next start: it goes, and the one shown stays.
+        shown(pictures = newPictures())
+        assertFalse(inViewer.exists())
+        assertEquals("new large", newer.readText())
+    }
+
+    @Test
+    fun `two opens at once share one file, which the later does not write over`() {
+        shown()
+        val ready = CompletableDeferred<Unit>()
+        large = { ready.await(); "large" }
+        runBlocking {
+            val files = mutableListOf<MoodleOpenedPicture?>()
+            val opens = List(2) { launch(Dispatchers.Unconfined) { files += pictures.open(ming, "王小明", signIn).also { if (files.isEmpty()) it?.file?.setLastModified(1_000) } } }
+            ready.complete(Unit)
+            opens.forEach { it.join() }
+            assertEquals(1, files.toSet().size)
+            assertEquals(1_000L, files.first()!!.file.lastModified())
+        }
+    }
+
+    @Test
+    fun `with the page's copy cleared from under it, the picture still opens`() {
+        shown()
+        shownDir.deleteRecursively()
+
+        assertEquals("large", opened()!!.file.readText())
     }
 
     @Test

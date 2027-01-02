@@ -17,8 +17,10 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberList
 import org.ntust.app.tigerduck.network.moodle.MoodlePublicPicture
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInBound
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.File
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,35 +62,37 @@ class PenPalPictures internal constructor(
      */
     fun of(student: Student, signIn: SignIn): Flow<ImageBitmap?> = flow {
         val files = filesOf(student) ?: return@flow
-        val kept = runCatching { files.shown.takeIf { it.exists() }?.readBytes() }.getOrNull()
+        val kept = files.readShown()
         kept?.let(decode)?.let { emit(it) }
         val bytes = try {
             fetch(files.userId, false, signIn)
         } catch (e: CancellationException) {
             throw e
         } catch (_: MoodlePublicPicture.NoOwnPicture) {
-            signIn.ifCurrent { files.delete() } ?: return@flow
+            settle(files, null, signIn) ?: return@flow
             emit(null)
             return@flow
         } catch (e: Exception) {
             Log.w(TAG, "pen pal's picture not downloaded: ${e.logSummary()}")
             return@flow
         }
-        if (kept != null && bytes.contentEquals(kept)) return@flow
-        val image = decode(bytes) ?: return@flow
-        // The large copy of the picture before goes with it.
-        signIn.ifCurrent { files.delete(); files.keep(bytes) } ?: return@flow
-        emit(image)
+        val isNew = kept == null || !bytes.contentEquals(kept)
+        val image = if (isNew) decode(bytes) ?: return@flow else null
+        settle(files, bytes, signIn) ?: return@flow
+        if (isNew) emit(image)
     }.flowOn(io)
 
     /**
      * [student]'s picture as a file named for them ([name]), which a viewer opens full screen: the
      * 512 px size, downloaded on the first open and kept, else the one the page shows, and the next
-     * open tries again. Null while neither is there, or after a sign-out meanwhile.
+     * open tries again. Null while neither is there, or after a sign-out meanwhile. The file stays as
+     * it is while the app runs, whatever the picture becomes: a viewer may be reading it.
      */
     suspend fun open(student: Student, name: String, signIn: SignIn): MoodleOpenedPicture? = withContext(io) {
         val files = filesOf(student) ?: return@withContext null
-        keptOpenedPicture(files.opened)?.let { kept -> return@withContext kept.takeIf { signIn.isCurrent } }
+        val shown = files.readShown()
+        val revision = shown?.let(::revisionOf)
+        if (revision != null) handOver(signIn) { keptOpenedPicture(files.opened(revision)) }?.let { return@withContext it }
         val large = try {
             fetch(files.userId, true, signIn)
         } catch (e: CancellationException) {
@@ -97,9 +101,31 @@ class PenPalPictures internal constructor(
             Log.w(TAG, "pen pal's large picture not downloaded: ${e.logSummary()}")
             null
         }
-        if (large != null) return@withContext keepOpenedPicture(files.opened, name, large) { signIn.isCurrent }
-        val shown = runCatching { files.shown.readBytes() }.getOrNull() ?: return@withContext null
-        keepOpenedPicture(files.openedSmall, name, shown) { signIn.isCurrent }
+        val bytes = large ?: shown ?: return@withContext null
+        val folder = files.opened(revision ?: revisionOf(bytes), isLarge = large != null)
+        // Another open may have kept it meanwhile, and its viewer be reading it.
+        handOver(signIn) { keptOpenedPicture(folder) ?: keepOpenedPicture(folder, name, bytes) { signIn.isCurrent } }
+    }
+
+    /** Held while the copies to open are written, handed over or deleted. */
+    private val opening = Any()
+
+    /** The folders whose picture a viewer was given since the app started. */
+    private val handedOver = SignInBound<Set<File>>(emptySet())
+
+    private fun handOver(signIn: SignIn, find: () -> MoodleOpenedPicture?): MoodleOpenedPicture? = synchronized(opening) {
+        find()?.takeIf { signIn.isCurrent }?.also { given -> handedOver.set(handedOver.value + listOfNotNull(given.file.parentFile), signIn) }
+    }
+
+    /**
+     * Keeps [bytes] as the picture [files] shows, null for none, and deletes the copies to open of the
+     * ones before it, but for those handed to a viewer: a later start's. Null once [signIn] has ended.
+     */
+    private fun settle(files: Files, bytes: ByteArray?, signIn: SignIn): Unit? = synchronized(opening) {
+        signIn.ifCurrent {
+            files.show(bytes)
+            files.openedBut(bytes?.let(::revisionOf)).filter { it !in handedOver.value }.forEach { it.deleteRecursively() }
+        }
     }
 
     private suspend fun filesOf(student: Student): Files? {
@@ -108,28 +134,40 @@ class PenPalPictures internal constructor(
         return Files(userId, picturesDir(account), openedPicturesDir(account))
     }
 
-    /** Where a pen pal's copies are, under names no course member's has, which start with the member's number. */
-    private class Files(val userId: Int, shownDir: File, openedDir: File) {
-        val shown = File(shownDir, "penpal-$userId")
-        val opened = File(openedDir, "penpal-$userId")
-        val openedSmall = File(openedDir, "penpal-$userId-shown")
+    /**
+     * Where a pen pal's copies are, under names no course member's has, which start with the member's
+     * number. The ones to open are in a folder for each revision, the shown picture's own ([revisionOf]).
+     */
+    private class Files(val userId: Int, shownDir: File, private val openedDir: File) {
+        private val shown = File(shownDir, "penpal-$userId")
+        private val openedPrefix = "penpal-$userId-"
 
-        fun delete() {
+        fun readShown(): ByteArray? = runCatching { shown.takeIf { it.exists() }?.readBytes() }.getOrNull()
+
+        fun show(bytes: ByteArray?) {
+            if (bytes != null && readShown()?.contentEquals(bytes) == true) return
             shown.delete()
-            opened.deleteRecursively()
-            openedSmall.deleteRecursively()
-        }
-
-        fun keep(bytes: ByteArray) {
+            if (bytes == null) return
             runCatching {
                 shown.parentFile?.mkdirs()
                 writeWhole(bytes, shown)
             }.onFailure { Log.w(TAG, "pen pal's picture not kept: ${it.logSummary()}") }
         }
+
+        /** The folder of [revision]'s copy to open, apart from the large one's when the small one stands in for it. */
+        fun opened(revision: String, isLarge: Boolean = true) = File(openedDir, openedPrefix + revision + if (isLarge) "" else "-shown")
+
+        /** Every folder but [revision]'s own. */
+        fun openedBut(revision: String?): List<File> = openedDir.listFiles().orEmpty()
+            .filter { it.name.startsWith(openedPrefix) && (revision == null || !it.name.startsWith(openedPrefix + revision)) }
     }
 
     private companion object {
         const val TAG = "PenPalPictures"
+
+        /** Which picture [bytes] are, as the public address names no revision. */
+        fun revisionOf(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes).take(8).joinToString("") { "%02x".format(it) }
 
         suspend fun DataCache.coursemate(account: String, studentId: String): Int? = loadMoodleEnrolledCourseIds().firstNotNullOfOrNull { courseId ->
             loadMoodleData<MoodleMemberList>(MoodleMemberList::class.java, MoodleCopyNames.members(courseId), account)
