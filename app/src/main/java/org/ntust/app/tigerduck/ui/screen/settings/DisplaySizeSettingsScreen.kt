@@ -168,7 +168,7 @@ internal fun DisplaySizeContent(
                 ContentCard {
                     SettingsLinkRowWithValue(
                         label = stringResource(R.string.settings_font_size_title),
-                        value = scaleLabel(courseNameScale),
+                        value = percentLabel(courseNameScale, LocalConfiguration.current.locales[0]),
                         onClick = onNavigateToCourseNameSize,
                     )
                 }

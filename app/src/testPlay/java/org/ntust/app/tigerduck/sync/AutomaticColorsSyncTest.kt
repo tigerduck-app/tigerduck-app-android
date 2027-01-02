@@ -117,6 +117,8 @@ class AutomaticColorsSyncTest {
     private fun show(t: String, vararg courses: Course) = runBlocking {
         w.dataCache.saveCourses(courses.toList(), t, signIn)
         if (t == term) state.allCourses.value = courses.toList()
+        // The screens give each its color as they show it.
+        book.reconcile(courses.toList(), t)
         for (c in courses) server.rows["client:$t:${c.courseNo}"] = FakeTigerSync.Row(
             JSONObject().put("course_key", "client:$t:${c.courseNo}").put("semester", t).put("course_no", c.courseNo).put("course_name", c.courseName)
                 .put("moodle_id", c.moodleIdNumber).put("source", "roster"),
@@ -287,7 +289,6 @@ class AutomaticColorsSyncTest {
 
         assertEquals(automatic, shown().getValue("CA1"))
         assertEquals(automatic, serverColors().getValue("CA1"))
-        assertTrue(book.isPicked(runBlocking { w.dataCache.loadCourses(term) }.single()))
     }
 
     /** The backend's other device filled first: its color shows, and is still no pick, so the Moodle id moves the course for both. */
@@ -389,23 +390,91 @@ class AutomaticColorsSyncTest {
         show(term, added)
         repeat(2) { pull() }
         val automatic = serverColors().getValue("CH4")
+        assertEquals("one of Moodle's ten, by its number", "#569E9E", automatic)
         assertEquals(automatic, shown().getValue("CH4"))
 
-        val store = CourseColorStore(w.dataCache, w.widgetUpdater, rig.home.overrides, MoodleColorStore(java.io.File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null })
-        var reset = automatic
-        while (reset == automatic) {
-            store.resetAllColors(signIn)
-            reset = shown().getValue("CH4")
-        }
+        w.dataCache.saveCourses(listOf(added.copy(customColorHex = "#111111")), term, signIn)
+        rig.home.overrides.queue(shownColorChanges(w.dataCache.loadCourses(term), term), rig.home.overrides.reserveVersion(), signIn)
         repeat(2) { pull() }
-        assertEquals("the reset's", reset, shown().getValue("CH4"))
-        assertEquals(reset, serverColors().getValue("CH4"))
+        assertEquals("the pick", "#111111", serverColors().getValue("CH4"))
+        assertEquals("#111111", shown().getValue("CH4"))
+
+        val store = CourseColorStore(w.dataCache, w.widgetUpdater, rig.home.overrides, MoodleColorStore(java.io.File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null })
+        store.resetAllColors(signIn)
+        repeat(2) { pull() }
+        assertEquals("the reset gives back the one its number gives", automatic, shown().getValue("CH4"))
+        assertEquals(automatic, serverColors().getValue("CH4"))
+        assertTrue("and that is no pick", !book.isPicked(w.dataCache.loadCourses(term).single()))
 
         w.dataCache.saveCourses(listOf(added.copy(customColorHex = "#654321")), term, signIn)
         rig.home.overrides.queue(shownColorChanges(w.dataCache.loadCourses(term), term), rig.home.overrides.reserveVersion(), signIn)
         repeat(2) { pull() }
         assertEquals("Use Local's", "#654321", shown().getValue("CH4"))
         assertEquals("#654321", serverColors().getValue("CH4"))
+    }
+
+    /** Every request, whatever it is: giving, taking or moving an automatic color must never ask for the next pull or send. */
+    @Test
+    fun `colors by number settle, each pull its one read, before and after Moodle lists the course`() {
+        book.load(saved = null, legacyIdents = emptySet())
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        server.before = { method, path ->
+            requests += "$method $path"
+            // A loop ends here, not with the machine's memory.
+            if (requests.size > MOST_REQUESTS) throw java.io.IOException("the app keeps sending: ${requests.takeLast(4)}")
+        }
+        val byHand = Course(courseNo = "CH4", courseName = "By hand", isManual = true)
+        show(term, byHand, course(term, "CA1"))
+        fun written() = requests.filterNot { it.startsWith("GET ") }
+
+        repeat(5) { pull() }
+        assertEquals("one fill a course: $requests", 2, written().size)
+        assertEquals(mapOf("CH4" to "#569E9E", "CA1" to "#00A685"), serverColors())
+        requests.clear()
+        repeat(3) { pull() }
+        assertEquals("nothing left to send", emptyList<String>(), written())
+        val perPull = requests.size / 3
+
+        // Moodle lists the one added by hand, by its term and number: it moves, once.
+        requests.clear()
+        book.setIds(mapOf("${term}CH4" to 4127))
+        repeat(5) { pull() }
+        assertEquals("one move: $requests", 1, written().size)
+        assertEquals(mapOf("CH4" to "#AF8C4C", "CA1" to "#00A685"), serverColors())
+        assertEquals(serverColors(), shown())
+        assertEquals("and no pull of its own", 5 * perPull + 1, requests.size)
+    }
+
+    /** The class table's fetch: Moodle's ids are saved over the list as it was, and then the course has its idnumber. */
+    @Test
+    fun `a course added by hand here or on another device moves for all in the fetch that finds it on Moodle`() {
+        for (t in listOf(term, PAST)) for (elsewhere in listOf(false, true)) {
+            val case = "${if (t == term) "current" else "past"} term, added elsewhere $elsewhere"
+            server.dropAll()
+            patched.clear()
+            book.clear()
+            val added = Course(courseNo = "CH4", courseName = "By hand", isManual = true)
+            show(t, added)
+            if (elsewhere) setOnServer(t, "CH4", "#569E9E", 1_000L)
+            repeat(2) { pull() }
+            assertEquals(case, mapOf("CH4" to "#569E9E"), serverColors(t))
+
+            runBlocking {
+                val before = w.dataCache.loadCourses(t)
+                val store = CourseColorStore(w.dataCache, w.widgetUpdater, rig.home.overrides, MoodleColorStore(java.io.File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null })
+                store.saveMoodleIds(mapOf("${t}CH4" to 4127), setOf(4127), before, t, signIn)
+                val listed = before.map { it.copy(moodleIdNumber = "${t}CH4") }
+                w.dataCache.saveCourses(listed, t, signIn)
+                book.reconcile(listed)
+            }
+
+            assertEquals(case, mapOf("CH4" to "#AF8C4C"), shown(t))
+            repeat(2) { pull() }
+            assertEquals(case, mapOf("CH4" to "#AF8C4C"), serverColors(t))
+            assertEquals(case, mapOf("CH4" to "#AF8C4C"), shown(t))
+            assertEquals(case, emptyMap<String, String>(), book.late())
+            assertTrue(case, runBlocking { w.dataCache.loadCourses(t) }.none(book::isPicked))
+        }
     }
 
     /** A pick made by an older build, which sent none of such a course, goes again as old as can be once the backend lost the term. */
@@ -457,5 +526,6 @@ class AutomaticColorsSyncTest {
 
     private companion object {
         const val PAST = "1101"
+        const val MOST_REQUESTS = 200
     }
 }
