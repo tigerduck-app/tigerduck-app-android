@@ -5,8 +5,10 @@ import jakarta.mail.FolderClosedException
 import jakarta.mail.StoreClosedException
 import jakarta.mail.search.SearchException
 import org.eclipse.angus.mail.iap.BadCommandException
+import org.eclipse.angus.mail.util.DecodingException
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
+import java.io.UnsupportedEncodingException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketException
@@ -109,6 +111,10 @@ object MailErrors {
                 is UnknownHostException, is ConnectException, is SocketTimeoutException,
                 is NoRouteToHostException, is SocketException,
                 is FolderClosedException, is StoreClosedException -> return MailError.Network(t)
+                // The mail's own bytes, which no retry mends, though both are an IOException. Nor
+                // is the message looked at: it quotes the sender's text.
+                is DecodingException, is UnsupportedEncodingException ->
+                    return MailError.Protocol(current.message ?: current.javaClass.simpleName, t)
             }
             current = current.cause
         }
