@@ -130,7 +130,7 @@ class MailCache(
 
     @Synchronized
     fun saveBody(folder: String, uid: Long, uidValidity: Long, body: MailBody) {
-        saveBounded(File(bodiesDir, key(bodyKey(folder, uid))), body.toDto(uidValidity, uid))
+        saveBounded(File(bodiesDir, key(bodyKey(folder, uid))), body.leastJsonBytes()) { body.toDto(uidValidity, uid) }
     }
 
     /**
@@ -164,7 +164,7 @@ class MailCache(
 
     @Synchronized
     fun saveSource(folder: String, uid: Long, uidValidity: Long, source: String) {
-        saveBounded(File(bodiesDir, key(sourceKey(folder, uid))), SourceCacheDto(VERSION, uidValidity, uid, source))
+        saveBounded(File(bodiesDir, key(sourceKey(folder, uid))), leastJsonBytes(source)) { SourceCacheDto(VERSION, uidValidity, uid, source) }
     }
 
     /** [saveSource] while [stillCurrent] says the source is still the signed-in account's, as [saveBodyIf] asks. */
@@ -291,10 +291,12 @@ class MailCache(
      * The bodies/sources write path: an entry over [maxEntryBytes] is skipped outright rather
      * than written and then cleaned up by [evictBodies] — checking the size up front means an
      * oversized entry never touches disk and never disturbs the LRU order of what's already
-     * cached (see [maxEntryBytes]).
+     * cached (see [maxEntryBytes]). One that takes [leastBytes] at least is not even made into
+     * JSON when that alone is over: a mail full of photos is several copies of them on the way.
      */
-    private fun saveBounded(file: File, value: Any) {
-        val json = gson.toJson(value)
+    private fun saveBounded(file: File, leastBytes: Long, value: () -> Any) {
+        if (leastBytes > maxEntryBytes) return
+        val json = gson.toJson(value())
         if (json.toByteArray(Charsets.UTF_8).size > maxEntryBytes) return
         writeText(file, json)
         evictBodies()

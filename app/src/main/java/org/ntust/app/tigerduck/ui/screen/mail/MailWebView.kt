@@ -6,6 +6,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,8 +85,10 @@ fun MailWebView(
     // changed) shows progress too.
     var drawnDocument by remember { mutableStateOf<Any?>(null) }
     // The system's WebView would not load (#834): the mail's load failure with Retry, which makes
-    // a new one, rather than the crash a throwing factory would be.
-    var unavailable by remember { mutableStateOf(false) }
+    // a new one, rather than the crash a throwing factory would be. The same once the page's
+    // renderer process is gone, which unhandled ends the app with it. Saved, so a list scrolled
+    // away and back, or a screen made anew, does not load the mail that ended it again unasked.
+    var unavailable by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     if (unavailable) {
         EmptyStateView(
@@ -111,6 +115,10 @@ fun MailWebView(
                             linkCount = { currentLinkCount },
                             onLink = { latestOnLink(it) },
                             allowed = { allowed },
+                            onGone = {
+                                drawnDocument = null
+                                unavailable = true
+                            },
                         )
                     } ?: View(context).also { unavailable = true }
                 },
@@ -133,14 +141,21 @@ fun MailWebView(
 
 /**
  * The mail page's client: [onDrawn] with the document a page drew, the synthetic links to [onLink]
- * by index, and no request through but the `data:` document and the [allowed] images ([MailWebView]).
+ * by index, no request through but the `data:` document and the [allowed] images ([MailWebView]),
+ * and [onGone] once the renderer process is gone: the WebView is of no more use, and must leave the screen.
  */
 private fun mailWebViewClient(
     onDrawn: (Any?) -> Unit,
     linkCount: () -> Int,
     onLink: (Int) -> Unit,
     allowed: () -> Set<String>,
+    onGone: () -> Unit,
 ): WebViewClient = object : WebViewClient() {
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        onGone()
+        return true
+    }
+
     override fun onPageCommitVisible(view: WebView, url: String?) {
         onDrawn(view.tag)
     }

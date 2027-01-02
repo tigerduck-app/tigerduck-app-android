@@ -78,9 +78,23 @@ fun MailBody.toDto(uidValidity: Long, uid: Long) = BodyCacheDto(
     plain = plain,
     attachments = attachments.map { AttachmentDto(it.partId, it.fileName, it.contentType, it.sizeBytes, it.contentId) },
     inlineImages = inlineImages.map { (cid, image) ->
-        InlineImageDto(cid, image.contentType, Base64.getEncoder().encodeToString(image.bytes))
+        InlineImageDto(cid, image.contentType, Base64.getEncoder().encodeToString(image.bytes), image.partId, image.fileName)
     },
 )
+
+/** The least [toDto] takes as JSON, without making it: its text and its images in Base64. */
+internal fun MailBody.leastJsonBytes(): Long =
+    leastJsonBytes(html.orEmpty()) + leastJsonBytes(plain.orEmpty()) + inlineImages.values.sumOf { (it.bytes.size + 2L) / 3 * 4 }
+
+/** The least [text] takes as a JSON string: its UTF-8, and a character more for each line break, quote and backslash. */
+internal fun leastJsonBytes(text: String): Long = text.sumOf { c ->
+    when {
+        c == '\n' || c == '\r' || c == '"' || c == '\\' -> 2L
+        c.code < 0x80 -> 1L
+        c.code < 0x800 || c.isSurrogate() -> 2L
+        else -> 3L
+    }
+}
 
 fun BodyCacheDto.toModel() = MailBody(
     html = html,
@@ -98,7 +112,7 @@ fun BodyCacheDto.toModel() = MailBody(
     inlineImages = inlineImages.orEmpty().mapNotNull { i ->
         val cid = i.contentId ?: return@mapNotNull null
         val bytes = runCatching { Base64.getDecoder().decode(i.base64.orEmpty()) }.getOrNull() ?: return@mapNotNull null
-        cid to InlineImage(i.contentType ?: "application/octet-stream", bytes)
+        cid to InlineImage(i.contentType ?: "application/octet-stream", bytes, i.partId, i.fileName?.takeIf { it.isNotBlank() })
     }.toMap(),
 )
 

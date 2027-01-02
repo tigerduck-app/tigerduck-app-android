@@ -47,4 +47,16 @@ object MailLimits {
      * it, so nothing Mail2000 would accept for delivery is refused by this.
      */
     const val ATTACHMENT_BYTES = 50L * 1024 * 1024
+
+    /**
+     * The most of one mail's inline images held, and drawn in its page, together: with each alone
+     * under [INLINE_IMAGE_BYTES], ten phone photos still ran the app out of memory. As Base64 in the
+     * page's HTML they are a third larger, two bytes a character beside Chinese text, and there in
+     * several copies while the page is built: some ten times this, on a heap that can be 256 MB. An
+     * image past it stays an attachment.
+     */
+    const val INLINE_TOTAL_BYTES = 10L * 1024 * 1024
+
+    /** The most of one mail's text parts read together; a part past it, or cut short by it, is an attachment. */
+    const val TEXT_TOTAL_BYTES = 8 * 1024 * 1024
 }

@@ -114,9 +114,9 @@ class AngusMailSessionWriteTest {
         server.deliver("a")
         session().use { s ->
             val uid = s.fetchPage("INBOX", null, 10).messages.single().uid
-            s.setSeen("INBOX", listOf(uid), true)
+            s.setSeen("INBOX", listOf(uid), true, uidValidity = null)
             assertTrue(s.refreshFlags("INBOX", listOf(uid)).getValue(uid).seen)
-            s.setSeen("INBOX", listOf(uid), false)
+            s.setSeen("INBOX", listOf(uid), false, uidValidity = null)
             assertFalse(s.refreshFlags("INBOX", listOf(uid)).getValue(uid).seen)
             s.setAnswered("INBOX", uid)
             assertTrue(s.refreshFlags("INBOX", listOf(uid)).getValue(uid).answered)
@@ -187,7 +187,7 @@ class AngusMailSessionWriteTest {
         server.deliver("trash me")
         session().use { s ->
             val target = s.fetchPage("INBOX", null, 10).messages.first { it.subject == "trash me" }.uid
-            assertTrue(s.move("INBOX", target, "回收筒", ownedDeleted = emptySet()))
+            assertTrue(s.move("INBOX", target, "回收筒", ownedDeleted = emptySet(), uidValidity = null))
             assertEquals(listOf("keep"), s.fetchPage("INBOX", null, 10).messages.map { it.subject })
         }
         assertEquals(1, countIn("INBOX"))
@@ -207,7 +207,7 @@ class AngusMailSessionWriteTest {
         }
         session().use { s ->
             val ours = s.fetchPage("INBOX", null, 10).messages.single { it.subject == "ours" }.uid
-            assertFalse(s.move("INBOX", ours, "回收筒", ownedDeleted = emptySet()))
+            assertFalse(s.move("INBOX", ours, "回收筒", ownedDeleted = emptySet(), uidValidity = null))
             // Ours is hidden (flagged), theirs is still there, nothing was expunged.
             assertTrue(s.fetchPage("INBOX", null, 10).messages.isEmpty())
         }
@@ -233,7 +233,7 @@ class AngusMailSessionWriteTest {
                 inbox.messages.first { it.subject == "theirs" }.setFlag(Flags.Flag.DELETED, true)
                 inbox.close(false)
             }
-            assertFalse(s.move("INBOX", ours, "回收筒", ownedDeleted = emptySet()))
+            assertFalse(s.move("INBOX", ours, "回收筒", ownedDeleted = emptySet(), uidValidity = null))
         }
         assertEquals(2, countIn("INBOX"))
         assertEquals(1, countIn("回收筒"))
@@ -245,7 +245,7 @@ class AngusMailSessionWriteTest {
         session().use { s ->
             val uid = s.fetchPage("INBOX", null, 10).messages.single().uid
             try {
-                s.move("INBOX", uid, "NoSuchFolder", ownedDeleted = emptySet())
+                s.move("INBOX", uid, "NoSuchFolder", ownedDeleted = emptySet(), uidValidity = null)
                 fail("expected a MailError")
             } catch (e: MailError) {
                 // expected
@@ -274,7 +274,7 @@ class AngusMailSessionWriteTest {
                 inbox.messages.first { it.subject == "first" }.setFlag(Flags.Flag.DELETED, true)
                 inbox.close(false)
             }
-            assertTrue(s.move("INBOX", uids.getValue("second"), "回收筒", ownedDeleted = setOf(uids.getValue("first"))))
+            assertTrue(s.move("INBOX", uids.getValue("second"), "回收筒", ownedDeleted = setOf(uids.getValue("first")), uidValidity = null))
         }
         assertEquals(0, countIn("INBOX"))
     }
@@ -285,7 +285,7 @@ class AngusMailSessionWriteTest {
         server.deliver("gone")
         session().use { s ->
             val uid = s.fetchPage("INBOX", null, 10).messages.single().uid
-            assertTrue(s.deletePermanently("INBOX", uid, emptySet()))
+            assertTrue(s.deletePermanently("INBOX", uid, emptySet(), uidValidity = null))
         }
         assertEquals(0, countIn("INBOX"))
     }
@@ -302,7 +302,7 @@ class AngusMailSessionWriteTest {
         }
         session().use { s ->
             val ours = s.fetchPage("INBOX", null, 10).messages.single { it.subject == "ours" }.uid
-            assertFalse(s.deletePermanently("INBOX", ours, emptySet()))
+            assertFalse(s.deletePermanently("INBOX", ours, emptySet(), uidValidity = null))
         }
         assertEquals(2, countIn("INBOX"))
     }
@@ -341,7 +341,7 @@ class AngusMailSessionWriteTest {
         session().use { s ->
             val uids = s.undeletedUids("INBOX").sorted()
             assertEquals(3, uids.size)
-            s.deletePermanently("INBOX", uids[2], ownedDeleted = emptySet())
+            s.deletePermanently("INBOX", uids[2], ownedDeleted = emptySet(), uidValidity = null)
 
             val left = s.undeletedUids("INBOX").sorted()
             assertEquals(uids.take(2), left)

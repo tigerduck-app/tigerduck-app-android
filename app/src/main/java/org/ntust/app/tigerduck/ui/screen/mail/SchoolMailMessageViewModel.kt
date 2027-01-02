@@ -42,7 +42,6 @@ import org.ntust.app.tigerduck.mail.sanitize.HtmlSanitizer
 import org.ntust.app.tigerduck.mail.sanitize.MailLink
 import org.ntust.app.tigerduck.mail.sanitize.MailReadableHtml
 import org.ntust.app.tigerduck.mail.sanitize.PlainTextLink
-import org.ntust.app.tigerduck.mail.sanitize.PlainTextLinks
 import org.ntust.app.tigerduck.mail.sanitize.SanitizedHtml
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.warning.LinkVerdict
@@ -121,6 +120,8 @@ class SchoolMailMessageViewModel @Inject constructor(
         val loadingRemoteImages: Boolean = false,
         val parseFailed: Boolean = false,
         val source: String? = null,
+        /** [source] in pieces of [SOURCE_ROW_LINES] lines, one for each row of the source view. */
+        val sourceRows: List<String> = emptyList(),
         val sourceLoading: Boolean = false,
         /** The source view's last load failed: shown in its place with a Retry ([retrySource]). */
         val sourceError: MailError? = null,
@@ -274,6 +275,8 @@ class SchoolMailMessageViewModel @Inject constructor(
 
     private fun update(transform: (UiState) -> UiState) = _state.update(transform)
 
+    private val version = OpenMailVersion(repository, folder, uid, _state)
+
     /**
      * A no-op once the mail is already [Content.Ready]: `LaunchedEffect(Unit) { load() }` reruns
      * whenever the screen re-enters composition (returning from Reply, or an activity/config
@@ -297,10 +300,11 @@ class SchoolMailMessageViewModel @Inject constructor(
                 val (summary, body) = repository.ahead {
                     // The folder list only once the mail is on screen ([OpenMailFolders]): a cold start offline never got past it.
                     openFolders.fromPhone(signIn)
+                    version.fromPhone()
                     val summary = repository.summary(folder, uid, signIn).also { reader.ensure(signIn) } ?: throw MailError.Protocol("message is gone")
                     update { it.copy(content = Content.LoadingBody(summary)) }
                     // A body we cannot parse is still readable as its source (spec §9.1): null.
-                    summary to try { repository.body(folder, uid, signIn) } catch (e: MailError.Protocol) { null }
+                    summary to try { repository.body(folder, uid, signIn) } catch (e: MailError.Protocol) { version.unreadable(e); null }
                 }
                 reader.ensure(signIn)
                 if (body == null) {
@@ -341,39 +345,11 @@ class SchoolMailMessageViewModel @Inject constructor(
         }
     }
 
-    /** What [render] made, the page it chose for the mail if the mail had none yet, and the page it drew. */
-    private class Rendered(val content: Content.Ready, val viewInLight: Boolean?, val page: MailHtmlTheme)
-
-    /**
-     * Turns a fetched body into the [Content.Ready] the screen renders, entirely on [io], on the
-     * page this mail is shown on: the one already chosen, or else the one its colors choose, so
-     * the first document is already the right one.
-     *
-     * Every step here is a jsoup parse or worse over a string the *sender* chose: the sanitizer's
-     * parse plus `Cleaner` plus its per-element CSS filter, [MailReadableHtml]'s parse and color
-     * search, [MailHtmlDocument.build]'s link parses and its Base64-encoding of every inline image
-     * into the document string, another parse for the plain-text fallback, and the link/warning
-     * scan on top. `viewModelScope.launch`
-     * resumes on `Main.immediate`, so with none of this hopped off it, a mail with a large HTML
-     * part and a few MB of inline images janked and could ANR -- on attacker-chosen input.
-     */
-    private suspend fun render(summary: MailSummary, body: MailBody, allowRemote: Boolean): Rendered {
-        // Read here, on Main, which is where they are written.
+    /** [renderMail] on [io], with the page and theme read here, on Main, which is where they are written. */
+    private suspend fun render(summary: MailSummary, body: MailBody, allowRemote: Boolean): RenderedMail {
         val app = appTheme
         val chosen = viewInLight
-        return withContext(io) {
-            val html = body.html?.let { HtmlSanitizer.sanitize(it, allowRemoteImages = allowRemote) }
-            val readable = html?.let { MailReadableHtml(it.html) }
-            val inLight = chosen ?: readable?.setsColors
-            val page = app.page(inLight == true)
-            val document = readable?.let { MailHtmlDocument.build(it, body.inlineImages, allowRemote, page) }
-            val plain = body.plain ?: html?.let { HtmlSanitizer.plainText(it.html) }.orEmpty()
-            val warnings = MailWarnings.evaluate(
-                summary.from, summary.subject, plain, html?.links.orEmpty(), body.attachments, summary.returnPath,
-                domain = mailDomain,
-            )
-            Rendered(Content.Ready(summary, body, html, document, plain, warnings, PlainTextLinks.find(plain)), inLight, page)
-        }
+        return withContext(io) { renderMail(summary, body, allowRemote, app, chosen, mailDomain) }
     }
 
     private suspend fun markSeen(summary: MailSummary, signIn: SignIn) {
@@ -466,7 +442,9 @@ class SchoolMailMessageViewModel @Inject constructor(
                 signIn = reader.signIn().takeIf { it != signIn && !_state.value.closed } ?: throw e
                 repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
             }
-            update { it.copy(source = TextCleaning.stripBidi(raw), sourceLoading = false) }
+            val (source, rows) = withContext(io) { TextCleaning.stripBidi(raw).let { it to it.lineSequence().chunked(SOURCE_ROW_LINES) { row -> row.joinToString("\n") }.toList() } }
+            reader.ensure(signIn)
+            update { it.copy(source = source, sourceRows = rows, sourceLoading = false) }
         } catch (e: MailError) {
             if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
             if (_state.value.closed) return
@@ -477,6 +455,9 @@ class SchoolMailMessageViewModel @Inject constructor(
             update { it.copy(sourceLoading = false, sourceError = e) }
         }
     }
+
+    /** Where "Copy all" leaves a source too long for the clipboard: in School Mail's cache, which a sign-out clears. */
+    val copiedSourceFolder: File get() = File(cache.attachmentsDir, "copied_text")
 
     // The view before Source, which a source read let go twice goes back to; main thread.
     private var viewBeforeSource = ViewMode.FORMATTED
@@ -593,7 +574,7 @@ class SchoolMailMessageViewModel @Inject constructor(
         val file = File(slot, MailFileNames.safe(attachment.fileName))
         var committed = false
         try {
-            file.outputStream().use { out -> repository.writeAttachment(folder, uid, attachment.partId, out) }
+            file.outputStream().use { out -> repository.writeAttachment(folder, uid, attachment.partId, out, version.known()) }
             committed = true
         } finally {
             cache.releaseAttachmentSlot(slot)
@@ -623,7 +604,7 @@ class SchoolMailMessageViewModel @Inject constructor(
                 withContext(io) {
                     val out = open() ?: throw MailError.Protocol("no output stream")
                     opened = true
-                    out.use { repository.writeAttachment(folder, uid, attachment.partId, it) }
+                    out.use { repository.writeAttachment(folder, uid, attachment.partId, it, version.known()) }
                     // Set right here, inside the io block, immediately after the stream closes
                     // successfully -- not after withContext(io) returns. A cancellation landing
                     // in the gap between that return and the next line would otherwise skip
@@ -714,7 +695,7 @@ class SchoolMailMessageViewModel @Inject constructor(
      * ([SchoolMailRepository.changes]), and the list fetches the fresh page as it is shown again.
      */
     fun moveTo(target: String) = act {
-        repository.move(folder, uid, target)
+        repository.move(folder, uid, target, version.known())
         update { it.copy(closed = true) }
     }
 
@@ -735,7 +716,7 @@ class SchoolMailMessageViewModel @Inject constructor(
         val signIn = if (destroys) askedUnder ?: return else reader.signIn().also { askedUnder = it }
         deleting = act {
             val asks = !destroys && repository.deletesPermanently(folder) { signIn.isCurrent }
-            if (!asks) repository.delete(folder, uid) { signIn.isCurrent }
+            if (!asks) repository.delete(folder, uid, version.known()) { signIn.isCurrent }
             update { if (asks) it.copy(confirmDeleteForever = true) else it.copy(closed = true) }
         }
     }
@@ -774,6 +755,8 @@ class SchoolMailMessageViewModel @Inject constructor(
 
     companion object {
         private val EMPTY_BODY = MailBody(null, null, emptyList(), emptyMap())
+
+        private const val SOURCE_ROW_LINES = 200
 
         /** [viewInLight]'s key in the saved state. */
         private const val VIEW_IN_LIGHT = "viewInLight"
