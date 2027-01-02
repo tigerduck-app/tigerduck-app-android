@@ -750,6 +750,66 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun aTabHeldOverTheGridIsATile_andTheBarClosesUpUntilItComesBack() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val start = boundsOf(BAR_TAG + CLASS_TABLE.id)
+        val mailAt = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
+        val tile = boundsOf(TILE_TAG + CALENDAR.id)
+        rule.onNodeWithTag(SLOT_TAG).assertDoesNotExist()
+
+        hold(BAR_TAG + CLASS_TABLE.id, tile.center)
+
+        val held = boundsOf(LIFTED_TAG)
+        assertEquals(tile.width, held.width, tile.width * 0.1f)
+        assertEquals(tile.height, held.height, tile.height * 0.1f)
+        assertEquals(tile.center.x, held.center.x, 2f)
+        assertEquals(tile.center.y, held.center.y, 2f)
+        // Mail is where Class table was, and the slot is there, but nothing is stored yet.
+        assertEquals(start.center.x, boundsOf(BAR_TAG + SCHOOL_MAIL.id).center.x, 12f)
+        rule.onNodeWithTag(SLOT_TAG).assertExists()
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+
+        // Back over its own place, in the same drag: the bar as it was.
+        rule.onNodeWithTag(BAR_TAG + CLASS_TABLE.id).performTouchInput { moveBy(start.center - tile.center) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(SLOT_TAG).assertDoesNotExist()
+        assertEquals(start, boundsOf(BAR_TAG + CLASS_TABLE.id))
+        assertEquals(mailAt, boundsOf(BAR_TAG + SCHOOL_MAIL.id))
+
+        rule.onNodeWithTag(BAR_TAG + CLASS_TABLE.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
+    }
+
+    @Test
+    fun aTabThatWentOverTheGridStillLandsOnAnotherTabsPlace() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val libraryAt = boundsOf(BAR_TAG + LIBRARY.id).center
+        val homeAt = boundsOf(BAR_TAG + HOME.id).center
+        val tile = boundsOf(TILE_TAG + CALENDAR.id).center
+
+        hold(BAR_TAG + LIBRARY.id, tile)
+        rule.onRoot().performTouchInput {
+            moveTo(homeAt)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertEquals("from $libraryAt", listOf(LIBRARY, HOME, CLASS_TABLE, SCHOOL_MAIL), tabs())
+    }
+
+    @Test
+    fun aTabLetGoOverTheGridLeavesTheBar_andTheNextDragFindsTheBarAsItIsNow() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val tile = boundsOf(TILE_TAG + CALENDAR.id).center
+        drag(BAR_TAG + CLASS_TABLE.id, tile)
+        assertEquals(listOf(HOME, SCHOOL_MAIL, LIBRARY), tabs())
+
+        drag(BAR_TAG + LIBRARY.id, boundsOf(BAR_TAG + HOME.id).center)
+        assertEquals(listOf(LIBRARY, HOME, SCHOOL_MAIL), tabs())
+    }
+
+    @Test
     fun theLastTabHeldOverTheGridSaysTheBarNeedsOneAndStays() {
         show(LIBRARY)
         val start = boundsOf(BAR_TAG + LIBRARY.id)
