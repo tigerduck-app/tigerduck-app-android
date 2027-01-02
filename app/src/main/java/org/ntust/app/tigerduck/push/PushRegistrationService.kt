@@ -223,8 +223,9 @@ class PushRegistrationService @Inject constructor(
 
     /** A sign-in starts the backoff over, as iOS's `registerAgain` does. */
     suspend fun onSignedIn() {
-        mark.clear()
         mutex.withLock {
+            // Here, so that a registration out, whose end needs the lock, still covers this one.
+            mark.signedIn(authTokenManager.loginsStored)
             startStreakOver()
             requestRegistration()
         }
@@ -237,14 +238,12 @@ class PushRegistrationService @Inject constructor(
     }
 
     /**
-     * Consent has landed — release the registration that [performRegister]
-     * was holding back.
+     * Consent has landed — release the registration that [performRegister] was holding back.
      *
-     * The FCM token usually arrives during onboarding, so by the time the
-     * user finishes there is a token cached and nothing else that would
-     * re-trigger a register until the next sign-in or token rotation.
-     * Without this the device would stay unannounced for the rest of the
-     * install on a user who never signs in.
+     * The FCM token usually arrives during onboarding, so by the time the user finishes there is a
+     * token cached and nothing else that would re-trigger a register until the next sign-in or
+     * token rotation. Without this the device would stay unannounced for the rest of the install
+     * on a user who never signs in.
      */
     suspend fun onOnboardingCompleted() {
         scheduleRegister()
@@ -350,10 +349,9 @@ class PushRegistrationService @Inject constructor(
         val deviceId = identity.uuid()
         scope.launch {
             // Latch isUnregistering in the same critical section that cancels
-            // the debounce so a token rotation or scheduleRegister fired during
-            // the API round-trip can't resurrect the row we're deleting under
-            // anon-$deviceId. The token is kept: the next sign-in registers
-            // with it at once, and nothing else in this process fetches one.
+            // the debounce so a token rotation or scheduleRegister fired during the API round-trip
+            // can't resurrect the row we're deleting under anon-$deviceId. The token is kept: the
+            // next sign-in registers with it at once, and nothing else in this process fetches one.
             mutex.withLock {
                 debounceJob?.cancel()
                 isUnregistering = true
@@ -480,10 +478,9 @@ class PushRegistrationService @Inject constructor(
     }
 
     /**
-     * Ends a [performRegister] pass that sent [token]. A registration asked
-     * for while it ran starts now, unless [pass] covered it: so a failure is
-     * followed at once rather than after the retry's backoff, and a token or
-     * sign-in that arrived during the pass is still registered.
+     * Ends a [performRegister] pass that sent [token]. A registration asked for while it ran starts
+     * now, unless [pass] covered it: so a failure is followed at once rather than after the retry's
+     * backoff, and a token or sign-in that arrived during the pass is still registered.
      */
     private suspend fun endRegistration(token: String?, pass: RegistrationPass?) {
         mutex.withLock {
@@ -515,29 +512,25 @@ class PushRegistrationService @Inject constructor(
 
     private suspend fun registerWith(token: String?, signIn: SignIn): RegistrationPass {
         if (token == null) {
-            // No token in this process — the fetch has never succeeded. This
-            // pass failed as surely as a rejected POST does, so it has to
-            // climb the same backoff; without it the retry spins on every
-            // trigger for as long as the device stays offline.
+            // No token in this process — the fetch has never succeeded. This pass failed as surely as
+            // a rejected POST does, so it has to climb the same backoff; without it the retry spins
+            // on every trigger for as long as the device stays offline.
             recordRegistrationAttempt(landed = false)
             return RegistrationPass(landed = false)
         }
-        // Nothing identifying leaves the device until the user has been
-        // through onboarding and seen the privacy page. `fcmBootstrap.start()`
-        // runs from Application.onCreate and an FCM token needs no permission,
-        // so without this the very first launch would announce the device id
-        // and token before the user had agreed to anything. Mirrors iOS, where
-        // AppState only calls `pushCoordinator.enable()` once
-        // `hasCompletedOnboarding` is true. `onOnboardingCompleted()` re-fires
-        // this the moment consent lands, so the token is not lost.
+        // Nothing identifying leaves the device until the user has been through onboarding and seen
+        // the privacy page. `fcmBootstrap.start()` runs from Application.onCreate and an FCM token
+        // needs no permission, so without this the very first launch would announce the device id
+        // and token before the user had agreed to anything. Mirrors iOS, where AppState only calls
+        // `pushCoordinator.enable()` once `hasCompletedOnboarding` is true. `onOnboardingCompleted()`
+        // re-fires this the moment consent lands, so the token is not lost.
         //
-        // Recorded as an attempt that is not a failure: a device that has not
-        // consented is not failing at anything, and no amount of retrying
-        // opens this gate — only the user finishing onboarding does, and that
-        // registers immediately through `onOnboardingCompleted()`. Climbing
-        // the backoff here would leave the first retry after consent spaced
-        // by half an hour for no reason. Moving the clock alone is still
-        // right: this process did just run the registration path.
+        // Recorded as an attempt that is not a failure: a device that has not consented is not
+        // failing at anything, and no amount of retrying opens this gate — only the user finishing
+        // onboarding does, and that registers immediately through `onOnboardingCompleted()`.
+        // Climbing the backoff here would leave the first retry after consent spaced by half an
+        // hour for no reason. Moving the clock alone is still right: this process did just run the
+        // registration path.
         if (!appPreferences.hasCompletedOnboarding) {
             recordRegistrationAttempt(landed = false, countsAsFailure = false)
             return RegistrationPass(landed = false)
@@ -552,31 +545,33 @@ class PushRegistrationService @Inject constructor(
             recordRegistrationAttempt(landed = true)
             return RegistrationPass(landed = true, withAccount = signedIn, syncOn = signedIn && syncOn)
         }
-        return sendRegistration(token, signIn, syncOn) { withAccount ->
-            // What changed since [content] was read makes the next start's differ, and that one is sent.
-            if (content != null && withAccount == signedIn) signIn.ifCurrent { mark.keep(content) }
+        return sendRegistration(token, signIn, syncOn, announced = content.takeUnless { signedIn }) { said, login ->
+            // What changed since [said] was read makes the next one's differ, and that one is sent.
+            if (said != null) signIn.ifCurrent { mark.keep(said, login) }
         }
     }
 
-    /** Both registrations of [registerWith]; [landed] hears of a pass the backend took whole. */
+    /**
+     * Both registrations of [registerWith]. [landed] hears what a pass the backend took whole said and
+     * the login it went under: with no account, [announced] and null.
+     */
     private suspend fun sendRegistration(
         token: String,
         signIn: SignIn,
         syncOn: Boolean,
-        landed: (withAccount: Boolean) -> Unit,
+        announced: String?,
+        landed: (said: String?, login: Int?) -> Unit,
     ): RegistrationPass {
-        // Announce the hardware first, every time, signed in or not. The two
-        // registrations answer different questions — "which device is this"
-        // and "whose account is on it" — and only the device one puts a row in
-        // the table custom-push targeting reads. Gating it on sign-in would
-        // leave a device that signs in immediately just as unreachable as one
-        // that never signs in at all.
-        val announceError = requests.announce(token, serverPushEnabled = !isServerPushOptedOut())
+        // Announce the hardware first, every time, signed in or not. The two registrations answer
+        // different questions — "which device is this" and "whose account is on it" — and only the
+        // device one puts a row in the table custom-push targeting reads. Gating it on sign-in would
+        // leave a device that signs in immediately just as unreachable as one that never does.
+        val serverPush = !isServerPushOptedOut()
+        val announceError = requests.announce(token, serverPushEnabled = serverPush)
 
-        // Without an account there is no second registration to make. The
-        // backend links the two rows on sign-in and unlinks them on sign-out,
-        // so nothing is delivered twice either way. An account whose session
-        // is gone signs in first.
+        // Without an account there is no second registration to make. The backend links the two rows
+        // on sign-in and unlinks them on sign-out, so nothing is delivered twice either way. An
+        // account whose session is gone signs in first.
         if (!authTokenManager.signInIfSignedOut()) {
             updateDiagnostic {
                 it.copy(
@@ -587,16 +582,19 @@ class PushRegistrationService @Inject constructor(
                 )
             }
             recordRegistrationAttempt(landed = announceError == null)
-            if (announceError == null) landed(false)
+            if (announceError == null) landed(announced, null)
             return RegistrationPass(landed = announceError == null)
         }
+        // Read past the wait for a sign-in, during which what it says can change.
+        val login = authTokenManager.loginsStored
+        val said = registrationContent(token, signedIn = true, syncOn, serverPush)
         return runCatching {
             val request = requests.registerRequest(token, currentLocaleTag())
             permissionReport.registering(request.copy(cloudSyncEnabled = syncOn), signIn) { r, s -> devicePushWrites.withLock { api.register(r.withPushSwitches(prefs), s) } }
         }.fold(
             onSuccess = {
                 versionReport.recordLanded() // It carried this build's version.
-                if (announceError == null) landed(true)
+                if (announceError == null) landed(said, login)
                 updateDiagnostic {
                     it.copy(
                         hasFcmToken = true,
@@ -619,9 +617,11 @@ class PushRegistrationService @Inject constructor(
     }
 
     /** What a registration with [token] would say now, for [mark]; null while the device's secret cannot be read. */
-    private fun registrationContent(token: String, signedIn: Boolean, syncOn: Boolean): String? = runCatching {
+    private fun registrationContent(
+        token: String, signedIn: Boolean, syncOn: Boolean, serverPush: Boolean = !isServerPushOptedOut(),
+    ): String? = runCatching {
         val request = requests.registerRequest(token, currentLocaleTag()).copy(cloudSyncEnabled = syncOn).withPushSwitches(prefs)
-        RegistrationMark.content(resolveAnnouncementEndpoint(appPreferences).url, signedIn, !isServerPushOptedOut(), request)
+        RegistrationMark.content(resolveAnnouncementEndpoint(appPreferences).url, signedIn, serverPush, request)
     }.getOrNull()
 
     /**

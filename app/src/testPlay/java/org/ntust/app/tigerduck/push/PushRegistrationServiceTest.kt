@@ -508,7 +508,66 @@ class PushRegistrationServiceTest {
         onboardingEndsDuringTypedSignIn(loginOut = true)
     }
 
-    private suspend fun TestScope.onboardingEndsDuringTypedSignIn(loginOut: Boolean) {
+    /**
+     * What waits for the login goes on as it lands, and can register before the typed sign-in, held
+     * up on a busy phone, asks for its own registration: that one has nothing left to say.
+     */
+    @Test
+    fun `a typed sign-in that asks once the registration that waited for it has landed sends no second one`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = true) { service ->
+            awaitUntil { service.diagnostic.value.isRegistered }
+            service.awaitRegistrations()
+        }
+    }
+
+    /** Left out only when it would say the same: what changed since the login landed still goes out. */
+    @Test
+    fun `a typed sign-in that asks after that registration sends what changed since`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = true, registrations = 2) { service ->
+            awaitUntil { service.diagnostic.value.isRegistered }
+            service.awaitRegistrations()
+            permission = "denied"
+        }
+        assertEquals("denied", JSONObject(backend.received(REGISTER).last().body).getString("notification_permission"))
+    }
+
+    @Test
+    fun `a sign-in after the one a registration waited for registers again`() = runTest {
+        val service = service(signedIn = false, signsIn = true)
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        // The automatic sign-in's own, as AuthService asks for it.
+        service.onSignedIn()
+        service.awaitRegistrations()
+        assertEquals(1, backend.received(REGISTER).size)
+
+        service.onSignedIn()
+        service.awaitRegistrations()
+        assertEquals(2, backend.received(REGISTER).size)
+
+        auth.login("B00000000", "moodle", moodlePrivateToken = null, signIn = currentSignIn())
+        service.onSignedIn()
+        service.awaitRegistrations()
+        assertEquals(3, backend.received(REGISTER).size)
+    }
+
+    @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
+    private fun currentSignIn() = auth.session.current
+
+    /** The same two, the other way around: the typed sign-in asks while that registration is out. */
+    @Test
+    fun `a typed sign-in that asks while the registration that waited for it is out sends no second one`() = runTest {
+        val register = backend.hold(REGISTER)
+        onboardingEndsDuringTypedSignIn(loginOut = true, asked = { register.release(200) }) { register.arrived.await() }
+    }
+
+    /** [beforeAsking] holds the typed sign-in between its login and its registration; [asked] is told after that. */
+    private suspend fun TestScope.onboardingEndsDuringTypedSignIn(
+        loginOut: Boolean,
+        registrations: Int = 1,
+        asked: () -> Unit = {},
+        beforeAsking: suspend (PushRegistrationService) -> Unit = {},
+    ) {
         prefs.hasCompletedOnboarding = false
         val service = service(signedIn = false)
         // AuthService's automatic sign-in, which a registration finding no session makes unless
@@ -534,7 +593,8 @@ class PushRegistrationServiceTest {
                 runCatching { auth.login("B00000000", "moodle", moodlePrivateToken = null, signIn = signIn) }
                     .fold(onSuccess = { SignInAttempt.SIGNED_IN }, onFailure = { SignInAttempt.FAILED })
             }
-            followTypedSignIn(startSettingsCopy = {}, gained = {}, register = service::onSignedIn)
+            followTypedSignIn(startSettingsCopy = {}, gained = {}, register = { beforeAsking(service); service.onSignedIn() })
+            asked()
         }
         underWay.await()
         if (loginOut) {
@@ -550,15 +610,15 @@ class PushRegistrationServiceTest {
         assertEquals("no account registration before its login lands", emptyList<FakeBackend.Received>(), backend.received(REGISTER))
 
         harvest.complete(Unit)
+        // Answered during the wait: the registration that waited says it, and nothing is left for the next.
+        permission = "allowed"
         login.release(200)
         typed.join()
         service.awaitRegistrations()
 
         assertEquals("the registration waited for the sign-in's login", 1, backend.received(LOGIN).size)
         assertEquals(0, automaticSignIns)
-        val registrations = backend.received(REGISTER)
-        assertEquals("registered the account once", 1, registrations.size)
-        assertEquals("Bearer access-2", registrations.single().authorization)
+        assertEquals("registered the account once", List(registrations) { "Bearer access-2" }, backend.received(REGISTER).map { it.authorization })
         assertTrue(service.diagnostic.value.isRegistered)
     }
 

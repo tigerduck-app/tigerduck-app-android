@@ -15,9 +15,9 @@ import javax.inject.Singleton
  * that would say the same again within [VALID_MS] is skipped, so a phone nobody uses tells the
  * backend once a day that it is still there. The digest covers the backend's address, whether an
  * account is signed in, the push token and every field sent, so any change goes out at once. A
- * sign-in and a sign-out [clear] it. A change of the device's preferences that fails makes it [lapse]
- * at once, as the backend may then hold another value than it says, or no row of this device's: a
- * process that stays up registers again too then ([hasLapsed]).
+ * sign-in ([signedIn]) and a sign-out [clear] it. A change of the device's preferences that fails
+ * makes it [lapse] at once, as the backend may then hold another value than it says, or no row of
+ * this device's: a process that stays up registers again too then ([hasLapsed]).
  */
 @Singleton
 class RegistrationMark internal constructor(private val prefs: SharedPreferences, private val nowMs: () -> Long) {
@@ -30,8 +30,23 @@ class RegistrationMark internal constructor(private val prefs: SharedPreferences
         return age in 0 until VALID_MS && prefs.getString("registered_content", null) == content
     }
 
-    fun keep(content: String) =
+    // Which of this process's logins (V3TokenStore.logins) the registration kept went under.
+    @Volatile private var keptLogin: Int? = null
+
+    /** [login] is the one whose session registered the account; null when none did. */
+    fun keep(content: String, login: Int?) {
         prefs.edit().putString("registered_content", content).putLong("registered_at", nowMs()).apply()
+        keptLogin = login
+    }
+
+    /**
+     * A sign-in asks for a registration, [login] being the last that stored a session: it goes out
+     * whatever the last one said, unless that one waited for this very login and went under it.
+     * Once for each login: a sign-in after it that stored no session of its own registers again.
+     */
+    fun signedIn(login: Int) {
+        if (login == 0 || login != keptLogin) clear() else keptLogin = null
+    }
 
     fun clear() = prefs.edit().remove("registered_content").remove("registered_at").apply()
 
