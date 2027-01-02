@@ -52,6 +52,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.mail.FakeDemoGate
 import org.ntust.app.tigerduck.mail.FakeMailServer
 import org.ntust.app.tigerduck.mail.FakeSchoolMailRepository
@@ -91,8 +92,13 @@ class MailDocumentScanTest {
     private val appScope = testApplicationScope()
     private val app get() = RuntimeEnvironment.getApplication()
     private val reads = HeldDispatcher()
-    private val cache by lazy { MailCache(File(app.cacheDir, "mail")) }
-    private lateinit var vm: SchoolMailComposeViewModel
+    private val scansDir get() = File(app.cacheDir, "scanner")
+    private var cache = newCache()
+
+    /** The composer's, and what the system keeps of it when it ends the app. */
+    private val saved = SavedStateHandle(mapOf("mode" to "NEW"))
+    private lateinit var account: MailAccount
+    private var vm by mutableStateOf<SchoolMailComposeViewModel?>(null)
     private val vmStore = ViewModelStore()
     private var enabled by mutableStateOf(true)
     private val scanner = FakeScanner()
@@ -157,18 +163,23 @@ class MailDocumentScanTest {
 
     private fun text(@StringRes id: Int) = app.getString(id)
 
-    private fun show(fontScale: Float = 1f, restoration: StateRestorationTester? = null, withScanner: Boolean = true) {
-        val account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), FakeMailServer().factory(), cache,
+    private fun newCache() = MailCache(File(app.cacheDir, "mail"), scansDir = scansDir)
+
+    private fun composer(): SchoolMailComposeViewModel {
+        account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), FakeMailServer().factory(), cache,
             FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope)
-        vm = SchoolMailComposeViewModel(SavedStateHandle(mapOf("mode" to "NEW")), FakeSchoolMailRepository(), account, cache,
+        return SchoolMailComposeViewModel(saved, FakeSchoolMailRepository(), account, cache,
             ContentResolverAttachmentReader(app), SentCopyNotices(account, appScope), reads, HeldSendStore(File(tmp.root, "held")))
-        vmStore.put("vm", vm)
+    }
+
+    private fun show(fontScale: Float = 1f, restoration: StateRestorationTester? = null, withScanner: Boolean = true) {
+        vm = composer().also { vmStore.put("vm", it) }
         val content = @Composable {
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides registry,
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
             ) {
-                TigerDuckAppTheme(darkTheme = false) { MailAttachMenu(enabled, vm, scanner.takeIf { withScanner }) }
+                TigerDuckAppTheme(darkTheme = false) { MailAttachMenu(enabled, vm!!, scanner.takeIf { withScanner }) }
             }
         }
         if (restoration == null) composeRule.setContent(content) else restoration.setContent(content)
@@ -193,13 +204,14 @@ class MailDocumentScanTest {
     }
 
     /** A scan as the scanner leaves it, outside what the app's file provider shares. */
-    private fun scanned(bytes: Long = 5): File = File(app.cacheDir, "scanner/1/scan.pdf").also { file ->
+    private fun scanned(bytes: Long = 5): File = File(scansDir, "1/scan.pdf").also { file ->
         file.parentFile!!.mkdirs()
         RandomAccessFile(file, "rw").use { it.setLength(bytes) }
         scanner.pdf = file
     }
 
-    private val files get() = vm.state.value.attachments
+    private val state get() = vm!!.state.value
+    private val files get() = state.attachments
     private val kept get() = cache.attachmentsDir.walkTopDown().filter { it.isFile }.toList()
 
     @Test
@@ -241,10 +253,10 @@ class MailDocumentScanTest {
     @Test
     fun `a scan joins the mail as a PDF under the iPhone's name, out of the scanner's own file`() {
         answer = Activity.RESULT_OK
-        val left = scanned()
         show()
+        val left = scanned()
         tapScan()
-        assertEquals("the mail is not sent without it", 1, vm.state.value.pendingPicks)
+        assertEquals("the mail is not sent without it", 1, state.pendingPicks)
         settle()
 
         val file = files.single()
@@ -271,8 +283,8 @@ class MailDocumentScanTest {
     @Test
     fun `a scan goes with its composer`() {
         answer = Activity.RESULT_OK
-        scanned()
         show()
+        scanned()
         tapScan()
         settle()
         assertEquals(1, kept.size)
@@ -282,12 +294,12 @@ class MailDocumentScanTest {
     }
 
     @Test
-    fun `one still being taken as the composer closes leaves nothing`() {
-        val scan = scanned()
+    fun `one that comes as the composer closes leaves nothing`() {
         show()
+        val scan = scanned()
         composeRule.runOnIdle {
-            vm.captures.delete()
-            assertTrue(runCatching { vm.captures.takeScan(scan, "Scan document.pdf") }.isFailure)
+            vm!!.captures.delete()
+            assertNull(vm!!.captures.takeScan(scan, "Scan document.pdf"))
         }
         assertFalse(scan.exists())
         assertEquals(emptyList<File>(), kept)
@@ -301,8 +313,8 @@ class MailDocumentScanTest {
         settle()
         assertEquals(1, scanner.opened)
         assertEquals(emptyList<ComposeAttachment>(), files)
-        assertNull(vm.state.value.error)
-        assertFalse(vm.state.value.hasChanges)
+        assertNull(state.error)
+        assertFalse(state.hasChanges)
         assertNull(ShadowToast.getTextOfLatestToast())
     }
 
@@ -312,14 +324,14 @@ class MailDocumentScanTest {
         show()
         tapScan()
         settle()
-        assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, vm.state.value.error)
+        assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, state.error)
 
         var tooBig = 1L
         while (ComposeRules.fitsSizeLimit("", listOf(tooBig))) tooBig *= 2
         scanned(tooBig)
         tapScan()
         settle()
-        assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, vm.state.value.error)
+        assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, state.error)
         assertEquals(emptyList<ComposeAttachment>(), files)
     }
 
@@ -346,6 +358,7 @@ class MailDocumentScanTest {
         tapScan()
         assertEquals(text(R.string.school_mail_error_generic), ShadowToast.getTextOfLatestToast())
         hasPage = true
+        assertNothingIsWaitedFor()
         tapScan()
         assertTrue("it can be tried again", open != null)
     }
@@ -470,5 +483,92 @@ class MailDocumentScanTest {
         composeRule.runOnIdle { close(Activity.RESULT_OK) }
         settle()
         assertEquals(listOf("Scan document.pdf"), files.map { it.fileName })
+    }
+
+    /** A scan left behind now is one for the next sweep: none is waited for. */
+    private fun assertNothingIsWaitedFor() {
+        val left = scanned()
+        cache.sweepScans()
+        assertFalse(left.exists())
+        scanner.pdf = null
+    }
+
+    @Test
+    fun `a scan called off is not waited for any more`() {
+        answer = Activity.RESULT_CANCELED
+        show()
+        tapScan()
+        assertNothingIsWaitedFor()
+    }
+
+    @Test
+    fun `a scan that comes back to a mail being saved is gone, without a word`() {
+        show()
+        tapScan()
+        composeRule.runOnIdle {
+            vm!!.addPicked(listOf(Uri.EMPTY))
+            vm!!.saveDraft()
+        }
+        assertTrue(state.savesOnceAttached)
+        val left = scanned()
+        composeRule.runOnIdle { close(Activity.RESULT_OK) }
+        assertFalse(left.exists())
+        assertEquals("the one picked before is still on its way in", 1, state.pendingPicks)
+        assertEquals(emptyList<File>(), kept)
+    }
+
+    @Test
+    fun `so is one that comes back after its student left`() {
+        show()
+        tapScan()
+        composeRule.runOnIdle { account.signOut(SignOutReason.MAIL) }
+        val left = scanned()
+        composeRule.runOnIdle { close(Activity.RESULT_OK) }
+        settle()
+        assertFalse(left.exists())
+        assertEquals(emptyList<ComposeAttachment>(), files)
+        assertNull(state.error)
+        assertEquals(emptyList<File>(), kept)
+    }
+
+    @Test
+    fun `what the scanner left is kept while its composer waits, and goes with it`() {
+        show()
+        tapScan()
+        val left = scanned()
+        cache.sweepScans()
+        assertTrue(left.exists())
+        composeRule.runOnIdle { vmStore.clear() }
+        settle()
+        assertFalse(left.exists())
+        assertNothingIsWaitedFor()
+    }
+
+    @Test
+    fun `a composer that opens clears what a scan left for nobody`() {
+        val left = scanned()
+        show()
+        assertFalse(left.exists())
+        assertTrue("the folder is the scanner's", scansDir.exists())
+    }
+
+    @Test
+    fun `not the one it opened the scanner for, before the system ended the app under it`() {
+        val restoration = StateRestorationTester(composeRule)
+        show(restoration = restoration)
+        tapScan()
+        // The next process: the scanner has left its PDF before the composer is made again.
+        val left = scanned()
+        cache = newCache()
+        vm = composer()
+        settle()
+        cache.sweepScans()
+        restoration.emulateSavedInstanceStateRestore()
+        assertTrue(left.exists())
+        composeRule.runOnIdle { close(Activity.RESULT_OK) }
+        settle()
+        assertEquals(listOf("Scan document.pdf"), files.map { it.fileName })
+        assertFalse(left.exists())
+        assertNothingIsWaitedFor()
     }
 }

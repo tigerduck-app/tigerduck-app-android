@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.util.fileProviderAuthority
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 /** ML Kit runs for a scan, never with the app alone; the library and the merged manifest here are the real ones. */
@@ -41,8 +42,8 @@ class MlKitStartTest {
     @Test
     fun `it is started before the activity a scan returns to, which a new process makes first`() {
         val events = mutableListOf<String>()
-        app.registerActivityLifecycleCallbacks(MlKitBeforeItsActivities { events += "start"; MlKitStart.ensure(app) })
-        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks by MlKitBeforeItsActivities({}) {
+        app.registerActivityLifecycleCallbacks(MlKitActivities({ events += "start"; MlKitStart.ensure(app) }))
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks by MlKitActivities({}) {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { events += "created" }
         })
         Robolectric.buildActivity(Activity::class.java).create()
@@ -56,5 +57,51 @@ class MlKitStartTest {
     fun `the Play build sees to it as the app starts`() {
         DocumentScannerBuild.install(app)
         Robolectric.buildActivity(GmsDocumentScanningDelegateActivity::class.java, Intent()).create(Bundle())
+    }
+
+    private val closed = mutableListOf<Boolean>()
+
+    private fun follow() {
+        MlKitStart.ensure(app)
+        app.registerActivityLifecycleCallbacks(MlKitActivities({}, { closed += it }))
+    }
+
+    private fun returnsTo(saved: Bundle? = null) = Robolectric.buildActivity(GmsDocumentScanningDelegateActivity::class.java, Intent()).create(saved)
+
+    private fun ActivityController<*>.finish() {
+        get().finish()
+        destroy()
+    }
+
+    @Test
+    fun `the end of the activity a scan returns to is told, over pages that are still there`() {
+        follow()
+        val page = Robolectric.buildActivity(Activity::class.java).create()
+        val scan = returnsTo()
+        page.recreate() // for a dark mode, say
+        assertEquals(emptyList<Boolean>(), closed)
+        scan.finish()
+        assertEquals(listOf(true), closed)
+        page.finish()
+        assertEquals("not for a page of the app", listOf(true), closed)
+    }
+
+    @Test
+    fun `a page the system took away under the scanner may be on its way back`() {
+        follow()
+        val page = Robolectric.buildActivity(Activity::class.java).create()
+        val scan = returnsTo()
+        page.destroy()
+        scan.finish()
+        assertEquals(listOf(false), closed)
+        returnsTo().finish()
+        assertEquals("the next scan is over a page that is there", listOf(false, true), closed)
+    }
+
+    @Test
+    fun `so may every page once the system ended the app`() {
+        follow()
+        returnsTo(saved = Bundle()).finish()
+        assertEquals(listOf(false), closed)
     }
 }

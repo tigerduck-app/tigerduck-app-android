@@ -3,25 +3,58 @@ package org.ntust.app.tigerduck.ui.screen.mail
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.mail.store.MailCache
 import java.io.File
 import java.time.LocalDateTime
 
 /** What the camera made for one mail, photos and scans, in [cache]'s attachment folders until its composer closes; a held send has copies of its own. */
-internal class ComposeCaptures(private val cache: MailCache) {
+internal class ComposeCaptures(
+    private val cache: MailCache,
+    /** The composer's, which says whether the scanner was opened for it: one made anew once the system ended the app under the scanner takes that scan. */
+    private val saved: SavedStateHandle,
+    private val io: CoroutineDispatcher,
+    /** Whether a scan may still join the mail: not one on its way out or closing, nor one whose student has left. */
+    val takesScans: () -> Boolean,
+) {
     private val slots = mutableListOf<File>()
-    private var closed = false
+    @Volatile private var closed = false
 
     /** The scanner on its way, kept here so that a page made anew goes on with it. */
     val scanner = ScannerOpening()
 
+    /** What [cache] keeps the scanner's folder for while this mail waits for a scan. */
+    private val scan = Any()
+
+    init {
+        if (saved.contains(SCANNING)) cache.awaitScan(scan) else sweepScans()
+    }
+
     fun newPhoto(): File = newFile("IMG_" + PHOTO_NAME_TIME.format(LocalDateTime.now()) + ".jpg")
 
-    /** The scan the scanner left in [file], as [name] in a folder of this mail's. [file] is gone after, also when this fails. */
-    fun takeScan(file: File, name: String): File = try {
-        newFile(name).also { if (!file.renameTo(it)) file.copyTo(it) }
-    } finally {
-        file.delete()
+    /** The scanner opens for this mail, until [scannerClosed]. */
+    fun scannerOpens() {
+        saved[SCANNING] = true
+        cache.awaitScan(scan)
+    }
+
+    /** The scanner has closed, and [takeScan] has had what it made. */
+    fun scannerClosed() {
+        saved.remove<Boolean>(SCANNING)
+        cache.scanEnded(scan)
+        sweepScans()
+    }
+
+    /** The scan the scanner left in [file], as [name] in a folder of this mail's; null when it is not there, or [takesScans] turns it down. [file] is gone after. */
+    @Synchronized
+    fun takeScan(file: File, name: String): File? =
+        cache.takeScanIf(file, name) { !closed && takesScans() }?.also { slots += it.parentFile!! }
+
+    private fun sweepScans() {
+        CoroutineScope(io).launch { cache.sweepScans() }
     }
 
     @Synchronized
@@ -37,6 +70,13 @@ internal class ComposeCaptures(private val cache: MailCache) {
             it.deleteRecursively()
             cache.releaseAttachmentSlot(it)
         }
+        cache.scanEnded(scan)
+        cache.sweepScans()
+    }
+
+    private companion object {
+        /** Set in the composer's saved state while the scanner is open for it. */
+        const val SCANNING = "scanning"
     }
 }
 

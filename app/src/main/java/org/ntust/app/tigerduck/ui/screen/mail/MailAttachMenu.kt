@@ -44,8 +44,10 @@ internal fun MailAttachMenu(enabled: Boolean, viewModel: SchoolMailComposeViewMo
     val onPicked: (List<Uri>) -> Unit = { viewModel.addPicked(it) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), onPicked)
     val scanName = stringResource(R.string.school_mail_scan_document) + ".pdf"
-    val scan = rememberDocumentScan(scanner, viewModel.captures.scanner, enabled) { pdf ->
-        viewModel.addPicked(listOf(pdf)) { it?.path?.let { path -> context.applicationContext.uriOf(viewModel.captures.takeScan(File(path), scanName)) } }
+    val scan = rememberDocumentScan(scanner, viewModel.captures, enabled) { pdf ->
+        val taken = pdf?.let { viewModel.captures.takeScan(it, scanName) }
+        // One turned down is gone without a word; one that is not there says so.
+        if (viewModel.captures.takesScans()) viewModel.addPicked(listOf(taken?.let(context::uriOf)))
     }
     // Photos through the system Photo Picker, the usual way to send one, as the iPhone's Photos
     // picker sits beside its file importer. The same size checks as a picked file.

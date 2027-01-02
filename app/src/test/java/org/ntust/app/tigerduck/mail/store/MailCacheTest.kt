@@ -417,4 +417,57 @@ class MailCacheTest {
         cache.saveSource("INBOX", 5, 7, "x".repeat(1_001))
         assertNull(cache.loadBody("INBOX", 5, 7))
     }
+
+    private val scansDir by lazy { File(tmp.root, "scanner") }
+    private val scans by lazy { MailCache(File(tmp.root, "mail"), scansDir = scansDir) }
+
+    private fun scan() = File(scansDir, "1.pdf").apply { parentFile!!.mkdirs(); writeText("scan") }
+
+    @Test
+    fun `a scan is kept while a composer waits for one, and the scanner its folder`() {
+        val (one, other) = Any() to Any()
+        scans.awaitScan(one)
+        scans.awaitScan(other)
+        val left = scan()
+        scans.scanEnded(one)
+        scans.sweepScans()
+        assertTrue(left.exists())
+        scans.scanEnded(other)
+        scans.sweepScans()
+        assertFalse(left.exists())
+        assertTrue(scansDir.exists())
+    }
+
+    @Test
+    fun `the clear of an account that leaves takes its scans, and waits for none after it`() {
+        scans.awaitScan(Any())
+        val left = scan()
+        scans.clearAll()
+        assertFalse(left.exists())
+        val late = scan()
+        scans.sweepScans()
+        assertFalse(late.exists())
+    }
+
+    @Test
+    fun `a scan is taken into a folder in use, or is gone`() {
+        val taken = scans.takeScanIf(scan(), "Scan document.pdf") { true }!!
+        assertEquals("Scan document.pdf" to "scan", taken.name to taken.readText())
+        assertEquals(setOf(taken.parentFile!!.name), scans.attachmentSlotsInUse())
+
+        val refused = scan()
+        assertNull("its account has left", scans.takeScanIf(refused, "Scan document.pdf") { false })
+        assertFalse(refused.exists())
+        assertNull("it is not there", scans.takeScanIf(File(scansDir, "2.pdf"), "Scan document.pdf") { true })
+        assertEquals(setOf(taken.parentFile!!.name), scans.attachmentSlotsInUse())
+        assertEquals(listOf(taken.parentFile), scans.attachmentsDir.listFiles()!!.toList())
+    }
+
+    @Test
+    fun `a build without a scanner has no scans to clear`() {
+        val cache = MailCache(File(tmp.root, "mail"))
+        cache.sweepScans()
+        cache.clearAll()
+        assertEquals(emptyList<File>(), tmp.root.listFiles()!!.toList())
+    }
 }

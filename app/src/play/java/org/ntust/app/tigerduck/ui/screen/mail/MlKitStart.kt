@@ -25,10 +25,23 @@ internal object MlKitStart {
  * Runs [start] before an activity of ML Kit's own is made. The scanner's page closes into one in this app, and
  * when the system ended the app under that page, it is the first thing the new process shows, before any
  * page of ours could start ML Kit: without it that activity ends the app.
+ *
+ * Runs [closed] once that activity has finished, which it does with the scan's PDF written: with true over the pages
+ * it was opened from, and false where the system took one of them, or the whole app, away meanwhile, which
+ * may then be on its way back for the scan.
  */
-internal class MlKitBeforeItsActivities(private val start: () -> Unit) : Application.ActivityLifecycleCallbacks {
+internal class MlKitActivities(private val start: () -> Unit, private val closed: (samePages: Boolean) -> Unit = {}) : Application.ActivityLifecycleCallbacks {
+    private var samePages = false
+
     override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
-        if (activity.javaClass.name.startsWith("com.google.mlkit.")) start()
+        if (!activity.isMlKits) return
+        start()
+        if (savedInstanceState == null) samePages = true
+    }
+
+    override fun onActivityDestroyed(activity: Activity) {
+        if (!activity.isFinishing && !activity.isChangingConfigurations) samePages = false
+        if (activity.isFinishing && activity.isMlKits) closed(samePages)
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -37,5 +50,6 @@ internal class MlKitBeforeItsActivities(private val start: () -> Unit) : Applica
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivityStopped(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-    override fun onActivityDestroyed(activity: Activity) = Unit
+
+    private val Activity.isMlKits get() = javaClass.name.startsWith("com.google.mlkit.")
 }
