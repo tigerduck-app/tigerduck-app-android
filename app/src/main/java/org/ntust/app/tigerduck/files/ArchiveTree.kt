@@ -27,9 +27,12 @@ object ArchiveTree {
                 else -> files += ArchiveNode.File(item, rest)
             }
         }
-        val byName = compareBy<ArchiveNode>({ it.name.lowercase() }, { it.name })
-        return folders.values.sortedWith(byName) + files.sortedWith(byName)
+        return byName(folders.values) + byName(files)
     }
+
+    /** [nodes] by name, whatever its case, which is taken once for each and not for every two compared: names can be long. */
+    private fun byName(nodes: Collection<ArchiveNode>): List<ArchiveNode> =
+        nodes.map { it.name.lowercase() to it }.sortedWith(compareBy({ it.first }, { it.second.name })).map { it.second }
 
     /** The folder [folder] is in, `""` for the top. */
     fun parent(folder: String): String = folder.substringBeforeLast('/', missingDelimiterValue = "")

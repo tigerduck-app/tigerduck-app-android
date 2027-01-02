@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.files.rar
 
 import org.ntust.app.tigerduck.files.ArchiveFormat
 import org.ntust.app.tigerduck.files.ArchiveItem
+import org.ntust.app.tigerduck.files.ArchiveItems
 import org.ntust.app.tigerduck.files.ArchiveLimits
 import org.ntust.app.tigerduck.files.ArchiveListing
 import org.ntust.app.tigerduck.files.ArchiveNames
@@ -22,20 +23,15 @@ internal object RarArchives {
 
     fun list(source: ArchiveSource, limits: ArchiveLimits, deadline: Long): ArchiveListing =
         pass(source, entry = null, limits, deadline) { pass ->
-            val items = ArrayList<ArchiveItem>()
-            var truncated = false
+            val items = ArchiveItems(limits)
             var index = 0
             while (true) {
                 val frame = pass.next()
                 if (frame == RarFrame.End) break
                 val item = item(index++, entry(frame)) ?: continue
-                if (items.size == limits.maxItems) {
-                    truncated = true
-                    break
-                }
-                items += item
+                if (!items.add(item)) break
             }
-            ArchiveListing(ArchiveFormat.RAR, items, truncated)
+            items.listing(ArchiveFormat.RAR)
         }
 
     fun extract(source: ArchiveSource, item: ArchiveItem, out: OutputStream, limits: ArchiveLimits, deadline: Long) =
