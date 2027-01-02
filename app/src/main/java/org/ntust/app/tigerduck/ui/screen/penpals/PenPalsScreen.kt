@@ -93,6 +93,7 @@ fun PenPalsScreen(
     navigation: PenPalsNavigation,
     viewModel: PenPalsViewModel = hiltViewModel(),
     removal: PenPalEndViewModel = hiltViewModel(),
+    pictures: PenPalListPicturesViewModel = hiltViewModel(),
 ) {
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val penPals by viewModel.penPals.collectAsStateWithLifecycle()
@@ -152,6 +153,7 @@ fun PenPalsScreen(
                             actions = PenPalCardActions(
                                 open = { navigation.openPenPal(it.id) }, remove = { removing = it }, reorder = viewModel::reorder,
                             ),
+                            pictures = pictures,
                             list = list,
                             itemKey = CARDS,
                         )

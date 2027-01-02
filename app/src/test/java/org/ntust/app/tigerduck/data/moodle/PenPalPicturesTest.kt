@@ -55,7 +55,7 @@ class PenPalPicturesTest {
     /** As each start of the app makes them, over the same files. */
     private fun newPictures(small: suspend () -> String = { this.small() }) = PenPalPictures(
         account = { account }, picturesDir = { shownDir }, openedPicturesDir = { openedDir },
-        coursemate = { _, studentId -> coursemates[studentId] },
+        coursemates = { coursemates },
         fetch = { userId, isLarge, _ -> asked += userId to isLarge; (if (isLarge) large() else small()).toByteArray() },
         decode = { bytes -> Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitmap().also { decoded[it] = bytes.decodeToString() } },
         io = Dispatchers.Unconfined,
