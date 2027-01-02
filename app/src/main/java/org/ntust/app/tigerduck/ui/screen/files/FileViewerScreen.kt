@@ -108,7 +108,7 @@ internal fun FileViewerScreen(
                     ViewerKind.IMAGE -> ImageViewer(file.uri, onFailed = fail)
                     ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, isShown, onFailed = fail)
                     ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, isShown, onFailed = fail)
-                    ViewerKind.TEXT, ViewerKind.CODE, ViewerKind.TEXT_IF_READABLE -> TextViewer(file, textOptions, onFailed = fail, onUnreadable)
+                    ViewerKind.TEXT, ViewerKind.CODE, ViewerKind.TEXT_IF_READABLE -> TextViewer(file, textOptions, isShown, onFailed = fail, onUnreadable)
                     ViewerKind.MARKDOWN -> MarkdownViewer(file.uri, browserPreference, onFailed = fail)
                     ViewerKind.DOCX, ViewerKind.PPTX -> OfficeViewer(file.uri, file.kind, onFailed = fail)
                     ViewerKind.ARCHIVE -> ArchiveViewer(file, onFailed = { why, failure -> reason = why; failWith(failure) }, onOpenElsewhere)

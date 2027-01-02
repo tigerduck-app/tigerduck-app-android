@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.files
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.widget.ImageView
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
@@ -13,6 +14,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,6 +53,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.data.preferences.TextFileOptions
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
@@ -187,6 +191,27 @@ class FileViewerReturnTest {
         awaitText("only;")
         swipe(left = false)
         awaitText("line301;")
+    }
+
+    @Test
+    fun `a file that is no text after all opens another app only once it is the one shown`() {
+        val binary = file("data.c", ViewerKind.CODE, ByteArray(64))
+        var isShown by mutableStateOf(false)
+        val opened = mutableListOf<String>()
+        composeRule.setContent {
+            Column {
+                Box(Modifier.weight(1f)) { TextViewer(binary, TextFileOptions(), isShown, onFailed = {}) { opened += "passed by" } }
+                // Its read starts after the other's: that one not done yet could only hide a failure.
+                Box(Modifier.weight(1f)) { TextViewer(binary, TextFileOptions(), isShown = true, onFailed = {}) { opened += "shown" } }
+            }
+        }
+        composeRule.waitUntil(5_000) { "shown" in opened }
+        composeRule.waitForIdle()
+        assertEquals(listOf("shown"), opened)
+
+        isShown = true
+        composeRule.waitForIdle()
+        assertEquals(listOf("shown", "passed by"), opened)
     }
 
     /** The screen made again, for a new font size say: stopped, saved, and started from what was saved. */
