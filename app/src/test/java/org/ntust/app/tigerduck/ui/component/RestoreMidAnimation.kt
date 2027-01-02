@@ -23,14 +23,15 @@ internal class RestoreMidAnimation(private val rule: ComposeContentTestRule) {
         if (isShown) CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
     }
 
-    fun restore() {
+    /** [meanwhile] runs with the old content gone and the new one yet to come. */
+    fun restore(meanwhile: () -> Unit = {}) {
         rule.runOnUiThread {
             registry = SaveableStateRegistry(registry.performSave()) { true }
             isShown = false
         }
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
-        rule.runOnUiThread { isShown = true }
+        rule.runOnUiThread { meanwhile(); isShown = true }
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
     }
