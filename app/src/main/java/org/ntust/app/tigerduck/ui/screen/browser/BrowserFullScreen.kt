@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.children
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 
@@ -17,11 +18,15 @@ import androidx.lifecycle.LifecycleOwner
  * What a page shows over the whole screen, over all of [window] and with the system bars away, which
  * a swipe from the edge brings back for a moment. A WebView offers its pages full screen only where
  * its `WebChromeClient` takes this view. The browser handles a rotation itself, so the view stays
- * through one.
+ * through one; what would make the browser anew waits for its end ([whenOver]).
  */
 internal class BrowserFullScreen(private val window: Window) {
     private var frame: FrameLayout? = null
     private var callback: WebChromeClient.CustomViewCallback? = null
+
+    /** What it covers, by what a screen reader made of each before. */
+    private var covered = emptyMap<View, Int>()
+    private var afterwards: (() -> Unit)? = null
 
     val isShown: Boolean get() = frame != null
 
@@ -29,6 +34,9 @@ internal class BrowserFullScreen(private val window: Window) {
         // One at a time: another asked for meanwhile is told it is not shown.
         if (isShown) return callback.onCustomViewHidden()
         this.callback = callback
+        covered = (window.decorView as ViewGroup).children.associateWith { it.importantForAccessibility }
+        // Drawn over, it would still be read out and pressed by TalkBack.
+        covered.keys.forEach { it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
         frame = FrameLayout(window.context).apply {
             setBackgroundColor(Color.BLACK)
             addView(view, MATCH)
@@ -39,6 +47,9 @@ internal class BrowserFullScreen(private val window: Window) {
             hide(WindowInsetsCompat.Type.systemBars())
         }
     }
+
+    /** Runs [work] at once, or as the full screen ends; of several given meanwhile, the last. */
+    fun whenOver(work: () -> Unit) = if (isShown) afterwards = work else work()
 
     /** Back: the page is asked to end it, and the view is gone whatever the page does. */
     fun leave() {
@@ -54,7 +65,10 @@ internal class BrowserFullScreen(private val window: Window) {
         callback = null
         shown.removeAllViews()
         (window.decorView as ViewGroup).removeView(shown)
+        covered.forEach { (view, before) -> view.importantForAccessibility = before }
+        covered = emptyMap()
         bars().show(WindowInsetsCompat.Type.systemBars())
+        afterwards.also { afterwards = null }?.invoke()
     }
 
     private fun bars() = WindowCompat.getInsetsController(window, window.decorView)

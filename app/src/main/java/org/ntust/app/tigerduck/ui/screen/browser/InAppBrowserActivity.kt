@@ -363,7 +363,7 @@ class InAppBrowserActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // The screen's size in dp laid over this one is the old screen's; the page comes back from its saved state.
-        if (attachedConfiguration?.let { appScale.isStale(it, newConfig) } == true) recreate()
+        fullScreen.whenOver { if (!isDestroyed && attachedConfiguration?.let { appScale.isStale(it, newConfig) } == true) recreate() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

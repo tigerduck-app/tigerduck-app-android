@@ -55,6 +55,39 @@ class BrowserFullScreenTest {
     }
 
     @Test
+    fun `a screen reader finds only the page's view meanwhile, and the browser as before after`() {
+        val hidden = View(activity).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        decor.addView(hidden)
+        val made = (0 until decor.childCount).map { decor.getChildAt(it).importantForAccessibility }
+
+        fullScreen.show(View(activity), Asked())
+        val covered = (0 until decor.childCount - 1).map { decor.getChildAt(it).importantForAccessibility }
+        assertEquals(made.map { View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }, covered)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, decor.getChildAt(decor.childCount - 1).importantForAccessibility)
+
+        fullScreen.leave()
+        assertEquals(made, (0 until decor.childCount).map { decor.getChildAt(it).importantForAccessibility })
+    }
+
+    @Test
+    fun `what would make the browser anew waits for the end, the last of it alone`() {
+        val done = mutableListOf<String>()
+        fullScreen.whenOver { done += "at once" }
+        assertEquals(listOf("at once"), done)
+
+        fullScreen.show(View(activity), Asked())
+        fullScreen.whenOver { done += "turned" }
+        fullScreen.whenOver { done += "turned back" }
+        assertEquals(listOf("at once"), done)
+        fullScreen.leave()
+        assertEquals(listOf("at once", "turned back"), done)
+
+        fullScreen.show(View(activity), Asked())
+        fullScreen.leave()
+        assertEquals(listOf("at once", "turned back"), done)
+    }
+
+    @Test
     fun `ended by the page, it goes, and the next one shows`() {
         val asked = Asked()
         fullScreen.show(View(activity), asked)
