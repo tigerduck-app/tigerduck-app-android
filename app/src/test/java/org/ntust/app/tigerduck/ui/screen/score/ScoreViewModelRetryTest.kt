@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
@@ -102,6 +103,19 @@ class ScoreViewModelRetryTest {
         assertEquals(listOf(0L, 1_000L, 4_000L, 9_000L), attemptsAt)
         assertEquals(listOf(ServerKind.SCORE_SYSTEM to ServerStatus.FAILED), recorded)
         assertFalse(vm.isRefreshing.value)
+    }
+
+    @Test
+    fun `a failure is said in the app's words, never in its own`() {
+        failures = Int.MAX_VALUE
+        val timedOut = viewModel()
+        scheduler.advanceUntilIdle()
+        assertEquals("string ${R.string.error_network_unavailable}", timedOut.errorMessage.value)
+
+        failure = { IllegalStateException("GET https://school.example failed") }
+        val broken = viewModel()
+        scheduler.advanceUntilIdle()
+        assertEquals("string ${R.string.score_error_load_failed}", broken.errorMessage.value)
     }
 
     @Test

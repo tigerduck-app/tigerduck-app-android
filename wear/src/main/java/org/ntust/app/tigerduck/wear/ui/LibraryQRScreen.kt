@@ -6,17 +6,13 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -36,29 +31,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.remote.interactions.RemoteActivityHelper
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.shared.LibraryApi
@@ -71,7 +61,6 @@ import org.ntust.app.tigerduck.wear.data.WatchLibraryServiceHolder
 import org.ntust.app.tigerduck.wear.ui.theme.LocalAccentColor
 import org.ntust.app.tigerduck.wear.ui.theme.LocalAccentGradient
 import org.ntust.app.tigerduck.wear.ui.theme.LocalScreenPadding
-import kotlin.math.abs
 
 @Composable
 fun LibraryQRScreen() {
@@ -170,12 +159,8 @@ private fun LoggedInState(username: String?) {
     val isLoading by controller.isLoading.collectAsState()
     val error by controller.error.collectAsState()
 
-    // Re-render the bitmap at the new size when the user toggles fullscreen,
-    // otherwise the upscaled small QR is mushy under a scanner.
-    DisposableEffect(controller, qrSidePx) {
-        controller.start(qrSidePx, accounts)
-        onDispose { controller.stop() }
-    }
+    RunWhileResumed(controller, qrSidePx, accounts)
+    val retry = { controller.start(qrSidePx, accounts) }
 
     // Hold the screen at full brightness while a QR is visible on either
     // mode — librarians' scanners read poorly through the dim default.
@@ -190,7 +175,9 @@ private fun LoggedInState(username: String?) {
         FullscreenQR(
             bitmap = bitmap,
             patternBounds = patternBounds,
+            error = error,
             qrSideDp = qrSideDp.dp,
+            onRetry = retry,
             onExit = { isFullscreen = false },
         )
     } else {
@@ -208,6 +195,7 @@ private fun LoggedInState(username: String?) {
                     isLoading = isLoading,
                     error = error,
                     qrSideDp = qrSideDp.dp,
+                    onRetry = retry,
                     onDoubleTap = { isFullscreen = true },
                 )
                 Spacer(Modifier.height(6.dp))
@@ -229,136 +217,21 @@ private fun LoggedInState(username: String?) {
     }
 }
 
+/**
+ * Keeps [controller]'s code fresh only while the app is in use, as the phone's page does, and
+ * starts again on return. A new [qrSidePx], as full screen takes, draws the code again at that
+ * size: the small one scaled up is mushy under a scanner.
+ */
 @Composable
-private fun NormalQR(
-    bitmap: android.graphics.Bitmap?,
-    isLoading: Boolean,
-    error: String?,
-    qrSideDp: androidx.compose.ui.unit.Dp,
-    onDoubleTap: () -> Unit,
+internal fun RunWhileResumed(
+    controller: LibraryQRController,
+    qrSidePx: Int,
+    accounts: Flow<String?>,
+    lifecycleOwner: LifecycleOwner = (LocalActivity.current as? LifecycleOwner) ?: LocalLifecycleOwner.current,
 ) {
-    Box(
-        modifier = Modifier
-            .size(qrSideDp)
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { onDoubleTap() })
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            bitmap != null -> Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = stringResource(R.string.library_qr_content_description),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(6.dp)),
-                contentScale = ContentScale.Fit,
-                filterQuality = FilterQuality.None,
-            )
-
-            isLoading -> CircularProgressIndicator()
-
-            error != null -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.library_qr_generate_failed),
-                    textAlign = TextAlign.Center,
-                    color = Color.Gray,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // Empty when the failure gave no reason; the line above says enough.
-                if (error.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = error,
-                        textAlign = TextAlign.Center,
-                        color = Color.Gray,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            else -> Text(
-                text = stringResource(R.string.library_qr_not_generated),
-                textAlign = TextAlign.Center,
-                color = Color.Gray,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FullscreenQR(
-    bitmap: android.graphics.Bitmap?,
-    patternBounds: android.graphics.Rect?,
-    qrSideDp: androidx.compose.ui.unit.Dp,
-    onExit: () -> Unit,
-) {
-    // Plain Box (no ScreenScaffold) so the QR can fill the entire watch face
-    // when held up to a scanner. Background turns white because most readers
-    // cope better with a high-contrast surround than the system dark theme.
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { onExit() })
-            }
-            .pointerInput(Unit) {
-                // A small vertical flick — up or down — drops back to the
-                // normal view. Threshold is generous so a stray finger
-                // tremor doesn't bounce the user out mid-scan.
-                var accumulated = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { accumulated = 0f },
-                    onDragEnd = { accumulated = 0f },
-                    onDragCancel = { accumulated = 0f },
-                    onVerticalDrag = { _, dy ->
-                        accumulated += dy
-                        if (abs(accumulated) > 24f) onExit()
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bitmap != null) {
-            // Draw only the pattern bounding box at qrSideDp so the rendered
-            // QR's edge matches what the QR-padding settings preview shows.
-            // The bitmap also contains a white quiet zone / floor-rounding
-            // border around the pattern; cropping via BitmapPainter's
-            // srcOffset/srcSize keeps that out of the displayed square. The
-            // surrounding white background still gives scanners a quiet zone.
-            val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-            val rect = patternBounds
-            val painter = remember(imageBitmap, rect) {
-                if (rect == null || rect.isEmpty) {
-                    BitmapPainter(
-                        image = imageBitmap,
-                        filterQuality = FilterQuality.None,
-                    )
-                } else {
-                    BitmapPainter(
-                        image = imageBitmap,
-                        srcOffset = IntOffset(rect.left, rect.top),
-                        srcSize = IntSize(rect.width(), rect.height()),
-                        filterQuality = FilterQuality.None,
-                    )
-                }
-            }
-            Image(
-                painter = painter,
-                contentDescription = stringResource(R.string.library_qr_content_description),
-                modifier = Modifier.size(qrSideDp),
-                contentScale = ContentScale.Fit,
-            )
-        } else {
-            CircularProgressIndicator()
-        }
+    LifecycleResumeEffect(controller, qrSidePx, accounts, lifecycleOwner = lifecycleOwner) {
+        controller.start(qrSidePx, accounts)
+        onPauseOrDispose { controller.stop() }
     }
 }
 

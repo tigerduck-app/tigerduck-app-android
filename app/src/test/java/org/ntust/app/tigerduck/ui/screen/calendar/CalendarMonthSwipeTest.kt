@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import java.time.YearMonth
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -65,6 +66,7 @@ class CalendarMonthSwipeTest {
                 val saved = rememberSaveableStateHolder()
                 if (onScreen) saved.SaveableStateProvider("grid") {
                     MonthCalendar(
+                        today = TaipeiClock.today(),
                         displayedMonth = displayed,
                         selectedDate = start,
                         eventsByDay = emptyMap(),

@@ -83,4 +83,14 @@ class AngusMailPartsTest {
         assertEquals(4_096, out.size())
         assertTrue(out.toByteArray().all { it == 'z'.code.toByte() })
     }
+
+    @Test
+    fun `a text part with a Content-ID is still the mail's text`() {
+        val part = MimeBodyPart().apply {
+            setText("Hello", "UTF-8", "html")
+            setHeader("Content-Type", "text/html; charset=UTF-8")
+            setHeader("Content-ID", "<body@x>")
+        }
+        assertEquals(AngusMailSession.PartKind.Text(html = true), AngusMailSession.kindOf(part))
+    }
 }

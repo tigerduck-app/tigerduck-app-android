@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.datastore.preferences.core.preferencesOf
 import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -135,10 +134,14 @@ class WidgetClassTableWiringTest {
         assertFalse(WidgetClassTable.takesChoice(null, app.packageName))
     }
 
-    /** The person [layout]'s widget asks the loader for when its state says it is set to "ming". */
+    /** The person [layout]'s widget asks the loader for first when it is set to "ming". */
     @OptIn(ExperimentalGlanceApi::class)
     private fun personAskedFor(layout: WidgetLayout): String? = runBlocking {
         val asked = CompletableDeferred<String?>()
+        shadowOf(AppWidgetManager.getInstance(app))
+            .addBoundWidget(31, AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) })
+        val id = GlanceAppWidgetManager(app).getGlanceIdBy(31)
+        updateAppWidgetState(app, id) { it[WidgetClassTable.PersonKey] = "ming" }
         val widget = object : BaseClassTableWidget(
             layout,
             SizeMode.Single,
@@ -152,7 +155,7 @@ class WidgetClassTableWiringTest {
         // itself, the recomposer changed the widget's tree while the session copied it on another
         // thread, a ConcurrentModificationException in RemoteViewsRoot.copy (#954).
         val drawing = launch(Dispatchers.Default.limitedParallelism(1)) {
-            widget.runComposition(app, state = preferencesOf(WidgetClassTable.PersonKey to "ming")).collect {}
+            widget.runComposition(app, id).collect {}
         }
         try {
             withTimeout(10_000) { asked.await() }
@@ -183,20 +186,16 @@ class WidgetClassTableWiringTest {
             uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
             importedClassTables = store,
         )
-        // A redraw ends by arming the alarm for the next class boundary, the
-        // one trace it leaves with no widget placed in this test.
-        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val redraws = WidgetRedraws(app)
         Thread.sleep(500)
-        assertEquals(0, alarms.scheduledAlarms.size)
+        assertEquals(0, redraws.count())
 
         val code = ClassTableShareCode(
             ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term("1151", listOf("ZZ1001301"))),
         )
         store.add(code, "Ming", emptyMap())
 
-        val deadline = System.currentTimeMillis() + 5_000
-        while (alarms.scheduledAlarms.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertTrue(redraws.await())
     }
 
     @Test

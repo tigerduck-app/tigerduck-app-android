@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -104,10 +107,32 @@ class SettingsRowLayoutTest {
         assertEquals(1, taps)
     }
 
-    private fun show(width: Dp, fontScale: Float, row: @Composable () -> Unit) {
+    @Test
+    fun `a link's label on two lines is not cut at a large font`() {
+        show(width = 240.dp, fontScale = 2f) { SettingsLinkRow(label = "Feedback or report a problem", onClick = {}) }
+
+        assertWholeAndInsideTheRow("Feedback or report a problem")
+    }
+
+    @Test
+    fun `the update check's row grows with its label, and is as tall as before at the default font`() {
+        var fontScale by mutableFloatStateOf(1f)
+        show(width = 160.dp, fontScale = { fontScale }) { CheckForUpdatesRow(isChecking = false, onClick = {}) }
+        fun height() = composeRule.onAllNodes(hasClickAction()).fetchSemanticsNodes().single().let { with(it.layoutInfo.density) { it.size.height.toDp() } }
+        assertEquals(SettingRowHeight.value, height().value, 0.5f)
+
+        fontScale = 2f
+        composeRule.waitForIdle()
+
+        assertWholeAndInsideTheRow(SettingsRow.CHECK_FOR_UPDATES.let { composeRule.activity.getString(org.ntust.app.tigerduck.R.string.settings_check_for_updates) })
+    }
+
+    private fun show(width: Dp, fontScale: Float, row: @Composable () -> Unit) = show(width, { fontScale }, row)
+
+    private fun show(width: Dp, fontScale: () -> Float, row: @Composable () -> Unit) {
         composeRule.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale())) {
                 TigerDuckAppTheme(darkTheme = false) {
                     Box(Modifier.requiredWidth(width)) { row() }
                 }

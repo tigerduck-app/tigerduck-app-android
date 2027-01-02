@@ -3,7 +3,9 @@ package org.ntust.app.tigerduck.widget.content
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
@@ -247,6 +249,9 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
     }
 }
 
+/** The space around [FullLayout]. */
+private val FULL_PADDING = 12.dp
+
 /**
  * The Next Class widget at its full height, as the iPhone's medium one: the class in session, or
  * the next with a countdown while it is later today, and below it, where the widget has room, the
@@ -267,7 +272,7 @@ private fun FullLayout(state: WidgetState, colors: WidgetColors, style: VisualSt
         upNextFits(it, onlineRoomWord(), size, scale, context.resources.configuration.fontScale, state.courseNameScale)
     }
     Column(
-        modifier = GlanceModifier.fillMaxSize().background(ColorProvider(colors.background)).padding(12.dp.scaled).clickable(tapAction),
+        modifier = GlanceModifier.fillMaxSize().background(ColorProvider(colors.background)).padding(FULL_PADDING.scaled).clickable(tapAction),
     ) {
         when {
             !state.isLoggedIn -> Text(
@@ -385,19 +390,7 @@ private fun OngoingCard(block: CourseBlock, state: WidgetState, colors: WidgetCo
         // vertical space the caller allocates (full widget for the single
         // -ongoing case, half for the tall two-ongoing case).
         Spacer(GlanceModifier.defaultWeight())
-        val widgetWidth = LocalSize.current.width
-        val filledWidth = (widgetWidth.value * progress - 24f * LocalWidgetScale.current.ui).coerceAtLeast(0f).dp
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().height(5.dp.scaled)
-                .background(ColorProvider(colors.emptyCell))
-                .cornerRadius(2.5.dp.scaled),
-        ) {
-            Box(
-                modifier = GlanceModifier.width(filledWidth).fillMaxHeight()
-                    .accentBackground(colors, WidgetAccentMark.Bar)
-                    .cornerRadius(2.5.dp.scaled),
-            ) {}
-        }
+        OngoingBar(progress, colors, 5.dp.scaled)
     }
 }
 
@@ -447,17 +440,22 @@ private fun OngoingMiniCard(block: CourseBlock, state: WidgetState, colors: Widg
         fontSize = 10.sp.scaled,
     )
     Spacer(GlanceModifier.height(3.dp.scaled))
-    val widgetWidth = LocalSize.current.width
-    val filledWidth = (widgetWidth.value * progress - 24f * LocalWidgetScale.current.ui).coerceAtLeast(0f).dp
+    OngoingBar(progress, colors, 3.dp.scaled)
+}
+
+/** How far a class in session is, [progress] of the width inside [FullLayout]'s padding, [height] high. */
+@Composable
+private fun OngoingBar(progress: Float, colors: WidgetColors, height: Dp) {
+    val filled = (LocalSize.current.width - FULL_PADDING.scaled * 2).coerceAtLeast(0.dp) * progress
     Row(
-        modifier = GlanceModifier.fillMaxWidth().height(3.dp.scaled)
+        modifier = GlanceModifier.fillMaxWidth().height(height)
             .background(ColorProvider(colors.emptyCell))
-            .cornerRadius(1.5.dp.scaled),
+            .cornerRadius(height / 2),
     ) {
         Box(
-            modifier = GlanceModifier.width(filledWidth).fillMaxHeight()
+            modifier = GlanceModifier.width(filled).fillMaxHeight()
                 .accentBackground(colors, WidgetAccentMark.Bar)
-                .cornerRadius(1.5.dp.scaled),
+                .cornerRadius(height / 2),
         ) {}
     }
 }
