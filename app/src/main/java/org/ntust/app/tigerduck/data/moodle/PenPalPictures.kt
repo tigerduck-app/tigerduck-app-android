@@ -70,15 +70,16 @@ class PenPalPictures internal constructor(
 
     /**
      * [student]'s picture: the phone's copy at once, then Moodle's, asked for once per collection, in
-     * its turn among those of [visit]. Null for one without a picture of their own, and until either is there.
+     * its turn among those of [visit], and not at all unless [isWanted] when it comes. Null for one
+     * without a picture of their own, and until either is there.
      */
-    fun of(student: Student, signIn: SignIn, visit: Visit = Visit()): Flow<ImageBitmap?> = flow {
+    fun of(student: Student, signIn: SignIn, visit: Visit = Visit(), isWanted: () -> Boolean = { true }): Flow<ImageBitmap?> = flow {
         val files = filesOf(student, signIn, visit) ?: return@flow
         val kept = files.readShown()
         kept?.let(decode)?.let { emit(it) }
         val bytes = try {
             visit.turn.withLock {
-                if (!signIn.isCurrent) return@flow
+                if (!signIn.isCurrent || !isWanted()) return@flow
                 fetch(files.userId, false, signIn)
             }
         } catch (e: CancellationException) {

@@ -13,10 +13,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -40,8 +45,18 @@ internal fun stacksRows(): Boolean = LocalDensity.current.fontScale >= STACKED_R
 internal fun PenPalAvatar(name: String?, studentId: String?, moodleUserId: Int?, size: Dp, pictures: PenPalListPicturesViewModel) {
     val student = studentId?.let { PenPalPictures.Student(it, moodleUserId) }
     val shown by pictures.shown.collectAsStateWithLifecycle()
-    LaunchedEffect(pictures, student) { student?.let(pictures::load) }
-    PersonAvatar(name, studentId, size, student?.let(shown::get))
+    // Not once built: the pen pals page builds every card, and a list the rows after the last one on screen.
+    var isOnScreen by remember { mutableStateOf(false) }
+    if (student != null && isOnScreen) {
+        DisposableEffect(pictures, student) {
+            pictures.rowAppeared(student)
+            onDispose { pictures.rowLeft(student) }
+        }
+    }
+    // Around the avatar, which is another one once the picture is there.
+    Box(Modifier.onVisibilityChanged(minFractionVisible = 0f) { isOnScreen = it }) {
+        PersonAvatar(name, studentId, size, student?.let(shown::get))
+    }
 }
 
 /**
