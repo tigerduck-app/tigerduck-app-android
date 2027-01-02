@@ -18,18 +18,22 @@ import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.notification.liveUpdatesBlockedByBackground
 import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.academic.QuietDays
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import org.ntust.app.tigerduck.shared.timeline.ClassTimeline
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import java.time.LocalDate
 import java.util.Date
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -115,11 +119,13 @@ class LiveActivityManager internal constructor(
             // And on every write of the ignored assignments and courses:
             // the resolver only sees what is still outstanding. And on a
             // new course changes feed: a class it cancels, moves or puts in
-            // another room changes the Live Update and its boundaries.
+            // another room changes the Live Update and its boundaries. So does
+            // a new calendar or holiday choice, and the next wake may be days off.
             merge(
                 preferences.changeEvent,
                 dataCache.assignmentMarksVersion.drop(1),
                 courseChangesUpdated.drop(1),
+                academicCalendar.changes,
             ).collect { refresh() }
         }
         // A new gradient for the Live Update redraws it quietly: nothing about the class changed.
@@ -197,8 +203,7 @@ class LiveActivityManager internal constructor(
         // weeks ahead of the term, so having courses is not evidence that classes have started.
         // The chip should not surface one on such a day. Read once, so the courses and the
         // boundaries below see the same calendar.
-        val calendar = academicCalendar.current()
-        val optedIn = academicCalendar.optedInHolidayIds
+        val quietDays = academicCalendar.quietDays()
         // 翹課 parked — see DataCache's skipped-dates section. Not read, so
         // pre-v2.0.1 marks can't suppress a class the user can no longer unskip.
         val skipped = emptyMap<String, List<String>>()
@@ -220,11 +225,12 @@ class LiveActivityManager internal constructor(
         }
         val now = Date(AppClock.nowMillis())
         val today = AppClock.localDateTime().toLocalDate()
-        val quietToday = calendar.isQuietDay(today, optedIn)
+        val quietToday = today in quietDays
         // Emptying the list is what gates the resolver, which is pure and
-        // takes no calendar of its own — and scheduleBoundaryRefresh reads the
-        // same list, so no boundary alarm is armed for a quiet day either.
-        val courses = if (quietToday) emptyList() else dataCache.loadCourses()
+        // takes no calendar of its own — and scheduleBoundaryRefresh passes
+        // quiet days over, so no boundary alarm is armed for one either.
+        val timetable = dataCache.loadCourses()
+        val courses = if (quietToday) emptyList() else timetable
         val assignments = dataCache.loadOutstandingAssignments()
         // Read once, so the snapshot and its boundaries see the same classes.
         val changes = courseChanges()
@@ -247,7 +253,7 @@ class LiveActivityManager internal constructor(
         // In one step with the sign-in's end: nothing goes up after it, or the sign-out's stop follows.
         signIn.ifCurrent { notifier.apply(snapshot, quiet) } ?: return false
 
-        scheduleBoundaryRefresh(snapshot, courses, assignments, skipped, changes, now, calendar.termFlipMillis())
+        scheduleBoundaryRefresh(snapshot, timetable, quietDays, assignments, skipped, changes, now)
         return true
     }
 
@@ -257,16 +263,19 @@ class LiveActivityManager internal constructor(
      */
     private fun scheduleBoundaryRefresh(
         snapshot: LiveActivitySnapshot?,
-        courses: List<org.ntust.app.tigerduck.shared.Course>,
+        timetable: List<org.ntust.app.tigerduck.shared.Course>,
+        quietDays: QuietDays,
         assignments: List<org.ntust.app.tigerduck.data.model.Assignment>,
         skippedDates: Map<String, List<String>>,
         changes: CourseChanges,
         now: Date,
-        termFlips: List<Long>,
     ) {
+        val meetsOn = { day: LocalDate -> day !in quietDays }
+        val today = now.toInstant().atZone(TaipeiClock.zone).toLocalDate()
         val candidates = boundaryCandidates(
             snapshot = snapshot,
-            firstSlot = resolver.todaySlotsAfter(courses, now, skippedDates, changes).firstOrNull(),
+            firstSlot = if (meetsOn(today)) resolver.todaySlotsAfter(timetable, now, skippedDates, changes).firstOrNull() else null,
+            nextClass = ClassTimeline.next(timetable, now.toInstant(), changes, NEXT_CLASS_DAYS_AHEAD, meetsOn),
             assignments = assignments,
             now = now,
             classPrepLeadMs = preferences.classPreparingLeadTimeSec * 1000,
@@ -274,7 +283,7 @@ class LiveActivityManager internal constructor(
         )
         // And 開學 and 結業, which change what today shows, with nothing to
         // announce them.
-        boundaryScheduler.scheduleAt(boundaryTriggerAt(now.time, candidates, termFlips))
+        boundaryScheduler.scheduleAt(boundaryTriggerAt(now.time, candidates, quietDays.calendar.termFlipMillis()))
     }
 
     private companion object {

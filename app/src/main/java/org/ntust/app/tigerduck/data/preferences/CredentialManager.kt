@@ -57,8 +57,8 @@ class CredentialManager private constructor(
     /**
      * True when [openEncrypted] had to delete the backing file and
      * rebuild an empty credential store (keystore corruption, restore-to-new-
-     * device, etc). Callers can use this signal to prompt the user to re-login
-     * rather than silently presenting an unauthenticated app.
+     * device, etc). This process's word alone; [FullResetOwed] keeps it for the next ones, until
+     * the user has confirmed the reset.
      */
     val wasRecreatedDueToCorruption: Boolean = recreated
 
@@ -300,7 +300,12 @@ class CredentialManager private constructor(
             }
             val (prefs, recreated) = openOrReset(
                 attempt = ::attempt,
-                reset = { val _ = runCatching { context.deleteSharedPreferences(PREFS_NAME) } },
+                reset = {
+                    // First: this process may end before the user sees the prompt, or in the open after
+                    // this, and the next one finds a store that opens and nothing to say it was emptied.
+                    FullResetOwed.owe(context)
+                    val _ = runCatching { context.deleteSharedPreferences(PREFS_NAME) }
+                },
             )
             return Opened(prefs, encrypted = true, recreated = recreated)
         }

@@ -81,6 +81,7 @@ class InAppBrowserScreenTest {
         override fun answerDialog(dialog: PageDialog, confirmed: Boolean, value: String?) {
             calls += listOfNotNull("dialog", dialog.message, "$confirmed", value).joinToString(" ")
         }
+        override fun closeDownloadCard(id: Long) { calls += "closeCard $id" }
         override fun openDownload(download: BrowserDownload) { calls += "open ${download.fileName}" }
         override fun deleteDownload(download: BrowserDownload) { calls += "delete ${download.fileName}" }
         override fun endFind() { calls += "endFind" }
@@ -721,6 +722,42 @@ class InAppBrowserScreenTest {
         composeRule.onNodeWithText(string(R.string.browser_download_open)).performClick()
 
         assertEquals(listOf("open week3.pdf"), calls)
+    }
+
+    @Test
+    fun `a finished download's card closes through the browser's downloads, and a closed one is not shown`() {
+        val older = BrowserDownload(1, "week3.pdf", "application/pdf", state = BrowserDownload.State.DONE, showsCard = false)
+        val newest = BrowserDownload(2, "week4.pdf", "application/pdf", state = BrowserDownload.State.DONE)
+        show(loaded(), downloads = listOf(newest, older))
+
+        composeRule.onNodeWithText("week3.pdf").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        assertEquals(listOf("closeCard 2"), calls)
+    }
+
+    @Test
+    fun `a page let in at the student's risk is not called secure by the bar, collapsed or not, nor by the menu`() {
+        val state = loaded().apply { atRisk = true }
+        show(state)
+        fun marks(connection: PageConnection) = composeRule.onAllNodesWithTag(connection.name, useUnmergedTree = true)
+
+        marks(PageConnection.UNTRUSTED).assertCountEquals(1)
+        state.barsCollapsed = true
+        composeRule.waitForIdle()
+        marks(PageConnection.UNTRUSTED).assertCountEquals(1)
+        state.barsCollapsed = false
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        marks(PageConnection.UNTRUSTED).assertCountEquals(2)
+        marks(PageConnection.SECURE).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a page is called secure only over https, with its certificate accepted and no risk taken`() {
+        assertEquals(PageConnection.SECURE, loaded().connection)
+        assertEquals(PageConnection.UNTRUSTED, loaded().apply { atRisk = true }.connection)
+        assertEquals(PageConnection.UNTRUSTED, loaded().apply { error = BrowserError.BadCertificate("moodle2.ntust.edu.tw") }.connection)
+        assertEquals(PageConnection.PLAIN, loaded().apply { url = "http://example.com/" }.connection)
     }
 
     @Test
