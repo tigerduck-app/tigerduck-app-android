@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network.moodle
 
+import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -9,7 +10,7 @@ import org.ntust.app.tigerduck.browser.await
 
 /**
  * The picture of any student of the site by their Moodle user, whom a pen pal's record names: Moodle
- * sends it to anyone, so the request carries no token and no key. Only a redirect to a picture a
+ * sends it to anyone, so the request carries no token, no key and no cookie of the student's sign-in. Only a redirect to a picture a
  * student uploaded is followed ([MoodleJson.isOwnPicture]). Ported from iOS
  * `MoodleCourseMembersService.publicPicture`.
  */
@@ -25,7 +26,9 @@ internal object MoodlePublicPicture {
      * one. The public address knows no large size, which is beside the picture the address leads to;
      * with none there, the small one. Throws [NoOwnPicture] for a student without a picture of theirs.
      */
-    suspend fun load(client: OkHttpClient, userId: Int, large: Boolean, isCurrent: () -> Boolean): ByteArray {
+    suspend fun load(app: OkHttpClient, userId: Int, large: Boolean, isCurrent: () -> Boolean): ByteArray {
+        // The app's own client otherwise: its pins, its demo's refusal and its user agent.
+        val client = app.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
         val (small, source) = fetch(client, address(userId), isCurrent)
         if (!large) return small
         val beside = largePictureUrl(source.toString())

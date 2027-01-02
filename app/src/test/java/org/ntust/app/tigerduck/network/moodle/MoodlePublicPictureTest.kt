@@ -1,19 +1,26 @@
 package org.ntust.app.tigerduck.network.moodle
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import java.io.IOException
+import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 
 /** A student's public picture, by the rules and the vectors of iOS `MoodleCourseMembersServiceTests`. */
 class MoodlePublicPictureTest {
@@ -46,6 +53,45 @@ class MoodlePublicPictureTest {
         assertEquals("small", load())
         assertEquals(listOf(public, small), sent.map { it.url.toString() })
         assertTrue(sent.all { it.method == "GET" && it.header("Authorization") == null && it.body == null })
+    }
+
+    /** As the app's own client has them once a renewed token signed in: Moodle sends the picture to anyone, so it need not know who asks. */
+    @Test
+    fun `it goes out without the student's cookies, and leaves them as they are`() {
+        val held = HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost").build()
+        val server = HandshakeCertificates.Builder().heldCertificate(held).build().sslContext().serverSocketFactory
+            .createServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val heads = CopyOnWriteArrayList<List<String>>()
+        thread(isDaemon = true) {
+            while (!server.isClosed) runCatching {
+                server.accept().use { socket ->
+                    heads += socket.getInputStream().bufferedReader().lineSequence().takeWhile { it.isNotEmpty() }.toList()
+                    socket.getOutputStream().write(
+                        "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nSet-Cookie: MoodleSession=guest\r\nContent-Length: 5\r\nConnection: close\r\n\r\nsmall".toByteArray(),
+                    )
+                }
+            }
+        }
+        val kept = CopyOnWriteArrayList<Cookie>()
+        val jar = object : CookieJar {
+            override fun loadForRequest(url: HttpUrl) = kept.toList()
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) { kept += cookies }
+        }
+        kept += Cookie.Builder().name("MoodleSession").value("mine").domain("localhost").build()
+        val trust = HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).build()
+        val signedIn = OkHttpClient.Builder().cookieJar(jar).sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()
+        MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://localhost:${server.localPort}", "t", null))
+        try {
+            assertEquals("small", runBlocking { MoodlePublicPicture.load(signedIn, 43, large = false) { true } }.decodeToString())
+            assertEquals(emptyList<String>(), heads.single().filter { it.startsWith("Cookie", ignoreCase = true) })
+            assertEquals(listOf("mine"), kept.map { it.value })
+
+            signedIn.newCall(Request.Builder().url(MoodlePublicPicture.address(43)).build()).execute().close()
+            assertTrue("the client's own requests have them", heads.last().contains("Cookie: MoodleSession=mine"))
+        } finally {
+            MoodleSite.setLocalMoodle(null)
+            server.close()
+        }
     }
 
     @Test
