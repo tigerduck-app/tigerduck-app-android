@@ -98,6 +98,22 @@ class ClassTableImportViewModel @Inject constructor(
         }
     }
 
+    // The link that came last, until it is taken.
+    private var arrived: (() -> Unit)? = null
+
+    /**
+     * Keeps [text], the share code a link carries, for the move to the class table to open
+     * ([takeLink]): the page on screen may be asked first, as an editor with changes, and an answer
+     * that keeps the user there imports nothing. Nor is it opened once someone signs out or in meanwhile.
+     */
+    fun linkArrived(text: String) {
+        val asArrived = sameSignIn({ authService.authState.value }, { authService.storedStudentId })
+        arrived = { if (asArrived()) openLink(text) }
+    }
+
+    /** What opens the link that came last, handed out once; null with none. */
+    fun takeLink(): (() -> Unit)? = arrived.also { arrived = null }
+
     // A link still waiting for the store's first read; a sign-out calls it off with the import.
     private var pendingLink: Job? = null
 

@@ -14,7 +14,7 @@ import androidx.navigation.NavController
  *   sign-in under way holds it open until it ends
  *   ([org.ntust.app.tigerduck.ui.screen.signin.signInSheetClosesForLink]);
  * - the class table import, as its Close does, unless the link is to the class table: the import
- *   is that page's, and a share link has just opened one over it. A lookup under way saves
+ *   is that page's, and a share link opens its own in place of it. A lookup under way saves
  *   nothing, as when a share link takes the place of an import. A person already being written,
  *   which Close cannot stop either, keeps it up until saved, or until it says the write failed,
  *   and then leaves the link's page on screen rather than show the class table
@@ -47,12 +47,20 @@ internal class LinkOverlays(
  * Follows a link to [target]. A link to the page on screen leaves it, and what is over it, as
  * they are. Anywhere else, the page on screen is asked first, through [leaveGuard], as a mail
  * being written asks whether to save its draft; once it lets go, [overlays] close, and [open]
- * opens the link's page.
+ * opens the link's page. What else the link does is [then]: once its page shows, on screen already
+ * or opened, and never while the page on screen keeps its user.
  */
-internal fun NavController.followLink(target: String, leaveGuard: LeaveGuard, overlays: LinkOverlays, open: () -> Unit) {
-    if (currentBackStackEntry.showsPage(target)) return
+internal fun NavController.followLink(
+    target: String,
+    leaveGuard: LeaveGuard,
+    overlays: LinkOverlays,
+    then: () -> Unit = {},
+    open: () -> Unit,
+) {
+    if (currentBackStackEntry.showsPage(target)) return then()
     leaveGuard.leave {
         overlays.closeFor(target)
         openLink(target, open)
+        then()
     }
 }
