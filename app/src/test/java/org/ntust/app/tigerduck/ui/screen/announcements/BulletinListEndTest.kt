@@ -95,7 +95,7 @@ class BulletinListEndTest {
     private val pressed = mutableListOf<String>()
 
     private fun end(state: State) = composeRule.setContent {
-        LazyColumn { bulletinListEnd(state, onRetry = { pressed += "retry" }, onSearchOn = { pressed += "on" }) }
+        LazyColumn { bulletinListEnd(state, onRetry = { pressed += "retry" }, onLoadMore = { pressed += "on" }) }
     }
 
     private fun text(id: Int) = composeRule.onNodeWithText(composeRule.activity.getString(id))
@@ -123,18 +123,24 @@ class BulletinListEndTest {
     fun `a search that rests with no match goes on from there`() {
         composeRule.setContent {
             LazyColumn {
-                bulletinPlaceholderRow(BulletinPlaceholder.EMPTY, searched, { Modifier }, onRetry = {}, onSignIn = {}, onSearchOn = { pressed += "on" })
+                bulletinPlaceholderRow(BulletinPlaceholder.EMPTY, searched, { Modifier }, onRetry = {}, onSignIn = {}, onLoadMore = { pressed += "on" })
             }
         }
         text(R.string.action_continue).performClick()
         assertEquals(listOf("on"), pressed)
     }
 
+    /** Withdrawn bulletins left out, or a tablet's height, can leave nothing to scroll. */
     @Test
-    fun `a list that is not narrowed, or has no older page, offers nothing`() {
+    fun `a list too short to scroll goes on from its end too`() {
         end(searched.copy(searchText = ""))
-        text(R.string.action_continue).assertDoesNotExist()
-        assertEquals(false, searched.copy(hasMore = false).searchRests)
-        assertEquals(false, searched.copy(isPaginating = true).searchRests)
+        text(R.string.action_continue).performClick()
+        assertEquals(listOf("on"), pressed)
+    }
+
+    @Test
+    fun `with no older page, or one on its way, there is nothing to go on to`() {
+        assertEquals(false, searched.copy(hasMore = false).canGoOn)
+        assertEquals(false, searched.copy(isPaginating = true).canGoOn)
     }
 }

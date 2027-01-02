@@ -27,7 +27,7 @@ internal fun LazyListScope.bulletinPlaceholderRow(
     fill: () -> Modifier,
     onRetry: () -> Unit,
     onSignIn: () -> Unit,
-    onSearchOn: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
 ) {
     when (placeholder) {
         BulletinPlaceholder.EMPTY -> item(key = "empty-state") {
@@ -40,8 +40,8 @@ internal fun LazyListScope.bulletinPlaceholderRow(
                 modifier = fill(),
                 title = stringResource(title),
                 message = stringResource(message),
-                actionLabel = if (state.searchRests) stringResource(R.string.action_continue) else null,
-                onAction = onSearchOn,
+                actionLabel = if (state.canGoOn) stringResource(R.string.action_continue) else null,
+                onAction = onLoadMore,
             )
         }
 

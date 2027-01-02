@@ -113,9 +113,12 @@ internal fun withDisplayed(s: State): State {
 internal val State.isNarrowed: Boolean
     get() = hasActiveFilter || unreadOnly
 
-/** A narrowed list whose search rests, its pages searched, with older bulletins still to look through. */
-internal val State.searchRests: Boolean
-    get() = isNarrowed && hasMore && loadState == AnnouncementsViewModel.LoadState.Loaded && !isPaginating && !olderFailed
+/**
+ * Older bulletins are there to ask for, and nothing on screen is waiting for them: a search that
+ * rests, its pages searched, or a list too short to scroll, which asks for none by itself.
+ */
+internal val State.canGoOn: Boolean
+    get() = hasMore && loadState == AnnouncementsViewModel.LoadState.Loaded && !isPaginating && !olderFailed
 
 /**
  * What stands in for [state]'s list. That nothing matches is said only once the older pages a

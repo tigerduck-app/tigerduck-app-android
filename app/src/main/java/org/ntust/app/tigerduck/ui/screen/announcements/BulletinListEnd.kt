@@ -24,10 +24,9 @@ import org.ntust.app.tigerduck.R
 
 /**
  * What follows the last bulletin of [state]'s list: the older page on its way, the one that failed
- * with a Retry for it, or the way on for a search that rests, whose few matches may leave nothing
- * to scroll.
+ * with a Retry for it, or the way on ([canGoOn]). A long list asks before its end is in sight.
  */
-internal fun LazyListScope.bulletinListEnd(state: AnnouncementsViewModel.State, onRetry: () -> Unit, onSearchOn: () -> Unit) {
+internal fun LazyListScope.bulletinListEnd(state: AnnouncementsViewModel.State, onRetry: () -> Unit, onLoadMore: () -> Unit) {
     when {
         state.isPaginating -> item(key = "pagination-spinner") {
             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -37,7 +36,7 @@ internal fun LazyListScope.bulletinListEnd(state: AnnouncementsViewModel.State, 
             EndAction(R.string.action_retry, onRetry, said = stringResource(R.string.bulletin_load_failed_title))
         }
 
-        state.searchRests -> item(key = "search-rests") { EndAction(R.string.action_continue, onSearchOn) }
+        state.canGoOn -> item(key = "go-on") { EndAction(R.string.action_continue, onLoadMore) }
     }
 }
 

@@ -285,7 +285,7 @@ class BulletinOlderSearchTest {
         val vm = loaded()
         vm.setSearch(title)
         eventually("the bound is reached") { asked.size == 26 && !vm.state.value.isPaginating }
-        assertTrue("the way on is offered", vm.state.value.searchRests)
+        assertTrue("the way on is offered", vm.state.value.canGoOn)
         asked.clear()
         return vm
     }
@@ -339,9 +339,24 @@ class BulletinOlderSearchTest {
         assertEquals(emptyList<Int>(), asked)
         assertEquals("the old rows are not written back", emptyList<Any>(), cache.load())
 
+        // The search goes on in the new list, no further than in any other.
         vm.load()
-        eventually("the next visit starts over") { asked.size > 1 }
-        assertEquals(1, asked.first())
+        eventually("the next visit starts over") { asked.size > 20 && !vm.state.value.isPaginating }
+        settles()
+        assertEquals((1..1 + OlderBulletins.SEARCH_PAGES).toList(), asked)
+    }
+
+    @Test
+    fun `a list too short to scroll goes on a page at a time`() {
+        val vm = loaded()
+        assertTrue(vm.state.value.canGoOn)
+
+        vm.loadMore()
+        eventually("the next page lands") { asked.size == 7 && !vm.state.value.isPaginating }
+        settles()
+
+        assertEquals((1..7).toList(), asked)
+        assertTrue(vm.state.value.canGoOn)
     }
 
     @Test

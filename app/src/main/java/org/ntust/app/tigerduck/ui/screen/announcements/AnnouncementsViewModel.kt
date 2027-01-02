@@ -156,7 +156,7 @@ class AnnouncementsViewModel @Inject constructor(
     private var nextCursor: Int? = null
         get() = field?.takeIf { loadedFor?.let(::keeps) == true }
     private var inflight: Job? = null
-    private val older = OlderBulletins()
+    private var older = OlderBulletins()
     private var olderWalk: Job? = null
     /** The walk whose request for a page is out. */
     private var askingWalk: Job? = null
@@ -518,6 +518,7 @@ class AnnouncementsViewModel @Inject constructor(
      */
     private fun startOver(loadState: LoadState = LoadState.Idle) {
         olderWalk?.cancel()
+        older = OlderBulletins()
         nextCursor = null
         hasLoaded = false
         _state.update {
