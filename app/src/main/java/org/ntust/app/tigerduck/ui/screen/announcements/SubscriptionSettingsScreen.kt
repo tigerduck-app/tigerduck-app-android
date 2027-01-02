@@ -21,8 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -178,7 +180,7 @@ fun SubscriptionSettingsScreen(
                             }
                         }
 
-                        is SubscriptionSettingsViewModel.LoadState.Failed -> {
+                        SubscriptionSettingsViewModel.LoadState.Failed -> {
                             item {
                                 Column {
                                     Text(stringResource(R.string.bulletin_rules_load_failed))
@@ -244,7 +246,7 @@ fun SubscriptionSettingsScreen(
                         }
                     },
                 ) {
-                    Text(it.message)
+                    Text(stringResource(if (it.offline) R.string.error_network_unavailable else R.string.bulletin_save_failed_title))
                 }
             }
         }
@@ -317,13 +319,14 @@ private fun DefaultRulesBanner(
 // -----------------------------------------------------------------------------
 
 @Composable
-private fun RuleRow(
+internal fun RuleRow(
     rule: SubscriptionRule,
     taxonomy: TaxonomyResponse?,
     onClick: () -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val title = ruleTitle(rule, taxonomy)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -337,7 +340,7 @@ private fun RuleRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = ruleTitle(rule, taxonomy),
+                    text = title,
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 )
                 ruleSubtitle(rule, taxonomy)?.let { subtitle ->
@@ -356,12 +359,9 @@ private fun RuleRow(
                     )
                 }
             }
-            Switch(checked = rule.enabled, onCheckedChange = { onToggle() })
+            Switch(rule.enabled, onCheckedChange = { onToggle() }, Modifier.semantics { contentDescription = title })
             IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = stringResource(R.string.bulletin_rule_delete_action),
-                )
+                Icon(Icons.Outlined.Delete, contentDescription = "${stringResource(R.string.bulletin_rule_delete_action)}, $title")
             }
         }
     }

@@ -31,7 +31,8 @@ sealed class MailError(message: String, cause: Throwable? = null) : Exception(me
     class SearchUnsupported(cause: Throwable? = null) : MailError("search unsupported", cause)
     /** The mail is bigger than [MailLimits] will hold in memory at once, so it was not fetched. */
     class TooLarge(val sizeBytes: Long, val limitBytes: Long) : MailError("message is $sizeBytes bytes, over the $limitBytes limit")
-    class Protocol(message: String, cause: Throwable? = null) : MailError(message, cause)
+    /** [uidValidity], for a body that could not be read, is the folder's version as it was tried. */
+    class Protocol(message: String, cause: Throwable? = null, val uidValidity: Long? = null) : MailError(message, cause)
     /** Thrown if anything tries to open a socket while the demo mailbox is active. */
     class DemoMode : MailError("demo mode never opens sockets")
     /** A folder's UIDVALIDITY no longer matches the caller's cached page; nothing on the server was touched. */

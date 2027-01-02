@@ -22,6 +22,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import org.junit.After
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -86,6 +87,7 @@ class OnWallpaperPrimaryTest {
             TigerDuckAppTheme(darkTheme = true, useDynamicColor = true) {
                 Box(Modifier.background(Color.Black)) {
                     CalendarGrid(
+                        today = TaipeiClock.today(),
                         monthDate = LocalDate.of(2026, 10, 1).toDate(),
                         selectedDate = day.toDate(),
                         eventsByDay = if (withEvents) mapOf(day to events) else emptyMap(),

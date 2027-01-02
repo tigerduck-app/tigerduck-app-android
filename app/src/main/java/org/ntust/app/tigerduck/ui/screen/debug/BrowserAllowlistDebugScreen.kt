@@ -15,7 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -202,7 +202,7 @@ private fun EntryRow(entry: AllowlistEntry, isDefault: Boolean, isRedundant: Boo
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!isDefault) {
-            IconButton(onClick = onRemove) { Icon(Icons.Filled.Delete, contentDescription = "Remove ${entry.text}") }
+            IconButton(onClick = onRemove) { Icon(Icons.Outlined.Delete, contentDescription = "Remove ${entry.text}") }
         }
     }
 }

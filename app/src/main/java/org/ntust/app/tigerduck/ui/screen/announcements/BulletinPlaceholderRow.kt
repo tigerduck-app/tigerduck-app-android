@@ -46,7 +46,8 @@ internal fun LazyListScope.bulletinPlaceholderRow(
             CenteredEmptyState(
                 modifier = fill(),
                 title = stringResource(R.string.bulletin_load_failed_title),
-                message = (state.loadState as? AnnouncementsViewModel.LoadState.Failed)?.message,
+                message = stringResource(R.string.error_network_unavailable)
+                    .takeIf { (state.loadState as? AnnouncementsViewModel.LoadState.Failed)?.offline == true },
                 actionLabel = stringResource(R.string.action_retry),
                 onAction = countedRefresh(onRetry),
             )

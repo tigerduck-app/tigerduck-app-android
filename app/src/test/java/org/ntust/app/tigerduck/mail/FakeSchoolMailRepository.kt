@@ -401,7 +401,7 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         bodyCalls += folder to uid
         if (aheadDepth > 0) askedAhead += "body"
         onBody?.invoke()
-        bodyError?.let { throw it }
+        bodyError?.let { throw if (it is MailError.Protocol) MailError.Protocol(it.message.orEmpty(), it, pageValidity) else it }
         return bodies[uid]?.copy(uidValidity = pageValidity) ?: throw MailError.Protocol("gone")
     }
 

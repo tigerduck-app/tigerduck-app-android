@@ -167,7 +167,7 @@ internal class MailSeenSync(
             try {
                 host.withSession(owner) { session ->
                     asked = true
-                    session.setFlag(flag, folder, part, on)
+                    session.setFlag(flag, folder, part, on, uidValidity = null)
                     // Kept for a read begun before it ([MarkLedger]), under the version the STORE
                     // went to, which the session holds open now.
                     val version = session.uidValidity(folder)

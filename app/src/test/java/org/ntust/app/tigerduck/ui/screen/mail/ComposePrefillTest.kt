@@ -83,4 +83,11 @@ class ComposePrefillTest {
         assertEquals("draft body", draft.body)
         assertEquals(listOf("e@x.tw"), draft.recipients.bcc)
     }
+
+    @Test
+    fun `a reply reopened from the drafts stays in its thread`() {
+        val draft = ComposePrefill.draft(original.copy(inReplyTo = "<m1@x>", references = "<r0@x> <m1@x>"), "", DraftRecipients.of(original.to, emptyList(), emptyList()))
+        assertEquals("<m1@x>", draft.inReplyTo)
+        assertEquals("<r0@x> <m1@x>", draft.references)
+    }
 }

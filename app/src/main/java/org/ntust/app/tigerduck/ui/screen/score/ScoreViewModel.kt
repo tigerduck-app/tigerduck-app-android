@@ -38,6 +38,7 @@ import org.ntust.app.tigerduck.data.model.ManualGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.AccountKey
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.network.isOffline
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.OfflineRetry
@@ -342,7 +343,7 @@ class ScoreViewModel internal constructor(
         } catch (e: Exception) {
             if (studentId != reportStudentId) return
             recordStatus(ServerKind.SCORE_SYSTEM, ServerStatus.FAILED)
-            _errorMessage.value = e.message ?: strings(R.string.score_error_load_failed)
+            _errorMessage.value = strings(if (isOffline(e)) R.string.error_network_unavailable else R.string.score_error_load_failed)
         } finally {
             if (studentId == reportStudentId) _isRefreshing.value = false
         }

@@ -1,10 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
@@ -60,11 +55,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.core.content.FileProvider
-import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.util.fileProviderAuthority
-import java.io.File
-import java.util.UUID
 
 /**
  * Lets [selector]'s text be selected on the page this is on: a long press takes a word, a drag from it
@@ -217,27 +207,6 @@ internal fun Modifier.selectionBehind(layout: () -> TextLayoutResult?, color: Co
             drawRect(color, Offset(left, top), Size(letter / 2, text.getLineBottom(line) - top))
         }
     }
-
-/** Copies [text]; what is past the most an app may hand over goes as a file, which a paste reads the text of. */
-private fun copyText(context: Context, text: String) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java)
-    if (clipboard == null || text.isEmpty()) return
-    try {
-        clipboard.setPrimaryClip(ClipData.newPlainText("text", text))
-    } catch (_: RuntimeException) {
-        val copied = runCatching {
-            val folder = File(context.cacheDir, "copied_text").apply { mkdirs() }
-            // A name of its own each time: a paste may still be reading the last, which is kept until the next.
-            folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(1).forEach { it.delete() }
-            val file = File(folder, "${UUID.randomUUID()}.txt")
-            file.writeText(text)
-            clipboard.setPrimaryClip(ClipData("text", arrayOf("text/plain"), ClipData.Item(FileProvider.getUriForFile(context, fileProviderAuthority(context), file))))
-        }
-        if (copied.isFailure) return
-    }
-    // Android 13 and later say so themselves.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.browser_copied, Toast.LENGTH_SHORT).show()
-}
 
 private val EDGE = 48.dp
 private val HANDLE_RADIUS = 10.dp

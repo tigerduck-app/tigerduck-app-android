@@ -66,14 +66,14 @@ class SubscriptionSettingsViewModel @Inject constructor(
     sealed interface LoadState {
         data object Loading : LoadState
         data object Loaded : LoadState
-        data class Failed(val message: String) : LoadState
+        data object Failed : LoadState
     }
 
     sealed interface SaveState {
         data object Idle : SaveState
         data object Saving : SaveState
         data object Saved : SaveState
-        data class Failed(val message: String) : SaveState
+        data class Failed(val offline: Boolean) : SaveState
     }
 
     data class State(
@@ -168,7 +168,7 @@ class SubscriptionSettingsViewModel @Inject constructor(
                 // student's maybe: one cut short still hands its failure on, as only a result is
                 // replaced by the cancellation.
                 ensureActive()
-                _state.update { it.copy(loadState = LoadState.Failed(e.message ?: "error")) }
+                _state.update { it.copy(loadState = LoadState.Failed) }
             }
             probe.answersHandled.incrementAndGet()
         }

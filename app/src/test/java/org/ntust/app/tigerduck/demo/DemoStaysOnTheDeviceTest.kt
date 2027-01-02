@@ -166,7 +166,7 @@ class DemoStaysOnTheDeviceTest {
         repository.inboxStatus()
         val _ = runCatching { repository.body("INBOX", uid) }
         repository.search("INBOX", "a")
-        val _ = runCatching { repository.move("INBOX", uid, "回收筒") }
+        val _ = runCatching { repository.move("INBOX", uid, "回收筒", uidValidity = null) }
         repository.send(demoMail(repository), null)
 
         assertEquals(opens, server.opens)

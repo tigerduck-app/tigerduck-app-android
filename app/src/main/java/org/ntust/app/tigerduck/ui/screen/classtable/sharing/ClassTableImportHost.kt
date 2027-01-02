@@ -77,7 +77,6 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.ui.launchOrSay
 import java.text.NumberFormat
 import java.time.Instant
-import java.util.Date
 
 /**
  * Presents the import [viewModel] holds, over whichever page is showing: the iOS scanner page
@@ -334,10 +333,7 @@ private fun EnterLinkDialog(onImport: (String) -> Unit, onDismiss: () -> Unit) {
             placeholder = { Text(stringResource(R.string.class_table_import_link_placeholder)) },
             singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Go,
+                KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go,
             ),
             keyboardActions = KeyboardActions(onGo = { if (canImport) onImport(text) }),
             modifier = Modifier.fillMaxWidth(),
