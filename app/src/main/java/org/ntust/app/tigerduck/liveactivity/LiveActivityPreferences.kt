@@ -87,7 +87,11 @@ class LiveActivityPreferences internal constructor(
 
     var isEnabled: Boolean
         get() = prefs.getBoolean(KEY_ENABLED, true)
-        set(value) = writeBool(KEY_ENABLED, value)
+        set(value) {
+            // Turned on, it is asked for again, a class it was swiped away from included.
+            if (value) forgetDismissed()
+            writeBool(KEY_ENABLED, value)
+        }
 
     var showInClass: Boolean
         get() = prefs.getBoolean(KEY_SHOW_IN_CLASS, true)
@@ -142,6 +146,20 @@ class LiveActivityPreferences internal constructor(
             KEY_CLASS_LEAD,
             value.coerceIn(MIN_CLASS_LEAD_SEC, MAX_CLASS_LEAD_SEC)
         )
+
+    /**
+     * The classes and deadlines of today and later whose Live Update the student swiped away, by
+     * [dismissalKey]. On disk, as the process that hears of the swipe seldom lives to the next redraw.
+     */
+    internal fun isDismissed(key: String): Boolean = key in prefs.getStringSet(KEY_DISMISSED, null).orEmpty()
+
+    /** Keeps [key] as swiped away, and lets go of those of days before [today] (`yyyy-MM-dd`, as a key starts). */
+    internal fun dismiss(key: String, today: String) {
+        val kept = prefs.getStringSet(KEY_DISMISSED, null).orEmpty().filterTo(HashSet()) { it >= today }
+        prefs.edit().putStringSet(KEY_DISMISSED, kept + key).apply()
+    }
+
+    fun forgetDismissed() = prefs.edit().remove(KEY_DISMISSED).apply()
 
     fun resetToDefaults() {
         prefs.edit().clear().apply()
@@ -294,6 +312,7 @@ class LiveActivityPreferences internal constructor(
         const val MAX_CLASS_LEAD_SEC = 4L * 3600              // 4 hour ceiling — matches iOS maximumClassPreparingLeadTime
 
         private const val KEY_ENABLED = "enabled"
+        private const val KEY_DISMISSED = "dismissed"
         private const val KEY_SHOW_IN_CLASS = "show_in_class"
         private const val KEY_SHOW_CLASS_PREPARING = "show_class_preparing"
         private const val KEY_SHOW_ASSIGNMENT = "show_assignment"

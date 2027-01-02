@@ -464,6 +464,7 @@ into `library_password_refusals` when it opens.
 | tigerduck_browser_settings | `zoom/*` | school | `BrowserSettings.kt` `clearSites` |
 | tigerduck_live_activity | `assignment_lead_sec` | device | |
 | tigerduck_live_activity | `class_lead_sec` | device | |
+| tigerduck_live_activity | `dismissed` | school | `LiveActivityManager.kt` `stop` via `preferences.forgetDismissed()` |
 | tigerduck_live_activity | `enabled` | device | |
 | tigerduck_live_activity | `has_unconfirmed_sync_edit` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` |
 | tigerduck_live_activity | `show_assignment` | device | |

@@ -164,6 +164,7 @@ class LiveActivityManager internal constructor(
     fun stop() {
         boundaryScheduler.cancel()
         notifier.cancel()
+        preferences.forgetDismissed()
         refresh()
     }
 
@@ -253,7 +254,9 @@ class LiveActivityManager internal constructor(
         // In one step with the sign-in's end: nothing goes up after it, or the sign-out's stop follows.
         signIn.ifCurrent { notifier.apply(snapshot, quiet) } ?: return false
 
-        scheduleBoundaryRefresh(snapshot, timetable, quietDays, assignments, skipped, changes, now)
+        // Swiped away, it has no bar to move on.
+        val shown = snapshot?.let { if (preferences.isDismissed(it.dismissalKey())) it.copy(progress = null) else it }
+        scheduleBoundaryRefresh(shown, timetable, quietDays, assignments, skipped, changes, now)
         return true
     }
 

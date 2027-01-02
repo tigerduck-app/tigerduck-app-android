@@ -113,6 +113,15 @@ class LiveActivityNotifier @Inject constructor(
             setOf(LiveActivityScenario.IN_CLASS, LiveActivityScenario.ASSIGNMENT_URGENT)
         val alerting = scenarioChanged && !(quiet && lastScenario == null) && !swappedInClass
 
+        if (preferences.isDismissed(snapshot.dismissalKey())) {
+            // Swiped away: it stays away until there is another class or deadline to show. What
+            // showed before this one goes, and the rest counts as shown, so nothing chimes for it.
+            LiveUpdates.cancel(context, NOTIFICATION_ID)
+            lastScenario = snapshot.scenario
+            lastDuringClass = snapshot.duringClass
+            return
+        }
+
         notificationChannels.ensureRegistered()
         // The real clock's now: the countdown's end is handed over in real time too.
         LiveUpdates.post(context, liveUpdateFor(snapshot, alerting), System.currentTimeMillis(), deviceSkin)
@@ -177,6 +186,7 @@ class LiveActivityNotifier @Inject constructor(
             locale = localized.resources.configuration.locales[0],
             customize = { builder ->
                 builder.setVisibility(visibility)
+                builder.setDeleteIntent(LiveUpdateDismissedReceiver.pendingIntent(context, snapshot))
                 if (!soundWanted) builder.setSilent(true)
             },
         )

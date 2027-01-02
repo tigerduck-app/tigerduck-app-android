@@ -181,7 +181,7 @@ class LiveActivityResolver {
             countdownTarget = slot.end,
             progress = progress,
             accentHex = accentHex,
-            sourceId = "class-${slot.course.courseNo}-${slot.periods.firstOrNull()}",
+            sourceId = "$IN_CLASS_PREFIX${slot.course.courseNo}-${slot.periods.firstOrNull()}",
             link = AppLink.ClassTable,
             duringClass = true,
             assessment = slot.isAssessment,
@@ -198,7 +198,7 @@ class LiveActivityResolver {
             countdownTarget = slot.start,
             progress = null,
             accentHex = accentHex,
-            sourceId = "prep-${slot.course.courseNo}-${slot.periods.firstOrNull()}",
+            sourceId = "$PREPARING_PREFIX${slot.course.courseNo}-${slot.periods.firstOrNull()}",
             link = AppLink.ClassTable,
             assessment = slot.isAssessment,
         )
@@ -224,5 +224,11 @@ class LiveActivityResolver {
         return TimeRange.text(
             "%02d:%02d".format(startTime.hour, startTime.minute), "%02d:%02d".format(endTime.hour, endTime.minute),
         )
+    }
+
+    internal companion object {
+        /** What a class's [LiveActivitySnapshot.sourceId] starts with, before the class itself. */
+        const val IN_CLASS_PREFIX = "class-"
+        const val PREPARING_PREFIX = "prep-"
     }
 }
