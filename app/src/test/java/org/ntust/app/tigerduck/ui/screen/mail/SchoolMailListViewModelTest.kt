@@ -1707,7 +1707,7 @@ class SchoolMailListViewModelTest {
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.loadIfNeeded()
         val loads = repo.loadsSent.size
-        runBlocking { repo.move("INBOX", 2, repo.resolved.nameOf(SpecialFolder.TRASH)!!) }
+        runBlocking { repo.move("INBOX", 2, repo.resolved.nameOf(SpecialFolder.TRASH)!!, uidValidity = null) }
         main.dispatcher.scheduler.runCurrent()
         assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
         vm.loadIfNeeded()
@@ -1797,7 +1797,7 @@ class SchoolMailListViewModelTest {
         vm.loadIfNeeded()
         val gate = holdAnswerOf("INBOX")
         vm.refresh()
-        runBlocking { repo.move("INBOX", 2, repo.resolved.nameOf(SpecialFolder.TRASH)!!) }
+        runBlocking { repo.move("INBOX", 2, repo.resolved.nameOf(SpecialFolder.TRASH)!!, uidValidity = null) }
         assertEquals(listOf(1L), vm.state.value.displayed.filter { it.folder == "INBOX" }.map { it.uid })
         releaseAnswer(gate)
         assertEquals(listOf(1L), vm.state.value.displayed.filter { it.folder == "INBOX" }.map { it.uid })
@@ -1833,7 +1833,7 @@ class SchoolMailListViewModelTest {
         // and moves another away.
         runBlocking {
             repo.setSeen("INBOX", 5, true)
-            repo.move("INBOX", 3, repo.resolved.nameOf(SpecialFolder.TRASH)!!)
+            repo.move("INBOX", 3, repo.resolved.nameOf(SpecialFolder.TRASH)!!, uidValidity = null)
         }
         releaseAnswer(gate)
         // Sixty rows paged in stay sixty less the moved one, in place: no fetch of the first page.
@@ -3582,7 +3582,7 @@ class SchoolMailListViewModelTest {
         repo.add("INBOX", mailSummary(1))
         vm.loadIfNeeded()
         typeThePasswordAgain()
-        runBlocking { repo.delete("INBOX", 1L) }
+        runBlocking { repo.delete("INBOX", 1L, uidValidity = null) }
         main.dispatcher.scheduler.runCurrent()
         assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
     }

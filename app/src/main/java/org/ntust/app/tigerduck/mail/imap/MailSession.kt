@@ -68,18 +68,18 @@ interface MailSession : Closeable {
     fun writeRawSource(folder: String, uid: Long, out: OutputStream)
 
     /** [uidValidity] as on [move]: under another, nothing is written. */
-    fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long? = null)
+    fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?)
     /**
      * One `UID STORE` of [uids] in [folder], `+FLAGS (\Seen)` or `-FLAGS (\Seen)`: a UID gone
      * since is skipped by the server. [uidValidity] as on [move]: under another, nothing is sent.
      */
-    fun setSeen(folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long? = null)
+    fun setSeen(folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long?)
 
     /** [setSeen] for `\Flagged` (#860): `+FLAGS (\Flagged)` or `-FLAGS (\Flagged)`. */
-    fun setFlagged(folder: String, uids: List<Long>, flagged: Boolean, uidValidity: Long? = null)
+    fun setFlagged(folder: String, uids: List<Long>, flagged: Boolean, uidValidity: Long?)
 
     /** [setSeen] or [setFlagged], whichever [flag] names. */
-    fun setFlag(flag: MarkFlag, folder: String, uids: List<Long>, on: Boolean, uidValidity: Long? = null) = when (flag) {
+    fun setFlag(flag: MarkFlag, folder: String, uids: List<Long>, on: Boolean, uidValidity: Long?) = when (flag) {
         MarkFlag.SEEN -> setSeen(folder, uids, on, uidValidity)
         MarkFlag.FLAGGED -> setFlagged(folder, uids, on, uidValidity)
     }
@@ -98,7 +98,7 @@ interface MailSession : Closeable {
      * for the write must still have it, or [org.ntust.app.tigerduck.mail.MailError.FolderChanged]
      * is thrown before anything is sent, since under another the UID names another mail.
      */
-    fun move(folder: String, uid: Long, target: String, ownedDeleted: Set<Long>, uidValidity: Long? = null): Boolean
+    fun move(folder: String, uid: Long, target: String, ownedDeleted: Set<Long>, uidValidity: Long?): Boolean
 
     /**
      * Sets `\Deleted` and EXPUNGEs only if every `\Deleted` mail in [folder]
@@ -106,7 +106,7 @@ interface MailSession : Closeable {
      * `\Deleted` on the server; the caller must still record it as owned so
      * a later call can expunge it. [uidValidity] as on [move].
      */
-    fun deletePermanently(folder: String, uid: Long, ownedDeleted: Set<Long>, uidValidity: Long? = null): Boolean
+    fun deletePermanently(folder: String, uid: Long, ownedDeleted: Set<Long>, uidValidity: Long?): Boolean
 
     /** The UIDs of [folder]'s mail not flagged `\Deleted`, in no particular order. */
     fun undeletedUids(folder: String): List<Long>
