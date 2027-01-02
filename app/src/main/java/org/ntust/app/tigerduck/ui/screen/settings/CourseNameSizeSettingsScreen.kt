@@ -52,6 +52,7 @@ import org.ntust.app.tigerduck.ui.component.TextSizeButtons
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableCellLayout
+import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableWeek
 import org.ntust.app.tigerduck.ui.screen.classtable.LocalOwnerCourseColors
 import org.ntust.app.tigerduck.ui.screen.classtable.TimetableGrid
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableCellHeight
@@ -72,6 +73,8 @@ fun CourseNameSizeSettingsScreen(
     val context = LocalContext.current
     val appState = viewModel.appState
     val table by sizeViewModel.table.collectAsStateWithLifecycle()
+    val thisWeek by sizeViewModel.thisWeek.collectAsStateWithLifecycle()
+    val nowMinute by sizeViewModel.nowMinute.collectAsStateWithLifecycle()
     CourseNameSizeContent(
         scale = appState.courseNameScale,
         onPick = {
@@ -90,6 +93,8 @@ fun CourseNameSizeSettingsScreen(
                 showRoomHints = appState.showClassroomInClassTable,
                 outlineRequiredCourses = appState.outlineRequiredCourses,
                 showAllPeriods = appState.alwaysShowAllPeriods,
+                thisWeek = thisWeek,
+                nowMinute = nowMinute,
             )
         }
     }
@@ -169,7 +174,7 @@ private fun SizeButtons(percent: Int, onPick: (Int) -> Unit, modifier: Modifier)
 
 /**
  * [courses] in their [colors] and the ones [withdrawn] from in grey, as the class table page draws
- * them, at the size it takes too; a sample without any.
+ * them, [thisWeek] and the line at [nowMinute] too, at the size it takes; a sample without any.
  */
 @Composable
 internal fun SizedClassTable(
@@ -180,6 +185,8 @@ internal fun SizedClassTable(
     showRoomHints: Boolean,
     outlineRequiredCourses: Boolean,
     showAllPeriods: Boolean,
+    thisWeek: ClassTableWeek? = null,
+    nowMinute: Int? = null,
 ) {
     // For the rows and the columns, as ShownClassTable.drawnCourses.
     val drawn = remember(courses, withdrawn) { courses + withdrawn }
@@ -197,6 +204,8 @@ internal fun SizedClassTable(
             courseNosWithAssignments = emptySet(),
             outlineRequiredCourses = outlineRequiredCourses,
             editable = false,
+            thisWeek = thisWeek,
+            nowMinute = nowMinute,
         )
     }
 }

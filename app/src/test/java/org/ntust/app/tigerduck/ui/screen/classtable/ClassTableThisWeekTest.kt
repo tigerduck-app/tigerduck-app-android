@@ -1,5 +1,11 @@
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -185,5 +191,21 @@ class ClassTableThisWeekTest {
         val held = ClassTableWeek(thursday, noted, holidays = setOf(4)).marks(afternoon, 4, listOf("7", "8")).change!!
         assertFalse(held.isCancelled)
         assertEquals(listOf("Bring a laptop"), held.notes.map { it.noteEn })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `the line marks the minute while its switch is on, and none while it is off`() = runTest(UnconfinedTestDispatcher()) {
+        val ticks = MutableStateFlow(ClassTableSelection.DayTime(weekday = 4, minuteOfDay = 600))
+        val marks = MutableStateFlow(true)
+        val seen = mutableListOf<Int?>()
+        backgroundScope.launch { ClassTableThisWeek.nowMinutes(ticks, marks).distinctUntilChanged().collect { seen += it } }
+
+        ticks.value = ticks.value.copy(minuteOfDay = 601)
+        marks.value = false
+        ticks.value = ticks.value.copy(minuteOfDay = 602)
+        marks.value = true
+
+        assertEquals(listOf(600, 601, null, 602), seen)
     }
 }

@@ -281,9 +281,6 @@ class ClassTableViewModel @Inject constructor(
     /** Whether a required course's cell is outlined; see [AppPreferences.outlineRequiredCourses]. */
     val outlineRequiredCourses: StateFlow<Boolean> = appPreferences.outlineRequiredCoursesFlow
 
-    /** Whether the grid has the line at the current time, whoever's table it is. */
-    val marksNow: StateFlow<Boolean> = appPreferences.marksNowOnClassTable.flow
-
     private val _selectedCourse = MutableStateFlow<Course?>(null)
     val selectedCourse: StateFlow<Course?> = _selectedCourse
 
@@ -376,11 +373,11 @@ class ClassTableViewModel @Inject constructor(
     private val clockRestarts = MutableStateFlow(0)
     val currentMinute: StateFlow<Int> = _currentDayTime
         .map { it.minuteOfDay }
-        .stateIn(
-            viewModelScope,
-            kotlinx.coroutines.flow.SharingStarted.Eagerly,
-            currentDayTime().minuteOfDay
-        )
+        .stateIn(viewModelScope, SharingStarted.Eagerly, currentDayTime().minuteOfDay)
+
+    /** Where the grid's line at the current time is, whoever's table it shows; null with the line turned off. */
+    val nowMinute: StateFlow<Int?> = ClassTableThisWeek.nowMinutes(_currentDayTime, appPreferences.marksNowOnClassTable.flow)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The calendar's current term ([CourseService.currentSemesterCode]), again as the calendar loads and Taipei's day changes, the debug clock's too. */
     private val currentTerm = combine(academicCalendar.calendar, ClassTableSelection.days(clockRestarts)) { _, _ -> courseService.currentSemesterCode() }

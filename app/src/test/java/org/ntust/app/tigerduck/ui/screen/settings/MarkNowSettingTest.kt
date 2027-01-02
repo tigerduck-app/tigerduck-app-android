@@ -25,7 +25,7 @@ class MarkNowSettingTest {
     val rule = createComposeRule()
 
     @Test
-    fun `the switch is on, and turned off reaches the class table`() {
+    fun `the switch is on, and a tap stores it off`() {
         val app = RuntimeEnvironment.getApplication()
         val mark = AppPreferences(app).marksNowOnClassTable
         rule.setContent { MaterialTheme { MarkNowSetting(mark) } }

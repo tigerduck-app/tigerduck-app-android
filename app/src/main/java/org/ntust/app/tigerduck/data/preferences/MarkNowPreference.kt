@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * "Mark current time": the line across the class table at the current time, on the user's own table
- * and on a pen pal's. On by default. Device-local and kept at a sign-out, in [AppPreferences]' file,
+ * and on a pen pal's, and on the course name size page's. On by default. Device-local and kept at a sign-out, in [AppPreferences]' file,
  * whose full reset turns it back on ([reload]).
  */
 class MarkNowPreference internal constructor(private val prefs: SharedPreferences) {
