@@ -245,7 +245,6 @@ internal fun MainNavigation(
     val classTableImportViewModel: ClassTableImportViewModel = hiltViewModel()
     // The pages that need an account read it here, and so does the scanner's QR button.
     val signedIn by classTableViewModel.isLoggedIn.collectAsStateWithLifecycle()
-    ShowOwnClassTableFromWidget(widgetStartRoute) { classTableViewModel.showTable(null) }
     LaunchedEffect(Unit) {
         homeViewModel.load()
         classTableViewModel.load()
@@ -346,7 +345,8 @@ internal fun MainNavigation(
         snapshotFlow { navController.currentBackStackEntry }
             .filterNotNull()
             .first()
-        navController.followLink(target, leaveGuard, linkOverlays) {
+        val then = classTableStart(target, showOwn = { classTableViewModel.showTable(null) }, classTableImportViewModel.takeLink())
+        navController.followLink(target, leaveGuard, linkOverlays, then) {
             // A tab through the bottom bar's own path: launchSingleTop alone looks only at the
             // page on top, and pushed a second class table over its course detail.
             navController.openStartRoute(target, tabRoutes, firstTab = popUpToDest, tabTap)

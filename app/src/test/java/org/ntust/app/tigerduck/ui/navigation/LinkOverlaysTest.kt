@@ -64,7 +64,7 @@ class LinkOverlaysTest {
 
     private fun follow(target: String) {
         composeRule.runOnIdle {
-            navController.followLink(target, guard, overlays) {
+            navController.followLink(target, guard, overlays, then = { events += THEN }) {
                 events += OPENED
                 navController.navigate(target)
             }
@@ -84,12 +84,12 @@ class LinkOverlaysTest {
 
         follow(Screen.AnnouncementDetail.route(7))
 
-        assertEquals(listOf(COURSE_SHEET, TAB_MENU, SIGN_IN_SHEET, SHARE_SHEET, IMPORT, OPENED), events)
+        assertEquals(listOf(COURSE_SHEET, TAB_MENU, SIGN_IN_SHEET, SHARE_SHEET, IMPORT, OPENED, THEN), events)
         assertEquals(Screen.AnnouncementDetail.route, route())
     }
 
     /**
-     * The import is the class table's, and a share link has just opened one over it. The share
+     * The import is the class table's, and a share link opens its own in place of it. The share
      * sheet the scanner handed over to is no page's, and would cover it.
      */
     @Test
@@ -98,16 +98,16 @@ class LinkOverlaysTest {
 
         follow(Screen.ClassTable.route)
 
-        assertEquals(listOf(COURSE_SHEET, TAB_MENU, SIGN_IN_SHEET, SHARE_SHEET, OPENED), events)
+        assertEquals(listOf(COURSE_SHEET, TAB_MENU, SIGN_IN_SHEET, SHARE_SHEET, OPENED, THEN), events)
     }
 
     @Test
-    fun `a link to the page on screen leaves it, and what is over it, as they are`() {
+    fun `a link to the page on screen leaves it, and what is over it, as they are, and does the rest it asks`() {
         showNavigation()
 
         follow(Screen.Home.route)
 
-        assertEquals(emptyList<String>(), events)
+        assertEquals(listOf(THEN), events)
     }
 
     @Test
@@ -133,7 +133,7 @@ class LinkOverlaysTest {
         assertNotNull(held)
         composeRule.runOnIdle { held!!() }
         composeRule.waitForIdle()
-        assertEquals(listOf(COURSE_SHEET, TAB_MENU, SIGN_IN_SHEET, SHARE_SHEET, IMPORT, OPENED), events)
+        assertEquals(listOf(COURSE_SHEET, TAB_MENU, SIGN_IN_SHEET, SHARE_SHEET, IMPORT, OPENED, THEN), events)
     }
 
     private companion object {
@@ -141,6 +141,7 @@ class LinkOverlaysTest {
         const val TAB_MENU = "tab menu"
         const val SIGN_IN_SHEET = "sign-in sheet"
         const val IMPORT = "import"
+        const val THEN = "the rest"
         const val SHARE_SHEET = "scanner's share sheet"
         const val OPENED = "opened"
     }

@@ -87,9 +87,9 @@ class LinkOverEditorTest {
 
     private fun written(text: String) = rule.onNode(hasSetTextAction() and hasText(text))
 
-    private fun followLink() {
+    private fun followLink(then: () -> Unit = {}) {
         rule.runOnIdle {
-            nav.followLink(DETAIL, checkNotNull(guard) { "the page has no guard to ask" }, LinkOverlays({}, {}, {}, {}, {})) { nav.navigate(DETAIL) }
+            nav.followLink(DETAIL, checkNotNull(guard) { "the page has no guard to ask" }, LinkOverlays({}, {}, {}, {}, {}), then) { nav.navigate(DETAIL) }
         }
         rule.waitForIdle()
     }
@@ -166,6 +166,26 @@ class LinkOverEditorTest {
         rule.runOnIdle { nav.popBackStack() }
         rule.waitForIdle()
         written("Talks").assertDoesNotExist()
+    }
+
+    /** A class table share link's import, above all. */
+    @Test
+    fun `what else the link does waits for the answer too, and Keep editing calls it off`() {
+        show("rules") {
+            page("rules") {
+                SubscriptionRuleEditorScreen(SubscriptionRule(name = "Lectures"), isNew = false, taxonomy = null, onDone = {}, onDelete = null, onCancel = {})
+            }
+        }
+        write("Talks")
+        var imports = 0
+        followLink { imports++ }
+        assertEquals("while it asks", 0, imports)
+        tap(R.string.action_keep_editing)
+        assertEquals("kept", 0, imports)
+
+        followLink { imports++ }
+        tap(R.string.action_discard_changes)
+        assertEquals(1, imports)
     }
 
     private companion object {
