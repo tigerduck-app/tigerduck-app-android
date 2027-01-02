@@ -53,7 +53,12 @@ class DecoderModuleTest {
         }
     } as SplitInstallManager
 
-    private val module = DecoderModule(RuntimeEnvironment.getApplication()) { play }
+    /** How often a process went to Play at all. */
+    private var managers = 0
+
+    private fun process() = DecoderModule(RuntimeEnvironment.getApplication()) { play.also { managers++ } }
+
+    private var module = process()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     @After
@@ -62,9 +67,22 @@ class DecoderModuleTest {
     private fun state(status: Int, bytes: Long = 0, total: Long = 0, id: Int = 7, name: String = "decoder", error: Int = 0) =
         SplitInstallSessionState.create(id, status, error, bytes, total, listOf(name), emptyList())
 
+    /** The app's process dies, with its listener, and a new one starts. */
+    private fun nextProcess() {
+        page?.cancel()
+        listeners.clear()
+        managers = 0
+        module = process()
+        module.resume()
+        // What it does off the main thread.
+        repeat(10) { pass(Duration.ofMillis(50)); Thread.sleep(5) }
+    }
+
+    private fun pass(time: Duration) = shadowOf(Looper.getMainLooper()).idleFor(time)
+
     private fun until(what: () -> Boolean) {
         repeat(400) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            pass(Duration.ofMillis(50))
             if (what()) return
             Thread.sleep(5)
         }
@@ -218,6 +236,138 @@ class DecoderModuleTest {
         say(state(SplitInstallSessionStatus.DOWNLOADING, 1, 20, id = 8))
         assertEquals(Step.Running(1, 20), next.last())
         assertTrue("$next", Step.Failed !in next)
+    }
+
+    // The orders Play's answers and its words can come in.
+
+    @Test
+    fun `a canceled download's words before its number comes are not the next one's`() {
+        val number = TaskCompletionSource<Int>()
+        var asked = false
+        starts = { asked = true; number.task }
+        follow { asked }
+        page?.cancel()
+        module.cancel()
+        say(state(SplitInstallSessionStatus.PENDING))
+
+        starts = { Tasks.forResult(8) }
+        val next = follow { true }
+        pass(Duration.ofSeconds(2))
+        assertEquals("until Play answers the first, it is not asked again", 0, started)
+        number.setResult(7)
+        until { 7 in stopped }
+        say(state(SplitInstallSessionStatus.CANCELED))
+        until { started > 0 }
+        say(state(SplitInstallSessionStatus.DOWNLOADING, 1, 20, id = 8))
+        assertEquals(listOf<Step>(Step.Running(1, 20)), next)
+    }
+
+    @Test
+    fun `cancel stops a download Play told of before it gave its number`() {
+        var asked = false
+        starts = { asked = true; TaskCompletionSource<Int>().task }
+        follow { asked }
+        say(state(SplitInstallSessionStatus.PENDING))
+        module.cancel()
+        assertEquals(listOf(7), stopped)
+    }
+
+    @Test
+    fun `a list from before a failure does not bring the download back`() {
+        val list = TaskCompletionSource<List<SplitInstallSessionState>>()
+        var asked = false
+        sessions = { asked = true; list.task }
+        val steps = follow { asked }
+        say(state(SplitInstallSessionStatus.FAILED, error = SplitInstallErrorCode.NETWORK_ERROR))
+        list.setResult(listOf(state(SplitInstallSessionStatus.DOWNLOADING, 5, 20)))
+        until { steps.isNotEmpty() }
+        pass(Duration.ofSeconds(1))
+        assertEquals(listOf(Step.Failed), steps)
+
+        plays()
+        starts = { Tasks.forResult(8) }
+        val retry = follow()
+        assertEquals("Retry asks Play anew", 1, started)
+        say(state(SplitInstallSessionStatus.DOWNLOADING, 1, 20, id = 8))
+        assertEquals(listOf<Step>(Step.Running(1, 20)), retry)
+    }
+
+    @Test
+    fun `a download from an earlier process is heard out with no page open, however long it unpacks`() {
+        follow()
+        say(state(SplitInstallSessionStatus.DOWNLOADING, 5, 20))
+        plays(state(SplitInstallSessionStatus.DOWNLOADING, 9, 20))
+        nextProcess()
+        assertEquals("with no page", 1, listeners.size)
+
+        // Finished: Play's library unpacks it and says nothing until that is done.
+        plays(state(SplitInstallSessionStatus.DOWNLOADED, 20, 20))
+        val steps = follow { false }
+        pass(Duration.ofMinutes(1))
+        say(state(SplitInstallSessionStatus.INSTALLED, 20, 20))
+        assertEquals(Step.Installed, steps.last())
+        assertEquals(emptyList<Int>(), stopped)
+        assertEquals(0, started)
+    }
+
+    @Test
+    fun `a process goes to Play by itself only for a download left under way`() {
+        nextProcess()
+        assertEquals("none was ever asked for", 0, managers)
+
+        follow()
+        say(state(SplitInstallSessionStatus.DOWNLOADING, 5, 20))
+        say(state(SplitInstallSessionStatus.INSTALLED, 20, 20))
+        nextProcess()
+        assertEquals("it came", 0, managers)
+
+        follow()
+        module.cancel()
+        nextProcess()
+        assertEquals("it was stopped", 0, managers)
+
+        starts = { Tasks.forException(SplitInstallException(SplitInstallErrorCode.NETWORK_ERROR)) }
+        follow { false }
+        nextProcess()
+        assertEquals("it did not start", 0, managers)
+
+        starts = { Tasks.forResult(9) }
+        follow()
+        sessions = { Tasks.forException(SplitInstallException(SplitInstallErrorCode.INTERNAL_ERROR)) }
+        nextProcess()
+        assertEquals("it may still be under way", 1, managers)
+        plays()
+        nextProcess()
+        assertEquals("Play does not say otherwise", 1, managers)
+        nextProcess()
+        assertEquals("it ended while no process ran", 0, managers)
+    }
+
+    @Test
+    fun `a handover slower than the wait for it still counts, and nothing else starts before the old one ended`() {
+        plays(state(SplitInstallSessionStatus.DOWNLOADED, 20, 20, id = 3))
+        val steps = follow { false }
+        pass(Duration.ofSeconds(15))
+        assertEquals("as it may have gone unheard", listOf(3), stopped)
+        assertEquals("Play has yet to end it", 0, started)
+        say(state(SplitInstallSessionStatus.INSTALLED, 20, 20, id = 3))
+        pass(Duration.ofSeconds(15))
+        assertEquals(listOf(Step.Running(20, 20), Step.Installed), steps)
+        assertEquals(0, started)
+    }
+
+    @Test
+    fun `a handover that comes once Play was asked again counts too, whichever number Play gave`() {
+        for (number in listOf(3, 8)) {
+            plays(state(SplitInstallSessionStatus.DOWNLOADED, 20, 20, id = 3))
+            starts = { Tasks.forResult(number) }
+            val steps = follow { false }
+            pass(Duration.ofSeconds(25))
+            assertEquals(1, started)
+            say(state(SplitInstallSessionStatus.INSTALLED, 20, 20, id = 3))
+            assertEquals("$number", listOf(Step.Running(20, 20), Step.Installed), steps)
+            nextProcess()
+        }
     }
 
     @Test

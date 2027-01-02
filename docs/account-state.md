@@ -134,6 +134,7 @@ Scopes:
 | prefs | `debug_home_snow` | keys | |
 | prefs | `debug_moodle` | keys | |
 | prefs | `debug_outside_apps` | keys | |
+| prefs | `decoder_module` | keys | |
 | prefs | `moodle_files` | keys | |
 | prefs | `notification_tracker` | school | `AssignmentNotificationScheduler.kt` `cancelAllTracked` |
 | prefs | `pen_pal_link` | school | `PenPalLinkStore.kt` `forgetAccount` |
@@ -419,6 +420,7 @@ into `library_password_refusals` when it opens.
 | debug_moodle | `site` | device | |
 | debug_moodle | `token` | device | |
 | debug_outside_apps | `missing` | device | |
+| decoder_module | `awaited` | device | |
 | inbox_settings | `tellsNews` | device | |
 | empty_classroom | `buildingOrder` | device | |
 | home_settings | `showsAssignmentScores` | device | |
@@ -516,6 +518,10 @@ version too but does not count, as it may not have reached the backend.
 (`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays
 at a sign-out so no exit before it is read again; the reports themselves are in
 `noBackupFilesDir/crash_reports/`, which the sign-out clears.
+
+`decoder_module` holds, on the Play build alone, whether a download of the file viewer's decoder was
+under way when a process last knew (`awaited`), so the next one hears it out (`DecoderModule.resume`).
+It is the device's, and is taken off when Google Play knows of none.
 
 `wear_watch_seen` remembers that a Wear OS watch has been connected to this phone (`WatchSeen`),
 which Settings' Gradient on Wear OS waits for. It is the phone's, not an account's, and nothing

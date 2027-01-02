@@ -20,6 +20,12 @@ interface DecoderInstaller {
      */
     fun makeLoadable()
 
+    /**
+     * At the process's start: hears out a download an earlier process started, which Play hands over
+     * to a running app once, page or no page. Touches nothing where none was left.
+     */
+    fun resume()
+
     /** Whether a download is under way, from this page or an earlier one: it goes on without the app. */
     suspend fun isRunning(): Boolean
 
@@ -47,6 +53,7 @@ interface DecoderInstaller {
     object None : DecoderInstaller {
         override val canInstall = false
         override fun makeLoadable() = Unit
+        override fun resume() = Unit
         override suspend fun isRunning() = false
         override fun install(): Flow<Step> = flowOf(Step.Failed)
         override fun askConsent(launcher: ActivityResultLauncher<IntentSenderRequest>) = false

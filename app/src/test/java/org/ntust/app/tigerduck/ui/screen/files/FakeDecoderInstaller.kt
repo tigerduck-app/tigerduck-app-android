@@ -25,6 +25,7 @@ internal class FakeDecoderInstaller(var running: Boolean = false) : DecoderInsta
 
     override val canInstall = true
     override fun makeLoadable() { loadable = fetched }
+    override fun resume() = Unit
     override suspend fun isRunning() = running
     override fun install(): Flow<Step> {
         told += "install"

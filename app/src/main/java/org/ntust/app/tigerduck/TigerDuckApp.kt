@@ -116,8 +116,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @Inject lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
     @Inject lateinit var penPalTriggers: org.ntust.app.tigerduck.penpal.PenPalTriggers
 
-    @Inject
-    lateinit var appHome: AppHomeRefresh
+    @Inject lateinit var decoderModule: org.ntust.app.tigerduck.files.DecoderModule
+    @Inject lateinit var appHome: AppHomeRefresh
 
     @Inject
     lateinit var shortcutRepublisher: ShortcutRepublisher
@@ -276,8 +276,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         debugClockController.bootstrap()
         appLanguageSync.atLaunch()
         notificationChannels.register()
-        // The launcher's icon follows the pick, Default the portal's order, and a full reset.
-        startAppIcon()
+        startAppIcon() // follows the pick, Default the portal's order, and a full reset
+        decoderModule.resume() // what Google Play was still fetching for an earlier process, on Play
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         // Firebase's own requests stop for a required update too. The token is fetched once; a later
         // one, and every registration, waits for the end of a stop by itself (PushRegistrationService).
