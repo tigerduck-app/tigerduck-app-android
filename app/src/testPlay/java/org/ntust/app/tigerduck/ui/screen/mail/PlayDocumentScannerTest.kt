@@ -64,7 +64,11 @@ class PlayDocumentScannerTest {
         override fun getOptionalFeatures(): Array<Feature> = arrayOf(Feature("document_ui", 1))
     }
 
-    private val scanner = PlayDocumentScanner(app, { playServices }, { memory }, { online }, { modules }, { google })
+    /** ML Kit started, and the first call that needs it started. */
+    private val calls = mutableListOf<String>()
+    private val scanner = PlayDocumentScanner(
+        app, { playServices }, { memory }, { online }, { modules }, { calls += "start" }, { calls += "scanner"; google },
+    )
 
     private inner class FakeModules : ModuleInstallClient {
         var status = AvailabilityStatus.STATUS_ALREADY_AVAILABLE
@@ -110,6 +114,7 @@ class PlayDocumentScannerTest {
         playServices = ConnectionResult.SUCCESS
         memory = 1_600_000_000L
         assertFalse(scanner.isOffered())
+        assertEquals("asked of Play services and the phone alone", emptyList<String>(), calls)
     }
 
     @Test
@@ -123,6 +128,7 @@ class PlayDocumentScannerTest {
         assertSame(page, opening().await().getOrThrow())
         assertEquals(0, modules.requests)
         assertEquals(emptyList<Float>(), downloads)
+        assertEquals(listOf("start", "scanner"), calls)
     }
 
     @Test
@@ -209,5 +215,6 @@ class PlayDocumentScannerTest {
     fun `an answer without a scan has none`() {
         assertNull(scanner.scanIn(null))
         assertNull(scanner.scanIn(Intent()))
+        assertEquals("in a new process too", listOf("start", "start"), calls)
     }
 }

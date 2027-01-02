@@ -33,7 +33,8 @@ import org.ntust.app.tigerduck.util.logSummary
 
 /**
  * Google's document scanner (ML Kit). Its page, its camera and its models are in Play services, so the app
- * needs no camera permission for it. Play services download it on first use, which [open] waits for.
+ * needs no camera permission for it. Play services download it on first use, which [open] waits for. [start]
+ * starts ML Kit, for a scan alone: whether to offer one asks Play services and the phone, not ML Kit.
  */
 internal class PlayDocumentScanner(
     private val context: Context,
@@ -41,7 +42,8 @@ internal class PlayDocumentScanner(
     private val totalMemory: () -> Long = context::totalMemory,
     private val hasNetwork: () -> Boolean = { context.getSystemService(ConnectivityManager::class.java).activeNetwork != null },
     private val modules: () -> ModuleInstallClient = { ModuleInstall.getClient(context) },
-    private val scanner: () -> GmsDocumentScanner = { GmsDocumentScanning.getClient(OPTIONS) },
+    private val start: () -> Unit = { MlKitStart.ensure(context) },
+    private val scanner: () -> GmsDocumentScanner = { GmsDocumentScanning.getClient(options()) },
 ) : DocumentScanner {
 
     // A Play call can throw against a broken Play install.
@@ -49,6 +51,7 @@ internal class PlayDocumentScanner(
         runCatching { playServices() == ConnectionResult.SUCCESS && totalMemory() >= LEAST_MEMORY }.getOrDefault(false)
 
     override suspend fun open(activity: Activity, onDownload: (Float) -> Unit): IntentSender = try {
+        start()
         val scanner = scanner()
         download(scanner, onDownload)
         scanner.getStartScanIntent(activity).await()
@@ -59,7 +62,10 @@ internal class PlayDocumentScanner(
         throw DocumentScannerException(e.reason(), e)
     }
 
-    override fun scanIn(answer: Intent?): Uri? = GmsDocumentScanningResult.fromActivityResultIntent(answer)?.pdf?.uri
+    override fun scanIn(answer: Intent?): Uri? {
+        start() // the page may close into another process than the one it was opened from
+        return GmsDocumentScanningResult.fromActivityResultIntent(answer)?.pdf?.uri
+    }
 
     /** Returns once Play services have the scanner, at once when they had it before. */
     private suspend fun download(scanner: GmsDocumentScanner, onDownload: (Float) -> Unit) {
@@ -107,15 +113,15 @@ internal class PlayDocumentScanner(
 
         /** Google asks for 1.7 GB, and turns down a phone with less. */
         const val LEAST_MEMORY = 1_700_000_000L
-
-        /** What the iPhone's scanner does: the camera alone, as many pages as wanted, cropped, turned and filtered, as one PDF. */
-        val OPTIONS: GmsDocumentScannerOptions = GmsDocumentScannerOptions.Builder()
-            .setGalleryImportAllowed(false)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE_WITH_FILTER)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
-            .build()
     }
 }
+
+/** What the iPhone's scanner does: the camera alone, as many pages as wanted, cropped, turned and filtered, as one PDF. */
+private fun options() = GmsDocumentScannerOptions.Builder()
+    .setGalleryImportAllowed(false)
+    .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE_WITH_FILTER)
+    .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+    .build()
 
 private fun Context.totalMemory(): Long =
     ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem

@@ -71,5 +71,12 @@
         <meta-data
             android:name="firebase_analytics_collection_enabled"
             android:value="false" />
+
+        <!-- ML Kit, which the document scanner of School Mail is part of, would start with every
+             start of the app. Most students never scan: it is started for a scan alone (MlKitStart). -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
     </application>
 </manifest>
