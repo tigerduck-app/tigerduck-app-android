@@ -15,7 +15,7 @@ internal fun bulletinEmptyText(hasItems: Boolean, unreadOnly: Boolean, hasActive
         (if (unreadOnly || hasActiveFilter) R.string.bulletin_no_match_message else R.string.bulletin_no_bulletins_message)
 }
 
-internal enum class BulletinPlaceholder { EMPTY, FAILED, SIGNED_OUT, UNAVAILABLE }
+internal enum class BulletinPlaceholder { EMPTY, SEARCHING, FAILED, SIGNED_OUT, UNAVAILABLE }
 
 /**
  * What stands in for an empty list, or null for none: a feed closed to the page whatever is in

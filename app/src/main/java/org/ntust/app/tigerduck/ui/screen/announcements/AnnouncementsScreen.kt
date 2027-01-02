@@ -228,7 +228,7 @@ fun AnnouncementsScreen(
                         // them; this is what opens the list on those rather than on the cache's first.
                         listTopAnchor()
                         val displayed = state.displayed
-                        val placeholder = bulletinPlaceholder(state.items.isNotEmpty(), displayed.isNotEmpty(), state.loadState)
+                        val placeholder = bulletinPlaceholder(state)
                         when {
                             placeholder != null -> if (canShowEmptyState) {
                                 bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::refresh, onOpenSignInSettings)

@@ -1,0 +1,277 @@
+package org.ntust.app.tigerduck.ui.screen.announcements
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.data.BulletinReadStateStore
+import org.ntust.app.tigerduck.data.BulletinRepository
+import org.ntust.app.tigerduck.data.cache.BulletinCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.V3TokenStore
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.network.BulletinApiClient
+import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsViewModel.LoadState
+import org.ntust.app.tigerduck.util.AppReturns
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * A search or a filter of the bulletins looks past the pages already loaded: older pages are asked
+ * for while few match, each once however many letters are typed, up to a bound, and that nothing
+ * matches is said only after them.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+@OptIn(ExperimentalCoroutinesApi::class)
+class BulletinOlderSearchTest {
+
+    @get:Rule val main = MainDispatcherRule()
+
+    private val context = RuntimeEnvironment.getApplication()
+    private val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:9/v3" }
+    private val cache = BulletinCache(context)
+    private val repository = BulletinRepository()
+    private val readState = BulletinReadStateStore(context)
+    private val sessions = testSessions(context).also { it.school.signedInFrom(MutableStateFlow(false)) }
+
+    /** How many pages the feed has; a page's cursor is its number, the first's being none. */
+    @Volatile private var pages = 40
+
+    /** The bulletins of each page by its number: [PAGE_SIZE] of them, the last titled by the page. */
+    @Volatile private var titleOf: (page: Int) -> String = { "Page $it" }
+
+    /** The page that fails, or 0. */
+    @Volatile private var failing = 0
+
+    /** Holds the answer to a page behind the first until opened, when set. */
+    @Volatile private var gate: CountDownLatch? = null
+
+    /** Each page asked for, in order. */
+    private val asked = CopyOnWriteArrayList<Int>()
+
+    private val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val list = request.url.encodedPath.endsWith("/bulletins")
+            val page = request.url.queryParameter("cursor")?.toInt() ?: 1
+            if (list) asked += page
+            if (list && page > 1) gate?.await(5, TimeUnit.SECONDS)
+            val code = if (list && page != failing) 200 else 503
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message("")
+                .body((if (code == 200) pageJson(page) else "{}").toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        .build()
+
+    private fun pageJson(page: Int): String {
+        val items = (1..PAGE_SIZE).joinToString(",") { n ->
+            val id = (1000 - page) * PAGE_SIZE - n
+            val title = if (n == PAGE_SIZE) titleOf(page) else "Bulletin"
+            """{"id":$id,"external_id":"e$id","title":"$title","posted_at":"2026-10-02T00:00:00Z"}"""
+        }
+        return """{"items":[$items],"next_cursor":${if (page < pages) page + 1 else null}}"""
+    }
+
+    private fun viewModel(): AnnouncementsViewModel {
+        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-older-search", Context.MODE_PRIVATE))
+        val api = BulletinApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1"), feedsNeedSession = false)
+        return AnnouncementsViewModel(
+            SavedStateHandle(), api, cache, repository, readState,
+            sessions, AppReturns(now = { 0L }, register = {}),
+        )
+    }
+
+    /** The list's IO runs on real threads, its rests on the test clock: moves both on until [condition]. */
+    private fun eventually(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "never: $what (asked $asked)" }
+            main.dispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(5)
+        }
+    }
+
+    /** Nothing more is asked for: what was asked stays the same for a while. */
+    private fun settles() = repeat(20) { main.dispatcher.scheduler.advanceUntilIdle(); Thread.sleep(10) }
+
+    /** The list as a first visit leaves it: the first page and the five behind it. */
+    private fun loaded(): AnnouncementsViewModel {
+        val vm = viewModel()
+        vm.load()
+        eventually("the first pages land") { asked.size == 6 && repository.listSession(false)?.nextCursor == 7 }
+        settles()
+        assertEquals((1..6).toList(), asked)
+        return vm
+    }
+
+    private fun AnnouncementsViewModel.titles() = state.value.displayed.map { it.title }
+
+    @Test
+    fun `a search finds a bulletin older than the pages loaded`() {
+        pages = 12
+        val vm = loaded()
+
+        vm.setSearch("Page 9")
+        assertEquals("looking, not done", BulletinPlaceholder.SEARCHING, bulletinPlaceholder(vm.state.value))
+        eventually("it is found") { vm.titles() == listOf("Page 9") }
+        eventually("the search ends") { !vm.state.value.isPaginating }
+
+        settles()
+        assertEquals("each page once", (1..12).toList(), asked)
+    }
+
+    @Test
+    fun `a search with a screenful of matches asks for nothing`() {
+        val vm = loaded()
+
+        vm.setSearch("Bulletin")
+        settles()
+
+        assertEquals(6, asked.size)
+        assertEquals(false, vm.state.value.isPaginating)
+    }
+
+    @Test
+    fun `nothing matches is said once the bound was searched, and no more is asked`() {
+        val vm = loaded()
+
+        vm.setSearch("nowhere")
+        eventually("the bound is reached") {
+            val looking = vm.state.value.isPaginating
+            if (looking) assertEquals(BulletinPlaceholder.SEARCHING, bulletinPlaceholder(vm.state.value))
+            !looking
+        }
+        settles()
+
+        assertEquals(BulletinPlaceholder.EMPTY, bulletinPlaceholder(vm.state.value))
+        assertEquals((1..6 + OlderBulletins.SEARCH_PAGES).toList(), asked)
+        assertEquals("the pages are kept", 27, repository.listSession(false)?.nextCursor)
+    }
+
+    @Test
+    fun `typing on asks for no page twice, and waits for the typing to rest`() {
+        pages = 12
+        val vm = loaded()
+
+        vm.setSearch("n")
+        vm.setSearch("no")
+        main.dispatcher.scheduler.advanceTimeBy(OlderBulletins.TYPING_REST_MS - 1)
+        vm.setSearch("now")
+        main.dispatcher.scheduler.advanceTimeBy(OlderBulletins.TYPING_REST_MS - 1)
+        Thread.sleep(50)
+        assertEquals("nothing is asked for while typing", 6, asked.size)
+
+        gate = CountDownLatch(1)
+        eventually("a page is out") { asked.size == 7 }
+        vm.setSearch("nowh")
+        vm.setSearch("nowhere")
+        settles()
+        assertEquals("the page that is out is not asked for again", 7, asked.size)
+        gate!!.countDown()
+        eventually("the search ends") { !vm.state.value.isPaginating }
+
+        assertEquals((1..12).toList(), asked)
+    }
+
+    @Test
+    fun `a search cleared stops at the page that is out`() {
+        val vm = loaded()
+        gate = CountDownLatch(1)
+        vm.setSearch("nowhere")
+        eventually("a page is out") { asked.size == 7 }
+
+        vm.setSearch("")
+        gate!!.countDown()
+        settles()
+
+        assertEquals((1..7).toList(), asked)
+        assertEquals(false, vm.state.value.isPaginating)
+    }
+
+    @Test
+    fun `a narrowed list scrolled to its end goes on past pages without a match`() {
+        titleOf = { if (it == 2 || it == 30) "Rare" else "Page" }
+        val vm = loaded()
+        vm.setSearch("Rare")
+        eventually("the bound is reached") { asked.size == 26 && !vm.state.value.isPaginating }
+        assertEquals(1, vm.state.value.displayed.size)
+
+        vm.loadMoreIfNeeded(vm.state.value.displayed.last().id)
+        eventually("the next match is found") { vm.state.value.displayed.size == 2 }
+        eventually("the feed ends") { !vm.state.value.isPaginating }
+
+        assertEquals((1..40).toList(), asked)
+    }
+
+    @Test
+    fun `an older page that fails is not nothing matches, and Retry finds it`() {
+        pages = 12
+        failing = 8
+        val vm = loaded()
+
+        vm.setSearch("Page 9")
+        eventually("the search stops") { asked.size == 8 && !vm.state.value.isPaginating }
+        settles()
+        assertEquals(8, asked.size)
+        assertEquals(BulletinPlaceholder.FAILED, bulletinPlaceholder(vm.state.value))
+
+        failing = 0
+        vm.refresh()
+        eventually("it is found") { vm.titles() == listOf("Page 9") }
+        assertNull(bulletinPlaceholder(vm.state.value))
+    }
+
+    @Test
+    fun `unread only looks for older unread bulletins`() {
+        pages = 8
+        val vm = loaded()
+        vm.markAllRead()
+        assertTrue(vm.state.value.displayed.isNotEmpty())
+
+        vm.setUnreadOnly(true)
+        assertEquals(BulletinPlaceholder.SEARCHING, bulletinPlaceholder(vm.state.value))
+        eventually("older ones show") { vm.state.value.displayed.size == 2 * PAGE_SIZE }
+
+        assertEquals((1..8).toList(), asked)
+    }
+
+    @Test
+    fun `a list on the first page with a search typed already walks on from it`() {
+        pages = 12
+        val vm = viewModel()
+        vm.setSearch("Page 11")
+        vm.load()
+        eventually("the list loads") { vm.state.value.loadState == LoadState.Loaded }
+        assertEquals(BulletinPlaceholder.SEARCHING, bulletinPlaceholder(vm.state.value))
+
+        eventually("it is found") { vm.titles() == listOf("Page 11") }
+        eventually("the search ends") { !vm.state.value.isPaginating }
+        assertEquals((1..12).toList(), asked)
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 5
+    }
+}
