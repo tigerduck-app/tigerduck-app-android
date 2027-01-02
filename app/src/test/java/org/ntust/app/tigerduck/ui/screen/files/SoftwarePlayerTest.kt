@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class SoftwarePlayerTest {
 
-    private class FakeDecoder : SoftwareDecoder {
+    internal class FakeDecoder : SoftwareDecoder {
         val told = mutableListOf<String>()
         var asked = 0
         override var positionMs = 0L

@@ -157,6 +157,21 @@ class FileViewerReturnTest {
     }
 
     @Test
+    fun `a player made for a page not shown yet plays once it is, and waits once it was left`() {
+        var isShown by mutableStateOf(false)
+        composeRule.setContent { MediaViewer(sound.uri, audio = true, isShown) {} }
+        fun plays(shown: Boolean): Boolean {
+            isShown = shown
+            composeRule.waitForIdle()
+            return player()!!.let { composeRule.runOnUiThread { it.playWhenReady } }
+        }
+        assertFalse("it plays off screen", plays(shown = false))
+        assertTrue(plays(shown = true))
+        assertFalse(plays(shown = false))
+        assertFalse(plays(shown = true))
+    }
+
+    @Test
     fun `a code file is at the line it was left at`() {
         show(code, notes)
         awaitText("line1;")

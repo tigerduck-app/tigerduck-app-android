@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
+import android.content.Context
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
@@ -24,10 +25,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -41,9 +40,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -107,40 +103,6 @@ internal fun ImageViewer(uri: Uri, onFailed: (ViewerFailure) -> Unit) {
 
 private const val MAX_IMAGE_SIDE = 4096
 
-/** Where a file stood, whether it played and how fast, kept when the screen is made again (a new display size) and from one player to the next. */
-private class Resume(at: Long, playing: Boolean, var speed: Float = 1f) {
-    var at by mutableLongStateOf(at)
-    var playing by mutableStateOf(playing)
-
-    /** Whether the app left the screen since: what is made for this screen after that waits to be played. */
-    var left = false
-
-    /** Whether the app is off the screen now, its place kept as it left. */
-    var inBackground = false
-
-    /** The player there is, for a page that is swiped away: it is saved as it goes, ahead of its player's release. */
-    var player: () -> Player? = { null }
-
-    fun keep(player: Player) {
-        at = player.currentPosition
-        playing = player.playWhenReady
-        speed = player.playbackParameters.speed
-    }
-
-    /** A page swiped away comes back paused where it was; one saved with the app plays on if it did. */
-    private fun saved(): List<Any> {
-        if (!inBackground) {
-            player()?.let(::keep)
-            playing = false
-        }
-        return listOf(at, playing, speed)
-    }
-
-    companion object {
-        val Saver = listSaver<Resume, Any>({ it.saved() }, { Resume(it[0] as Long, it[1] as Boolean, it[2] as Float) })
-    }
-}
-
 /**
  * A video or a sound, in Media3's player with its own controls; a sound, which has no picture,
  * keeps them up under a note. Paused when the screen goes to the background, and released when it
@@ -150,7 +112,6 @@ private class Resume(at: Long, playing: Boolean, var speed: Float = 1f) {
 @Composable
 internal fun MediaViewer(uri: Uri, audio: Boolean, isShown: Boolean = true, onFailed: (ViewerFailure) -> Unit) {
     val resume = rememberSaveable(uri, saver = Resume.Saver) { Resume(0L, true) }
-    LaunchedEffect(isShown) { if (!isShown) resume.player()?.pause() }
     var software by rememberSaveable(uri) { mutableStateOf(false) }
     // What the phone's decoders failed on, which says more of the file than libVLC does.
     var refusal by remember(uri) { mutableStateOf<ViewerFailure?>(null) }
@@ -158,9 +119,9 @@ internal fun MediaViewer(uri: Uri, audio: Boolean, isShown: Boolean = true, onFa
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.weight(1f)) {
             if (software) {
-                SoftwareMedia(uri, audio, resume) { onFailed(refusal ?: it) }
+                SoftwareMedia(uri, audio, isShown, resume) { onFailed(refusal ?: it) }
             } else {
-                PhoneMedia(uri, audio, resume, { decoders = it(decoders) }, onFailed) { failure ->
+                PhoneMedia(uri, audio, isShown, resume, { decoders = it(decoders) }, onFailed) { failure ->
                     refusal = failure
                     software = true
                 }
@@ -182,6 +143,7 @@ private fun DecoderLine(decoders: DecodersInUse) {
 private fun PhoneMedia(
     uri: Uri,
     audio: Boolean,
+    isShown: Boolean,
     resume: Resume,
     onDecoders: ((DecodersInUse) -> DecodersInUse) -> Unit,
     onFailed: (ViewerFailure) -> Unit,
@@ -194,7 +156,7 @@ private fun PhoneMedia(
             setMediaItem(MediaItem.fromUri(uri), resume.at)
             setPlaybackSpeed(resume.speed)
             prepare()
-            playWhenReady = resume.playing
+            playWhenReady = resume.playing && isShown
         }
     }
     DisposableEffect(player) {
@@ -231,19 +193,28 @@ private fun PhoneMedia(
         }
     }
     PausedInBackground({ player }, resume)
+    PlayedWhileShown(player, isShown, resume)
     MediaPage(player, audio)
 }
 
-/** The file on libVLC's software decoders. */
+/** The file on libVLC's software decoders, which [open] makes: that takes a while, and the page may be gone from by then. */
 @Composable
-private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (ViewerFailure) -> Unit) {
+internal fun SoftwareMedia(
+    uri: Uri,
+    audio: Boolean,
+    isShown: Boolean,
+    resume: Resume,
+    open: (Context, Uri) -> SoftwareDecoder = ::VlcDecoder,
+    onFailed: (ViewerFailure) -> Unit,
+) {
     val context = LocalContext.current
     val latestOnFailed by rememberUpdatedState(onFailed)
+    val isShownNow by rememberUpdatedState(isShown)
     val player by produceState<SoftwarePlayer?>(null, uri) {
-        var opened: Result<VlcDecoder>? = null
+        var opened: Result<SoftwareDecoder>? = null
         try {
             // Made to the end even if the page closes meanwhile; the way back here then throws, so it is let go of below.
-            withContext(NonCancellable + Dispatchers.IO) { opened = runCatching { VlcDecoder(context, uri) } }
+            withContext(NonCancellable + Dispatchers.IO) { opened = runCatching { open(context, uri) } }
             currentCoroutineContext().ensureActive()
         } catch (e: CancellationException) {
             opened?.getOrNull()?.release()
@@ -253,7 +224,7 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
             latestOnFailed(ViewerFailure(it))
             return@produceState
         }
-        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.playing && !resume.left)
+        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.starts && isShownNow)
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
         })
@@ -262,33 +233,8 @@ private fun SoftwareMedia(uri: Uri, audio: Boolean, resume: Resume, onFailed: (V
         awaitDispose { made.release() }
     }
     PausedInBackground({ player }, resume)
+    PlayedWhileShown(player, isShown, resume)
     player?.let { MediaPage(it, audio, prepares = true) } ?: Reading()
-}
-
-/** Pauses the [player] there is as the app leaves the screen, its place kept in [resume]; one still being made is made paused. */
-@Composable
-private fun PausedInBackground(player: () -> Player?, resume: Resume) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val latest by rememberUpdatedState(player)
-    DisposableEffect(lifecycle) {
-        // Stopped before the screen's state is saved, so the place is in it.
-        val pause = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) resume.inBackground = false
-            if (event != Lifecycle.Event.ON_STOP) return@LifecycleEventObserver
-            latest()?.let {
-                resume.keep(it)
-                it.pause()
-            }
-            resume.left = true
-            resume.inBackground = true
-        }
-        lifecycle.addObserver(pause)
-        resume.player = { latest() }
-        onDispose {
-            lifecycle.removeObserver(pause)
-            resume.player = { null }
-        }
-    }
 }
 
 /** [player]'s picture and controls. With [prepares] it opens its file only once the picture has a view to go to. */
