@@ -115,6 +115,7 @@ class TalkBackActivatableTest {
             CalendarGrid(
                 monthDate = day(LocalDate.parse("2026-10-01")),
                 selectedDate = day(LocalDate.parse("2026-10-14")),
+                today = LocalDate.parse("2026-10-14"),
                 eventsByDay = emptyMap(),
                 onDateSelected = {},
             )
