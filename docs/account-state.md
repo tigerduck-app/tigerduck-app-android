@@ -268,6 +268,7 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `libraryTabKeepChecked` | device | |
 | tigerduck_prefs | `mailBarQuestionAsked` | device | |
 | tigerduck_prefs | `mailTextZoom` | device | |
+| tigerduck_prefs | `marksNowOnClassTable` | device | |
 | tigerduck_prefs | `minimumVersion` | device | |
 | tigerduck_prefs | `minimumVersionFrom` | device | |
 | tigerduck_prefs | `moodleOpenIn` | device | |

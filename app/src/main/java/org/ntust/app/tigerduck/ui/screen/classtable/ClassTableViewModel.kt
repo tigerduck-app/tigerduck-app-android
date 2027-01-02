@@ -273,16 +273,16 @@ class ClassTableViewModel @Inject constructor(
     val alwaysShowAllPeriods: StateFlow<Boolean> = appPreferences.alwaysShowAllPeriodsFlow
 
     /** Drives the room hint in each cell's corner; see [CourseRoomHint]. */
-    val showClassroomInClassTable: StateFlow<Boolean> =
-        appPreferences.showClassroomInClassTableFlow
+    val showClassroomInClassTable: StateFlow<Boolean> = appPreferences.showClassroomInClassTableFlow
 
     /** Whether today's courses show above the grid; see [AppPreferences.pinTodayCoursesOnClassTable]. */
-    val pinTodayCoursesOnClassTable: StateFlow<Boolean> =
-        appPreferences.pinTodayCoursesOnClassTableFlow
+    val pinTodayCoursesOnClassTable: StateFlow<Boolean> = appPreferences.pinTodayCoursesOnClassTableFlow
 
     /** Whether a required course's cell is outlined; see [AppPreferences.outlineRequiredCourses]. */
-    val outlineRequiredCourses: StateFlow<Boolean> =
-        appPreferences.outlineRequiredCoursesFlow
+    val outlineRequiredCourses: StateFlow<Boolean> = appPreferences.outlineRequiredCoursesFlow
+
+    /** Whether the grid has the line at the current time, whoever's table it is. */
+    val marksNow: StateFlow<Boolean> = appPreferences.marksNowOnClassTable.flow
 
     private val _selectedCourse = MutableStateFlow<Course?>(null)
     val selectedCourse: StateFlow<Course?> = _selectedCourse

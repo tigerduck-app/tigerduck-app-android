@@ -195,6 +195,8 @@ private fun ClassTablePageSettings(
                 appState.pinTodayCoursesOnClassTable = it
             }
             HorizontalDivider()
+            MarkNowSetting(viewModel.prefs.marksNowOnClassTable)
+            HorizontalDivider()
             SettingsToggleRow(SettingsRow.SHOW_CLASSROOM.label(), appState.showClassroomInClassTable) {
                 appState.showClassroomInClassTable = it
             }
