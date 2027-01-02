@@ -300,6 +300,54 @@ class ArchivesTest {
         assertTrue(listing.truncated)
     }
 
+    /** A tar.gz of [count] empty files whose names are [length] letters long, which packs to next to nothing. */
+    private fun longNames(count: Int, length: Int) = temp.newFile().also { file ->
+        GzipCompressorOutputStream(file.outputStream()).use { out ->
+            repeat(count) { index ->
+                val name = "$index".padEnd(length, 'n').toByteArray()
+                out.write(tarHeader("././@LongLink", name.size, 'L'))
+                out.write(name.copyOf((name.size + 511) / 512 * 512))
+                out.write(tarHeader("short.txt", 0, '0'))
+            }
+            out.write(ByteArray(1024))
+        }
+    }
+
+    @Test
+    fun `the list stops where its names come to more than it holds, and says so`() {
+        val listing = listing(longNames(count = 1_500, length = 4_000))
+
+        assertEquals(524, listing.items.size)
+        assertTrue(listing.truncated)
+        assertEquals(523, listing.items.last().index)
+    }
+
+    @Test
+    fun `a name no file has room for is damage, in every format`() {
+        val path = "folder/".repeat(600) + "file.txt"
+
+        assertEquals(ArchiveProblem.BROKEN, problem { listing(longNames(count = 1, length = 5_000)) })
+        assertEquals(ArchiveProblem.BROKEN, problem { listing(zip { file(path, byteArrayOf(1)) }) })
+        // As long as Android's own paths may be.
+        assertEquals(4_096, listing(longNames(count = 1, length = 4_096)).items.single().path.length)
+    }
+
+    @Test
+    fun `a name no file has room for, after the last entry listed, leaves the list as it is`() {
+        val path = "folder/".repeat(600) + "file.txt"
+        val file = zip {
+            file("first.txt", byteArrayOf(1))
+            file("second.txt", byteArrayOf(1))
+            file(path, byteArrayOf(1))
+        }
+
+        for (limits in listOf(ArchiveLimits(maxItems = 2), ArchiveLimits(maxAllNameChars = 20))) {
+            val listing = listing(file, limits)
+            assertEquals(listOf("first.txt", "second.txt"), listing.items.map { it.path })
+            assertTrue(listing.truncated)
+        }
+    }
+
     @Test
     fun `a zip whose directory holds more entries than the limit isn't read`() {
         val file = zip { repeat(6) { file("file $it.txt", byteArrayOf(1)) } }

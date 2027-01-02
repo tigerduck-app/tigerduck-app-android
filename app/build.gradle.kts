@@ -1,6 +1,7 @@
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 plugins {
     alias(libs.plugins.android.application)
@@ -633,13 +634,20 @@ fun bundledNotices(zip: ZipFile): List<Pair<String, String>> {
             if (text.isEmpty()) null else name to text
         }
     }
-    return zip.entries().toList()
-        .filter { !it.isDirectory && legalFileName.matches(it.name.substringAfterLast('/')) }
-        .sortedBy { it.name }
-        .mapNotNull { entry ->
-            val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }.trim()
-            if (text.isEmpty()) null else entry.name.substringAfterLast('/') to text
+    val own = zip.entries().toList().filter { !it.isDirectory && legalFileName.matches(it.name.substringAfterLast('/')) }
+        .map { entry -> entry.name to zip.getInputStream(entry).use { it.readBytes() } }
+    // What an AAR's library keeps with its classes is a JAR further in: rar-reader's NOTICE, for one.
+    val withClasses = zip.getEntry("classes.jar")?.let { jar ->
+        ZipInputStream(zip.getInputStream(jar)).use { classes ->
+            generateSequence { classes.nextEntry }
+                .filter { !it.isDirectory && legalFileName.matches(it.name.substringAfterLast('/')) }
+                .map { it.name to classes.readBytes() }.toList()
         }
+    }.orEmpty()
+    return (own.sortedBy { it.first } + withClasses.sortedBy { it.first }).mapNotNull { (name, bytes) ->
+        val text = bytes.toString(Charsets.UTF_8).trim()
+        if (text.isEmpty()) null else name.substringAfterLast('/') to text
+    }
 }
 
 dependencies {
@@ -734,6 +742,9 @@ dependencies {
     // The file viewer's archives: ZIP, tar and 7z, and XZ for 7z's LZMA and .xz.
     implementation(libs.commons.compress)
     implementation(libs.xz)
+    // And RAR: tigerduck-app/rar-reader, libarchive's two RAR readers and nothing else of it. Native code,
+    // which only the isolated process it runs in loads (RarService).
+    implementation(libs.rar.reader)
     implementation(libs.androidx.appcompat)
 
     // Background work scheduling

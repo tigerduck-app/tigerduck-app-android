@@ -74,6 +74,8 @@ import org.ntust.app.tigerduck.files.Archives
 import org.ntust.app.tigerduck.files.FileOpening
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.FileViewing
+import org.ntust.app.tigerduck.files.rar.IsolatedRar
+import org.ntust.app.tigerduck.files.rar.RarProcesses
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleDates
@@ -95,7 +97,9 @@ import kotlin.concurrent.thread
  * when there is none to give, and what it failed on.
  */
 @Composable
-internal fun ArchiveViewer(file: ViewedFile, onFailed: (reason: Int?, failure: ViewerFailure) -> Unit, onOpenElsewhere: () -> Unit) {
+internal fun ArchiveViewer(
+    file: ViewedFile, onFailed: (reason: Int?, failure: ViewerFailure) -> Unit, onOpenElsewhere: () -> Unit, rar: RarOpener = ::IsolatedRar,
+) {
     val context = LocalContext.current
     // Kept through a recreation, so the files already taken out are found again.
     val session = rememberSaveable(file.uri) { UUID.randomUUID().toString() }
@@ -115,7 +119,7 @@ internal fun ArchiveViewer(file: ViewedFile, onFailed: (reason: Int?, failure: V
     }
 
     var listing by remember(file.uri) { mutableStateOf<ArchiveListing?>(null) }
-    val source = remember(file.uri) { lazy { context.archiveSource(file.uri, file.name, folder) } }
+    val source = remember(file.uri) { lazy { context.archiveSource(file.uri, file.name, folder, rar) } }
     LaunchedEffect(file.uri) {
         try {
             listing = reading {
@@ -198,18 +202,25 @@ internal fun ArchiveViewer(file: ViewedFile, onFailed: (reason: Int?, failure: V
         }
     }
 
-    problem?.let { shownProblem ->
-        AlertDialog(
-            onDismissRequest = { problem = null },
-            title = { Text(stringResource(R.string.file_viewer_cannot_show)) },
-            text = shownProblem.reason()?.let { reason -> { Text(stringResource(reason)) } },
-            confirmButton = {
-                TextButton(onClick = { problem = null; onOpenElsewhere() }) { Text(stringResource(R.string.file_viewer_open_elsewhere)) }
-            },
-            dismissButton = { TextButton(onClick = { problem = null }) { Text(stringResource(R.string.action_close)) } },
-        )
-    }
+    problem?.let { CannotTakeOut(it, onDismiss = { problem = null }, onOpenElsewhere) }
 }
+
+/** Why a file tapped can't be taken out, with the archive offered to another app. */
+@Composable
+private fun CannotTakeOut(problem: ArchiveProblem, onDismiss: () -> Unit, onOpenElsewhere: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.file_viewer_cannot_show)) },
+        text = problem.reason()?.let { reason -> { Text(stringResource(reason)) } },
+        confirmButton = {
+            TextButton(onClick = { onDismiss(); onOpenElsewhere() }) { Text(stringResource(R.string.file_viewer_open_elsewhere)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+/** What reads a RAR archive, given how to open it: processes of its own ([IsolatedRar]), but for a test's. */
+internal typealias RarOpener = (Context, archive: () -> ParcelFileDescriptor) -> RarProcesses
 
 /** The folder being shown, under the bar, with the way up. */
 @Composable
@@ -312,18 +323,15 @@ private fun openTaken(context: Context, file: File, item: ArchiveItem) {
  * [uri] as an archive: read where it is when it's a file, as the app's own downloads and the
  * system's are; a stream with no size, read once into [scratch], no larger than an archive may be.
  */
-private fun Context.archiveSource(uri: Uri, name: String, scratch: File): ArchiveSource {
-    val size = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: throw FileNotFoundException(name)
-    if (size >= 0) {
-        return ArchiveSource(name, size) {
-            val descriptor = contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException(name)
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).channel
-        }
-    }
+private fun Context.archiveSource(uri: Uri, name: String, scratch: File, rar: RarOpener): ArchiveSource {
+    val descriptor = { contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException(name) }
+    val size = descriptor().use { it.statSize }
+    if (size >= 0) return ArchiveSource(name, size, rar(this, descriptor)) { ParcelFileDescriptor.AutoCloseInputStream(descriptor()).channel }
     val copy = File(scratch, ArchiveCache.STREAM_COPY)
     val input = contentResolver.openInputStream(uri) ?: throw FileNotFoundException(name)
     input.use { copy.outputStream().use { out -> copyAtMost(it, out, ArchiveCache.MAX_STREAM_COPY_BYTES) } }
-    return ArchiveSource.of(copy).let { ArchiveSource(name, it.size, it.open) }
+    val reading = rar(this) { ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY) }
+    return ArchiveSource.of(copy).let { ArchiveSource(name, it.size, reading, it.open) }
 }
 
 private fun copyAtMost(input: InputStream, output: OutputStream, limit: Long) {
@@ -336,81 +344,6 @@ private fun copyAtMost(input: InputStream, output: OutputStream, limit: Long) {
         copied += read
         if (copied > limit) throw ArchiveProblemException(ArchiveProblem.TOO_LARGE)
         output.write(buffer, 0, read)
-    }
-}
-
-/**
- * The folders archive viewers take files out into, one each, under `cache/archive_entries`,
- * which the app's FileProvider hands out (`res/xml/file_provider_paths.xml`). An open viewer
- * holds its folder, and the one its own archive was taken out into, so neither is swept.
- */
-internal object ArchiveCache {
-    private const val DIR = "archive_entries"
-    private const val DAY_MILLIS = 24L * 60 * 60 * 1000
-
-    /** How many open viewers hold each folder. */
-    private val held = HashMap<File, Int>()
-
-    @Synchronized
-    fun open(folder: File) {
-        held.merge(folder.absoluteFile, 1, Int::plus)
-    }
-
-    /** Lets go of [folder] once; true when no open viewer holds it any more. */
-    @Synchronized
-    fun close(folder: File): Boolean {
-        val key = folder.absoluteFile
-        val left = (held[key] ?: 0) - 1
-        if (left > 0) held[key] = left else held.remove(key)
-        return left <= 0
-    }
-
-    @Synchronized
-    private fun isHeld(folder: File) = folder.absoluteFile in held
-
-    fun root(context: Context): File = File(context.cacheDir, DIR)
-
-    /**
-     * The viewer's folder a file the FileProvider hands out at [path] was taken out into, or null
-     * for any other file: `/archive_entries/<folder>/<file>`, and nothing climbing out of it.
-     */
-    fun folderHolding(path: String?, cacheDir: File): File? {
-        val parts = path?.trim('/')?.split('/') ?: return null
-        if (parts.size < 3 || parts[0] != DIR) return null
-        val session = parts[1].takeIf { it.isNotEmpty() && it != "." && it != ".." } ?: return null
-        return File(File(cacheDir, DIR), session)
-    }
-
-    /** The most a viewer keeps taken out at once: past it, the files taken out longest ago go. */
-    const val MAX_FOLDER_BYTES = 512L shl 20
-
-    /**
-     * The largest archive read through a stream, copied first: files are read where they are, at
-     * any size. With the largest file taken out, it fits [MAX_FOLDER_BYTES], as neither is trimmed.
-     */
-    const val MAX_STREAM_COPY_BYTES = 256L shl 20
-
-    fun folder(context: Context, session: String): File = File(File(context.cacheDir, DIR), session).apply { mkdirs() }
-
-    /** The copy of an archive read through a stream ([archiveSource]): read again on every tap. */
-    const val STREAM_COPY = "archive"
-
-    /** [folder] within [maxBytes]: the files taken out longest ago go first, [newest] never, nor a [STREAM_COPY]. */
-    fun trim(folder: File, newest: File, maxBytes: Long = MAX_FOLDER_BYTES) {
-        val files = folder.listFiles()?.filter { it.isFile }.orEmpty()
-        var total = files.sumOf { it.length() }
-        for (old in files.filter { it != newest && it.name != STREAM_COPY }.sortedBy { it.lastModified() }) {
-            if (total <= maxBytes) return
-            total -= old.length()
-            old.delete()
-        }
-    }
-
-    /** Folders under [root] a viewer the system closed without telling it left behind: a day on, they go, unless held. */
-    fun sweep(root: File, keep: File, now: Long = System.currentTimeMillis()) {
-        root.listFiles()?.forEach { old ->
-            if (old != keep && !isHeld(old) && now - old.lastModified() > DAY_MILLIS) old.deleteRecursively()
-        }
     }
 }
 

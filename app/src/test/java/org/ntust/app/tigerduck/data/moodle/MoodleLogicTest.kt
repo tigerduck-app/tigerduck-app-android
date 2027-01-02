@@ -552,6 +552,10 @@ class MoodleLogicTest {
         // Moodle's own type for .tgz and .gz, and Android's for .tgz: archives, whatever the name.
         assertEquals(MoodleFileKind.ARCHIVE, MoodleFileKind.of("application/g-zip", "x"))
         assertEquals(MoodleFileKind.ARCHIVE, MoodleFileKind.of("application/x-gtar-compressed", "x"))
+        // RAR's, each of them one the viewer opens.
+        for (type in listOf("application/vnd.rar", "application/x-rar-compressed", "application/x-rar", "application/rar")) {
+            assertEquals(type, MoodleFileKind.ARCHIVE, MoodleFileKind.of(type, "x"))
+        }
         assertEquals(MoodleFileKind.ARCHIVE, MoodleFileKind.of("document/unknown", "code.tar.xz"))
         assertEquals(MoodleFileKind.ARCHIVE, MoodleFileKind.of(null, "lab.zip"))
         assertEquals(MoodleFileKind.OTHER, MoodleFileKind.of("", "README"))

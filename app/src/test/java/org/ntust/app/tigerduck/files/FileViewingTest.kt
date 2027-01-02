@@ -51,7 +51,6 @@ class FileViewingTest {
     fun `wma and anything else go to another app`() {
         assertEquals(OtherApp, opening("audio/x-ms-wma", "song.wma"))
         assertEquals(OtherApp, opening("application/vnd.android.package-archive", "app.apk"))
-        assertEquals(OtherApp, opening("application/x-rar-compressed", "code.rar"))
     }
 
     @Test
@@ -67,6 +66,15 @@ class FileViewingTest {
         for (name in listOf("code.zip", "code.7z", "code.tar", "code.tar.gz", "code.tgz", "code.tbz2", "code.txz", "log.gz")) {
             assertEquals(name, InApp(ViewerKind.ARCHIVE), opening("application/octet-stream", name))
         }
+    }
+
+    @Test
+    fun `a rar opens here, under each of the names it goes by`() {
+        // IANA's, Moodle's (lib/classes/filetypes.php), and two older ones of desktop systems and Android.
+        for (type in listOf("application/vnd.rar", "application/x-rar-compressed", "application/x-rar", "application/rar")) {
+            assertEquals(type, InApp(ViewerKind.ARCHIVE), opening(type, "code.rar"))
+        }
+        assertEquals(InApp(ViewerKind.ARCHIVE), opening("application/octet-stream", "Code.RAR"))
     }
 
     @Test
