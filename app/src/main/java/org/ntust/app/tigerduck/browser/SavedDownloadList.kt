@@ -16,7 +16,9 @@ import org.ntust.app.tigerduck.util.logSummary
 /** The browser's saved downloads, kept between runs of the app; newest first. */
 interface SavedDownloadList {
     suspend fun load(): List<BrowserDownload>
-    suspend fun save(downloads: List<BrowserDownload>)
+
+    /** False when it was not, and [load] may still read what was there. */
+    suspend fun save(downloads: List<BrowserDownload>): Boolean
 }
 
 /**
@@ -47,21 +49,24 @@ class SavedDownloadFile(
         )
     }
 
-    override suspend fun save(downloads: List<BrowserDownload>): Unit = withContext(io) {
+    override suspend fun save(downloads: List<BrowserDownload>): Boolean = withContext(io) {
+        val written = File(file.path + ".tmp")
         try {
             if (downloads.isEmpty()) {
+                if (!written.delete() && written.exists()) written.writeText("")
                 if (!file.delete() && file.exists()) file.writeText("[]")
-                return@withContext
+                return@withContext true
             }
             val entries = JSONArray()
             for (download in downloads) {
                 val uri = download.uri ?: continue
                 entries.put(JSONObject().put(NAME, download.fileName).put(TYPE, download.mimeType).put(BYTES, download.bytes).put(URI, "$uri"))
             }
-            val written = File(file.path + ".tmp").apply { writeText(entries.toString()) }
-            if (!written.renameTo(file)) Log.w(TAG, "download list not replaced")
+            written.writeText(entries.toString())
+            written.renameTo(file).also { if (!it) Log.w(TAG, "download list not replaced") }
         } catch (e: Exception) {
             Log.w(TAG, "download list not saved: ${e.logSummary()}")
+            false
         }
     }
 

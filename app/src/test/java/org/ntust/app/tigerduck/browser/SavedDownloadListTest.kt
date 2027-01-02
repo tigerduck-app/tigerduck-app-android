@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.browser
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertTrue
+import org.robolectric.RuntimeEnvironment
 import android.app.Application
 import android.net.Uri
 import androidx.core.net.toUri
@@ -93,5 +97,52 @@ class SavedDownloadListTest {
         val next = run()
         runCurrent()
         assertEquals(emptyList<String>(), next.names())
+    }
+
+    @Test
+    fun `a download says it is done only once the list of the next run has it`() = runTest {
+        val downloads = run()
+        var listedAtDone: String? = null
+        backgroundScope.launch {
+            downloads.items.first { list -> list.any { it.state == BrowserDownload.State.DONE } }
+            listedAtDone = if (file.exists()) file.readText() else ""
+        }
+        downloads.save("a.pdf")
+        runCurrent()
+
+        assertTrue("the list at that time: $listedAtDone", listedAtDone.orEmpty().contains("a.pdf"))
+    }
+
+    @Test
+    fun `two downloads that end together are both listed by the next run`() = runTest {
+        run().apply { save("a.pdf"); save("b.pdf"); runCurrent() }
+
+        val next = run()
+        runCurrent()
+        assertEquals(setOf("a.pdf", "b.pdf"), next.names().toSet())
+    }
+
+    @Test
+    fun `a list that could not be deleted at an account change keeps the clearing owed, and the next start's takes it`() = runTest {
+        run().apply { save("a.pdf"); runCurrent() }
+        val kept = file.readText()
+        // Neither deleted nor written over: a folder with something in it stands where the file does.
+        check(file.delete() && File(file, "held").mkdirs())
+        val context = RuntimeEnvironment.getApplication()
+        val cleanup = BrowserCleanup(context)
+        fun cleaner(downloads: BrowserDownloads) =
+            BrowserDataCleaner({ StorageClearing(inTime = true) }, BrowserSettings(context), downloads, cleanup, backgroundScope)
+
+        cleaner(run()).clear()
+        assertTrue("the browser opens with the other account's list", cleanup.isPending())
+
+        check(file.deleteRecursively())
+        file.writeText(kept)
+        val next = run()
+        cleaner(next).clear()
+        runCurrent()
+        assertEquals(emptyList<String>(), next.names())
+        assertFalse(file.exists())
+        assertFalse(cleanup.isPending())
     }
 }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,12 +94,28 @@ class BrowserDownloads(
         }
     }
 
-    private suspend fun write() {
-        val list = saved ?: return
+    /** Returns whether the list was written. */
+    private suspend fun write(): Boolean {
+        val list = saved ?: return true
         // Before they are read, the earlier files would be written over.
         loading?.join()
-        writing.withLock { list.save(state.value.filter { it.state == BrowserDownload.State.DONE }) }
+        return writing.withLock { list.save(state.value.saved()) }
     }
+
+    /**
+     * Ends download [id] as saved at [uri], on the next run's list before it says so: the app may
+     * be stopped the moment the student sees it done. To its end once begun, as the file is there.
+     */
+    private suspend fun finishSaved(id: Long, uri: Uri) = withContext(NonCancellable) {
+        loading?.join()
+        // Both under the lock, so a download that ends meanwhile writes this one too.
+        writing.withLock {
+            val _ = saved?.save(state.value.map { if (it.id == id) it.copy(state = BrowserDownload.State.DONE, uri = uri) else it }.saved())
+            finish(id, BrowserDownload.State.DONE, uri)
+        }
+    }
+
+    private fun List<BrowserDownload>.saved() = filter { it.state == BrowserDownload.State.DONE }
 
     /**
      * Starts saving [plan]'s file, for a page of browser [session]; null,
@@ -116,8 +133,7 @@ class BrowserDownloads(
                 val uri = transfer.download(plan) { bytes, total ->
                     change(id) { if (it.state == BrowserDownload.State.RUNNING) it.copy(bytes = bytes, total = total) else it }
                 }
-                finish(id, BrowserDownload.State.DONE, uri)
-                scope.launch { write() }
+                finishSaved(id, uri)
             } catch (e: CancellationException) {
                 finish(id, BrowserDownload.State.CANCELLED)
                 throw e
@@ -157,18 +173,21 @@ class BrowserDownloads(
                 return@launch
             }
             state.update { list -> list.filterNot { it.id == id } }
-            write()
+            val _ = write()
         }
     }
 
-    /** Stops every running download, waits for each to end, and forgets the list. */
-    suspend fun clear() {
+    /**
+     * Stops every running download, waits for each to end, and forgets the list. False when the
+     * next run could still read the list, which is to be cleared again then.
+     */
+    suspend fun clear(): Boolean {
         loading?.cancelAndJoin()
         val running = synchronized(jobs) { jobs.values.toList().also { jobs.clear() } }
         running.forEach { it.cancel() }
         running.joinAll()
         state.value = emptyList()
-        write()
+        return write()
     }
 
     /**
