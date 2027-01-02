@@ -2,9 +2,10 @@ package org.ntust.app.tigerduck.network.moodle
 
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
+import org.ntust.app.tigerduck.util.MarkdownEmphasis
 import java.net.URI
 
-/** Writes Moodle HTML as Markdown for [MoodleHtmlText.markdown]; see there. */
+/** Writes Moodle HTML as Markdown for [MoodleHtmlText.markdown], which has [MarkdownEmphasis] write its bold and italics; see there. */
 internal class MarkdownWriter(
     private val baseUrl: String,
     private val style: MoodleHtmlText.Style,
@@ -165,20 +166,11 @@ internal class MarkdownWriter(
             }
         }
         return when (tag) {
-            "strong", "b" -> wrapped(content.toString(), "**")
-            "em", "i", "cite" -> wrapped(content.toString(), "*")
+            "strong", "b" -> MarkdownEmphasis.marked(content.toString(), MarkdownEmphasis.Mark.BOLD)
+            "em", "i", "cite" -> MarkdownEmphasis.marked(content.toString(), MarkdownEmphasis.Mark.ITALICS)
             "a" -> href?.let { link(content.toString(), it) } ?: content.toString()
             else -> content.toString()
         }
-    }
-
-    /** `**text**` with the spaces at its edges moved outside, which emphasis needs to open and close. */
-    private fun wrapped(content: String, marker: String): String {
-        val text = content.trim(' ')
-        if (text.isEmpty()) return content
-        val leading = if (content.startsWith(" ")) " " else ""
-        val trailing = if (content.endsWith(" ")) " " else ""
-        return leading + marker + text + marker + trailing
     }
 
     /** [content] as a link to [url], which [linkUrl] made. */
