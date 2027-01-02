@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,6 +52,7 @@ import org.ntust.app.tigerduck.ui.component.TextSizeButtons
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableCellLayout
+import org.ntust.app.tigerduck.ui.screen.classtable.LocalOwnerCourseColors
 import org.ntust.app.tigerduck.ui.screen.classtable.TimetableGrid
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableCellHeight
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableNameFontSize
@@ -65,11 +67,11 @@ private val BUTTONS_ROOM = 96.dp
 fun CourseNameSizeSettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
-    table: CourseNameSizeViewModel = hiltViewModel(),
+    sizeViewModel: CourseNameSizeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val appState = viewModel.appState
-    val courses by table.courses.collectAsStateWithLifecycle()
+    val table by sizeViewModel.table.collectAsStateWithLifecycle()
     CourseNameSizeContent(
         scale = appState.courseNameScale,
         onPick = {
@@ -79,9 +81,10 @@ fun CourseNameSizeSettingsScreen(
         onBack = onBack,
     ) {
         // Nothing until the courses are read, rather than the sample for a moment.
-        courses?.let {
+        table?.let {
             SizedClassTable(
-                courses = it,
+                courses = it.courses,
+                colors = it.colors,
                 scale = appState.courseNameScale,
                 showRoomHints = appState.showClassroomInClassTable,
                 outlineRequiredCourses = appState.outlineRequiredCourses,
@@ -162,10 +165,11 @@ private fun SizeButtons(percent: Int, onPick: (Int) -> Unit, modifier: Modifier)
     }
 }
 
-/** [courses] as the class table page draws them, at the size it takes too; a sample without any. */
+/** [courses] in their [colors] as the class table page draws them, at the size it takes too; a sample without any. */
 @Composable
 internal fun SizedClassTable(
     courses: List<Course>,
+    colors: Map<String, Int>,
     scale: Float,
     showRoomHints: Boolean,
     outlineRequiredCourses: Boolean,
@@ -175,15 +179,17 @@ internal fun SizedClassTable(
         Box(Modifier.padding(horizontal = 16.dp)) { PreviewRow(scale) }
         return
     }
-    TimetableGrid(
-        courses = courses,
-        showRoomHints = showRoomHints,
-        weekdays = remember(courses) { ClassTableCellLayout.activeWeekdays(courses) },
-        periods = remember(courses, showAllPeriods) { ClassTableCellLayout.activePeriods(courses, showAllPeriods) },
-        courseNosWithAssignments = emptySet(),
-        outlineRequiredCourses = outlineRequiredCourses,
-        editable = false,
-    )
+    CompositionLocalProvider(LocalOwnerCourseColors provides colors) {
+        TimetableGrid(
+            courses = courses,
+            showRoomHints = showRoomHints,
+            weekdays = remember(courses) { ClassTableCellLayout.activeWeekdays(courses) },
+            periods = remember(courses, showAllPeriods) { ClassTableCellLayout.activePeriods(courses, showAllPeriods) },
+            courseNosWithAssignments = emptySet(),
+            outlineRequiredCourses = outlineRequiredCourses,
+            editable = false,
+        )
+    }
 }
 
 /**

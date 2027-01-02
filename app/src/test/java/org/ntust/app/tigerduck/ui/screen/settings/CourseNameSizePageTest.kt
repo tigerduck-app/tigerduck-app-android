@@ -68,7 +68,7 @@ class CourseNameSizePageTest {
                         picked += CourseNameScale.percent(scale)
                     },
                     onBack = {},
-                ) { SizedClassTable(table, scale, showRoomHints = false, outlineRequiredCourses = false, showAllPeriods = false) }
+                ) { SizedClassTable(table, emptyMap(), scale, showRoomHints = false, outlineRequiredCourses = false, showAllPeriods = false) }
             }
         }
     }

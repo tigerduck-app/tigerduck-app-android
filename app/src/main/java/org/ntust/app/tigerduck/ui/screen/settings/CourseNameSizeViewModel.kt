@@ -1,11 +1,13 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.MoodleColorStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
@@ -15,7 +17,14 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableTermPick
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseNameOverrides
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import org.ntust.app.tigerduck.ui.theme.buildCourseColorAssignments
 import javax.inject.Inject
+
+/**
+ * A term's [courses] with the color of each, `0xRRGGBB` by course number: its own, as the colors the
+ * screens share ([TigerDuckTheme]) are by number too, and Home's may be another term's.
+ */
+class OwnClassTable(val courses: List<Course>, val colors: Map<String, Int>)
 
 /**
  * The class table the course name size page draws: the student's own as it is stored, on the term
@@ -29,10 +38,10 @@ class CourseNameSizeViewModel @Inject constructor(
     private val semesterCatalog: SemesterCatalog,
 ) : ViewModel() {
 
-    private val _courses = MutableStateFlow<List<Course>?>(null)
+    private val _table = MutableStateFlow<OwnClassTable?>(null)
 
-    /** Null until they are read. */
-    val courses: StateFlow<List<Course>?> = _courses
+    /** Null until it is read. */
+    val table: StateFlow<OwnClassTable?> = _table
 
     init {
         viewModelScope.launch {
@@ -42,8 +51,8 @@ class CourseNameSizeViewModel @Inject constructor(
             val locale = AppLanguageManager.resolvedCourseApiLanguage(prefs.appLanguage)
             val own = CourseNameOverrides.resolve(dataCache.loadCourses(term), dataCache.loadCourseCustomNames(), locale)
             moodleColorStore.ensureLoaded()
-            TigerDuckTheme.buildCourseColorMap(own, term)
-            _courses.value = own
+            MoodleColorBook.shared.reconcile(own, term)
+            _table.value = OwnClassTable(own, buildCourseColorAssignments(own).mapValues { it.value.toArgb() and 0xFFFFFF })
         }
     }
 }
