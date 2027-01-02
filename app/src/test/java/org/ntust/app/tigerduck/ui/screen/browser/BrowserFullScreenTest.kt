@@ -19,6 +19,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** A page's video over the whole screen and back, and the page while the browser is off screen. */
 @RunWith(RobolectricTestRunner::class)
@@ -85,6 +86,15 @@ class BrowserFullScreenTest {
         fullScreen.show(View(activity), Asked())
         fullScreen.leave()
         assertEquals(listOf("at once", "turned back"), done)
+    }
+
+    /** From the source, as `SyncWiringTest` does: the browser is not one a JVM test can build. */
+    @Test
+    fun `the browser made anew for a rotation is among what waits`() {
+        val file = File("src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserActivity.kt")
+        val handler = file.readText().substringAfter("override fun onConfigurationChanged").substringBefore("\n    }\n")
+        assertTrue(handler, Regex("""fullScreen\.whenOver \{ .*recreate\(\) }""").containsMatchIn(handler))
+        assertEquals("one way to it", 2, handler.split("recreate()").size)
     }
 
     @Test
