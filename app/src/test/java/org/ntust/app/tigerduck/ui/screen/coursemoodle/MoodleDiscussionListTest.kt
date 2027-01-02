@@ -1,5 +1,15 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import org.ntust.app.tigerduck.R
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -86,5 +96,34 @@ class MoodleDiscussionListTest {
         composeRule.waitUntil(5_000) { pages.list.value?.discussions?.size == 60 }
 
         assertEquals(listOf(0, 1, 2), asked)
+    }
+
+    @Test
+    fun `a search shows the loaded discussions that match and loads no more until it is cleared`() {
+        val store = MoodleCourseStore(5, emptyList(), emptyList(), api, MoodleCacheContext("B1", cache, { true }), scope)
+        val pages = store.discussions(news)
+        composeRule.setContent { DiscussionList(pages = pages, onOpen = {}) }
+        composeRule.waitUntil(5_000) { pages.list.value?.discussions?.size == 20 }
+        composeRule.waitForIdle()
+        val loaded = asked.size
+
+        composeRule.onRoot().performTouchInput {
+            down(Offset(centerX, height * 0.3f))
+            repeat(20) { moveBy(Offset(0f, height * 0.01f), delayMillis = 16) }
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(hasSetTextAction()).performTextInput("d7")
+        composeRule.waitForIdle()
+        composeRule.onNode(hasContentDescription("D7", substring = true)).assertIsDisplayed()
+        composeRule.onNode(hasContentDescription("D8", substring = true)).assertDoesNotExist()
+        assertEquals("the matches' end is not the list's", loaded, asked.size)
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("nothing says this")
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.desktop_bulletins_no_matches)).assertIsDisplayed()
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("")
+        composeRule.waitForIdle()
+        composeRule.onNode(hasContentDescription("D1,", substring = true)).assertIsDisplayed()
     }
 }

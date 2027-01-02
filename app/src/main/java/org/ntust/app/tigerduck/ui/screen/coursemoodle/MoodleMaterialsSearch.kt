@@ -46,21 +46,38 @@ import org.ntust.app.tigerduck.ui.component.searchClearIcon
 import org.ntust.app.tigerduck.util.SearchText
 
 /**
- * The Materials page's search, as iOS's `MoodleMaterialsView` has it: its field waits in a drawer
- * above the list ([MaterialsSearchDrawer]), which a pull at the list's top opens ([pull]) and a
- * scroll of the list shuts, but not while the field has the focus or holds text. What it holds
- * filters the sections on the device ([MoodleMaterialSearch]).
+ * The search of one of a course's Moodle lists, as iOS's has it: its field waits in a drawer
+ * above the list ([ListSearchDrawer]), which a pull at the list's top opens ([pull]) and a
+ * scroll of the list shuts, but not while the field has the focus or holds text.
  */
 @Stable
-internal class MaterialsSearch(
+internal open class ListSearch(
     query: MutableState<String>,
     val reveal: SearchRevealState,
     /** The composition's, whose frame clock times the drawer's settle. */
     scope: CoroutineScope,
-    private val fold: (String) -> String = SearchText::fold,
 ) {
     var query by query
     var focused by mutableStateOf(false)
+
+    /** Set on the list: it opens the drawer with what is left of a pull at the top, and passes the rest on to the refresh. */
+    val pull = SearchPull(reveal, scope)
+
+    /** The query has something to search for once trimmed ([SearchText.trimmed]), as the filter trims it. */
+    val hasQuery: Boolean get() = SearchText.trimmed(query).isNotEmpty()
+
+    /** The reader is searching: the field has the focus or holds text, iOS's `isActive`. */
+    val isActive: Boolean get() = focused || query.isNotEmpty()
+}
+
+/** The Materials page's, whose query filters the sections on the device ([MoodleMaterialSearch]). */
+@Stable
+internal class MaterialsSearch(
+    query: MutableState<String>,
+    reveal: SearchRevealState,
+    scope: CoroutineScope,
+    private val fold: (String) -> String = SearchText::fold,
+) : ListSearch(query, reveal, scope) {
 
     /** The course last searched, its text folded once; a refresh's new copy of it is folded anew. */
     private var course: MoodleMaterialSearch? = null
@@ -74,23 +91,17 @@ internal class MaterialsSearch(
         val search = course?.takeIf { it.materials === materials } ?: MoodleMaterialSearch(materials, fold).also { course = it }
         return search.sections(query)
     }
-
-    /** Set on the list: it opens the drawer with what is left of a pull at the top, and passes the rest on to the refresh. */
-    val pull = SearchPull(reveal, scope)
-
-    /** The query has something to search for once trimmed ([SearchText.trimmed]), as the filter trims it. */
-    val hasQuery: Boolean get() = SearchText.trimmed(query).isNotEmpty()
-
-    /** The reader is searching: the field has the focus or holds text, iOS's `isActive`. */
-    val isActive: Boolean get() = focused || query.isNotEmpty()
 }
 
 @Composable
-internal fun rememberMaterialsSearch(): MaterialsSearch {
+internal fun rememberMaterialsSearch(): MaterialsSearch = rememberListSearch { query, reveal, scope -> MaterialsSearch(query, reveal, scope) }
+
+@Composable
+internal fun <S : ListSearch> rememberListSearch(make: (MutableState<String>, SearchRevealState, CoroutineScope) -> S): S {
     val query = rememberSaveable { mutableStateOf("") }
     val reveal = rememberSearchRevealState()
     val scope = rememberCoroutineScope()
-    val search = remember(query, reveal, scope) { MaterialsSearch(query, reveal, scope) }
+    val search = remember(query, reveal, scope) { make(query, reveal, scope) }
     // Pinning also opens the drawer, for a query kept across a rotation or a field focused without a pull.
     reveal.pinned = search.isActive
     return search
@@ -103,11 +114,11 @@ internal fun rememberMaterialsSearch(): MaterialsSearch {
  *
  * A drag that starts on the field moves the list as one on the list does, as on iOS, where the
  * field is in the scroll view: it scrolls [list]'s own state through the same nested scroll
- * ([MaterialsSearch.pull], then the pull to refresh), so it pulls to refresh, shuts the drawer and
+ * ([ListSearch.pull], then the pull to refresh), so it pulls to refresh, shuts the drawer and
  * scrolls. A tap still focuses the field.
  */
 @Composable
-internal fun MaterialsSearchDrawer(search: MaterialsSearch, list: LazyListState) {
+internal fun ListSearchDrawer(search: ListSearch, list: LazyListState) {
     val focusManager = LocalFocusManager.current
     // As the list's own: a finger moves the content with it.
     val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Vertical, false)
@@ -133,18 +144,18 @@ internal fun MaterialsSearchDrawer(search: MaterialsSearch, list: LazyListState)
     }
 }
 
-/** What a query no section holds shows, in place of iOS's `ContentUnavailableView.search`. */
+/** What a query that finds nothing shows, in place of iOS's `ContentUnavailableView.search`. */
 @Composable
-internal fun MaterialsNoMatches() {
+internal fun SearchNoMatches() {
     EmptyStateView(icon = Icons.Filled.SearchOff, title = stringResource(R.string.desktop_bulletins_no_matches), message = null)
 }
 
 /**
- * A changed query's sections start at the list's top, wherever the reader had scrolled it with the
- * field kept open: the list would otherwise hold its place by index among fewer sections.
+ * A changed query's matches start at the list's top, wherever the reader had scrolled it with the
+ * field kept open: the list would otherwise hold its place by index among fewer items.
  */
 @Composable
-internal fun ScrollToTopOnSearch(search: MaterialsSearch, listState: LazyListState) {
+internal fun ScrollToTopOnSearch(search: ListSearch, listState: LazyListState) {
     val needle = SearchText.trimmed(search.query)
     var searched by remember { mutableStateOf(needle) }
     LaunchedEffect(needle) {
