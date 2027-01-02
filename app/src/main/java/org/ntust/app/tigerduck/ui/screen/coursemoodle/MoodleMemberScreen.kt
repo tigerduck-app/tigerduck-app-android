@@ -84,6 +84,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
+import org.ntust.app.tigerduck.ui.launchOrSay
 
 /**
  * One member of a course: their profile, "Open in Moodle" for their page in the course, and
@@ -197,10 +198,8 @@ fun MoodleMemberScreen(
                         null
                     },
                     onChangePicture = if (canChangePicture) {
-                        { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                    } else {
-                        null
-                    },
+                        { pickPicture.launchOrSay(context, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly), R.string.browser_download_no_app) }
+                    } else null,
                     changingPicture = changingPicture,
                     commonCourses = { MemberCommonCourses(current, memberId, members.ownId, onOpenRoute) },
                 )

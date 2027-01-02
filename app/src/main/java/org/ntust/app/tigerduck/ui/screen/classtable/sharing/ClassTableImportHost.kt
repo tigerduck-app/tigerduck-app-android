@@ -74,6 +74,7 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.Prompt
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
+import org.ntust.app.tigerduck.ui.launchOrSay
 import java.text.NumberFormat
 import java.time.Instant
 import java.util.Date
@@ -96,6 +97,7 @@ fun ClassTableImportHost(
 ) {
     val model = viewModel.session.collectAsStateWithLifecycle().value ?: return
     val latestOnImported by rememberUpdatedState(onImported)
+    val context = LocalContext.current
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.readPicture(uri)
     }
@@ -108,7 +110,7 @@ fun ClassTableImportHost(
             if (!model.state.value.let { it.leftForLink || it.isPairing }) latestOnImported()
         },
         onPickPicture = {
-            pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            pickPicture.launchOrSay(context, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly), R.string.browser_download_no_app)
         },
         onShare = onShare,
         refreshShare = refreshShare,
