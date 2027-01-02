@@ -119,6 +119,19 @@ class MoodleColorBookTest {
         assertEquals(mapOf("CS1" to "#AF8C4C"), late.late())
     }
 
+    /** The iPhone keys its colors by course number alone: `ensureAssignments` colors only a number with none. */
+    @Test
+    fun `a number added by hand in two terms keeps the color it took first, as on the iPhone`() {
+        val book = book(known = mapOf("1151CS1" to 4127, "1152CS1" to 5339))
+        val added = listOf(course("CS1", moodle = false).copy(isManual = true))
+
+        book.reconcile(added, "1151")
+
+        assertFalse(book.reconcile(added, "1152"))
+        assertFalse(book.reconcile(added, "1151"))
+        assertEquals(mapOf("CS1" to 0xAF8C4C), book.colorsFor(added))
+    }
+
     @Test
     fun `a course added by hand after an upgrade is new, whatever its term`() {
         val book = book(saved = null, legacy = setOf("1151CS1"), upgradeTerm = "1151")

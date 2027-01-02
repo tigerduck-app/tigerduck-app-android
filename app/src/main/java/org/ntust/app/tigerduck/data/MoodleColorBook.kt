@@ -261,7 +261,8 @@ class MoodleColorBook {
         /**
          * What a course is to the book: its Moodle idnumber, which carries its term, so a course
          * number back in another term with another Moodle id is another course; its number while
-         * it has no idnumber.
+         * it has no idnumber. Added by hand in two terms it is thus one course, in the color it
+         * took first, as every course of one number is on the iPhone (`CourseColorStore`).
          */
         fun identOf(course: Course): String =
             course.moodleIdNumber?.takeIf { it.isNotEmpty() }?.let(MoodleCourseIds::normalizedIdnumber) ?: course.courseNo
