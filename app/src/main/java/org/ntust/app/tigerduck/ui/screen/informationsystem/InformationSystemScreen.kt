@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -134,7 +135,7 @@ internal fun InformationSystemContent(
                         } else {
                             // The TigerDuck browser signs each school site in itself (SchoolBrowserSignIn).
                             PortalLinkList(links = state.displayed, groupByCategory = state.selectedCategory == null, onOpen = { link ->
-                                onOpenLink(link.name, link.url)
+                                onOpenLink(link.name, link.address)
                             })
                         }
                     }
@@ -235,7 +236,8 @@ internal const val PORTAL_LINK_ARROW_TAG = "portal_link_arrow"
 
 /**
  * A service that does not open ([opens]) reads as disabled, as on the iPhone (tigerduck-app#1181):
- * its name at half the secondary text's strength, no arrow, and no tap.
+ * its name at half the secondary text's strength, no arrow, and no tap. One that answers only on
+ * the school's network ([isCampusOnly]) has a graduation cap, which TalkBack reads after its name.
  */
 @Composable
 private fun PortalLinkRow(link: PortalLink, onClick: () -> Unit) {
@@ -258,6 +260,14 @@ private fun PortalLinkRow(link: PortalLink, onClick: () -> Unit) {
                 color = if (opens) onSurface else onSurface.copy(alpha = ContentAlpha.SECONDARY / 2),
                 modifier = Modifier.weight(1f),
             )
+            if (link.isCampusOnly) {
+                Icon(
+                    Icons.Outlined.School,
+                    contentDescription = stringResource(R.string.information_system_campus_network_only),
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
             if (opens) {
                 Icon(
                     Icons.AutoMirrored.Filled.OpenInNew,
