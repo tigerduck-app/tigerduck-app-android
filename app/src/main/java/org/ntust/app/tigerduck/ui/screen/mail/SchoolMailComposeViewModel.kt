@@ -26,7 +26,6 @@ import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
-import org.ntust.app.tigerduck.mail.MailFileNames
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.SentCopyNotice
 import org.ntust.app.tigerduck.mail.SentCopyNotices
@@ -36,6 +35,7 @@ import org.ntust.app.tigerduck.mail.compose.MailtoLink
 import org.ntust.app.tigerduck.mail.compose.OutgoingAttachment
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.compose.RecipientSuggestions
+import org.ntust.app.tigerduck.mail.everyFile
 import org.ntust.app.tigerduck.mail.sanitize.HtmlSanitizer
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.mail.store.HeldSendStore
@@ -352,7 +352,7 @@ class SchoolMailComposeViewModel @Inject constructor(
                 val readUnder = body.uidValidity ?: throw MailError.Protocol("no UIDVALIDITY")
                 // Made anew between the two reads: the one's text with the other's recipients.
                 if (mode == ComposeMode.DRAFT && draft.recipients.uidValidity != readUnder) throw MailError.FolderChanged()
-                val carried = if (mode == ComposeMode.FORWARD || mode == ComposeMode.DRAFT) body.attachments.map { it.carried(sourceFolder, sourceUid, readUnder) } else emptyList()
+                val carried = if (mode == ComposeMode.FORWARD || mode == ComposeMode.DRAFT) body.everyFile().map { it.carried(sourceFolder, sourceUid, readUnder) } else emptyList()
                 val filled = draft.recipients.run { listOf(to, cc, bcc).map(RecipientField::of) }
                 inReplyTo = draft.inReplyTo
                 references = draft.references
@@ -799,7 +799,7 @@ class SchoolMailComposeViewModel @Inject constructor(
     private suspend fun ComposeAttachment.staged(staging: File): OutgoingAttachment = when (source) {
         is ComposeAttachment.Source.Local -> OutgoingAttachment(fileName, contentType, sizeBytes, source.open)
         is ComposeAttachment.Source.Original -> withContext(io) {
-            val file = File(staging, "$id-${MailFileNames.safe(fileName)}")
+            val file = File(staging, UUID.randomUUID().toString())
             staging.mkdirs()
             file.outputStream().use { out -> repository.writeAttachment(source.folder, source.uid, source.partId, out, source.uidValidity) }
             OutgoingAttachment(fileName, contentType, file.length()) { file.inputStream() }

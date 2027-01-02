@@ -17,8 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -170,7 +170,7 @@ private fun ClubMenu(shown: () -> Float, pressed: () -> Float) {
         ClubMenuItem(ClubMenuEntry("color", Icons.Filled.Palette, R.string.class_table_club_color_picker_title)) { 0f }
         ClubMenuItem(ClubMenuEntry("ignore", Icons.Filled.VisibilityOff, R.string.class_table_club_ignore_activity), pressed)
         HorizontalDivider(Modifier.padding(vertical = 2.dp), color = colors.outlineVariant)
-        ClubMenuItem(ClubMenuEntry("unsubscribe", Icons.Filled.RemoveCircleOutline, R.string.class_table_club_unsubscribe_action, danger = true)) { 0f }
+        ClubMenuItem(ClubMenuEntry("unsubscribe", Icons.Outlined.Delete, R.string.class_table_club_unsubscribe_action, danger = true)) { 0f }
     }
 }
 

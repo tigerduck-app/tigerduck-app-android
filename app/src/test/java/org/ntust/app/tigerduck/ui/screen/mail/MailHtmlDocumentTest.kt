@@ -1,5 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import org.ntust.app.tigerduck.mail.model.MailBody
+import org.ntust.app.tigerduck.mail.listingUndrawn
+import org.ntust.app.tigerduck.mail.MailLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -339,5 +342,40 @@ class MailHtmlDocumentTest {
         val sanitized = HtmlSanitizer.sanitize(mail, allowRemoteImages = false)
         val document = MailHtmlDocument.build(sanitized.html, emptyMap(), allowRemoteImages = false, theme = dark)
         assertLockstep(mail, MailHtmlDocument.inlineCids(sanitized.html, emptyMap()), document)
+    }
+
+    // --- what the page draws, and what stays an attachment -------------------------------------
+
+    private fun drawn(html: String, vararg pictures: Pair<String, InlineImage>): MailBody =
+        MailBody(html, null, emptyList(), mapOf(*pictures)).listingUndrawn(HtmlSanitizer.sanitize(html, allowRemoteImages = false).html)
+
+    @Test
+    fun `a picture is listed when the page does not draw it, and only then`() {
+        val body = drawn(
+            """<img src="cid:A%40X"><img src="cid:&lt;b&amp;c@x&gt;"><img src="cid:photo@x">""",
+            "a@x" to png, "b&c@x" to png, "photo@x" to InlineImage("image/heic", ByteArray(3)), "other@x" to InlineImage("image/png", ByteArray(3), "4", "o.png"),
+        )
+        assertEquals(listOf("cid:photo@x" to "image.heic", "4" to "o.png"), body.attachments.map { it.partId to it.fileName })
+        val page = MailHtmlDocument.inlineCids(body.html!!, body.inlineImages)
+        assertEquals(2, Regex("src=\"data:image/png;base64,AQID\"").findAll(page).count())
+    }
+
+    @Test
+    fun `with no HTML every picture is listed`() {
+        assertEquals(1, MailBody(null, "hi", emptyList(), mapOf("a" to png)).listingUndrawn(null).attachments.size)
+    }
+
+    @Test
+    fun `an address only written in the text draws nothing`() {
+        assertEquals(1, drawn("""<p>src="cid:a"</p>""", "a" to png).attachments.size)
+    }
+
+    @Test
+    fun `a picture named over and over is drawn only as far as the page's budget goes`() {
+        val image = InlineImage("image/png", ByteArray(4 * 1024 * 1024))
+        val html = """<img src="cid:a">""".repeat(50) + """<img src="cid:b">"""
+        val page = MailHtmlDocument.inlineCids(html, mapOf("a" to image, "b" to image))
+        assertTrue("${page.length}", page.length < MailLimits.INLINE_TOTAL_BYTES * 3 / 2)
+        assertEquals("b, which there was no room for, is listed", listOf("cid:b"), drawn(html, "a" to image, "b" to image).attachments.map { it.partId })
     }
 }
