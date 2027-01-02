@@ -112,7 +112,10 @@ class MailRowMenuTest {
     @Test
     fun `a pick closes the sheet, then runs, once`() {
         showMenu()
-        composeRule.onNodeWithText(text(R.string.school_mail_forward)).performClick()
+        // Two fingers, or two taps before the sheet has moved: the later pick is none.
+        val picks = listOf(R.string.school_mail_forward, R.string.school_mail_delete)
+            .map { composeRule.onNodeWithText(text(it)).fetchSemanticsNode().config[SemanticsActions.OnClick].action!! }
+        composeRule.runOnIdle { picks.forEach { it() } }
         composeRule.waitForIdle()
         assertEquals(listOf("dismiss", "FORWARD"), calls)
         composeRule.onNodeWithTag("mail").assertDoesNotExist()
