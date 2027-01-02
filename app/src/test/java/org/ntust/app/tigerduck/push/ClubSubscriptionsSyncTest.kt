@@ -266,7 +266,7 @@ class ClubSubscriptionsSyncTest {
         val before = subscriptions.document.value
         server.stored = envelope(subscribed(41, from = 30), 2)
         val ending = object : SettingsDocumentTransport by server {
-            override suspend fun read() = server.read().also { series.end() }
+            override suspend fun read(isCurrent: () -> Boolean) = server.read().also { series.end() }
         }
         val syncer = ClubSubscriptionsSyncer({ ending }, { subscriptions }, { true }, scope)
 

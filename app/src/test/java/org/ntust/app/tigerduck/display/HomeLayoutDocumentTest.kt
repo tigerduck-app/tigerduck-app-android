@@ -91,7 +91,10 @@ class HomeLayoutDocumentTest {
         fun bar(vararg names: String) = HomeLayoutWire.tabs(names.toList())
         assertEquals(listOf(AppFeature.HOME, AppFeature.LIBRARY), bar("home", "notATab", "library"))
         assertEquals(listOf(AppFeature.HOME, AppFeature.SCORE), bar("home", "home", "gpa"))
-        assertEquals(4, bar("home", "classTable", "calendar", "announcements", "library").size)
+        assertEquals(
+            listOf(AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.CALENDAR, AppFeature.ANNOUNCEMENTS),
+            bar("home", "classTable", "calendar", "announcements", "library"),
+        )
         assertEquals("the bar is never empty", AppFeature.defaultTabs, bar("notATab"))
 
         val stored = json("""["home", "notATab", "library"]""").asJsonArray

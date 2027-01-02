@@ -155,7 +155,7 @@ class ClubIgnoresTest {
     }
 
     @Test
-    fun `an expired ignore leaves the server with a change and never alone, so two dates apart write nothing in turn`() {
+    fun `an expired ignore leaves the server with a change and never alone, so two dates apart do not write in turn`() {
         val phone = store()
         phone.setIgnored(true, 1, "2026-11-05", signIn)
         sync(phone, now)
@@ -172,6 +172,21 @@ class ClubIgnoresTest {
         tablet.setIgnored(true, 9, "2026-11-20", signIn)
         sync(tablet, ahead())
         assertEquals("the expired entry goes whole, with a real change", setOf("9"), ignored().keySet())
+
+        // It still counts by the phone's date, which puts it back, once: then neither writes until someone changes something.
+        sync(phone, now)
+        assertEquals(setOf("1", "9"), ignored().keySet())
+        assertEquals(writes + 2, server.writes.size)
+        repeat(3) { sync(tablet, ahead()); sync(phone, now) }
+        assertEquals(writes + 2, server.writes.size)
+
+        // The phone's own date comes to it too: a change then takes it off, and no sync of either brings it back.
+        now = taipei(8, 9)
+        phone.setIgnored(true, 10, "2026-11-21", signIn)
+        sync(phone, now)
+        repeat(3) { sync(tablet, ahead()); sync(phone, now) }
+        assertEquals(setOf("9", "10"), ignored().keySet())
+        assertEquals(writes + 3, server.writes.size)
     }
 
     @Test
