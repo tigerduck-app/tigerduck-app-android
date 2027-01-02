@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
@@ -70,6 +71,7 @@ import org.ntust.app.tigerduck.mail.store.HeldSendStore
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
+import org.ntust.app.tigerduck.util.fileProviderAuthority
 import org.ntust.app.tigerduck.util.forgetFileProviderRoots
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -333,6 +335,20 @@ class MailDocumentScanTest {
         settle()
         assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, state.error)
         assertEquals(emptyList<ComposeAttachment>(), files)
+        assertEquals(emptyList<File>(), kept)
+    }
+
+    @Test
+    fun `a photo over the mail's limit is not kept on the phone either, one that fits is`() {
+        show()
+        val fits = vm!!.captures.newPhoto().apply { writeBytes(ByteArray(5)) }
+        val tooBig = vm!!.captures.newPhoto().apply { RandomAccessFile(this, "rw").use { it.setLength(1L shl 30) } }
+        vm!!.addPicked(listOf(fits, tooBig).map { FileProvider.getUriForFile(app, fileProviderAuthority(app), it) })
+        settle()
+        assertEquals(SchoolMailComposeViewModel.ComposeError.TooLarge, state.error)
+        assertEquals(listOf(fits.name), files.map { it.fileName })
+        assertEquals(listOf(fits), kept)
+        assertEquals(setOf(fits.parentFile!!.name), cache.attachmentSlotsInUse())
     }
 
     @Test

@@ -484,14 +484,14 @@ class SchoolMailComposeViewModel @Inject constructor(
      * Resolves each picked document's metadata off the injected [io] dispatcher (never Main) via
      * [pickedAttachmentReader], then merges the results in ([withPicked]). [UiState.pendingPicks]
      * tracks the in-flight count so [send] can refuse to run, and [saveDraft] wait, while the form
-     * isn't done changing yet. A `null` result (the reader couldn't determine a size at all, or its
-     * provider threw) shows the same [ComposeError.TooLarge] an over-budget attachment does.
+     * isn't done changing yet. A `null` result (no size to be had, or its provider threw) shows the same [ComposeError.TooLarge] an over-budget one does.
      */
     fun addPicked(uris: List<Uri?>) {
         if (uris.isEmpty() || _state.value.sending || _state.value.savesOnceAttached) return
         _state.update { it.pickStarted() }
         viewModelScope.launch {
             addAttachments(withContext(io) { uris.map { runCatching { pickedAttachmentReader.describe(it) }.getOrNull() } })
+            captures.discard(uris - _state.value.attachments.map { Uri.parse(it.id) }.toSet())
             endPick { it.pickEnded() }
         }
     }

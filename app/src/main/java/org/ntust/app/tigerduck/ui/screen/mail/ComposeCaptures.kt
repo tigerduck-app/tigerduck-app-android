@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -53,6 +54,25 @@ internal class ComposeCaptures(
     fun takeScan(file: File, name: String): File? =
         cache.takeScanIf(file, name) { !closed && takesScans() }?.also { slots += it.parentFile!! }
 
+    /** Deletes those of [uris] that are photos or scans of this mail's own: refused, nothing opens them any more. */
+    fun discard(uris: List<Uri?>) {
+        // The provider's addresses end in the file's folder, named at random, and its name.
+        val folders = uris.mapNotNull { it?.pathSegments?.dropLast(1)?.lastOrNull() }.toSet()
+        if (folders.isNotEmpty()) CoroutineScope(io).launch { discardFolders(folders) }
+    }
+
+    @Synchronized
+    private fun discardFolders(names: Set<String>) {
+        val refused = slots.filter { it.name in names }
+        slots -= refused.toSet()
+        refused.forEach(::deleteSlot)
+    }
+
+    private fun deleteSlot(slot: File) {
+        slot.deleteRecursively()
+        cache.releaseAttachmentSlot(slot)
+    }
+
     private fun sweepScans() {
         CoroutineScope(io).launch { cache.sweepScans() }
     }
@@ -66,10 +86,7 @@ internal class ComposeCaptures(
     @Synchronized
     fun delete() {
         closed = true
-        slots.forEach {
-            it.deleteRecursively()
-            cache.releaseAttachmentSlot(it)
-        }
+        slots.forEach(::deleteSlot)
         cache.scanEnded(scan)
         cache.sweepScans()
     }
