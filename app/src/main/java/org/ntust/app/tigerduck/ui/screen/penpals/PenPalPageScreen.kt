@@ -26,14 +26,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
@@ -54,10 +58,12 @@ import org.ntust.app.tigerduck.ui.component.AssignmentItem
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PersonAvatar
+import org.ntust.app.tigerduck.ui.component.PersonPictureButton
 import org.ntust.app.tigerduck.ui.component.SpokenDates
 import org.ntust.app.tigerduck.ui.component.spokenAs
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentPage
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRenameDialog
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.launchMoodleFile
 import org.ntust.app.tigerduck.ui.screen.settings.SettingRowHeight
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSectionTitle
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsToggleRow
@@ -80,7 +86,15 @@ class PenPalPageNavigation(
  * pen pal is gone, ended here or anywhere else.
  */
 @Composable
-fun PenPalPageScreen(navigation: PenPalPageNavigation, viewModel: PenPalPageViewModel = hiltViewModel()) {
+fun PenPalPageScreen(
+    navigation: PenPalPageNavigation,
+    viewModel: PenPalPageViewModel = hiltViewModel(),
+    pictures: PenPalPictureViewModel = hiltViewModel(),
+) {
+    val picture by pictures.picture.collectAsStateWithLifecycle()
+    val openingPicture by pictures.isOpening.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val person by viewModel.person.collectAsStateWithLifecycle()
     val allows by viewModel.shownAllows.collectAsStateWithLifecycle()
     val busy by viewModel.isBusy.collectAsStateWithLifecycle()
@@ -106,7 +120,10 @@ fun PenPalPageScreen(navigation: PenPalPageNavigation, viewModel: PenPalPageView
                 set = { switch, value -> val _ = viewModel.set(switch, value) },
                 report = shown.studentId?.let { id -> { navigation.report(id, shown.penPal?.name) } },
                 end = { asksToEnd = true },
+                openPicture = { scope.launch { pictures.open()?.let { launchMoodleFile(context, it.file, it.mimeType) } } },
             ),
+            picture = picture,
+            openingPicture = openingPicture,
             modifier = Modifier.padding(padding),
         )
     }
@@ -140,9 +157,14 @@ internal class PenPalPageActions(
     /** Null for one with no student ID to report. */
     val report: (() -> Unit)? = null,
     val end: () -> Unit = {},
+    /** Opens their own picture full screen. */
+    val openPicture: () -> Unit = {},
 )
 
-/** The page's rows for [person], with [allows] as shown, none to change while [busy], and their [assignments] while they share them. */
+/**
+ * The page's rows for [person], with [allows] as shown, none to change while [busy], and their
+ * [assignments] while they share them. Their own [picture], if any, opens full screen.
+ */
 @Composable
 internal fun PenPalPageContent(
     person: ImportedPerson,
@@ -151,9 +173,11 @@ internal fun PenPalPageContent(
     assignments: List<Assignment>?,
     actions: PenPalPageActions,
     modifier: Modifier = Modifier,
+    picture: ImageBitmap? = null,
+    openingPicture: Boolean = false,
 ) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)) {
-        item(key = "header") { PenPalHeader(person, actions.rename) }
+        item(key = "header") { PenPalHeader(person, picture, openingPicture, actions) }
         actions.showClassTable?.let { show ->
             item(key = "classTable") {
                 ContentCard { ActionRow(stringResource(R.string.pen_pal_show_class_table), icon = Icons.Filled.CalendarViewDay, onClick = show) }
@@ -202,18 +226,20 @@ private fun endLabel(person: ImportedPerson): Pair<String, String> {
 
 /** The nickname, which a tap changes, over the school's name and the student ID where the nickname is not the same. */
 @Composable
-private fun PenPalHeader(person: ImportedPerson, onRename: () -> Unit) {
+private fun PenPalHeader(person: ImportedPerson, picture: ImageBitmap?, openingPicture: Boolean, actions: PenPalPageActions) {
     val rename = stringResource(R.string.class_table_rename_title)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PersonAvatar(person.penPal?.name, person.studentId, 88.dp)
+        PersonPictureButton(actions.openPicture.takeIf { picture != null }, busy = openingPicture) {
+            PersonAvatar(person.penPal?.name, person.studentId, 88.dp, picture)
+        }
         Spacer(Modifier.height(8.dp))
         Column(
             Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = rename, role = Role.Button, onClick = onRename)
+                .clickable(onClickLabel = rename, role = Role.Button, onClick = actions.rename)
                 .semantics(mergeDescendants = true) {}
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

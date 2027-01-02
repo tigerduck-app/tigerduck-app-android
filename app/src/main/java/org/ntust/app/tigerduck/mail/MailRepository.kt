@@ -375,14 +375,14 @@ class MailRepository @Inject constructor(
         if (cachedValidity != null) {
             withContext(Dispatchers.IO) { cache.loadBody(folder, uid, cachedValidity) }?.let { readUnder(asked); return it.copy(uidValidity = cachedValidity) }
         }
-        // A miss (or no cached page at all) means the body is genuinely
-        // uncached: fetch it, reading the server's *current* UIDVALIDITY in
-        // the same held connection so the save is keyed by that, never by
-        // whatever the (possibly stale) cached page believed.
+        // A miss (or no cached page at all) means the body is genuinely uncached: fetch it, reading the
+        // server's *current* UIDVALIDITY in the same held connection so the save is keyed by that, never
+        // by what the (possibly stale) cached page believed. Saved while the session is held: a caller that
+        // leaves meanwhile, as a closed preview does, cannot stop the fetch and never gets its answer to save.
         val (validity, body) = withSession({ asked.isCurrent }) { session ->
-            session.status(folder).uidValidity to session.fetchBody(folder, uid)
+            val validity = session.status(folder).uidValidity
+            validity to session.fetchBody(folder, uid).also { cache.saveBodyIf(folder, uid, validity, it) { asked.isCurrent } }
         }
-        withContext(Dispatchers.IO) { cache.saveBodyIf(folder, uid, validity, body) { asked.isCurrent } }
         return body.copy(uidValidity = validity).also { readUnder(asked) }
     }
 

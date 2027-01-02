@@ -7,16 +7,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
-import androidx.compose.material.icons.automirrored.filled.Forward
-import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.filled.ReplyAll
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,9 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.model.MailSummary
-import org.ntust.app.tigerduck.ui.component.readToggleIcon
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
 /** The iPhone's orange: the External badge, and the flag mark its list tints Flag with (`MailListRows.swift`). */
@@ -70,41 +62,6 @@ internal fun MailCardMarks(message: MailSummary) {
 private fun CardMark(icon: ImageVector, @StringRes label: Int, tint: Color) {
     Icon(icon, contentDescription = stringResource(label), tint = tint, modifier = Modifier.size(14.dp))
     Spacer(Modifier.width(4.dp))
-}
-
-/**
- * A card's long press: answering the mail, then the actions of its own ⋮ -- read, flag, move, then
- * delete apart, in red -- each with its icon. [onAnswer] opens the composer, null for a mail not
- * answered, a draft. [flagLabel], Flag or Unflag, is null where the mail's
- * folder keeps no `\Flagged` (#860), which leaves the item out. Each item closes the menu first.
- */
-@Composable
-internal fun MailRowMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    onAnswer: ((ComposeMode) -> Unit)?,
-    isRead: Boolean,
-    readLabel: String,
-    onToggleRead: () -> Unit,
-    flagLabel: String?,
-    onToggleFlag: () -> Unit,
-    onMove: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = RoundedCornerShape(12.dp)) {
-        val closing = { action: () -> Unit -> { onDismiss(); action() } }
-        if (onAnswer != null) {
-            MailMenuItem(stringResource(R.string.school_mail_reply), Icons.AutoMirrored.Filled.Reply, closing { onAnswer(ComposeMode.REPLY) })
-            MailMenuItem(stringResource(R.string.school_mail_reply_all), Icons.AutoMirrored.Filled.ReplyAll, closing { onAnswer(ComposeMode.REPLY_ALL) })
-            MailMenuItem(stringResource(R.string.school_mail_forward), Icons.AutoMirrored.Filled.Forward, closing { onAnswer(ComposeMode.FORWARD) })
-            HorizontalDivider()
-        }
-        MailMenuItem(readLabel, readToggleIcon(isRead), closing(onToggleRead))
-        if (flagLabel != null) MailMenuItem(flagLabel, Icons.Filled.Flag, closing(onToggleFlag))
-        MailMenuItem(stringResource(R.string.school_mail_move_to), Icons.AutoMirrored.Filled.DriveFileMove, closing(onMove))
-        HorizontalDivider()
-        MailDeleteItem(closing(onDelete))
-    }
 }
 
 /** One action of a mail's menu: every one has an icon, so their titles line up. */
