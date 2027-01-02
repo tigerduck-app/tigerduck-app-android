@@ -20,7 +20,7 @@ import org.ntust.app.tigerduck.ui.navigation.LocalLeaveGuard
  * EditorCancelButton. The system's Back asks the same, and only while there is something to lose, so
  * without changes the predictive back shows the page under this one as anywhere else. So does a
  * bottom-bar tap or a link, either of which would pop the page ([LocalLeaveGuard]); what it asked for
- * is done once the changes are discarded.
+ * is done once the changes are discarded and the editor is closed.
  */
 @Composable
 internal fun rememberEditorClose(hasChanges: Boolean, close: () -> Unit): () -> Unit {
@@ -42,7 +42,7 @@ internal fun rememberEditorClose(hasChanges: Boolean, close: () -> Unit): () -> 
             onDiscard = {
                 asks = false
                 left = true
-                heldMove.release(otherwise = close)
+                heldMove.release(close)
             },
             onKeepEditing = {
                 asks = false

@@ -92,6 +92,7 @@ class SchoolMailComposeScreenTest {
     private val repo = FakeSchoolMailRepository()
     private lateinit var vm: SchoolMailComposeViewModel
     private var left = 0
+    private val leaveGuard = LeaveGuard()
     private val picks = HeldDispatcher()
 
     /** What the app picked from answers with; null for a pick called off. */
@@ -124,7 +125,7 @@ class SchoolMailComposeScreenTest {
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
             ) {
                 TigerDuckAppTheme(darkTheme = false) {
-                    SchoolMailComposeScreen(onDone = { left++ }, leaveGuard = LeaveGuard(), viewModel = vm)
+                    SchoolMailComposeScreen(onDone = { left++ }, leaveGuard = leaveGuard, viewModel = vm)
                 }
             }
         }
@@ -207,6 +208,22 @@ class SchoolMailComposeScreenTest {
             focus(title)
             assertEquals("with $title written in", before, titles.map(::titleTop))
         }
+    }
+
+    /** The link's page may only go over this one, which Back would show again, done with. */
+    @Test
+    fun `a link over a mail being written waits for the answer, and finds the page closed`() {
+        showDraft()
+        field("Subject").performTextInput("new ")
+        var leftAtLink: Int? = null
+        composeRule.runOnIdle { leaveGuard.leave { leftAtLink = left } }
+        settle()
+        assertEquals(null, leftAtLink)
+
+        tap(R.string.school_mail_delete_draft)
+        settle()
+        assertEquals(1, leftAtLink)
+        assertEquals("closed once", 1, left)
     }
 
     @Test

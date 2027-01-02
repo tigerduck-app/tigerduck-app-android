@@ -24,21 +24,6 @@ class LeaveGuard {
         if (ask == null) move() else ask(move)
     }
 
-    /**
-     * Makes [move] as [leave] does, for a move that opens something over the page on screen rather
-     * than away from it, as the scanner does. A page that had to ask, and let go later, as a mail
-     * saved or discarded does, is closed with [closeAsker] first: it hands its own close over to
-     * the move, and would be left open under it, done with, still taking edits.
-     */
-    fun leaveOver(closeAsker: () -> Unit, move: () -> Unit) {
-        var waited = false
-        leave {
-            if (waited) closeAsker()
-            move()
-        }
-        waited = true
-    }
-
     internal fun register(ask: (proceed: () -> Unit) -> Unit) {
         asker = ask
     }
@@ -94,10 +79,15 @@ class HeldMove {
         move = null
     }
 
-    /** The page let go: the move held, once, or [otherwise] when none was. */
-    fun release(otherwise: () -> Unit) {
+    /**
+     * The page let go: it closes with [close], and then the move held is made, once. Closed first,
+     * as a move may open something over it, a link's page or the scanner, and Back from there would
+     * show it again, done with, still taking edits.
+     */
+    fun release(close: () -> Unit) {
         val held = move
         move = null
-        (held ?: otherwise)()
+        close()
+        held?.invoke()
     }
 }

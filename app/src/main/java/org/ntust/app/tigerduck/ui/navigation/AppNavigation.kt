@@ -753,7 +753,7 @@ internal fun NavController.popIfTop(entry: NavBackStackEntry) {
  * Compose reports it as a pop.
  */
 internal fun NavController.navigateToTab(route: String, firstTab: String, tabTap: TabTap) {
-    val fromId = currentBackStackEntry?.id
+    val fromIds = visibleEntries.value.map { it.id }.toSet()
     navigate(route) {
         popUpTo(firstTab) {
             inclusive = false
@@ -761,5 +761,5 @@ internal fun NavController.navigateToTab(route: String, firstTab: String, tabTap
         launchSingleTop = true
         restoreState = route != Screen.More.route
     }
-    tabTap.record(fromId, currentBackStackEntry?.id)
+    tabTap.record(fromIds, currentBackStackEntry?.id)
 }

@@ -114,7 +114,8 @@ class EditorCloseTest {
         rule.runOnIdle { guard.leave { calls += "second tab" } }
         rule.waitForIdle()
         tap(text(R.string.action_discard_changes))
-        assertEquals(listOf("second tab"), calls)
+        // Closed first: a link's page may only go over this one, which Back would bring back as it was.
+        assertEquals(listOf("closed", "second tab"), calls)
     }
 
     @Test
