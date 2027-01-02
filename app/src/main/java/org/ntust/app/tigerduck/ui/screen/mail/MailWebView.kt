@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +77,8 @@ fun MailWebView(
     onImage: (source: String) -> Unit = {},
     /** Makes the WebView; a test hands in one that throws as a WebView that cannot load does. */
     createWebView: (Context) -> WebView = { WebView(it) },
+    /** Whether the load failure with Retry shows in the mail's place; a caller that draws over the mail hands its own in. */
+    unavailable: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
 ) {
     val latestOnLink by rememberUpdatedState(onLink)
     val latestOnImage by rememberUpdatedState(onImage)
@@ -90,9 +93,9 @@ fun MailWebView(
     // a new one, rather than the crash a throwing factory would be. The same once the page's
     // renderer process is gone, which unhandled ends the app with it. Saved, so a list scrolled
     // away and back, or a screen made anew, does not load the mail that ended it again unasked.
-    var unavailable by rememberSaveable { mutableStateOf(false) }
+    var isUnavailable by unavailable
     var attempt by remember { mutableIntStateOf(0) }
-    if (unavailable) {
+    if (isUnavailable) {
         EmptyStateView(
             icon = Icons.Filled.Mail,
             title = stringResource(R.string.school_mail_load_failed_title),
@@ -100,7 +103,7 @@ fun MailWebView(
             modifier = modifier,
             actionLabel = stringResource(R.string.action_retry),
             onAction = {
-                unavailable = false
+                isUnavailable = false
                 attempt++
             },
         )
@@ -119,10 +122,10 @@ fun MailWebView(
                             allowed = { allowed },
                             onGone = {
                                 drawnDocument = null
-                                unavailable = true
+                                isUnavailable = true
                             },
                         )
-                    } ?: View(context).also { unavailable = true }
+                    } ?: View(context).also { isUnavailable = true }
                 },
                 update = { view ->
                     if (view !is WebView) return@AndroidView

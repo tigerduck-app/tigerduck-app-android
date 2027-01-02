@@ -13,11 +13,14 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +69,7 @@ internal fun MailPeekPage(
 ) {
     val latestOnOpen by rememberUpdatedState(onOpen)
     val openLabel = stringResource(R.string.school_mail_open)
+    val webViewGone = rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             // For TalkBack, whose tap the layer over the page does not get.
@@ -82,15 +86,17 @@ internal fun MailPeekPage(
                     actionLabel = stringResource(R.string.action_retry),
                     onAction = countedRefresh(onRetry),
                 )
-                is MailPeek.Shown -> MailText(peek.mail, theme, textZoom)
+                is MailPeek.Shown -> MailText(peek.mail, theme, textZoom, webViewGone)
             }
         }
-        if (peek !is MailPeek.Failed) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { latestOnOpen() } })
+        // Not over a Retry, the page's own or its WebView's, which is there to be tapped.
+        val offersRetry = peek is MailPeek.Failed || peek is MailPeek.Shown && webViewGone.value
+        if (!offersRetry) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { latestOnOpen() } })
     }
 }
 
 @Composable
-private fun MailText(mail: RenderedMail, theme: MailHtmlTheme, textZoom: Int) {
+private fun MailText(mail: RenderedMail, theme: MailHtmlTheme, textZoom: Int, webViewGone: MutableState<Boolean>) {
     val content = mail.content
     content.warnings.forEach { WarningCard(warningTitle(it), null) }
     val document = content.document
@@ -103,6 +109,7 @@ private fun MailText(mail: RenderedMail, theme: MailHtmlTheme, textZoom: Int) {
             onLink = {},
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             textZoom = textZoom,
+            unavailable = webViewGone,
         )
     } else {
         LinkedPlainText(content.plain, content.plainLinks, onLink = {}, modifier = Modifier.fillMaxWidth().padding(16.dp), textZoom = textZoom)

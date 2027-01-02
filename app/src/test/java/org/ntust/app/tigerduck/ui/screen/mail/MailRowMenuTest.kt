@@ -1,6 +1,10 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import android.app.Application
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
@@ -30,6 +34,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.core.view.children
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -191,6 +196,31 @@ class MailRowMenuTest {
         composeRule.onNodeWithText(text(R.string.school_mail_error_network)).assertExists()
         composeRule.onNodeWithText(text(R.string.action_retry)).performClick()
         assertEquals(listOf("retry"), calls)
+    }
+
+    /** The mail's WebView has a Retry of its own once its renderer is gone, under the layer a tap opens the mail by. */
+    @Test
+    fun `a mail whose WebView stopped is tried again by its Retry, which does not open it`() {
+        val body = MailBody("<p>Hello</p>", null, emptyList(), emptyMap())
+        showPage(MailPeek.Shown(renderMail(mailSummary(1), body, allowRemote = false, MailHtmlTheme.LIGHT, null, "mail.ntust.edu.tw")))
+        fun webView(view: View = composeRule.activity.window.decorView): WebView? =
+            view as? WebView ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull { webView(it) }
+        val stopped = webView()!!
+        val gone = object : RenderProcessGoneDetail() {
+            override fun didCrash() = true
+            override fun rendererPriorityAtExit() = 0
+        }
+        composeRule.runOnIdle { stopped.webViewClient.onRenderProcessGone(stopped, gone) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(text(R.string.action_retry)).performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), calls)
+        assertTrue("a new WebView", webView().let { it != null && it !== stopped })
+
+        composeRule.onNodeWithText("subject 1").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("open"), calls)
     }
 
     @Test
