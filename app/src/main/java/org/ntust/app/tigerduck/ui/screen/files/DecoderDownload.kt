@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.files.DecoderInstaller
@@ -30,8 +31,9 @@ internal sealed interface DecoderState {
 }
 
 /**
- * Brings libVLC in where the app came without it: looks whether it is [available], else for a
- * download already under way, else asks. Lives as long as its page; a download goes on without it.
+ * Brings libVLC in where the app came without it: looks whether it is [available], and else shows the
+ * app's one download of it ([DecoderInstaller.download]) as it goes, whoever started it, offering it
+ * where none does. Lives as long as its page; a download goes on without it.
  * Called on [scope]'s thread, the main one; loading and unpacking happen on [io].
  */
 internal class DecoderDownload(
@@ -41,7 +43,7 @@ internal class DecoderDownload(
     private val available: () -> Boolean = { SoftwarePlayback.available },
     /** The libraries are not there, and may take any time to come. */
     private val onMissing: () -> Unit = {},
-    /** They came by a download this page followed to its end: said just before [DecoderState.Ready]. */
+    /** They came by a download this page showed to its end: said just before [DecoderState.Ready]. */
     private val onFetched: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<DecoderState>(DecoderState.Looking)
@@ -51,65 +53,46 @@ internal class DecoderDownload(
     private var size = ABOUT_BYTES
 
     /** Goes no further than the app's own files unless [inStore]. */
-    fun look(inStore: Boolean = true) = work {
-        if (withContext(io) { available() || loadsNow() }) {
-            _state.value = DecoderState.Ready
-        } else {
+    fun look(inStore: Boolean = true) {
+        work?.cancel()
+        work = scope.launch {
+            if (loads()) {
+                _state.value = DecoderState.Ready
+                return@launch
+            }
             onMissing()
-            if (inStore) findOrAsk()
+            if (!inStore) return@launch
+            installer.find()
+            val _ = installer.download.first {
+                show(it)
+                _state.value == DecoderState.Ready
+            }
         }
-    }
-
-    /** As [look], but for a developer to see the page also where libVLC is there already. */
-    fun lookForDownload() = work { findOrAsk() }
-
-    private suspend fun findOrAsk() {
-        if (installer.isRunning()) follow() else _state.value = DecoderState.Asking(size)
     }
 
     /** The student's Download, or Retry. */
-    fun download() {
-        // At once, so a second tap finds no button left to start it again.
-        if (_state.value is DecoderState.Downloading) return
-        _state.value = DecoderState.Downloading()
-        work { follow() }
-    }
+    fun download() = installer.install()
 
-    fun cancel() = stop(DecoderState.Asking(size))
+    fun cancel() = installer.cancel()
 
-    /** Play's question could not be shown, and nothing comes without its answer. */
-    fun giveUp() = stop(DecoderState.Failed)
-
-    private fun stop(at: DecoderState) {
-        work?.cancel()
-        installer.cancel()
-        _state.value = at
-    }
-
-    private fun work(block: suspend () -> Unit) {
-        work?.cancel()
-        work = scope.launch { block() }
-    }
-
-    /** What was fetched is there for a running app once its files are added to it. */
-    private fun loadsNow(): Boolean {
-        installer.makeLoadable()
-        return available()
-    }
-
-    private suspend fun follow() {
-        var ended = false
-        installer.install().collect { step ->
-            ended = step !is Step.Running && step != Step.NeedsConsent
-            _state.value = when (step) {
-                is Step.Running -> DecoderState.Downloading(step.bytes, step.total?.also { size = it })
-                Step.NeedsConsent -> DecoderState.Consent
-                Step.Installed -> if (withContext(io) { loadsNow() }) DecoderState.Ready.also { onFetched() } else DecoderState.Failed
-                Step.Canceled -> DecoderState.Asking(size)
-                Step.Failed -> DecoderState.Failed
-            }
+    /** Whether libVLC is there: what was fetched is for a running app once its files are added to it. */
+    private suspend fun loads() = withContext(io) {
+        available() || run {
+            installer.makeLoadable()
+            available()
         }
-        if (!ended) _state.value = DecoderState.Failed
+    }
+
+    private suspend fun show(step: Step?) {
+        val wasUnderWay = _state.value is DecoderState.Downloading || _state.value == DecoderState.Consent
+        _state.value = when (step) {
+            is Step.Running -> DecoderState.Downloading(step.bytes, step.total?.also { size = it })
+            Step.NeedsConsent -> DecoderState.Consent
+            Step.Installed -> if (!loads()) DecoderState.Failed else DecoderState.Ready.also { if (wasUnderWay) onFetched() }
+            Step.Failed -> DecoderState.Failed
+            // One may have come since this page looked for the libraries.
+            Step.Canceled, null -> if (loads()) DecoderState.Ready else DecoderState.Asking(size)
+        }
     }
 
     companion object {

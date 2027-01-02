@@ -23,6 +23,7 @@ import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.ntust.app.tigerduck.files.DecoderModule
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
+import org.ntust.app.tigerduck.ui.screen.files.FakeDecoderInstaller
 import org.ntust.app.tigerduck.ui.screen.files.FileViewerActivity
 import org.ntust.app.tigerduck.util.forgetFileProviderRoots
 import org.robolectric.RobolectricTestRunner
@@ -43,8 +44,10 @@ class ViewerSamplesDebugScreenTest {
     @Before
     fun freshFileProvider() = forgetFileProviderRoots()
 
+    private val store = FakeDecoderInstaller()
+
     private fun show() {
-        composeRule.setContent { MaterialTheme { ViewerSamplesDebugScreen(onBack = {}, installerOf = { DecoderInstaller.None }) } }
+        composeRule.setContent { MaterialTheme { ViewerSamplesDebugScreen(onBack = {}, installerOf = { store }) } }
         composeRule.waitForIdle()
     }
 
@@ -130,10 +133,13 @@ class ViewerSamplesDebugScreenTest {
         composeRule.onNodeWithText(DecoderSample.LIVE.title).performClick()
         composeRule.waitForIdle()
 
-        // The test's store is one that has nothing, as Play is to an app it did not install.
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.file_viewer_decoder_download)).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.browser_download_failed)).assertExists()
+        fun text(id: Int) = composeRule.activity.getString(id)
+        fun await(id: Int) = composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithText(text(id)).assertExists() }.isSuccess }
+        await(R.string.file_viewer_decoder_download)
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).performClick()
+        composeRule.waitUntil(5_000) { "install" in store.told }
+        store.say(DecoderInstaller.Step.Failed)
+        await(R.string.browser_download_failed)
     }
 
     @Test

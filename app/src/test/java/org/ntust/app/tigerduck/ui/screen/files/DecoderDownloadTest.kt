@@ -58,6 +58,15 @@ class DecoderDownloadTest {
     }
 
     @Test
+    fun `one that came after the page looked for it and before it asked the store is there, not asked for`() = runTest {
+        // The store has no download under way any more, as this one has just ended.
+        store.onLook = { store.fetched = true }
+        assertEquals(DecoderState.Ready, page().state.value)
+        assertEquals(1, store.looked)
+        assertEquals(emptyList<String>(), store.told)
+    }
+
+    @Test
     fun `a failure stays until Retry, which starts over`() = runTest {
         val page = page()
         page.download()
@@ -88,9 +97,20 @@ class DecoderDownloadTest {
         assertEquals(DecoderState.Asking(20), page.state.value)
         assertEquals(listOf("install", "cancel"), store.told)
 
-        // The stopped one's last words change nothing.
+    }
+
+    @Test
+    fun `a download the store does not stop stays on the page`() = runTest {
+        store.cancels = false
+        val page = page()
+        page.download()
+        store.say(Step.Running(5, 20))
+        page.cancel()
+        assertEquals(DecoderState.Downloading(5, 20), page.state.value)
         store.say(Step.Running(6, 20))
-        assertEquals(DecoderState.Asking(20), page.state.value)
+        assertEquals(DecoderState.Downloading(6, 20), page.state.value)
+        store.say(Step.Installed)
+        assertEquals(DecoderState.Ready, page.state.value)
     }
 
     @Test
@@ -103,12 +123,48 @@ class DecoderDownloadTest {
 
     @Test
     fun `a download under way is taken up without asking`() = runTest {
-        store.running = true
-        val page = page()
         store.say(Step.Running(7, 20))
+        val page = page()
         assertEquals(DecoderState.Downloading(7, 20), page.state.value)
         store.say(Step.Installed)
         assertEquals(DecoderState.Ready, page.state.value)
+        assertEquals("nothing was started", emptyList<String>(), store.told)
+    }
+
+    @Test
+    fun `a page that offers the download shows the one another page starts, to its end`() = runTest {
+        val (here, there) = page() to page()
+        there.download()
+        store.say(Step.Running(7, 20))
+        assertEquals(DecoderState.Downloading(7, 20), here.state.value)
+        store.say(Step.Installed)
+        assertEquals(DecoderState.Ready, here.state.value)
+    }
+
+    @Test
+    fun `one that failed before the page was opened is offered anew`() = runTest {
+        store.say(Step.Failed)
+        assertEquals(asking, page().state.value)
+    }
+
+    @Test
+    fun `only a download the page showed to its end is its own to play from`() = runTest {
+        var heard = 0
+        fun TestScope.page() = UnconfinedTestDispatcher(testScheduler).let {
+            DecoderDownload(store, TestScope(it), it, { store.loadable }, onFetched = { heard++ }).apply { look() }
+        }
+        val page = page()
+        store.say(Step.Installed)
+        assertEquals("it offered one still", DecoderState.Ready, page.state.value)
+        assertEquals(0, heard)
+
+        store.fetched = false
+        store.loadable = false
+        val next = page()
+        next.download()
+        store.say(Step.Installed)
+        assertEquals(DecoderState.Ready, next.state.value)
+        assertEquals(1, heard)
     }
 
     @Test
@@ -122,25 +178,10 @@ class DecoderDownloadTest {
     }
 
     @Test
-    fun `a question that cannot be shown is a failure`() = runTest {
-        val page = page()
-        page.download()
-        store.say(Step.NeedsConsent)
-        page.giveUp()
-        assertEquals(DecoderState.Failed, page.state.value)
-        assertEquals(listOf("install", "cancel"), store.told)
-    }
-
-    @Test
-    fun `where there is no store a download fails`() = runTest {
+    fun `where there is no store nothing is offered`() = runTest {
         val page = page(DecoderInstaller.None, available = { false })
+        assertEquals(DecoderState.Failed, page.state.value)
         page.download()
         assertEquals(DecoderState.Failed, page.state.value)
-    }
-
-    @Test
-    fun `a developer sees the page also where the decoder is there already`() = runTest {
-        val page = page(available = { true }).apply { lookForDownload() }
-        assertEquals(asking, page.state.value)
     }
 }

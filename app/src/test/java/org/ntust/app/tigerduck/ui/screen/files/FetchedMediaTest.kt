@@ -3,10 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.files
 import android.app.Application
 import android.media.AudioManager
 import android.os.Looper
-import android.view.View
-import android.view.ViewGroup
 import androidx.activity.ComponentActivity
-import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
@@ -34,8 +31,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -53,7 +48,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** A file whose decoder is yet to be fetched, among the files a swipe goes to. */
-@OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class FetchedMediaTest {
@@ -120,18 +114,11 @@ class FetchedMediaTest {
         await(R.string.file_viewer_decoder_download)
         composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).performClick()
         composeRule.waitUntil(5_000) { "install" in store.told }
-        store.running = true
         store.say(Step.Running(5, 20))
         await(R.string.browser_download_cancel)
     }
 
-    private fun View.playerView(): PlayerView? = when (this) {
-        is PlayerView -> this
-        is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).playerView() }
-        else -> null
-    }
-
-    private fun player(): Player? = composeRule.runOnUiThread { composeRule.activity.window.decorView.playerView()?.player }
+    private fun player(): Player? = composeRule.runOnUiThread { composeRule.activity.shownPlayer }
 
     /** Whether the player plays, once there is one. */
     private fun plays(): Boolean {
@@ -140,14 +127,15 @@ class FetchedMediaTest {
         return player()!!.let { composeRule.runOnUiThread { it.playWhenReady } }
     }
 
-    private fun finish() {
-        store.running = false
-        store.say(Step.Installed)
+    private fun assertOpenAndPaused() {
+        assertFalse(plays())
+        assertNull(audio.lastAudioFocusRequest)
     }
+
+    private fun finish() = store.say(Step.Installed)
 
     @Test
     fun `a file a swipe only passes by goes to no store, and hides nothing of the one being read`() {
-        store.running = true
         store.say(Step.Running(5, 20))
         show(notes, film)
         peek {
@@ -159,7 +147,7 @@ class FetchedMediaTest {
 
         swipe(left = true)
         await(R.string.browser_download_cancel)
-        assertEquals("the one shown follows the download", listOf("install"), store.told)
+        assertEquals("the one shown shows the download", emptyList<String>(), store.told)
     }
 
     @Test
@@ -181,10 +169,11 @@ class FetchedMediaTest {
         composeRule.onNodeWithText("notes.pdf").assertIsDisplayed()
         swipe(left = true)
         assertEquals("nothing stopped it", listOf("install"), store.told)
+        val looked = store.looked
 
         swipe(left = false)
         peek(next = false)
-        assertEquals("passing by, it is not followed", listOf("install"), store.told)
+        assertEquals("passing by, it is not looked for", looked, store.looked)
         swipe(left = false)
         await(R.string.browser_download_cancel)
         assertNull("nothing to hear yet", audio.lastAudioFocusRequest)
@@ -193,7 +182,7 @@ class FetchedMediaTest {
         assertTrue(plays())
         assertNotNull("it has the phone's sound", audio.lastAudioFocusRequest)
         composeRule.runOnUiThread { assertEquals(4_000, player()!!.currentPosition) }
-        assertEquals(listOf("install", "install"), store.told)
+        assertEquals(listOf("install"), store.told)
     }
 
     @Test
@@ -206,8 +195,7 @@ class FetchedMediaTest {
         assertNull(player())
 
         swipe(left = false)
-        assertFalse(plays())
-        assertNull(audio.lastAudioFocusRequest)
+        assertOpenAndPaused()
     }
 
     private var isShown by mutableStateOf(true)
@@ -234,8 +222,7 @@ class FetchedMediaTest {
         finish()
         assertFalse(plays())
         turn(shown = true)
-        assertFalse(plays())
-        assertNull(audio.lastAudioFocusRequest)
+        assertOpenAndPaused()
     }
 
     @Test
@@ -260,8 +247,7 @@ class FetchedMediaTest {
         finish()
         settle()
         app(Lifecycle.State.RESUMED)
-        assertFalse(plays())
-        assertNull(audio.lastAudioFocusRequest)
+        assertOpenAndPaused()
     }
 
     /** As [app], but the real activity's, which Compose itself stops drawing for. */
@@ -286,8 +272,7 @@ class FetchedMediaTest {
         settleUndrawn()
         assertTrue(store.loadable)
         activity(Lifecycle.State.RESUMED)
-        assertFalse(plays())
-        assertNull(audio.lastAudioFocusRequest)
+        assertOpenAndPaused()
         composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertDoesNotExist()
         assertEquals("nothing more was asked of the store", listOf("install"), store.told)
     }
@@ -304,8 +289,7 @@ class FetchedMediaTest {
         app(Lifecycle.State.CREATED)
         app(Lifecycle.State.RESUMED)
         composeRule.mainClock.autoAdvance = true
-        assertFalse(plays())
-        assertNull(audio.lastAudioFocusRequest)
+        assertOpenAndPaused()
     }
 
     @Test
@@ -321,8 +305,7 @@ class FetchedMediaTest {
         store.looked = 0
         makeAgain()
         app(Lifecycle.State.RESUMED)
-        assertFalse(plays())
-        assertNull(audio.lastAudioFocusRequest)
+        assertOpenAndPaused()
         assertEquals("the store is not asked", 0, store.looked)
         assertEquals(emptyList<String>(), store.told)
     }

@@ -96,7 +96,7 @@ internal fun PlaysQuestion(download: DecoderDownload, state: DecoderState, insta
         if (it.resultCode != Activity.RESULT_OK) download.cancel()
     }
     val asks = isShown && state == DecoderState.Consent
-    LaunchedEffect(asks) { if (asks && !installer.askConsent(consent)) download.giveUp() }
+    LaunchedEffect(asks) { if (asks) installer.askConsent(consent) }
 }
 
 /** That the file needs a decoder the phone has not got, how far its download is, or that it failed. */

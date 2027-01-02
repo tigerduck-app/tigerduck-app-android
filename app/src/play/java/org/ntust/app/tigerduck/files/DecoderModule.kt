@@ -5,6 +5,9 @@ import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.core.content.edit
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.withStarted
+import com.google.android.gms.tasks.Task
 import com.google.android.play.core.splitcompat.SplitCompat
 import com.google.android.play.core.splitinstall.SplitInstallException
 import com.google.android.play.core.splitinstall.SplitInstallManager
@@ -20,13 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -41,51 +40,46 @@ import javax.inject.Singleton
  * not install has no module to get: Play answers with an error, and the download with [Step.Failed].
  * Called on the main thread, where Play's words and answers come too, but for [makeLoadable].
  *
- * The download is the process's, not the page's: Play hands over what it fetched in a broadcast its
- * library hears only while the app has a listener, and unpacks there. So the one listener stays,
- * from a process's first look at Play, which an earlier process's download brings about ([resume]).
+ * The [download] is whichever of the module Play has under way. Play hands over what it fetched in a
+ * broadcast its library hears only while the app has a listener, and unpacks there. So the one
+ * listener stays, from a process's first look at Play, which an earlier process's download brings
+ * about ([resume]).
  *
- * Play's words on a download, its answers and its lists overtake one another. So each word is kept
- * under its download's number ([words]), and a page is told only those of the download its [Request]
- * turned out to be.
+ * Play's words on a download, its answers and its lists overtake one another, and a stopped one's may
+ * come late. So how each ended is kept by its number ([ends]), and after that only its coming after
+ * all counts.
  */
 @Singleton
-class DecoderModule(private val context: Context, managerOf: () -> SplitInstallManager) : DecoderInstaller {
+class DecoderModule(
+    private val context: Context,
+    /** Returns once the app is on the screen: for one that is not, Play starts nothing (ACCESS_DENIED). */
+    private val inFront: suspend () -> Unit = { ProcessLifecycleOwner.get().lifecycle.withStarted {} },
+    managerOf: () -> SplitInstallManager,
+) : DecoderInstaller {
 
     @Inject
-    constructor(@ApplicationContext context: Context) : this(context, { SplitInstallManagerFactory.create(context) })
-
-    /** One Download, from the tap to its end or its Cancel. */
-    private class Request {
-        /** Where it stands; null until Play tells of it. An end is its last. */
-        val step = MutableStateFlow<Step?>(null)
-        val isOpen get() = step.value.let { it == null || it is Step.Running || it == Step.NeedsConsent }
-
-        /** The number of the download it is, once known. */
-        var session: Int? = null
-
-        /** Brings the download about, up to Play's taking it on. */
-        var bringing: Job? = null
-
-        fun tell(next: Step) {
-            if (isOpen) step.value = next
-        }
-    }
+    constructor(@ApplicationContext context: Context) : this(context, managerOf = { SplitInstallManagerFactory.create(context) })
 
     private val manager by lazy(managerOf)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** The student's last Download, unless stopped. */
-    private var request: Request? = null
+    private val _download = MutableStateFlow<Step?>(null)
+    override val download = _download.asStateFlow()
+    private val isOpen get() = download.value.let { it != null && it !is Step.End }
 
-    /** Whose number Play has yet to give, which a [cancel] may come before. */
-    private var asking: Request? = null
+    /** Brings the download about, up to Play's taking it on. */
+    private var work: Job? = null
 
-    /** The last word on each of the module's downloads, by number. A list gives only a download's first. */
-    private val words = mutableMapOf<Int, SplitInstallSessionState>()
+    /** Play's answer to the download's start, if it was started here. */
+    private var number: Task<Int>? = null
 
-    /** The downloads stopped here, which Play may take its time to end. */
-    private val stopped = mutableSetOf<Int>()
+    /** The download's number, which the first [word] may tell before the answer. */
+    private var session: Int? = null
+
+    /** The last word on the download. */
+    private var word: SplitInstallSessionState? = null
+
+    private val ends = mutableMapOf<Int, Step.End>()
 
     private val listener = SplitInstallStateUpdatedListener(::hear)
     private var listens = false
@@ -105,15 +99,35 @@ class DecoderModule(private val context: Context, managerOf: () -> SplitInstallM
     }
 
     override fun resume() {
-        val _ = scope.launch {
-            if (withContext(Dispatchers.IO) { prefs.getBoolean(KEY_AWAITED, false) } && look() != null) remember()
-        }
+        val _ = scope.launch { if (withContext(Dispatchers.IO) { prefs.getBoolean(KEY_AWAITED, false) }) find() }
     }
 
-    /** Called wherever a download may have begun or ended. */
+    override suspend fun find() {
+        if (isOpen) return
+        _download.value = null
+        if (look() == null) return
+        remember()
+        val id = session ?: return
+        if (isUnheard() && work?.isActive != true) work = scope.launch { fetchAgain(id) }
+    }
+
     private fun remember() {
-        val awaited = request?.isOpen == true || words.any { (id, word) -> !word.hasTerminalStatus() && id !in stopped }
-        if (prefs.getBoolean(KEY_AWAITED, false) != awaited) prefs.edit { putBoolean(KEY_AWAITED, awaited) }
+        if (prefs.getBoolean(KEY_AWAITED, false) != isOpen) prefs.edit { putBoolean(KEY_AWAITED, isOpen) }
+    }
+
+    private fun tell(step: Step) {
+        if (step is Step.End) {
+            session?.let { ends[it] = step }
+            letGo()
+        }
+        _download.value = step
+        remember()
+    }
+
+    private fun letGo() {
+        number = null
+        session = null
+        word = null
     }
 
     private suspend fun listen() {
@@ -123,32 +137,27 @@ class DecoderModule(private val context: Context, managerOf: () -> SplitInstallM
         listens = true
     }
 
-    private fun hear(word: SplitInstallSessionState) {
-        val id = word.sessionId()
-        if (NAME !in word.moduleNames() || words[id]?.hasTerminalStatus() == true) return
-        words[id] = word
-        if (word.status() == SplitInstallSessionStatus.FAILED) Log.w(TAG, "download failed: ${word.errorCode()}")
-        // Handed over, the module is there, whichever download it came with.
-        if (id == request?.session || word.status() == SplitInstallSessionStatus.INSTALLED) request?.tell(stepOf(word))
-        remember()
+    private fun hear(next: SplitInstallSessionState) {
+        if (NAME !in next.moduleNames()) return
+        if (next.status() == SplitInstallSessionStatus.FAILED) Log.w(TAG, "download failed: ${next.errorCode()}")
+        val id = next.sessionId()
+        val step = stepOf(next)
+        // Handed over, the module is there, whichever download it came with. And one under way while
+        // no number is known is the one just started, or an earlier process's.
+        val counts = step == Step.Installed || id == session || (session == null && step !is Step.End && id !in ends)
+        if (step is Step.End) ends[id] = step else if (counts) session = id
+        if (!counts) return
+        word = next
+        tell(step)
     }
 
-    /** [request] is the download [id]. */
-    private fun take(request: Request, id: Int) {
-        request.session = id
-        words[id]?.let { request.tell(stepOf(it)) }
-    }
-
-    /**
-     * The module's downloads Play lists as not ended, each by the last word on it: a list may be older
-     * than what the listener heard while it was on its way. Null where Play does not say.
-     */
+    /** The module's downloads Play lists as not ended, each heard too. Null where Play does not say. */
     private suspend fun look(): List<SplitInstallSessionState>? = try {
         listen()
-        val ended = words.filterValues { it.hasTerminalStatus() }.keys
         withTimeoutOrNull(PATIENCE_MS) { manager.sessionStates.await() }
-            ?.filter { NAME in it.moduleNames() && !it.hasTerminalStatus() && it.sessionId() !in ended }
-            ?.map { words[it.sessionId()] ?: it.also(::hear) }
+            ?.filter { NAME in it.moduleNames() && !it.hasTerminalStatus() }
+            // A list may be older than what was heard while it was on its way, but for a cancel.
+            ?.onEach { if (it.sessionId() != word?.sessionId() || it.status() == SplitInstallSessionStatus.CANCELING) hear(it) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -156,120 +165,108 @@ class DecoderModule(private val context: Context, managerOf: () -> SplitInstallM
         null
     }
 
-    private fun SplitInstallSessionState.isBeingStopped() = sessionId() in stopped || status() == SplitInstallSessionStatus.CANCELING
-
-    override suspend fun isRunning(): Boolean =
-        request?.isOpen == true || look().orEmpty().any { !it.isBeingStopped() && !it.hasTerminalStatus() }
-
-    override fun install(): Flow<Step> = flow {
-        val request = request?.takeIf { it.isOpen } ?: Request().also {
-            request = it
-            it.bringing = scope.launch { bring(it) }
-        }
-        emitAll(
-            request.step.filterNotNull().transformWhile {
-                emit(it)
-                it is Step.Running || it == Step.NeedsConsent
-            },
-        )
+    override fun install() {
+        if (isOpen) return
+        work?.cancel()
+        tell(Step.Running())
+        work = scope.launch { bring() }
     }
 
-    private suspend fun bring(request: Request) {
+    /** Takes up a download under way, else starts one, once Play has ended what was stopped: until then it refuses to. */
+    private suspend fun bring() {
+        val _ = withTimeoutOrNull(LET_GO_MS) { while (look().orEmpty().any { it.sessionId() in ends }) delay(ASK_AGAIN_MS) }
+        if (!isOpen) return
+        val id = session
+        if (id == null) start() else if (isUnheard()) fetchAgain(id)
+    }
+
+    /**
+     * Whether the download was finished when this process first saw it: then an earlier process was to
+     * hear of it, and it may stand so for good. One seen before that is heard, and takes as long to
+     * unpack as it takes: Play's library is silent meanwhile.
+     */
+    private fun isUnheard() = word?.status() == SplitInstallSessionStatus.DOWNLOADED
+
+    /** Play hands the finished download [id] over after all, or is asked for it anew. */
+    private suspend fun fetchAgain(id: Int) {
+        val _ = withTimeoutOrNull(HANDOVER_MS) { download.first { it is Step.End } }
+        inFront()
+        if (session != id) return
+        ends[id] = Step.Canceled
+        letGo()
+        val _ = askToStop(id)
+        bring()
+    }
+
+    /** Asks Play for the module. */
+    private suspend fun start() {
+        // All over by now, and Play may give one of their numbers again.
+        ends.clear()
         try {
             listen()
-            val found = settled()
-            if (found != null) {
-                take(request, found.sessionId())
-                if (!wentUnheard(request, found.sessionId())) return
-                request.session = null
-                stop(found.sessionId())
-                val _ = settled()
-            }
-            if (request.isOpen) start(request)
+            val asked = manager.startInstall(SplitInstallRequest.newBuilder().addModule(NAME).build())
+            number = asked
+            take(asked.await())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // No Play Store, an app it did not install, no network, a full phone.
             Log.w(TAG, "download not started: ${e.logSummary()} ${(e as? SplitInstallException)?.errorCode ?: ""}")
-            request.tell(Step.Failed)
-            remember()
+            if (isOpen) tell(Step.Failed)
         }
     }
 
-    /**
-     * The download under way, once Play has ended what was stopped: until then it refuses to start
-     * the module anew. Null for none, or where Play takes too long.
-     */
-    private suspend fun settled(): SplitInstallSessionState? = withTimeoutOrNull(LET_GO_MS) {
-        var listed = look().orEmpty()
-        // One stopped before it had a number is stopped once Play gives it (answer).
-        while (asking != null || listed.any { it.isBeingStopped() }) {
-            delay(ASK_AGAIN_MS)
-            listed = look().orEmpty()
-        }
-        listed.firstOrNull()
+    /** Play gave the download the number [id]. */
+    private fun take(id: Int) {
+        if (id == ALREADY_INSTALLED) return tell(Step.Installed)
+        session = id
+        ends[id]?.let(::tell)
     }
 
-    /**
-     * Whether the download [id] was finished when this process first saw it, and is not being handed
-     * over: then an earlier process was to hear of it, and it would stand so for good. One seen before
-     * it finished is heard, and takes as long to unpack as it takes: Play's library is silent meanwhile.
-     */
-    private suspend fun wentUnheard(request: Request, id: Int): Boolean {
-        if (words[id]?.status() != SplitInstallSessionStatus.DOWNLOADED) return false
-        withTimeoutOrNull(HANDOVER_MS) { request.step.first { !request.isOpen } }
-        return words[id]?.status() == SplitInstallSessionStatus.DOWNLOADED
-    }
-
-    /** Asks Play for the module. */
-    private suspend fun start(request: Request) {
-        // Should Play give a number again, it is a new download's.
-        words.values.removeAll { it.hasTerminalStatus() }
-        remember()
-        val number = manager.startInstall(SplitInstallRequest.newBuilder().addModule(NAME).build())
-        asking = request
-        // Apart from the coroutine, which a cancel ends before the number comes.
-        number.addOnCompleteListener {
-            if (asking === request) asking = null
-            if (it.isSuccessful) answer(request, it.result)
-        }
-        number.await()
-    }
-
-    /** Play gave [asker]'s download the number [id]. */
-    private fun answer(asker: Request, id: Int) {
-        when {
-            id == ALREADY_INSTALLED -> asker.tell(Step.Installed)
-            asker === request -> {
-                stopped -= id
-                take(asker, id)
-            }
-            // Stopped before it had a number, unless a later Download found it and goes on with it.
-            id != request?.session -> stop(id)
-        }
-        remember()
-    }
-
-    override fun askConsent(launcher: ActivityResultLauncher<IntentSenderRequest>): Boolean {
-        val waiting = words[request?.session] ?: return false
-        return runCatching { manager.startConfirmationDialogForResult(waiting, launcher) }
+    override fun askConsent(launcher: ActivityResultLauncher<IntentSenderRequest>) {
+        val waiting = word ?: return
+        val isAsked = runCatching { manager.startConfirmationDialogForResult(waiting, launcher) }
             .onFailure { Log.w(TAG, "consent not asked: ${it.logSummary()}") }
             .getOrDefault(false)
+        if (isAsked) return
+        tell(Step.Failed)
+        val _ = scope.launch { askToStop(waiting.sessionId()) }
     }
 
     override fun cancel() {
-        // Also one Play told of but has yet to give the number of, or that a page only saw so far.
-        val running = words.keys + listOfNotNull(request?.session)
-        request?.bringing?.cancel()
-        request?.tell(Step.Canceled)
-        request = null
-        running.forEach(::stop)
-        remember()
+        if (!isOpen) return
+        work?.cancel()
+        val asked = number
+        val _ = scope.launch {
+            // Asked for and without a number yet, it is stopped once it has one.
+            if (session == null && asked != null) runCatching { asked.await() }.onSuccess(::take)
+            val id = session
+            if ((id == null || stop(id)) && isOpen && session == id) tell(Step.Canceled)
+        }
     }
 
-    private fun stop(id: Int) {
-        if (words[id]?.hasTerminalStatus() == true || !stopped.add(id)) return
-        runCatching { manager.cancelInstall(id) }.onFailure { Log.w(TAG, "download not stopped: ${it.logSummary()}") }
+    /** Whether the download [id] is over. Play only tries to stop one: it is not until Play says so, or has it no more. */
+    private suspend fun stop(id: Int): Boolean {
+        val isTaken = askToStop(id)
+        return withTimeoutOrNull(LET_GO_MS) {
+            while (goesOn(id)) if (isTaken) delay(ASK_AGAIN_MS) else return@withTimeoutOrNull false
+            true
+        } ?: false
+    }
+
+    private suspend fun goesOn(id: Int): Boolean {
+        val listed = look()
+        return id !in ends && listed?.none { it.sessionId() == id } != true
+    }
+
+    private suspend fun askToStop(id: Int): Boolean = try {
+        manager.cancelInstall(id).await()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "download not stopped: ${e.logSummary()} ${(e as? SplitInstallException)?.errorCode ?: ""}")
+        false
     }
 
     companion object {
@@ -287,7 +284,7 @@ class DecoderModule(private val context: Context, managerOf: () -> SplitInstallM
         /** How long a download found finished is given to be handed over after all: its word may be on the way. */
         private const val HANDOVER_MS = 10_000L
 
-        /** How long Play may take to end a stopped download, and how often it is asked. */
+        /** How long Play may take to end a download it is to stop, and how often it is asked whether it did. */
         private const val LET_GO_MS = 10_000L
         private const val ASK_AGAIN_MS = 250L
 
@@ -296,14 +293,12 @@ class DecoderModule(private val context: Context, managerOf: () -> SplitInstallM
 
         private const val KEY_AWAITED = "awaited"
 
-        private fun stepOf(word: SplitInstallSessionState) = stepOf(word.status(), word.bytesDownloaded(), word.totalBytesToDownload())
-
-        internal fun stepOf(status: Int, bytes: Long, total: Long): Step = when (status) {
+        private fun stepOf(word: SplitInstallSessionState): Step = when (word.status()) {
             SplitInstallSessionStatus.REQUIRES_USER_CONFIRMATION -> Step.NeedsConsent
             SplitInstallSessionStatus.INSTALLED -> Step.Installed
             SplitInstallSessionStatus.CANCELED, SplitInstallSessionStatus.CANCELING -> Step.Canceled
             SplitInstallSessionStatus.FAILED -> Step.Failed
-            else -> Step.Running(bytes, total.takeIf { it > 0 })
+            else -> Step.Running(word.bytesDownloaded(), word.totalBytesToDownload().takeIf { it > 0 })
         }
     }
 }

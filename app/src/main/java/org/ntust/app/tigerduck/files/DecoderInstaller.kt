@@ -2,17 +2,24 @@ package org.ntust.app.tigerduck.files
 
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Fetches the file viewer's own decoder, libVLC's native libraries, for an app that came without
  * them. Google Play's bundle does; every other build has them inside, which the caller checks first
  * (SoftwarePlayback). Each flavor has its own, `DecoderModule`, as with `UpdateChecker`.
+ *
+ * There is one [download] for the whole app, which goes on without a page, and without the app. Only
+ * [install] starts one; every page just watches it.
  */
 interface DecoderInstaller {
     /** Whether this build has a store to ask at all. */
     val canInstall: Boolean
+
+    /** Where the download stands; null where none is known. */
+    val download: StateFlow<Step?>
 
     /**
      * Lets this process load a decoder fetched earlier, which Play hands the app as files until it
@@ -26,16 +33,16 @@ interface DecoderInstaller {
      */
     fun resume()
 
-    /** Whether a download is under way, from this page or an earlier one: it goes on without the app. */
-    suspend fun isRunning(): Boolean
+    /** Has [download] tell of one an earlier process left under way, and no more of one that ended. Starts none. */
+    suspend fun find()
 
-    /** Starts the download, or follows the one under way, to its end. Leaving the flow stops nothing. */
-    fun install(): Flow<Step>
+    /** The student's Download: starts one unless one is under way. */
+    fun install()
 
-    /** Shows the store's own question after [Step.NeedsConsent]; false when it could not be shown. */
-    fun askConsent(launcher: ActivityResultLauncher<IntentSenderRequest>): Boolean
+    /** Shows the store's own question at [Step.NeedsConsent]; the download fails where it cannot be shown. */
+    fun askConsent(launcher: ActivityResultLauncher<IntentSenderRequest>)
 
-    /** Stops the download. */
+    /** Asks the store to stop the download. It may refuse: [download] tells when it did stop. */
     fun cancel()
 
     sealed interface Step {
@@ -43,20 +50,21 @@ interface DecoderInstaller {
         data class Running(val bytes: Long = 0, val total: Long? = null) : Step
         data object NeedsConsent : Step
 
-        // The ends.
-        data object Installed : Step
-        data object Canceled : Step
-        data object Failed : Step
+        sealed interface End : Step
+        data object Installed : End
+        data object Canceled : End
+        data object Failed : End
     }
 
     /** Where there is no store to ask. */
     object None : DecoderInstaller {
         override val canInstall = false
+        override val download = MutableStateFlow(Step.Failed).asStateFlow()
         override fun makeLoadable() = Unit
         override fun resume() = Unit
-        override suspend fun isRunning() = false
-        override fun install(): Flow<Step> = flowOf(Step.Failed)
-        override fun askConsent(launcher: ActivityResultLauncher<IntentSenderRequest>) = false
+        override suspend fun find() = Unit
+        override fun install() = Unit
+        override fun askConsent(launcher: ActivityResultLauncher<IntentSenderRequest>) = Unit
         override fun cancel() = Unit
     }
 }

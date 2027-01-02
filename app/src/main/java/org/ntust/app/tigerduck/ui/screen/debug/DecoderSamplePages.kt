@@ -27,12 +27,14 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import org.ntust.app.tigerduck.files.DecoderInstaller
+import org.ntust.app.tigerduck.files.DecoderInstaller.Step
 import org.ntust.app.tigerduck.files.DecoderModule
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.screen.files.DecoderDownload
 import org.ntust.app.tigerduck.ui.screen.files.DecoderNotice
 import org.ntust.app.tigerduck.ui.screen.files.DecoderPage
 import org.ntust.app.tigerduck.ui.screen.files.DecoderState
+import org.ntust.app.tigerduck.ui.screen.files.SoftwarePlayback
 
 /** The file viewer's page for fetching its decoder, held in one [state] to look at, or, with none, live. */
 internal enum class DecoderSample(val title: String, val about: String, val state: DecoderState?, val overPlayer: Boolean = false) {
@@ -71,14 +73,16 @@ internal fun DecoderSamplePage(sample: DecoderSample, installerOf: (Context) -> 
     }
 }
 
-/** Asks also where libVLC is there already, as it is in every build but one from Play's bundle. */
+/** As on a phone without libVLC until the download has ended, though every build but one from Play's bundle has it inside. */
 @Composable
 private fun LiveDownload(installerOf: (Context) -> DecoderInstaller) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installer = remember { installerOf(context) }
-    val download = remember { DecoderDownload(installer, scope) }
-    LaunchedEffect(download) { download.lookForDownload() }
+    val download = remember {
+        DecoderDownload(installer, scope, available = { installer.download.value == Step.Installed && SoftwarePlayback.available })
+    }
+    LaunchedEffect(download) { download.look() }
     val state by download.state.collectAsStateWithLifecycle()
     if (state == DecoderState.Ready) {
         Text("Installed, and libVLC loads. A file would play now.", Modifier.padding(16.dp))
