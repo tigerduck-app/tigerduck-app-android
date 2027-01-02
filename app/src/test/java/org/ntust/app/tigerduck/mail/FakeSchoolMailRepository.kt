@@ -15,6 +15,7 @@ import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailPage
+import org.ntust.app.tigerduck.mail.model.MailRow
 import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -223,7 +224,7 @@ class FakeSchoolMailRepository : SchoolMailRepository {
 
     private fun sorted(folder: String) = mail.getOrPut(folder) { mutableListOf() }.sortedByDescending { it.uid }
 
-    private fun <T> touching(folder: String, block: () -> T): T {
+    private inline fun <T> touching(folder: String, block: () -> T): T {
         foldersTouched += folder
         return block()
     }
@@ -390,10 +391,15 @@ class FakeSchoolMailRepository : SchoolMailRepository {
     /** The sign-in each summary and body read was asked under, in order: null for the current one. */
     val readSignIns = mutableListOf<SignIn?>()
 
-    override suspend fun summary(folder: String, uid: Long, signIn: SignIn?) = touching(folder) {
+    /** Held, a header or a body read waits for it before it answers. */
+    var rowGate: CompletableDeferred<Unit>? = null
+    var bodyGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun row(folder: String, uid: Long, signIn: SignIn?) = touching(folder) {
         readSignIns += signIn
         if (aheadDepth > 0) askedAhead += "summary"
-        sorted(folder).firstOrNull { it.uid == uid }
+        rowGate?.await()
+        sorted(folder).firstOrNull { it.uid == uid }?.let { MailRow(folder, it, pageValidity) }
     }
     override suspend fun body(folder: String, uid: Long, signIn: SignIn?): MailBody {
         readSignIns += signIn
@@ -401,6 +407,7 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         bodyCalls += folder to uid
         if (aheadDepth > 0) askedAhead += "body"
         onBody?.invoke()
+        bodyGate?.await()
         bodyError?.let { throw if (it is MailError.Protocol) MailError.Protocol(it.message.orEmpty(), it, pageValidity) else it }
         return bodies[uid]?.copy(uidValidity = pageValidity) ?: throw MailError.Protocol("gone")
     }
