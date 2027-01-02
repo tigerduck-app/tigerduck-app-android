@@ -88,4 +88,23 @@ class TabEditorGesturesTest {
 
         assertEquals(Tab(SCHOOL_MAIL), drag.target)
     }
+
+    @Test
+    fun aTabIsLeavingOnlyWhileItIsHeldOverTheGrid() {
+        layOut(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val mailAt = drag.cells.getValue(Tab(SCHOOL_MAIL))
+        val lift = Lift(SCHOOL_MAIL, fromBar = true, bounds = mailAt, grab = mailAt.center - mailAt.topLeft)
+        gestures.lift(lift)
+        assertNull(drag.leaving)
+
+        gestures.move(lift, Offset(0f, -500f))
+        assertEquals(SCHOOL_MAIL, drag.leaving)
+        gestures.move(lift, Offset(0f, 500f))
+        assertNull(drag.leaving)
+
+        gestures.move(lift, Offset(0f, -500f))
+        gestures.cancel(lift)
+        assertNull(drag.leaving)
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), edit.tabs)
+    }
 }

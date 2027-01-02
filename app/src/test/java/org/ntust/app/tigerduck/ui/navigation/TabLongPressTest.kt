@@ -236,23 +236,24 @@ class TabLongPressTest {
         assertEquals(0, scans)
     }
 
-    /** A page that asks before it is left, as a mail being written does, over Home; its answer held. */
-    private fun askingPage(): MutableList<() -> Unit> {
+    /** A page that asks before it is left, as a mail being written does, over Home; to be called once it lets go. */
+    private fun askingPage(): () -> Unit {
         step { navigate(Screen.LanguagePicker.route) }
-        val held = mutableListOf<() -> Unit>()
-        leaveGuard.register { proceed -> held += proceed }
-        return held
+        val page = checkNotNull(navController.currentBackStackEntry)
+        val held = HeldMove()
+        leaveGuard.register { proceed -> held.ask(proceed, left = false, cannotLeave = false, nothingToLose = false) }
+        return { held.release { navController.popIfTop(page) } }
     }
 
     @Test
     fun `Home's long press asks a page that asks first, which closes as it lets go, under the scanner`() {
-        val held = askingPage()
+        val letGo = askingPage()
 
         longPressAndPick(AppFeature.HOME)
         assertEquals(0, scans)
 
         // Saved or discarded: the page goes, rather than stay open under the scanner, done with.
-        held.single()()
+        letGo()
         composeRule.waitForIdle()
         assertEquals(1, scans)
         assertEquals(listOf(Screen.Home.route), routes)
@@ -271,12 +272,12 @@ class TabLongPressTest {
 
     @Test
     fun `More's long press asks a page that asks first`() {
-        val held = askingPage()
+        val letGo = askingPage()
 
         longPressAndPick(AppFeature.MORE)
         assertEquals(listOf(Screen.Home.route, Screen.LanguagePicker.route), routes)
 
-        held.single()()
+        letGo()
         composeRule.waitForIdle()
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
     }

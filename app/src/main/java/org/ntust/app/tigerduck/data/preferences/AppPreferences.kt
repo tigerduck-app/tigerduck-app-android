@@ -453,6 +453,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     val pinMyselfInCourseMembers = PinMyselfPreference(prefs)
     val guessDepartmentsInCourseMembers = GuessDepartmentsPreference(prefs)
     val showWithdrawnCourses = ShowWithdrawnPreference(prefs)
+    val marksNowOnClassTable = MarkNowPreference(prefs)
     val appIcon = AppIconPreference(prefs)
     val mailTextSize = MailTextSizePreference(prefs)
     val textFile = TextFilePreferences(prefs)
@@ -515,8 +516,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
      * Observable form of [showClassroomInClassTable], for the class table,
      * whose cells read it while the toggle lives on the Settings screen.
      */
-    val showClassroomInClassTableFlow: StateFlow<Boolean> =
-        _showClassroomInClassTable.asStateFlow()
+    val showClassroomInClassTableFlow: StateFlow<Boolean> = _showClassroomInClassTable.asStateFlow()
 
     /**
      * Print each course's room in the corner of its class-table cell. On by default, as on the
@@ -1063,7 +1063,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         _showClassroomInClassTable.value = true
         _pinTodayCoursesOnClassTable.value = false
         _outlineRequiredCourses.value = false
-        pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear(); showWithdrawnCourses.reload()
+        pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear(); showWithdrawnCourses.reload(); marksNowOnClassTable.reload()
         appIcon.reload(); mailTextSize.reload()
         textFile.reload()
         _schoolDataSyncedAtMs.value = 0L

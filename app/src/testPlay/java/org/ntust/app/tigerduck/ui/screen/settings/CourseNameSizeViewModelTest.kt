@@ -14,8 +14,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -24,6 +26,9 @@ import org.ntust.app.tigerduck.auth.accountWorld
 import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.MoodleColorStore
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -49,6 +54,7 @@ class CourseNameSizeViewModelTest {
 
     @After
     fun tearDown() {
+        AppClock.setOverride(null)
         appScope.cancel()
         MoodleColorBook.shared.clear()
         TigerDuckTheme.clearCourseColorMap()
@@ -68,7 +74,7 @@ class CourseNameSizeViewModelTest {
         TigerDuckTheme.buildCourseColorMap(w.dataCache.loadCourses(now), now)
         val store = MoodleColorStore(File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null }
 
-        val viewModel = CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth)
+        val viewModel = CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth, w.academicCalendar, w.demoShows.courseChanges)
         val table = withTimeout(10_000) { viewModel.table.first { it != null } }!!
 
         assertEquals(mapOf("CS1" to 0x222222), table.colors)
@@ -87,7 +93,7 @@ class CourseNameSizeViewModelTest {
         w.dataCache.updateCourseCustomNames(signIn) { it + ("CW5" to mapOf("en" to "Gone")) }
         suspend fun table(): OwnClassTable {
             val store = MoodleColorStore(File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null }
-            val viewModel = CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth)
+            val viewModel = CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth, w.academicCalendar, w.demoShows.courseChanges)
             return withTimeout(10_000) { viewModel.table.first { it != null } }!!
         }
 
@@ -109,11 +115,36 @@ class CourseNameSizeViewModelTest {
         MoodleColorBook.shared.setIds(mapOf("${now}CS1" to 4127))
         val store = MoodleColorStore(File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null }
 
-        val table = withTimeout(10_000) { CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth).table.first { it != null } }!!
+        val table = withTimeout(10_000) { CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth, w.academicCalendar, w.demoShows.courseChanges).table.first { it != null } }!!
 
         assertEquals("as Home has it", mapOf("CS1" to 0x8F88E0), table.colors)
         assertEquals(mapOf("CS1" to 0x8F88E0), MoodleColorBook.shared.colorsFor(listOf(course)))
         assertEquals(emptyMap<String, String>(), MoodleColorBook.shared.late())
+    }
+
+    @Test
+    fun `the current term's table marks today and the current time, by their switch, and another term's neither`() = runBlocking {
+        // A Thursday, 10:00 in Taipei.
+        AppClock.setOverride(ClockOverride(CourseChangeFixture.at("10:00").toEpochMilli(), frozen = true, savedAtRealMillis = 0L))
+        val w = accountWorld(context, context.getSharedPreferences("tigerduck_credentials", Context.MODE_PRIVATE), appScope, idleScope)
+        val now = w.dataCache.currentSemesterCode()
+        w.demoShows.courseChanges.replaceFeed("""{"term":"$now","changes":[]}""")
+        w.appPrefs.semesterCatalogTerms = listOf(now, PAST)
+        fun viewModel(): CourseNameSizeViewModel {
+            val store = MoodleColorStore(File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null }
+            return CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth, w.academicCalendar, w.demoShows.courseChanges)
+        }
+
+        val current = viewModel()
+        assertEquals(4, withTimeout(10_000) { current.thisWeek.first { it != null } }!!.todayWeekday)
+        assertEquals(600, withTimeout(10_000) { current.nowMinute.first { it != null } })
+        w.appPrefs.marksNowOnClassTable.value = false
+        assertNull(withTimeout(10_000) { current.nowMinute.first { it == null } })
+
+        w.appPrefs.school.classTableSelectedSemester.set(PAST, w.sessions.school.signIns.current)
+        val past = viewModel()
+        withTimeout(10_000) { past.table.first { it != null } }
+        assertNull(withTimeoutOrNull(500) { past.thisWeek.first { it != null } })
     }
 
     private companion object {
