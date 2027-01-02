@@ -104,3 +104,7 @@
 # libVLC's native code finds its classes, fields and methods by name, and the
 # library ships no rules of its own.
 -keep class org.videolan.libvlc.** { *; }
+
+# libarchive's native code finds its classes, fields and methods by name too, every one of them as
+# it loads, and its library's own rules are empty.
+-keep class me.zhanghai.android.libarchive.** { *; }

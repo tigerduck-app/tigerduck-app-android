@@ -1126,6 +1126,15 @@
             </intent-filter>
         </service>
 
+        <!-- Reads a RAR archive: native code, on other people's files, so in a process of its own with
+             none of the app's files, permissions or network. The app starts nothing in it
+             (TigerDuckApp), and each archive gets a new one (IsolatedRar). -->
+        <service
+            android:name="org.ntust.app.tigerduck.files.rar.RarService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":rar" />
+
         <!-- What Gemini and other assistants may ask the app; made from AssistantFunctions. Only the
              system may bind it; the library turns it on from Android 16. -->
         <service

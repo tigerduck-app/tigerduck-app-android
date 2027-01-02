@@ -149,6 +149,18 @@ class LicenseCatalogTest {
     }
 
     @Test
+    fun `libarchive and every library built into it are listed, which its artifact says nothing of`() {
+        for (flavor in listOf("play", "fdroid")) {
+            val shipped = shipped(flavor)
+            assertTrue(flavor, shipped.any { entry -> entry.artifacts.any { it.startsWith("me.zhanghai.android.libarchive:library ") } })
+            for (built in listOf("libarchive", "bzip2", "liblzma", "LZ4", "Mbed TLS", "zlib", "Zstandard")) {
+                val entry = shipped.single { it.title == built }
+                assertTrue("$flavor $built", entry.holders.isNotEmpty() && entry.texts.single().content.orEmpty().length > 400)
+            }
+        }
+    }
+
+    @Test
     fun `each entry that ships without a POM says why it ships, and carries its licence`() {
         for (entry in shipped("play").filter { it.artifacts.isEmpty() }) {
             assertTrue("${entry.title} has no note", !entry.note.isNullOrBlank())

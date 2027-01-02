@@ -13,6 +13,9 @@ import org.apache.commons.compress.archivers.zip.ZipMethod
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.ntust.app.tigerduck.files.rar.RarArchives
+import org.ntust.app.tigerduck.files.rar.RarProcesses
+import org.ntust.app.tigerduck.files.rar.RarStart
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FilterInputStream
@@ -32,7 +35,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.file.StandardOpenOption
 
 /** The kinds of archive the viewer reads, told by their first bytes ([Archives.format]). */
-enum class ArchiveFormat { ZIP, SEVEN_Z, TAR, GZIP, BZIP2, XZ }
+enum class ArchiveFormat { ZIP, SEVEN_Z, RAR, TAR, GZIP, BZIP2, XZ }
 
 /** Why an archive, or a file in one, isn't shown. */
 enum class ArchiveProblem {
@@ -75,9 +78,10 @@ data class ArchiveListing(val format: ArchiveFormat, val items: List<ArchiveItem
 
 /**
  * An archive to read, [size] bytes, opened afresh by [open] for each pass. [name] names a file
- * packed without one: a 7z's unnamed entry, or the one file in a `.gz`.
+ * packed without one: a 7z's unnamed entry, or the one file in a `.gz`. [rar] starts the process
+ * that reads it if it's a RAR, a new one for each pass; without one, a RAR isn't read.
  */
-class ArchiveSource(val name: String, val size: Long, val open: () -> SeekableByteChannel) {
+class ArchiveSource(val name: String, val size: Long, val rar: RarProcesses? = null, val open: () -> SeekableByteChannel) {
     companion object {
         fun of(file: File) = ArchiveSource(file.name, file.length()) { FileChannel.open(file.toPath(), StandardOpenOption.READ) }
     }
@@ -107,13 +111,15 @@ data class ArchiveLimits(
     /** The most memory, in KiB, a 7z or an xz may ask its decoder for: 7-Zip's Ultra, a 64 MiB dictionary, fits. */
     val maxMemoryKiB: Int = 96 shl 10,
     val timeLimitMillis: Long = 60_000,
+    /** How long a RAR's process may go without reading or saying anything more. */
+    val stallMillis: Long = 10_000,
     val now: () -> Long = System::currentTimeMillis,
 )
 
 /**
- * Reads the archives the file viewer shows: ZIP, 7z, and tar, plain or in gzip, bzip2 or xz, or
- * one file compressed on its own. Lists what's inside, and takes out one file at a time into a
- * folder of the caller's, under a name of the app's that keeps only the extension: no path
+ * Reads the archives the file viewer shows: ZIP, 7z, RAR (in a process of its own, [RarArchives]), and tar,
+ * plain or in gzip, bzip2 or xz, or one file compressed on its own. Lists what's inside, and takes out one
+ * file at a time into a folder of the caller's, under a name of the app's that keeps only the extension: no path
  * an archive claims is ever written.
  */
 object Archives {
@@ -122,6 +128,7 @@ object Archives {
         head.startsWith(0x50, 0x4B, 0x03, 0x04) || head.startsWith(0x50, 0x4B, 0x05, 0x06) ||
             head.startsWith(0x50, 0x4B, 0x07, 0x08) -> ArchiveFormat.ZIP
         head.startsWith(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> ArchiveFormat.SEVEN_Z
+        RarStart.isRar(head) -> ArchiveFormat.RAR
         head.startsWith(0x1F, 0x8B) -> ArchiveFormat.GZIP
         isBzip2(head) -> ArchiveFormat.BZIP2
         head.startsWith(0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) -> ArchiveFormat.XZ
@@ -145,6 +152,7 @@ object Archives {
             when (val format = formatOf(source)) {
                 ArchiveFormat.ZIP -> listZip(source, limits, deadline)
                 ArchiveFormat.SEVEN_Z -> list7z(source, limits, deadline)
+                ArchiveFormat.RAR -> RarArchives.list(source, limits, deadline)
                 else -> listStreamed(source, format, limits, deadline)
             }
         }
@@ -165,6 +173,7 @@ object Archives {
                     when (val format = formatOf(source)) {
                         ArchiveFormat.ZIP -> extractZip(source, item, out, limits, deadline)
                         ArchiveFormat.SEVEN_Z -> extract7z(source, item, out, limits, deadline)
+                        ArchiveFormat.RAR -> RarArchives.extract(source, item, out, limits, deadline)
                         else -> extractStreamed(source, format, item, out, limits, deadline)
                     }
                 }
@@ -780,10 +789,14 @@ object Archives {
 
     // Shared
 
-    private fun formatOf(source: ArchiveSource): ArchiveFormat = source.open().use { channel ->
+    private fun formatOf(source: ArchiveSource): ArchiveFormat =
+        format(headOf(source)) ?: throw ArchiveProblemException(ArchiveProblem.UNSUPPORTED)
+
+    /** The first bytes of [source], as many as tell its format. */
+    internal fun headOf(source: ArchiveSource): ByteArray = source.open().use { channel ->
         val head = ByteBuffer.allocate(TAR_HEADER)
         while (head.hasRemaining()) if (channel.read(head) < 0) break
-        format(head.array().copyOf(head.position())) ?: throw ArchiveProblemException(ArchiveProblem.UNSUPPORTED)
+        head.array().copyOf(head.position())
     }
 
     private fun defaultName(source: ArchiveSource): String {

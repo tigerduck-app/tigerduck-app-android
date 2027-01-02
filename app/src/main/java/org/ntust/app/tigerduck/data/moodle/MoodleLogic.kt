@@ -522,7 +522,7 @@ enum class MoodleFileKind {
 
         private val ARCHIVE_TYPES = setOf(
             "application/zip", "application/x-zip-compressed", "application/x-7z-compressed",
-            "application/x-rar-compressed", "application/vnd.rar", "application/gzip", "application/x-tar",
+            "application/vnd.rar", "application/x-rar-compressed", "application/x-rar", "application/rar", "application/gzip", "application/x-tar",
             // Moodle's own type for .tgz, .gz and .gzip, and Android's for .tgz.
             "application/g-zip", "application/x-gtar-compressed",
         )

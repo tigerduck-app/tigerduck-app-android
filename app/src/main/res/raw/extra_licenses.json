@@ -73,6 +73,90 @@
       "website": "https://github.com/javier-mora/pptx-to-html",
       "note": "Renders a PowerPoint deck's slides in the file viewer. Version 1.1.2 (@jvmr/pptx-to-html), shipped unmodified as assets/viewer/pptx-to-html.js.",
       "licenseRef": "MIT"
+    },
+    {
+      "id": "libarchive",
+      "title": "libarchive",
+      "licenseName": "BSD 2-Clause \"Simplified\" License",
+      "spdxId": "BSD-2-Clause",
+      "holders": [
+        "Copyright (c) 2003-2018 Tim Kientzle and the libarchive authors"
+      ],
+      "website": "https://www.libarchive.org/",
+      "note": "Reads RAR archives in the file viewer, inside me.zhanghai.android.libarchive's artifact, whose own license is its Java side's. Version 3.8.8.",
+      "text": "The libarchive distribution as a whole is Copyright by Tim Kientzle\nand is subject to the copyright notice reproduced at the bottom of\nthis file.\n\nEach individual file in this distribution should have a clear\ncopyright/licensing statement at the beginning of the file.  If any do\nnot, please let me know and I will rectify it.  The following is\nintended to summarize the copyright status of the individual files;\nthe actual statements in the files are controlling.\n\n* Except as listed below, all C sources (including .c and .h files)\n  and documentation files are subject to the copyright notice reproduced\n  at the bottom of this file.\n\n* The following source files are also subject in whole or in part to\n  a 3-clause UC Regents copyright; please read the individual source\n  files for details:\n   libarchive/archive_read_support_filter_compress.c\n   libarchive/archive_write_add_filter_compress.c\n   libarchive/mtree.5\n\n* The following source files are in the public domain:\n   libarchive/archive_parse_date.c\n\n* The following source files are triple-licensed with the ability to choose\n  from CC0 1.0 Universal, OpenSSL or Apache 2.0 licenses:\n   libarchive/archive_blake2.h\n   libarchive/archive_blake2_impl.h\n   libarchive/archive_blake2s_ref.c\n   libarchive/archive_blake2sp_ref.c\n\n* The build files---including Makefiles, configure scripts,\n  and auxiliary scripts used as part of the compile process---have\n  widely varying licensing terms.  Please check individual files before\n  distributing them to see if those restrictions apply to you.\n\nI intend for all new source code to use the license below and hope over\ntime to replace code with other licenses with new implementations that\ndo use the license below.  The varying licensing of the build scripts\nseems to be an unavoidable mess.\n\n\nCopyright (c) 2003-2018 <author(s)>\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions\nare met:\n1. Redistributions of source code must retain the above copyright\n   notice, this list of conditions and the following disclaimer\n   in this position and unchanged.\n2. Redistributions in binary form must reproduce the above copyright\n   notice, this list of conditions and the following disclaimer in the\n   documentation and/or other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE AUTHOR(S) ``AS IS'' AND ANY EXPRESS OR\nIMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES\nOF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.\nIN NO EVENT SHALL THE AUTHOR(S) BE LIABLE FOR ANY DIRECT, INDIRECT,\nINCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT\nNOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF\nTHIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+    },
+    {
+      "id": "bzip2",
+      "title": "bzip2",
+      "licenseName": "bzip2 License",
+      "spdxId": "bzip2-1.0.6",
+      "holders": [
+        "Copyright (C) 1996-2019 Julian R Seward"
+      ],
+      "website": "https://sourceware.org/bzip2/",
+      "note": "Built into the libarchive that reads RAR archives in the file viewer, whose artifact names none of what it holds. Version 1.0.8.",
+      "text": "This program, \"bzip2\", the associated library \"libbzip2\", and all\ndocumentation, are copyright (C) 1996-2019 Julian R Seward.  All\nrights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions\nare met:\n\n1. Redistributions of source code must retain the above copyright\n   notice, this list of conditions and the following disclaimer.\n\n2. The origin of this software must not be misrepresented; you must\n   not claim that you wrote the original software.  If you use this\n   software in a product, an acknowledgment in the product\n   documentation would be appreciated but is not required.\n\n3. Altered source versions must be plainly marked as such, and must\n   not be misrepresented as being the original software.\n\n4. The name of the author may not be used to endorse or promote\n   products derived from this software without specific prior written\n   permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS\nOR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY\nDIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE\nGOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS\nINTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,\nWHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\nJulian Seward, jseward@acm.org\nbzip2/libbzip2 version 1.0.8 of 13 July 2019"
+    },
+    {
+      "id": "liblzma",
+      "title": "liblzma",
+      "licenseName": "BSD Zero Clause License",
+      "spdxId": "0BSD",
+      "holders": [
+        "Copyright (C) The XZ Utils authors and contributors"
+      ],
+      "website": "https://tukaani.org/xz/",
+      "note": "Built into the libarchive that reads RAR archives in the file viewer, whose artifact names none of what it holds. Version 5.8.4.",
+      "licenseRef": "0BSD"
+    },
+    {
+      "id": "lz4",
+      "title": "LZ4",
+      "licenseName": "BSD 2-Clause \"Simplified\" License",
+      "spdxId": "BSD-2-Clause",
+      "holders": [
+        "Copyright (c) 2011-2020, Yann Collet"
+      ],
+      "website": "https://lz4.org/",
+      "note": "Built into the libarchive that reads RAR archives in the file viewer, whose artifact names none of what it holds. Version 1.10.0.",
+      "text": "LZ4 Library\nCopyright (c) 2011-2020, Yann Collet\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice, this\n  list of conditions and the following disclaimer in the documentation and/or\n  other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+    },
+    {
+      "id": "mbedtls",
+      "title": "Mbed TLS",
+      "licenseName": "Apache License 2.0",
+      "spdxId": "Apache-2.0",
+      "holders": [
+        "Copyright The Mbed TLS Contributors"
+      ],
+      "website": "https://www.trustedfirmware.org/projects/mbed-tls/",
+      "note": "Built into the libarchive that reads RAR archives in the file viewer, whose artifact names none of what it holds. Version 3.6.7. Dual-licensed Apache-2.0 or GPL-2.0-or-later and used under Apache-2.0.",
+      "licenseRef": "Apache-2.0"
+    },
+    {
+      "id": "zlib",
+      "title": "zlib",
+      "licenseName": "zlib License",
+      "spdxId": "Zlib",
+      "holders": [
+        "Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler"
+      ],
+      "website": "https://zlib.net/",
+      "note": "Built into the libarchive that reads RAR archives in the file viewer, whose artifact names none of what it holds. Version 1.3.2.1.",
+      "text": "Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler\n\nThis software is provided 'as-is', without any express or implied\nwarranty.  In no event will the authors be held liable for any damages\narising from the use of this software.\n\nPermission is granted to anyone to use this software for any purpose,\nincluding commercial applications, and to alter it and redistribute it\nfreely, subject to the following restrictions:\n\n1. The origin of this software must not be misrepresented; you must not\n   claim that you wrote the original software. If you use this software\n   in a product, an acknowledgment in the product documentation would be\n   appreciated but is not required.\n2. Altered source versions must be plainly marked as such, and must not be\n   misrepresented as being the original software.\n3. This notice may not be removed or altered from any source distribution.\n\nJean-loup Gailly        Mark Adler\njloup@gzip.org          madler@alumni.caltech.edu"
+    },
+    {
+      "id": "zstd",
+      "title": "Zstandard",
+      "licenseName": "BSD 3-Clause \"New\" or \"Revised\" License",
+      "spdxId": "BSD-3-Clause",
+      "holders": [
+        "Copyright (c) Meta Platforms, Inc. and affiliates"
+      ],
+      "website": "https://facebook.github.io/zstd/",
+      "note": "Built into the libarchive that reads RAR archives in the file viewer, whose artifact names none of what it holds. Version 1.5.7. Dual-licensed BSD-3-Clause or GPL-2.0 and used under BSD-3-Clause.",
+      "text": "BSD License\n\nFor Zstandard software\n\nCopyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n * Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n * Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n * Neither the name Facebook, nor Meta, nor the names of its contributors may\n   be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
     }
   ],
   "holders": {
@@ -82,6 +166,9 @@
     "androidx.glance:glance-appwidget-external-protobuf": [
       "Copyright 2008 Google Inc. All rights reserved."
     ],
+    "me.zhanghai.android.libarchive:library": [
+      "Copyright 2023 Google LLC"
+    ],
     "org.tukaani:xz": [
       "Copyright (C) The XZ for Java authors and contributors"
     ],
@@ -89,5 +176,5 @@
       "Copyright (C) the VLC authors and VideoLAN, and the authors of the libraries built into it, FFmpeg and libplacebo among them"
     ]
   },
-  "_holders_comment": "Copyright lines the artifact's own metadata omits. AndroidX repackages protobuf without its notice, and the POM names the Android Open Source Project rather than the code's author. XZ for Java's jar carries no licence file, and its COPYING's copyright line is in no metadata. libVLC's artifact carries no license file either."
+  "_holders_comment": "Copyright lines the artifact's own metadata omits. AndroidX repackages protobuf without its notice, and the POM names the Android Open Source Project rather than the code's author. XZ for Java's jar carries no licence file, and its COPYING's copyright line is in no metadata. libVLC's artifact carries no license file either, nor does libarchive's for Android, whose Java side is Google's by its sources."
 }

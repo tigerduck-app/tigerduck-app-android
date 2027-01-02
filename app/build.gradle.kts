@@ -277,6 +277,8 @@ android {
             // libVLC, some 20 MB compressed for each kind of processor, is for phones and tablets,
             // whose are ARM. On x86 the viewer goes without it (SoftwarePlayback.available).
             excludes += setOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so", "lib/x86/libc++_shared.so", "lib/x86_64/libc++_shared.so")
+            // So is libarchive, over 1 MB for each. On x86 a RAR archive says the app can't read it (RarServing).
+            excludes += setOf("lib/x86/libarchive-jni.so", "lib/x86_64/libarchive-jni.so")
         }
     }
 }
@@ -704,6 +706,8 @@ dependencies {
     // The file viewer's archives: ZIP, tar and 7z, and XZ for 7z's LZMA and .xz.
     implementation(libs.commons.compress)
     implementation(libs.xz)
+    // And RAR: libarchive, native code, which only the isolated process it runs in loads (RarService).
+    implementation(libs.libarchive)
     implementation(libs.androidx.appcompat)
 
     // Background work scheduling

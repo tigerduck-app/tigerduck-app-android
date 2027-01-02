@@ -74,6 +74,8 @@ import org.ntust.app.tigerduck.files.Archives
 import org.ntust.app.tigerduck.files.FileOpening
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.FileViewing
+import org.ntust.app.tigerduck.files.rar.IsolatedRar
+import org.ntust.app.tigerduck.files.rar.RarProcesses
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleDates
@@ -95,7 +97,9 @@ import kotlin.concurrent.thread
  * when there is none to give, and what it failed on.
  */
 @Composable
-internal fun ArchiveViewer(file: ViewedFile, onFailed: (reason: Int?, failure: ViewerFailure) -> Unit, onOpenElsewhere: () -> Unit) {
+internal fun ArchiveViewer(
+    file: ViewedFile, onFailed: (reason: Int?, failure: ViewerFailure) -> Unit, onOpenElsewhere: () -> Unit, rar: RarOpener = ::IsolatedRar,
+) {
     val context = LocalContext.current
     // Kept through a recreation, so the files already taken out are found again.
     val session = rememberSaveable(file.uri) { UUID.randomUUID().toString() }
@@ -115,7 +119,7 @@ internal fun ArchiveViewer(file: ViewedFile, onFailed: (reason: Int?, failure: V
     }
 
     var listing by remember(file.uri) { mutableStateOf<ArchiveListing?>(null) }
-    val source = remember(file.uri) { lazy { context.archiveSource(file.uri, file.name, folder) } }
+    val source = remember(file.uri) { lazy { context.archiveSource(file.uri, file.name, folder, rar) } }
     LaunchedEffect(file.uri) {
         try {
             listing = reading {
@@ -214,6 +218,9 @@ private fun CannotTakeOut(problem: ArchiveProblem, onDismiss: () -> Unit, onOpen
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
     )
 }
+
+/** What reads a RAR archive, given how to open it: processes of its own ([IsolatedRar]), but for a test's. */
+internal typealias RarOpener = (Context, archive: () -> ParcelFileDescriptor) -> RarProcesses
 
 /** The folder being shown, under the bar, with the way up. */
 @Composable
@@ -316,18 +323,15 @@ private fun openTaken(context: Context, file: File, item: ArchiveItem) {
  * [uri] as an archive: read where it is when it's a file, as the app's own downloads and the
  * system's are; a stream with no size, read once into [scratch], no larger than an archive may be.
  */
-private fun Context.archiveSource(uri: Uri, name: String, scratch: File): ArchiveSource {
-    val size = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: throw FileNotFoundException(name)
-    if (size >= 0) {
-        return ArchiveSource(name, size) {
-            val descriptor = contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException(name)
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).channel
-        }
-    }
+private fun Context.archiveSource(uri: Uri, name: String, scratch: File, rar: RarOpener): ArchiveSource {
+    val descriptor = { contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException(name) }
+    val size = descriptor().use { it.statSize }
+    if (size >= 0) return ArchiveSource(name, size, rar(this, descriptor)) { ParcelFileDescriptor.AutoCloseInputStream(descriptor()).channel }
     val copy = File(scratch, ArchiveCache.STREAM_COPY)
     val input = contentResolver.openInputStream(uri) ?: throw FileNotFoundException(name)
     input.use { copy.outputStream().use { out -> copyAtMost(it, out, ArchiveCache.MAX_STREAM_COPY_BYTES) } }
-    return ArchiveSource.of(copy).let { ArchiveSource(name, it.size, it.open) }
+    val reading = rar(this) { ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY) }
+    return ArchiveSource.of(copy).let { ArchiveSource(name, it.size, reading, it.open) }
 }
 
 private fun copyAtMost(input: InputStream, output: OutputStream, limit: Long) {

@@ -4798,6 +4798,29 @@
             ]
         },
         {
+            "uniqueId": "me.zhanghai.android.libarchive:library",
+            "artifactVersion": "1.1.7",
+            "name": "libarchive-android Library",
+            "description": "libarchive for Android",
+            "website": "https://github.com/zhanghai/libarchive-android",
+            "developers": [
+                {
+                    "name": "Hai Zhang"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git@github.com:zhanghai/libarchive-android",
+                "developerConnection": "scm:git@github.com:zhanghai/libarchive-android",
+                "url": "https://github.com/zhanghai/libarchive-android"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "org.apache.commons:commons-compress",
             "artifactVersion": "1.28.0",
             "name": "Apache Commons Compress",

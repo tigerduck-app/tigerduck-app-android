@@ -250,6 +250,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
     private val inUse by lazy { AppInUse(ProcessLifecycleOwner.get().lifecycle, RequestStop.stopped, appScope + Dispatchers.Main.immediate) }
 
     override fun onCreate() {
+        if (android.os.Process.isIsolated()) return // RarService's process: nothing starts in it, nor is injected by super's.
         super.onCreate()
         requiredUpdate.start() // before anything is sent, drawn or signed out
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
@@ -320,10 +321,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch {
             courseChangeStore.onEachNewFeed { wearBridge.publish() }
         }
-        // Switching language recreates the Activities but not the process, so
-        // without this the channel names in system Settings would stay in the
-        // old language until the next cold start. One collector, conflated, so each
-        // reads the language as it is then. The widgets follow it in WidgetUpdater.
+        // Switching language recreates the Activities but not the process, so without this the channel names in
+        // system Settings would stay in the old language until the next cold start. One collector, conflated, so
+        // each reads the language as it is then. The widgets follow it in WidgetUpdater.
         appScope.launch {
             uiLanguage.changes.conflate().collect { relocalizeSystemSurfaces() }
         }
@@ -350,6 +350,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (android.os.Process.isIsolated()) return // where nothing was injected
         // A language picked in the phone's own Settings arrives here, and is the setting first.
         appLanguageSync.onConfigurationChanged()
         // What a change of locales here stands for is in UiLanguageMonitor.
