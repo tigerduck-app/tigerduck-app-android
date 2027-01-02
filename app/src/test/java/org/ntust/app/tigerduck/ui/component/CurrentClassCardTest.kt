@@ -86,28 +86,9 @@ class CurrentClassCardTest {
         }
     }
 
-    @Test
-    fun `a name of two lines at the largest size keeps them apart, and its time stays under it`() {
-        val before = TigerDuckTheme.courseNameScale
-        try {
-            TigerDuckTheme.setCourseNameScale(2f)
-            // Broken by hand: Robolectric measures glyphs nearly zero wide.
-            val long = "Computer\nOrganization"
-            composeRule.setContent { CourseCard(course = course().copy(courseName = long), timeRange = "13:20-15:10", weekday = 4, onClick = {}) }
-            val name = layout(long)
-            assertEquals(2, name.lineCount)
-            assertTrue(name.getLineTop(1) - name.getLineTop(0) >= name.layoutInput.density.run { name.layoutInput.style.fontSize.toPx() })
-            assertTrue(top("13:20-15:10") >= bottom(long))
-        } finally {
-            TigerDuckTheme.setCourseNameScale(before)
-        }
-    }
-
-    private fun fontSize(text: String): Float = layout(text).layoutInput.style.fontSize.value
-
-    private fun layout(text: String): TextLayoutResult {
+    private fun fontSize(text: String): Float {
         val layouts = mutableListOf<TextLayoutResult>()
         val _ = composeRule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.single()
+        return layouts.single().layoutInput.style.fontSize.value
     }
 }

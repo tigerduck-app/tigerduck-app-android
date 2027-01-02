@@ -18,7 +18,6 @@ import org.ntust.app.tigerduck.data.model.HomeSection.HomeSectionType
 import org.ntust.app.tigerduck.data.model.WidgetItem
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.ClassTableSwitch
-import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.data.preferences.shown
 import org.ntust.app.tigerduck.push.DocumentServer
 import org.ntust.app.tigerduck.push.SettingsDocumentEnvelope
@@ -213,70 +212,17 @@ class DisplayChoicesTest {
     }
 
     @Test
-    fun `a course name size set on the iPhone draws here as it is, and every step of its range reads back`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
-        for ((day, percent) in (50..200 step 5).withIndex()) {
-            schedule.hold("""{"card_text_scale": {"value": ${percent / 100.0}, "at": "2026-12-${"%02d".format(day + 1)}T00:00:00.000Z"}}""")
-            phone.sync()
-            assertEquals(percent, CourseNameScale.percent(phone.prefs.courseNameScaleShown.value))
-            assertEquals(percent / 100f, phone.restarted().prefs.courseNameScale, 0.0001f)
-        }
-        assertEquals("nothing written for reading it", 0, writes)
-    }
-
-    @Test
-    fun `a course name size picked here goes as the iPhone writes it, and one already drawn is no change`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
-        assertFalse(phone.choices.setCourseNameScale(1f, signIn))
-        assertTrue(phone.choices.setCourseNameScale(0.85f, signIn))
-        assertTrue(phone.choices.setCourseNameScale(1.95f, signIn))
-        phone.sync()
-        assertEquals("1.95", schedule.document.getAsJsonObject("card_text_scale").get("value").asString)
-
-        val tablet = Phone().apply { choices.start(STUDENT); sync() }
-        assertEquals(195, CourseNameScale.percent(tablet.prefs.courseNameScale))
-    }
-
-    @Test
-    fun `a size between the steps or past the range draws as the nearest step and stays as it was set`() {
-        val phone = Phone().apply { choices.start(STUDENT) }
-        for ((turn, size) in listOf("0.83" to 85, "3.5" to 200, "0.1" to 50).withIndex()) {
-            val (held, drawn) = size
-            schedule.hold("""{"card_text_scale": {"value": $held, "at": "${Instant.ofEpochSecond(1_793_630_000L + turn)}"}}""")
-            phone.sync()
-            phone.minute = 1_000L + turn
-            phone[ClassTableSwitch.PIN_TODAY] = !phone[ClassTableSwitch.PIN_TODAY]
-            phone.sync()
-            assertEquals(drawn, CourseNameScale.percent(phone.prefs.courseNameScale))
-            assertEquals(held, schedule.document.getAsJsonObject("card_text_scale").get("value").asString)
-        }
-    }
-
-    @Test
-    fun `a size set before the update goes up older than any change, and is not the next student's`() {
-        val phone = Phone()
-        phone.prefs.courseNameScale = 1.15f
-        phone.choices.start(STUDENT)
-        phone.sync()
-        assertEquals(json("""{"card_text_scale": {"value": 1.15, "at": "$OLDEST"}}"""), schedule.document)
-
-        phone.choices.studentDidSignIn(OTHER)
-        assertEquals(1f, phone.prefs.courseNameScaleShown.value, 0f)
-    }
-
-    @Test
-    fun `an entry this build cannot read, and every other key, stay as they are in a write`() {
-        schedule.hold("""{"card_text_scale": {"value": "big", "at": "2026-12-09T02:05:00.000Z"}, "room": {"value": "odd", "at": "x", "by": 1}, "future": [1, 2]}""")
+    fun `the iPhone's text size and every other key it has stay as they are in a write`() {
+        schedule.hold("""{"card_text_scale": {"value": 1.35, "at": "2026-12-09T02:05:00.000Z"}, "room": {"value": "odd", "at": "x", "by": 1}, "future": [1, 2]}""")
         val phone = Phone().apply { choices.start(STUDENT) }
         phone[ClassTableSwitch.PIN_TODAY] = true
         phone.sync()
 
         val written = schedule.document
-        assertEquals(json("""{"value": "big", "at": "2026-12-09T02:05:00.000Z"}"""), written.get("card_text_scale"))
+        assertEquals(json("""{"value": 1.35, "at": "2026-12-09T02:05:00.000Z"}"""), written.get("card_text_scale"))
         assertEquals("odd", written.getAsJsonObject("room").get("value").asString)
         assertEquals(2, written.getAsJsonArray("future").size())
         assertTrue("an entry it cannot read changes nothing here", phone[ClassTableSwitch.ROOM])
-        assertEquals(1f, phone.prefs.courseNameScale, 0f)
     }
 
     @Test

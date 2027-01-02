@@ -43,7 +43,6 @@ import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.analytics.testAnalyticsLogger
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -197,28 +196,6 @@ class WidgetClassTableWiringTest {
         store.add(code, "Ming", emptyMap())
 
         assertTrue(redraws.await())
-    }
-
-    @Test
-    fun `another course name size redraws the widgets, and they hold it to what they are laid out for`() = runBlocking {
-        val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
-        WidgetUpdater(
-            context = app,
-            dataCache = DataCache(app, calendar),
-            boundaryScheduler = WidgetBoundaryScheduler(app, calendar),
-            analyticsLogger = testAnalyticsLogger(app),
-            scope = scope,
-            uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
-            courseNameScales = prefs.courseNameScaleShown,
-        )
-        val redraws = WidgetRedraws(app)
-        Thread.sleep(500)
-        assertEquals(0, redraws.count())
-
-        prefs.courseNameScale = 2f
-
-        assertTrue(redraws.await())
-        assertEquals(listOf(0.8f, 0.8f, 1f, 1.6f, 1.6f), listOf(0.5f, 0.8f, 1f, 1.6f, 2f).map(CourseNameScale::forWidgets))
     }
 
     @Test

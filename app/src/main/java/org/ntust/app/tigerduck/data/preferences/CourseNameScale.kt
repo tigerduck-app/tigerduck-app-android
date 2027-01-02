@@ -8,16 +8,19 @@ import kotlin.math.roundToInt
  * `CourseNameSizeSettingsScreen` write a normalized value here via
  * [AppState.courseNameScale], in steps of 5 percent ([PERCENT_STEP]).
  *
- * The range and the step are the iPhone's (`CourseCardFontScale`), as the size follows the student
- * between both (`ScheduleDisplayDocument`): a size set there is one of the buttons' steps here, and
- * so is every one an earlier build stored, from 0.8× to 1.6×. Each app's 1.0× is its own default.
+ * Range is intentionally narrow: below 0.8× names become unreadable
+ * inside the cell, above 1.6× they overflow before Compose's clipping
+ * rescues them. Values snap to 0.05× ticks, as the slider before the
+ * buttons stored them, so each of those is one of the buttons' steps.
  *
- * The class table's rows grow with the names. The widgets' do not as far, so they hold [forWidgets].
- * The watch takes no part: its names are sized for its screen.
+ * Scope mirrors the iOS implementation: phone class-table cells only.
+ * `CurrentClassCard` (Home hero) and the watch are intentionally
+ * excluded — those surfaces are sized for their containers and a
+ * per-app override there would fight the layout.
  */
 object CourseNameScale {
-    const val MIN = 0.5f
-    const val MAX = 2.0f
+    const val MIN = 0.8f
+    const val MAX = 1.6f
     const val STEP = 0.05f
     const val DEFAULT = 1.0f
 
@@ -26,11 +29,6 @@ object CourseNameScale {
 
     /** [STEP] in percent, half of a mail's text size step, as the iPhone's (tigerduck-app#1387). */
     const val PERCENT_STEP = 5
-
-    /** The scales the widgets are laid out for: a size outside them draws there as the nearest, as on the iPhone. */
-    private val WIDGETS = 0.8f..1.6f
-
-    fun forWidgets(scale: Float): Float = normalize(scale).coerceIn(WIDGETS)
 
     fun percent(scale: Float): Int = (normalize(scale) * 100).roundToInt()
 

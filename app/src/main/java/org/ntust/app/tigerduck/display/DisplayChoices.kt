@@ -10,7 +10,6 @@ import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.HomeSection
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.ClassTableSwitch
-import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.data.preferences.show
 import org.ntust.app.tigerduck.data.preferences.shown
 import org.ntust.app.tigerduck.demo.keepsDocumentsHere
@@ -27,7 +26,7 @@ import javax.inject.Singleton
 
 /**
  * The student's choices of how the app looks that follow them between devices: the class table's
- * switches and its course name size ([ScheduleDisplayDocument]), and Home's sections and the bottom bar's tabs
+ * switches ([ScheduleDisplayDocument]), and Home's sections and the bottom bar's tabs
  * ([HomeLayoutDocument]), as iOS's `ScheduleDisplay` and `HomeArrangement`.
  *
  * What the phone shows stays in [AppPreferences], where every earlier build kept it, and this keeps
@@ -50,7 +49,6 @@ class DisplayChoices internal constructor(
     val scheduleDisplay: StampedDocumentStore<ScheduleDisplayDocument> =
         Copy(ScheduleDisplayCodec, ::savedSchedule, { prefs.getBoolean(KEY_SCHEDULE_UNSENT, false) }, ::saveSchedule) { before, after ->
             for ((switch, set) in after.switches) if (set != before.switches[switch]) shown.show(switch, set.value)
-            after.cardTextScale?.takeIf { it != before.cardTextScale }?.let { shown.courseNameScale = it.value.toFloat() }
         }
 
     val homeLayout: StampedDocumentStore<HomeLayoutDocument> =
@@ -101,18 +99,7 @@ class DisplayChoices internal constructor(
         shown.show(switch, on)
         val document = savedSchedule()
         val at = DocumentStamp.after(document.stamps, now())
-        saveSchedule(document.copy(switches = document.switches + (switch to Stamped(on, at))), !signIn.keepsDocumentsHere)
-        true
-    }
-
-    /** Draws course names at [scale]'s nearest step, which one already drawn there is not a change to. */
-    fun setCourseNameScale(scale: Float, signIn: SignIn): Boolean = synchronized(lock) {
-        val percent = CourseNameScale.percent(scale)
-        if (CourseNameScale.percent(shown.courseNameScale) == percent) return false
-        shown.courseNameScale = scale
-        val document = savedSchedule()
-        val set = Stamped(percent / 100.0, DocumentStamp.after(document.stamps, now()))
-        saveSchedule(document.copy(cardTextScale = set), !signIn.keepsDocumentsHere)
+        saveSchedule(ScheduleDisplayDocument(document.switches + (switch to Stamped(on, at))), !signIn.keepsDocumentsHere)
         true
     }
 
@@ -157,10 +144,7 @@ class DisplayChoices internal constructor(
         prefs.edit().putString(KEY_OWNER, mark(studentId)).apply()
         val before = DocumentStamp.of(Instant.EPOCH)
         val switches = ClassTableSwitch.entries.associateWith { shown.shown(it).value }.filter { (switch, on) -> on != switch.default }
-        val scale = CourseNameScale.percent(shown.courseNameScale).takeIf { it != 100 }
-        if (switches.isNotEmpty() || scale != null) {
-            saveSchedule(ScheduleDisplayDocument(switches.mapValues { Stamped(it.value, before) }, scale?.let { Stamped(it / 100.0, before) }), unsent = true)
-        }
+        if (switches.isNotEmpty()) saveSchedule(ScheduleDisplayDocument(switches.mapValues { Stamped(it.value, before) }), unsent = true)
         var layout = HomeLayoutDocument()
         val sections = HomeLayoutWire.layout(shown.homeSections, null)
         if (sections != HomeLayoutWire.layout(HomeSection.defaults(), null)) layout = layout.with(Part.LAYOUT, Stamped(sections, before))
@@ -195,7 +179,6 @@ class DisplayChoices internal constructor(
             .remove(KEY_SCHEDULE).remove(KEY_SCHEDULE_UNSENT).remove(KEY_LAYOUT).remove(KEY_LAYOUT_UNSENT).apply()
         if (owner == null) return
         ClassTableSwitch.entries.forEach { if (shown.shown(it).value != it.default) shown.show(it, it.default) }
-        shown.courseNameScale = CourseNameScale.DEFAULT
         shown.forgetArrangement()
     }
 
