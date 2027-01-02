@@ -212,6 +212,20 @@ class DisplayChoicesTest {
     }
 
     @Test
+    fun `reading the iPhone's text size changes nothing here, and this phone's own is not sent and stays at any sign-in`() {
+        schedule.hold("""{"card_text_scale": {"value": 1.35, "at": "2026-12-09T02:05:00.000Z"}}""")
+        val phone = Phone()
+        phone.prefs.courseNameScale = 1.2f
+        phone.choices.start(STUDENT)
+        phone.sync()
+        assertEquals(1.2f, phone.prefs.courseNameScale, 0.0001f)
+        assertEquals("nothing written for reading it, or for this phone's size", 0, writes)
+
+        phone.choices.studentDidSignIn(OTHER)
+        assertEquals(1.2f, phone.prefs.courseNameScale, 0.0001f)
+    }
+
+    @Test
     fun `the iPhone's text size and every other key it has stay as they are in a write`() {
         schedule.hold("""{"card_text_scale": {"value": 1.35, "at": "2026-12-09T02:05:00.000Z"}, "room": {"value": "odd", "at": "x", "by": 1}, "future": [1, 2]}""")
         val phone = Phone().apply { choices.start(STUDENT) }
