@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.notification
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -36,7 +37,11 @@ class BootReceiver : BroadcastReceiver() {
     lateinit var liveActivityManager: LiveActivityManager
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        // Alarms & reminders taken away deletes every exact alarm, as a reboot does all of them; given
+        // back, this is told, and arms them again.
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
+            intent.action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ) return
 
         val pendingResult = goAsync()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -240,15 +240,6 @@ class SystemPermissions @Inject constructor(
             !isMuted(AppPermission.NOTIFICATIONS)
 
     /**
-     * Whether an "allow notifications" tap should raise the runtime prompt
-     * rather than open the settings page: only while the app has never had
-     * the permission and the user has never turned one of its prompts down.
-     * Past either, the OS may answer the prompt with a silent denial — stock
-     * Android after two refusals, HyperOS with notifications switched off —
-     * and a tap that only asked would do nothing at all.
-     */
-    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
-    /**
      * Whether the system keeps [channelId]'s notifications from showing: the runtime permission
      * not granted (Android 13 on), the app's notifications turned off in the system settings (on
      * every version, which the permission alone does not cover), or that channel, or the group it
@@ -266,6 +257,15 @@ class SystemPermissions @Inject constructor(
         return group?.isBlocked == true
     }
 
+    /**
+     * Whether an "allow notifications" tap should raise the runtime prompt
+     * rather than open the settings page: only while the app has never had
+     * the permission and the user has never turned one of its prompts down.
+     * Past either, the OS may answer the prompt with a silent denial — stock
+     * Android after two refusals, HyperOS with notifications switched off —
+     * and a tap that only asked would do nothing at all.
+     */
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
     fun canPromptForNotifications(): Boolean =
         isApplicable(AppPermission.NOTIFICATIONS) &&
             !isGranted(AppPermission.NOTIFICATIONS) &&
