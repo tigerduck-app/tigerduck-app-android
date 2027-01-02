@@ -8,18 +8,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
-import androidx.glance.background
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.currentState
-import androidx.glance.layout.Box
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.unit.ColorProvider
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -64,6 +61,11 @@ abstract class BaseClassTableWidget(
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = preferencesOf(context)
         val tapAction = actionStartActivity(tapIntent(context))
+        // Loaded before there is any content: Glance sends the home screen the first content it is
+        // given, so a box waiting for the class table blanked the widget at each new session. Until
+        // then the widget stays as last drawn.
+        val stored = getAppWidgetState<Preferences>(context, id)
+        val first = load(context, stored[WidgetState.TickKey] ?: 0L, if (showsChosenTable) stored[WidgetClassTable.PersonKey] else null)
         provideContent {
             // Reactive tick read from Glance preferences — bumping it from
             // WidgetUpdater forces this composition to re-run, which in turn
@@ -83,33 +85,30 @@ abstract class BaseClassTableWidget(
             // The widget sizes picked on the Display and text size page, the phone's font size capped.
             val scale = WidgetScale.of(prefs).capped(context.resources.configuration.fontScale)
 
-            var state by remember { mutableStateOf<WidgetState?>(null) }
+            var loaded by remember { mutableStateOf(first) }
             LaunchedEffect(tick, personId) {
-                state = loadState(context, personId)
+                if (loaded.tick != tick || loaded.personId != personId) loaded = load(context, tick, personId)
             }
-            val s = state
-            if (s == null) {
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxSize()
-                        .background(ColorProvider(colors.background)),
-                ) {}
-            } else {
-                // Read per tick, like the theme, so a language switch
-                // redraws in the new language.
-                CompositionLocalProvider(
-                    LocalContext provides widgetContext(context, prefs.appLanguage),
-                    LocalWidgetScale provides scale,
-                ) {
-                    when (layout) {
-                        WidgetLayout.Week -> WeekGridContent(s, colors, style, tapAction)
-                        WidgetLayout.Today -> TodayListContent(s, colors, style, tapAction)
-                        WidgetLayout.NextClass -> NextClassContent(s, colors, style, tapAction)
-                    }
+            val s = loaded.state
+            // Read per tick, like the theme, so a language switch
+            // redraws in the new language.
+            CompositionLocalProvider(
+                LocalContext provides widgetContext(context, prefs.appLanguage),
+                LocalWidgetScale provides scale,
+            ) {
+                when (layout) {
+                    WidgetLayout.Week -> WeekGridContent(s, colors, style, tapAction)
+                    WidgetLayout.Today -> TodayListContent(s, colors, style, tapAction)
+                    WidgetLayout.NextClass -> NextClassContent(s, colors, style, tapAction)
                 }
             }
         }
     }
+
+    /** What the widget draws, and the tick and the person it was loaded for. */
+    private class Loaded(val tick: Long, val personId: String?, val state: WidgetState)
+
+    private suspend fun load(context: Context, tick: Long, personId: String?) = Loaded(tick, personId, loadState(context, personId))
 
     companion object {
         /**

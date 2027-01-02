@@ -265,17 +265,13 @@ class WidgetCourseChangesDrawTest {
             uiLanguage = UiLanguageMonitor(MutableSharedFlow<Unit>(), Build.VERSION_CODES.R),
             courseChangesUpdated = feeds,
         )
-        // A redraw ends by arming the alarm for the next class boundary, the
-        // one trace it leaves with no widget placed in this test.
-        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val redraws = WidgetRedraws(app)
         Thread.sleep(500)
-        assertEquals(0, alarms.scheduledAlarms.size)
+        assertEquals(0, redraws.count())
 
         feeds.value = feed
 
-        val deadline = System.currentTimeMillis() + 5_000
-        while (alarms.scheduledAlarms.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertTrue(redraws.await())
     }
 
     @Test

@@ -251,6 +251,15 @@ class WidgetRedesignDrawTest {
         views.named("Thu 09:10\u202F–\u200910:00")
     }
 
+    /** Morning runs 10:20 to 12:10, so 11:15 is half of it; the widget's padding is 12 dp a side. */
+    @Test
+    fun `the Next Class widget's bar is filled by the class's share of the bar, not of the widget`() {
+        val views = drawn(WidgetLayout.NextClass, state("11:15"), DpSize(320.dp, 200.dp))
+
+        val widths = views.mapNotNull { it.layoutParams?.width }.filter { it > 0 }
+        assertTrue("half of 296 in $widths", 148 in widths)
+    }
+
     @Test
     fun `the class hours redraw every five minutes while class widgets are placed, never waking the phone`() {
         val now = thursday.atTime(11, 2).atZone(AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()

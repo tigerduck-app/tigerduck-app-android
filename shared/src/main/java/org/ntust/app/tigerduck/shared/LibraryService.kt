@@ -72,6 +72,7 @@ class LibraryService(
         .build()
     private val gson = Gson()
     private val tokenMutex = Mutex()
+    private val tokens = LibraryTokens(credentials, clock)
 
     /** What became of a sign-in made with the stored credentials, for the app to act on. */
     enum class StoredSignIn {
@@ -156,7 +157,7 @@ class LibraryService(
      * account.
      */
     val hasAccount: Boolean
-        get() = credentials.isLibraryTokenValid || canSignInWithStoredCredentials
+        get() = tokens.live != null || canSignInWithStoredCredentials
 
     /**
      * Signs in with the stored credentials when there is no live token, so the
@@ -166,7 +167,7 @@ class LibraryService(
      * whether it signed in.
      */
     suspend fun signInIfCredentialed(isOnline: () -> Boolean): Boolean {
-        if (credentials.isLibraryTokenValid) return false
+        if (tokens.live != null) return false
         if (credentials.libraryUsername == null || credentials.libraryPassword == null) return false
         if (!storedPasswordPostIsDue()) return false
         if (!signInIsDue(storedSignInFailedAt, clock()) || !isOnline()) return false
@@ -260,6 +261,7 @@ class LibraryService(
                     stillCurrent,
                 )
                 if (!stored) throw LibraryServiceError.CredentialsNotFound()
+                tokens.issued(username, answer.token)
                 answer.token
             }
         }
@@ -285,8 +287,7 @@ class LibraryService(
      * wait for it and share its outcome, rather than each sending the password.
      */
     suspend fun ensureToken(): String {
-        val token = credentials.libraryToken
-        if (token != null && credentials.isLibraryTokenValid) return token
+        tokens.live?.let { return it }
         val username = credentials.libraryUsername
             ?: throw LibraryServiceError.CredentialsNotFound()
         if (credentials.libraryPassword == null) throw LibraryServiceError.CredentialsNotFound()
@@ -391,8 +392,7 @@ class LibraryService(
         val accountGeneration = credentials.libraryAccountGeneration
         signingInAt(accountGeneration)
         // A sign-in that landed while this waited for the lock, typed or not.
-        val token = credentials.libraryToken
-        if (token != null && credentials.isLibraryTokenValid) return@withLock token
+        tokens.live?.let { return@withLock it }
         val username = credentials.libraryUsername
             ?: throw LibraryServiceError.CredentialsNotFound()
         val password = credentials.libraryPassword
@@ -437,8 +437,12 @@ class LibraryService(
         outcome.getOrThrow()
     }
 
+    /** A code for the page, with a new token where the library no longer takes the stored one ([LibraryTokens]). */
     suspend fun generateQRCode(): String = withContext(Dispatchers.IO) {
-        val token = ensureToken()
+        tokens.withToken({ canSignInWithStoredCredentials }, ::ensureToken, ::codeWith)
+    }
+
+    private suspend fun codeWith(token: String): String {
         val body = gson.toJson(LibraryQRRequest(token))
             .toRequestBody("application/json".toMediaType())
 
@@ -450,17 +454,13 @@ class LibraryService(
         // The token, sent again after a dropped connection, counts toward no lockout.
         val answer = post(request, retryOnConnectionFailure = true)
             ?: throw LibraryServiceError.QRGenerationFailed(GENERIC_ERROR)
-        answer.use { response ->
+        return answer.use { response ->
             val responseBody = response.body.string()
-            val qrResponse = runCatching {
-                gson.fromJson(responseBody, LibraryQRResponse::class.java)
-            }.getOrNull()
-
-            if (qrResponse?.data == null ||
-                qrResponse.error?.code?.let { it != 0 } == true
-            ) {
+            val qrResponse = runCatching { gson.fromJson(responseBody, LibraryQRResponse::class.java) }.getOrNull()
+            val refused = qrResponse?.error?.code?.let { it != 0 } == true
+            if (qrResponse?.data == null || refused) {
                 throw LibraryServiceError.QRGenerationFailed(
-                    serverErrorMessage(response.code, qrResponse?.error)
+                    serverErrorMessage(response.code, qrResponse?.error), LibraryTokens.refusedBy(response.code, refused),
                 )
             }
             qrResponse.data

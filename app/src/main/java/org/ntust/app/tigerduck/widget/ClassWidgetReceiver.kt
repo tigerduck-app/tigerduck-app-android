@@ -31,6 +31,16 @@ abstract class ClassWidgetReceiver : GlanceAppWidgetReceiver() {
         // On the app's scope, not under goAsync(): Glance's update took this broadcast's one
         // pending result (or runs in a worker on phones where goAsync is broken), and its drawing
         // keeps the process up for longer than arming takes.
+        requestArm(context)
+    }
+
+    /** One fewer to arm for: with the last class widget gone, the alarms go too. */
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        requestArm(context)
+    }
+
+    private fun requestArm(context: Context) {
         EntryPointAccessors.fromApplication(context.applicationContext, ClassWidgetEntryPoint::class.java)
             .widgetUpdater()
             .requestArm()
