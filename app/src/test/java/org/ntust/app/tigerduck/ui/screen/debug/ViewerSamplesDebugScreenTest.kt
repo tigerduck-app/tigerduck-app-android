@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -108,12 +110,23 @@ class ViewerSamplesDebugScreenTest {
         row(DecoderSample.ASKING.title)
         composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertExists()
         back()
+        row(DecoderSample.CHECKING.title)
+        composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertDoesNotExist()
+        back()
+        row(DecoderSample.CONSENT.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertExists()
+        back()
         row(DecoderSample.DOWNLOADING.title)
         composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertExists()
         back()
         row(DecoderSample.PARTLY.title)
         composeRule.onNodeWithContentDescription(text(R.string.action_close)).performClick()
         composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertDoesNotExist()
+        back()
+        row(DecoderSample.PARTLY_FAILED.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_failed)).assertExists()
+        composeRule.onNodeWithContentDescription(text(R.string.action_close)).assertExists()
         back()
         row(DecoderSample.FAILED.title)
         composeRule.onNodeWithText(text(R.string.browser_download_failed)).assertExists()
@@ -135,11 +148,15 @@ class ViewerSamplesDebugScreenTest {
 
         fun text(id: Int) = composeRule.activity.getString(id)
         fun await(id: Int) = composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithText(text(id)).assertExists() }.isSuccess }
+        // There is no file to open in another app.
+        fun assertNoOtherApp() = composeRule.onNodeWithText(text(R.string.file_viewer_open_elsewhere)).assertDoesNotExist()
         await(R.string.file_viewer_decoder_download)
+        assertNoOtherApp()
         composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).performClick()
         composeRule.waitUntil(5_000) { "install" in store.told }
         store.say(DecoderInstaller.Step.Failed)
         await(R.string.browser_download_failed)
+        assertNoOtherApp()
     }
 
     @Test

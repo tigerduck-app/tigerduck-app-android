@@ -59,12 +59,7 @@ internal fun NeedsDecoder(
         if (isShownNow && lifecycle.currentState == Lifecycle.State.RESUMED) onFetched()
     }
     val state by download.state.collectAsStateWithLifecycle()
-    when (state) {
-        DecoderState.Ready -> player()
-        // On the player's ground, which it nearly always goes on to.
-        DecoderState.Looking -> Box(Modifier.fillMaxSize().background(Color.Black)) { Reading() }
-        else -> DecoderPage(download, state, installer, isShown, onOpenElsewhere)
-    }
+    if (state == DecoderState.Ready) player() else DecoderPage(download, state, installer, isShown, onOpenElsewhere)
 }
 
 /** The page's own [DecoderDownload], which looks for the libraries at once, and in the store once the page [isShown]. */
@@ -84,7 +79,7 @@ internal fun rememberDecoderDownload(
 
 /** The page of a [download] in its [state], with Play's own question over it when it has one. */
 @Composable
-internal fun DecoderPage(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller, isShown: Boolean = true, onOpenElsewhere: () -> Unit) {
+internal fun DecoderPage(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller, isShown: Boolean = true, onOpenElsewhere: (() -> Unit)?) {
     PlaysQuestion(download, state, installer, isShown)
     DecoderPage(state, onDownload = download::download, onCancel = download::cancel, onOpenElsewhere)
 }
@@ -99,10 +94,15 @@ internal fun PlaysQuestion(download: DecoderDownload, state: DecoderState, insta
     LaunchedEffect(asks) { if (asks) installer.askConsent(consent) }
 }
 
-/** That the file needs a decoder the phone has not got, how far its download is, or that it failed. */
+/**
+ * That the file needs a decoder the phone has not got, how far its download is, or that it failed.
+ * Another app is offered by [onOpenElsewhere], where there is a file to open.
+ */
 @Composable
-internal fun DecoderPage(state: DecoderState, onDownload: () -> Unit, onCancel: () -> Unit, onOpenElsewhere: () -> Unit) {
+internal fun DecoderPage(state: DecoderState, onDownload: () -> Unit, onCancel: () -> Unit, onOpenElsewhere: (() -> Unit)?) {
     when (state) {
+        // On the player's ground, which it nearly always goes on to.
+        DecoderState.Looking -> Box(Modifier.fillMaxSize().background(Color.Black)) { Reading() }
         is DecoderState.Asking -> {
             val size = Formatter.formatShortFileSize(LocalContext.current, state.bytes)
             ViewerNotice(stringResource(R.string.file_viewer_decoder_needed, size), announced) {
@@ -118,7 +118,7 @@ internal fun DecoderPage(state: DecoderState, onDownload: () -> Unit, onCancel: 
             Button(onClick = onDownload) { ButtonText(R.string.action_retry) }
             OpenElsewhere(onOpenElsewhere)
         }
-        DecoderState.Looking, DecoderState.Ready -> Unit
+        DecoderState.Ready -> Unit
     }
 }
 
@@ -151,7 +151,8 @@ internal fun DownloadBar(state: DecoderState.Downloading, modifier: Modifier) {
 }
 
 @Composable
-private fun OpenElsewhere(onClick: () -> Unit) {
+private fun OpenElsewhere(onClick: (() -> Unit)?) {
+    if (onClick == null) return
     Spacer(Modifier.height(8.dp))
     OutlinedButton(onClick = onClick) { ButtonText(R.string.file_viewer_open_elsewhere) }
 }

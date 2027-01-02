@@ -39,11 +39,14 @@ import org.ntust.app.tigerduck.ui.screen.files.SoftwarePlayback
 /** The file viewer's page for fetching its decoder, held in one [state] to look at, or, with none, live. */
 internal enum class DecoderSample(val title: String, val about: String, val state: DecoderState?, val overPlayer: Boolean = false) {
     LIVE("Decoder download, live", "Asks Google Play; fails in a build Play did not install", null),
+    CHECKING("Decoder download: checking", "Design only", DecoderState.Looking),
     ASKING("Decoder download: asking", "Design only", DecoderState.Asking(DecoderDownload.ABOUT_BYTES)),
+    CONSENT("Decoder download: Play's question", "Design only; Play shows its own over it", DecoderState.Consent),
     DOWNLOADING("Decoder download: downloading", "Design only", DecoderState.Downloading(9_000_000, DecoderDownload.ABOUT_BYTES)),
     FAILED("Decoder download: failed", "Design only", DecoderState.Failed),
     PARTLY("Decoder download: file played in part", "Design only", DecoderState.Asking(DecoderDownload.ABOUT_BYTES), overPlayer = true),
     PARTLY_DOWNLOADING("Decoder download: in part, downloading", "Design only", DecoderState.Downloading(9_000_000, DecoderDownload.ABOUT_BYTES), overPlayer = true),
+    PARTLY_FAILED("Decoder download: in part, failed", "Design only", DecoderState.Failed, overPlayer = true),
 }
 
 /** One row a state. F-Droid's build has the design too, and no live one, having no store to ask. */
@@ -87,7 +90,7 @@ private fun LiveDownload(installerOf: (Context) -> DecoderInstaller) {
     if (state == DecoderState.Ready) {
         Text("Installed, and libVLC loads. A file would play now.", Modifier.padding(16.dp))
     } else {
-        DecoderPage(download, state, installer, onOpenElsewhere = {})
+        DecoderPage(download, state, installer, onOpenElsewhere = null)
     }
 }
 
