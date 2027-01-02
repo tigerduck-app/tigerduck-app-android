@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What Play calls the :decoder module where it asks about its download. A name, the same in every language. -->
+    <string name="decoder_module_title" translatable="false">libVLC</string>
+</resources>

@@ -21,6 +21,8 @@ class MailCache(
     private val root: File,
     private val gson: Gson = Gson(),
     private val maxBodyBytes: Long = 20L * 1024 * 1024,
+    /** Where the document scanner leaves the PDF of a scan, a folder of its own in the app's cache; null in a build without one. */
+    private val scansDir: File? = null,
 ) {
     private val foldersDir get() = File(root, "folders")
     private val bodiesDir get() = File(root, "bodies")
@@ -186,6 +188,9 @@ class MailCache(
     @Synchronized
     fun clearAll() {
         root.deleteRecursively()
+        // None is waited for any more: one that comes back to a composer of theirs now is turned down.
+        scansAwaited.clear()
+        sweepScans()
     }
 
     /** The cached folder pages and the folder list: what [clearLists] deletes. As iOS's `MailCache.Part.lists`. */
@@ -226,6 +231,10 @@ class MailCache(
             it.mkdirs()
             slotsInUse += it.name
         }
+
+    /** The folder [newAttachmentSlot] named [name] before the system ended the app, in use again; null once it is gone, as after a sign-out. */
+    @Synchronized
+    fun attachmentSlot(name: String): File? = File(attachmentsDir, name).takeIf { it.isDirectory }?.also { slotsInUse += name }
 
     @Synchronized
     fun releaseAttachmentSlot(slot: File) {
@@ -271,6 +280,38 @@ class MailCache(
             slot.deleteRecursively()
             null
         }
+    }
+
+    /** Who a scan in [scansDir] may still be for: each composer the scanner was opened from, until it has the scan. */
+    private val scansAwaited = mutableSetOf<Any>()
+
+    /** The scanner opens for [by]: [sweepScans] leaves [scansDir] alone until [scanEnded]. */
+    @Synchronized
+    fun awaitScan(by: Any) {
+        scansAwaited += by
+    }
+
+    @Synchronized
+    fun scanEnded(by: Any) {
+        scansAwaited -= by
+    }
+
+    /** Deletes the scans nobody took, unless one is still waited for. Not [scansDir] itself, which is the scanner's. */
+    @Synchronized
+    fun sweepScans() {
+        if (scansAwaited.isEmpty()) scansDir?.listFiles()?.forEach { it.deleteRecursively() }
+    }
+
+    /**
+     * [scan], as the scanner left it, moved to [place], while [stillCurrent] says it is still the
+     * signed-in account's, asked as [saveAttachmentIf] asks. Null when it is not, or the file or
+     * [place]'s folder is not there. Either way [scan] is gone after.
+     */
+    @Synchronized
+    fun takeScanIf(scan: File, place: File?, stillCurrent: () -> Boolean): File? {
+        if (place != null && stillCurrent() && scan.renameTo(place)) return place
+        scan.delete()
+        return null
     }
 
     private fun <T> read(file: File, type: Class<T>): T? {

@@ -74,8 +74,10 @@ jobs:
           # Lint's release check (lintVital) is left out of these two legs
           # and runs in legs of its own below: inside them it ran beside R8
           # on the same four cores, and the two together set the gate's length.
+          # Play's is the bundle, as its module for libVLC is in no other build;
+          # R8 does the same for the APK, which is packaged as F-Droid's is.
           - leg: play release
-            tasks: :app:assemblePlayRelease -x :app:lintVitalPlayRelease
+            tasks: -PdecoderOnDemand :app:bundlePlayRelease -x :app:lintVitalPlayRelease
           - leg: fdroid release
             tasks: :app:assembleFdroidRelease -x :app:lintVitalFdroidRelease
           # The check assemble*Release runs before a release, so a fatal lint

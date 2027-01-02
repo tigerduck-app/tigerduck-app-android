@@ -9,6 +9,7 @@ composeBom = "2026.12.00"
 navigationCompose = "2.10.2"
 playAppUpdate = "2.1.0"
 playReview = "2.0.2"
+playFeatureDelivery = "2.1.0"
 hilt = "2.61"
 hiltNavigationCompose = "1.4.0"
 ksp = "2.3.16"
@@ -48,6 +49,7 @@ wearProtoLayout = "1.4.2"
 wearComplications = "1.3.0"
 wearRemoteInteractions = "1.2.0"
 playServicesWearable = "20.0.1"
+playServicesMlkitDocumentScanner = "16.0.0"
 datastore = "1.3.0"
 aboutLibraries = "15.3.0"
 camerax = "1.7.0"
@@ -127,7 +129,9 @@ androidx-wear-watchface-complications-data-source = { group = "androidx.wear.wat
 androidx-wear-watchface-complications-data-source-ktx = { group = "androidx.wear.watchface", name = "watchface-complications-data-source-ktx", version.ref = "wearComplications" }
 androidx-wear-remote-interactions = { group = "androidx.wear", name = "wear-remote-interactions", version.ref = "wearRemoteInteractions" }
 play-services-wearable = { group = "com.google.android.gms", name = "play-services-wearable", version.ref = "playServicesWearable" }
+play-services-mlkit-document-scanner = { group = "com.google.android.gms", name = "play-services-mlkit-document-scanner", version.ref = "playServicesMlkitDocumentScanner" }
 play-app-update-ktx = { group = "com.google.android.play", name = "app-update-ktx", version.ref = "playAppUpdate" }
+play-feature-delivery = { group = "com.google.android.play", name = "feature-delivery", version.ref = "playFeatureDelivery" }
 play-review = { group = "com.google.android.play", name = "review", version.ref = "playReview" }
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
@@ -136,6 +140,7 @@ androidx-datastore-preferences = { group = "androidx.datastore", name = "datasto
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-dynamic-feature = { id = "com.android.dynamic-feature", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

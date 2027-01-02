@@ -104,6 +104,7 @@ Scopes:
 | The library's pass code, in memory | `LibrarySession.refresh()`, which `LibrarySession.signOut()` calls |
 | Entries taken out of an opened archive, `cacheDir/archive_entries/` | deleted when the viewer closes; a folder a process death left goes once it is a day old, when the next archive opens; not at a sign-out |
 | Exported class table images, `cacheDir/class_table_export/` | kept a day so a share target can still read one, then swept by the next export; not at a sign-out |
+| The PDF of a document scanned for a mail, which Google's scanner leaves in `cacheDir/mlkit_docscan_ui_client/`, on the Play build alone | moved into School Mail's cache as the scanner closes (`MailCache.takeScanIf`), or deleted when its mail no longer takes it. What no composer waits for goes as a composer opens or closes, as the scanner's page closes, and at School Mail's sign-out with its cache (`MailCache.sweepScans`) |
 | The TLS pin document, `noBackupFilesDir/tls/` | device |
 | The debug viewer samples, `cacheDir/viewer_samples/` | device |
 | The course catalog of each term in each language, the school's for every student, with its ETag, `cacheDir/course_catalog/`, which Add course searches (`CourseCatalogFiles`) | device |
@@ -134,6 +135,7 @@ Scopes:
 | prefs | `debug_home_snow` | keys | |
 | prefs | `debug_moodle` | keys | |
 | prefs | `debug_outside_apps` | keys | |
+| prefs | `decoder_module` | keys | |
 | prefs | `moodle_files` | keys | |
 | prefs | `notification_tracker` | school | `AssignmentNotificationScheduler.kt` `cancelAllTracked` |
 | prefs | `pen_pal_link` | school | `PenPalLinkStore.kt` `forgetAccount` |
@@ -442,6 +444,7 @@ into `library_password_refusals` when it opens.
 | debug_moodle | `site` | device | |
 | debug_moodle | `token` | device | |
 | debug_outside_apps | `missing` | device | |
+| decoder_module | `awaited` | device | |
 | inbox_settings | `tellsNews` | device | |
 | empty_classroom | `buildingOrder` | device | |
 | home_settings | `showsAssignmentScores` | device | |
@@ -541,6 +544,10 @@ version too but does not count, as it may not have reached the backend.
 (`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays
 at a sign-out so no exit before it is read again; the reports themselves are in
 `noBackupFilesDir/crash_reports/`, which the sign-out clears.
+
+`decoder_module` holds, on the Play build alone, whether a download of the file viewer's decoder was
+under way when a process last knew (`awaited`), so the next one hears it out (`DecoderModule.resume`).
+It is the device's, and is taken off when Google Play knows of none.
 
 `wear_watch_seen` remembers that a Wear OS watch has been connected to this phone (`WatchSeen`),
 which Settings' Gradient on Wear OS waits for. It is the phone's, not an account's, and nothing

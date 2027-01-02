@@ -4,9 +4,12 @@ import android.app.Application
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -17,8 +20,12 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.files.DecoderInstaller
+import org.ntust.app.tigerduck.files.DecoderModule
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
+import org.ntust.app.tigerduck.ui.screen.files.FakeDecoderInstaller
 import org.ntust.app.tigerduck.ui.screen.files.FileViewerActivity
 import org.ntust.app.tigerduck.util.forgetFileProviderRoots
 import org.robolectric.RobolectricTestRunner
@@ -39,8 +46,10 @@ class ViewerSamplesDebugScreenTest {
     @Before
     fun freshFileProvider() = forgetFileProviderRoots()
 
+    private val store = FakeDecoderInstaller()
+
     private fun show() {
-        composeRule.setContent { MaterialTheme { ViewerSamplesDebugScreen(onBack = {}) } }
+        composeRule.setContent { MaterialTheme { ViewerSamplesDebugScreen(onBack = {}, installerOf = { store }) } }
         composeRule.waitForIdle()
     }
 
@@ -84,6 +93,70 @@ class ViewerSamplesDebugScreenTest {
         assertEquals(ViewerKind.ARCHIVE.name, started.getStringExtra(FileViewer.EXTRA_KIND))
         assertEquals("archive.tar.gz", started.getStringExtra(FileViewer.EXTRA_NAME))
         assertArrayEquals(File(assets, "archive.tar.gz.sample").readBytes(), copied("archive.tar.gz").readBytes())
+    }
+
+    @Test
+    fun `the decoder's page opens in a state of its own to look at, and back from it is the list`() {
+        show()
+
+        fun row(name: String) {
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name))
+            composeRule.onNodeWithText(name).performClick()
+            composeRule.waitForIdle()
+        }
+        fun back() = composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        fun text(id: Int) = composeRule.activity.getString(id)
+
+        row(DecoderSample.ASKING.title)
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertExists()
+        back()
+        row(DecoderSample.CHECKING.title)
+        composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertDoesNotExist()
+        back()
+        row(DecoderSample.CONSENT.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertExists()
+        back()
+        row(DecoderSample.DOWNLOADING.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_cancel)).assertExists()
+        back()
+        row(DecoderSample.PARTLY.title)
+        composeRule.onNodeWithContentDescription(text(R.string.action_close)).performClick()
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertDoesNotExist()
+        back()
+        row(DecoderSample.PARTLY_FAILED.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_failed)).assertExists()
+        composeRule.onNodeWithContentDescription(text(R.string.action_close)).assertExists()
+        back()
+        row(DecoderSample.FAILED.title)
+        composeRule.onNodeWithText(text(R.string.browser_download_failed)).assertExists()
+        back()
+        composeRule.onNodeWithText("Open a file on this phone").assertExists()
+    }
+
+    @Test
+    fun `the live page asks and really tries, and is only there where there is a store`() {
+        show()
+        val list = composeRule.onNode(hasScrollToNodeAction())
+        if (!DecoderModule.FROM_STORE) {
+            assertTrue(runCatching { list.performScrollToNode(hasText(DecoderSample.LIVE.title)) }.isFailure)
+            return
+        }
+        list.performScrollToNode(hasText(DecoderSample.LIVE.title))
+        composeRule.onNodeWithText(DecoderSample.LIVE.title).performClick()
+        composeRule.waitForIdle()
+
+        fun text(id: Int) = composeRule.activity.getString(id)
+        fun await(id: Int) = composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithText(text(id)).assertExists() }.isSuccess }
+        // There is no file to open in another app.
+        fun assertNoOtherApp() = composeRule.onNodeWithText(text(R.string.file_viewer_open_elsewhere)).assertDoesNotExist()
+        await(R.string.file_viewer_decoder_download)
+        assertNoOtherApp()
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).performClick()
+        composeRule.waitUntil(5_000) { "install" in store.told }
+        store.say(DecoderInstaller.Step.Failed)
+        await(R.string.browser_download_failed)
+        assertNoOtherApp()
     }
 
     @Test

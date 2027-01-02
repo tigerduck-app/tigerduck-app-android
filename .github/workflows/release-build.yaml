@@ -30,6 +30,8 @@ on:
       - .github/workflows/release-build.yaml
       - .github/workflows/release.yaml
       - .github/workflows/release-manual.yaml
+      - app/build.gradle.kts
+      - decoder/**
   workflow_dispatch:
 
 permissions:
@@ -47,8 +49,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The bundle has libVLC's libraries in a module of its own, which Play
+          # delivers when a file needs them; the APK has them inside, as no Play
+          # stands behind it. So each is built by itself (app/build.gradle.kts),
+          # the bundle last. R8 writes the same mapping for both, which the build
+          # step checks, as the release carries one for the two.
           - leg: phone (play)
-            tasks: ":app:bundlePlayRelease :app:assemblePlayRelease"
+            tasks: ":app:assemblePlayRelease"
+            bundle_tasks: "-PdecoderOnDemand :app:bundlePlayRelease"
             apk: app/build/outputs/apk/play/release/app-play-release.apk
             aab: app/build/outputs/bundle/playRelease/app-play-release.aab
             name: TigerDuck
@@ -129,12 +137,50 @@ jobs:
           KEY_ALIAS: ${{ inputs.upload && secrets.KEY_ALIAS || 'throwaway' }}
           KEY_PASSWORD: ${{ inputs.upload && secrets.KEY_PASSWORD || 'throwaway' }}
           TASKS: ${{ matrix.tasks }}
-        run: >-
-          ./gradlew
-          -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8"
-          -Pkotlin.daemon.jvmargs=-Xmx3g
-          -PstripWithNdk="$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)"
-          $TASKS
+          BUNDLE_TASKS: ${{ matrix.bundle_tasks }}
+          MAPPING: ${{ matrix.mapping }}
+        run: |
+          set -euo pipefail
+          ndk=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)
+          build() {
+            ./gradlew -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx3g -PstripWithNdk="$ndk" "$@"
+          }
+          build $TASKS
+          if [ -n "$BUNDLE_TASKS" ]; then
+            cp "$MAPPING" "$RUNNER_TEMP/apk-mapping.txt"
+            build $BUNDLE_TASKS
+            if ! cmp "$RUNNER_TEMP/apk-mapping.txt" "$MAPPING"; then
+              echo "::error::R8 named the APK's classes and the bundle's apart: one mapping cannot read back both." >&2
+              exit 1
+            fi
+          fi
+
+      # A bundle with the libraries in its base would have every student download
+      # them, and an APK without them could never get them.
+      - name: Check where libVLC's libraries are
+        if: startsWith(matrix.leg, 'phone')
+        env:
+          APK: ${{ matrix.apk }}
+          AAB: ${{ matrix.aab }}
+          LEG: ${{ matrix.leg }}
+        run: |
+          set -euo pipefail
+          # The libraries under $2 in $1: three for each kind of ARM, and none for x86 but the
+          # one that stands in for it in the module (decoder/build.gradle.kts).
+          expect() {
+            found=$(unzip -Z1 "$1" | grep -cE "^$2/[^/]+/(libvlc|libvlcjni|libc\+\+_shared)\.so$" || true)
+            if [ "$found" -ne "$3" ]; then
+              echo "::error::$1 has $found of libVLC's libraries under $2/, not $3." >&2
+              exit 1
+            fi
+          }
+          expect "$APK" lib 6
+          if [ "$LEG" = "phone (play)" ]; then
+            expect "$AAB" base/lib 0
+            expect "$AAB" decoder/lib 8
+          else
+            expect "$AAB" base/lib 6
+          fi
 
       # An unsigned build would land as *-release-unsigned.apk, and this mv
       # would fail the leg, which is the intended signal. The R8 mapping goes

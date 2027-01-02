@@ -105,8 +105,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @Inject lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
     @Inject lateinit var penPalTriggers: org.ntust.app.tigerduck.penpal.PenPalTriggers
 
-    @Inject
-    lateinit var appHome: AppHomeRefresh
+    @Inject lateinit var decoderModule: org.ntust.app.tigerduck.files.DecoderModule
+    @Inject lateinit var appHome: AppHomeRefresh
 
     @Inject
     lateinit var shortcutRepublisher: ShortcutRepublisher
@@ -255,8 +255,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         requiredUpdate.start() // before anything is sent, drawn or signed out
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
         crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
-        // The theme reads it on its first frame: start loading it from disk now.
-        preloadKeptCjkCorrections(this)
+        preloadKeptCjkCorrections(this) // from disk, as the theme reads it on its first frame
+        org.ntust.app.tigerduck.ui.screen.mail.DocumentScannerBuild.install(this) // before any activity, Play only
         DeveloperValues.clearOnRelease(this, appPreferences)
         PretendMissingApps.init(this) // debug builds' switches
         // Before anything uses DataCache: the owed sign-out above clears none of its files, and its
@@ -277,8 +277,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         debugClockController.bootstrap()
         appLanguageSync.atLaunch()
         notificationChannels.register()
-        // The launcher's icon follows the pick, Default the portal's order, and a full reset.
-        startAppIcon()
+        startAppIcon() // follows the pick, Default the portal's order, and a full reset
+        decoderModule.resume() // what Google Play was still fetching for an earlier process, on Play
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         // Firebase's own requests stop for a required update too. The token is fetched once; a later
         // one, and every registration, waits for the end of a stop by itself (PushRegistrationService).

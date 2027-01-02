@@ -73,7 +73,7 @@ jobs:
           }
           leg :shared:testDebugUnitTest --test-dry-run :app:testPlayDebugUnitTest --test-dry-run
           leg :app:testFdroidDebugUnitTest --test-dry-run :wear:testDebugUnitTest --test-dry-run
-          leg :app:assemblePlayRelease
+          leg -PdecoderOnDemand :app:bundlePlayRelease
           leg :app:assembleFdroidRelease
           leg :wear:assembleRelease :wear:bundleRelease
 

@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -60,6 +62,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.ntust.app.tigerduck.files.TextPreview
 import org.ntust.app.tigerduck.files.TextPreviews
 import org.ntust.app.tigerduck.ui.openLink
@@ -107,27 +110,70 @@ private const val MAX_IMAGE_SIDE = 4096
  * A video or a sound, in Media3's player with its own controls; a sound, which has no picture,
  * keeps them up under a note. Paused when the screen goes to the background, and released when it
  * closes; and paused once it is not the file [isShown], to stand there when it is again. A file the
- * phone's decoders do not play goes on with software ones ([SoftwarePlayback]).
+ * phone's decoders do not play goes on with software ones ([SoftwarePlayback]), fetched by
+ * [installer] where the app came without them.
  */
 @Composable
-internal fun MediaViewer(uri: Uri, audio: Boolean, isShown: Boolean = true, onFailed: (ViewerFailure) -> Unit) {
+internal fun MediaViewer(
+    uri: Uri,
+    audio: Boolean,
+    isShown: Boolean = true,
+    installer: DecoderInstaller = DecoderInstaller.None,
+    onOpenElsewhere: () -> Unit = {},
+    onFailed: (ViewerFailure) -> Unit,
+) {
     val resume = rememberSaveable(uri, saver = Resume.Saver) { Resume(0L, true) }
     var software by rememberSaveable(uri) { mutableStateOf(false) }
     // What the phone's decoders failed on, which says more of the file than libVLC does.
     var refusal by remember(uri) { mutableStateOf<ViewerFailure?>(null) }
     var decoders by remember(uri) { mutableStateOf(DecodersInUse()) }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.weight(1f)) {
-            if (software) {
-                SoftwareMedia(uri, audio, isShown, resume) { onFailed(refusal ?: it) }
-            } else {
-                PhoneMedia(uri, audio, isShown, resume, { decoders = it(decoders) }, onFailed) { failure ->
-                    refusal = failure
-                    software = true
-                }
+    if (software) {
+        FetchedMedia(uri, audio, isShown, resume, installer, onOpenElsewhere) { onFailed(refusal ?: it) }
+    } else {
+        MediaGround(uri, decoders) {
+            PhoneMedia(uri, audio, isShown, resume, { decoders = it(decoders) }, installer, onFailed) { failure ->
+                refusal = failure
+                software = true
             }
         }
-        if (DecodersInUse.shownFor(uri)) DecoderLine(if (software) DecodersInUse.LIBVLC else decoders)
+    }
+}
+
+/**
+ * The file on libVLC's software decoders, which [installer] fetches first where the app came without
+ * them. It then plays if the download ended on the page [isShown], which was what it was for, and
+ * else waits there to be played.
+ */
+@Composable
+internal fun FetchedMedia(
+    uri: Uri,
+    audio: Boolean,
+    isShown: Boolean,
+    resume: Resume,
+    installer: DecoderInstaller,
+    onOpenElsewhere: () -> Unit,
+    available: () -> Boolean = { SoftwarePlayback.available },
+    open: (Context, Uri) -> SoftwareDecoder = ::VlcDecoder,
+    onFailed: (ViewerFailure) -> Unit,
+) {
+    // Before there is a player too: a screen turned off as the download ends draws none until it is back on.
+    PausedInBackground(resume)
+    val onFetched = {
+        // By the download's page, and left like a player's if it is swiped away before there is one.
+        resume.wasShown = true
+        resume.playing = true
+    }
+    NeedsDecoder(installer, isShown, onOpenElsewhere, onMissing = { resume.playing = false }, onFetched, available) {
+        MediaGround(uri, DecodersInUse.LIBVLC) { SoftwareMedia(uri, audio, isShown, resume, open, onFailed) }
+    }
+}
+
+/** The black page a player is on, with the [decoders] under a developer's sample. */
+@Composable
+private fun MediaGround(uri: Uri, decoders: DecodersInUse, player: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.weight(1f)) { player() }
+        if (DecodersInUse.shownFor(uri)) DecoderLine(decoders)
     }
 }
 
@@ -137,7 +183,10 @@ private fun DecoderLine(decoders: DecodersInUse) {
     Text(said, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = Color.White)
 }
 
-/** The file on the phone's decoders. [onSoftware] hears of one they do not play and software might. */
+/**
+ * The file on the phone's decoders. [onSoftware] hears of one they do not play and software might. One
+ * they play in part plays on until libVLC is there, under a notice where that is to be fetched.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 private fun PhoneMedia(
@@ -146,6 +195,7 @@ private fun PhoneMedia(
     isShown: Boolean,
     resume: Resume,
     onDecoders: ((DecodersInUse) -> DecodersInUse) -> Unit,
+    installer: DecoderInstaller,
     onFailed: (ViewerFailure) -> Unit,
     onSoftware: (ViewerFailure?) -> Unit,
 ) {
@@ -159,24 +209,25 @@ private fun PhoneMedia(
             playWhenReady = resume.playing && isShown
         }
     }
+    var partly by remember(player) { mutableStateOf(false) }
+    fun toSoftware(failure: ViewerFailure?) {
+        resume.keep(player)
+        onSoftware(failure)
+    }
     DisposableEffect(player) {
         // The track last chosen, for an error from the source: the player lets go of its own
         // formats before it says so.
         var lastTrack: Format? = null
-        fun toSoftware(failure: ViewerFailure?) {
-            resume.keep(player)
-            resume.left = false
-            onSoftware(failure)
-        }
         val failure = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 lastTrack = chosenTrack(tracks) ?: lastTrack
-                if (SoftwarePlayback.takesOver(tracks) && SoftwarePlayback.available) toSoftware(null)
+                if (!SoftwarePlayback.takesOver(tracks) || !SoftwarePlayback.reachable(installer)) return
+                if (SoftwarePlayback.playsPartly(tracks)) partly = true else toSoftware(null)
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 val said = ViewerFailure(error, track = player.videoFormat ?: player.audioFormat ?: lastTrack)
-                if (SoftwarePlayback.takesOver(error) && SoftwarePlayback.available) toSoftware(said) else onFailed(said)
+                if (SoftwarePlayback.takesOver(error) && SoftwarePlayback.reachable(installer)) toSoftware(said) else onFailed(said)
             }
         }
         player.addListener(failure)
@@ -192,9 +243,12 @@ private fun PhoneMedia(
             player.release()
         }
     }
-    PausedInBackground({ player }, resume)
+    PausedInBackground(resume)
     PlayedWhileShown(player, isShown, resume)
-    MediaPage(player, audio)
+    Box {
+        MediaPage(player, audio)
+        if (partly) PartlyPlayed(uri, installer, isShown) { toSoftware(null) }
+    }
 }
 
 /** The file on libVLC's software decoders, which [open] makes: that takes a while, and the page may be gone from by then. */
@@ -209,7 +263,7 @@ internal fun SoftwareMedia(
 ) {
     val context = LocalContext.current
     val latestOnFailed by rememberUpdatedState(onFailed)
-    val isShownNow by rememberUpdatedState(isShown)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player by produceState<SoftwarePlayer?>(null, uri) {
         var opened: Result<SoftwareDecoder>? = null
         try {
@@ -224,7 +278,7 @@ internal fun SoftwareMedia(
             latestOnFailed(ViewerFailure(it))
             return@produceState
         }
-        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.starts && isShownNow, HeardAlone(context))
+        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, playing = false, HeardAlone(context))
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
         })
@@ -232,15 +286,20 @@ internal fun SoftwareMedia(
         value = made
         awaitDispose { made.release() }
     }
-    PausedInBackground({ player }, resume)
     PlayedWhileShown(player, isShown, resume)
-    player?.let { MediaPage(it, audio, prepares = true) } ?: Reading()
+    val opened = player ?: return Reading()
+    MediaPage(opened, audio) {
+        // It took a while: under a share sheet by now, it does not start, nor take the phone's sound.
+        if (lifecycle.currentState != Lifecycle.State.RESUMED) resume.playing = false
+        opened.playWhenReady = resume.starts && isShown
+        opened.prepare()
+    }
 }
 
-/** [player]'s picture and controls. With [prepares] it opens its file only once the picture has a view to go to. */
+/** [player]'s picture and controls; [onView] once the picture has a view to go to. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun MediaPage(player: Player, audio: Boolean, prepares: Boolean = false) {
+private fun MediaPage(player: Player, audio: Boolean, onView: () -> Unit = {}) {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (audio) {
             Icon(
@@ -262,7 +321,7 @@ private fun MediaPage(player: Player, audio: Boolean, prepares: Boolean = false)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         showController()
                     }
-                    if (prepares) player.prepare()
+                    onView()
                 }
             },
             modifier = Modifier.fillMaxSize(),

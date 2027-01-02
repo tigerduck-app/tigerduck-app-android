@@ -3663,6 +3663,21 @@
             ]
         },
         {
+            "uniqueId": "com.google.android.gms:play-services-mlkit-document-scanner",
+            "artifactVersion": "16.0.0",
+            "name": "play-services-mlkit-document-scanner",
+            "description": "",
+            "developers": [
+                
+            ],
+            "licenses": [
+                "9962f44671a86e167c028415c7e21548"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "com.google.android.gms:play-services-stats",
             "artifactVersion": "17.0.2",
             "name": "play-services-stats",
@@ -3741,6 +3756,21 @@
             "uniqueId": "com.google.android.play:core-common",
             "artifactVersion": "2.0.4",
             "name": "core-common",
+            "description": "",
+            "developers": [
+                
+            ],
+            "licenses": [
+                "PCSDKToS"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "com.google.android.play:feature-delivery",
+            "artifactVersion": "2.1.0",
+            "name": "feature-delivery",
             "description": "",
             "developers": [
                 
@@ -4345,6 +4375,21 @@
             },
             "licenses": [
                 "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "com.google.mlkit:common",
+            "artifactVersion": "18.11.0",
+            "name": "common",
+            "description": "",
+            "developers": [
+                
+            ],
+            "licenses": [
+                "9962f44671a86e167c028415c7e21548"
             ],
             "funding": [
                 
@@ -5910,6 +5955,11 @@
             "url": "https://www.bouncycastle.org/licence.html",
             "content": "MIT License (https://opensource.org/licenses/MIT)\n\nCopyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and\nassociated documentation files (the \"Software\"), to deal in the Software without restriction,\nincluding without limitation the rights to use, copy, modify, merge, publish, distribute,\nsub license, and/or sell copies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions: The above copyright notice and this\npermission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT\nNOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND\nNONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,\nDAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT\nOF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n",
             "hash": "bb31df56a0ddc417f54ee6f61a363bac"
+        },
+        "9962f44671a86e167c028415c7e21548": {
+            "name": "ML Kit Terms of Service",
+            "url": "https://developers.google.com/ml-kit/terms",
+            "hash": "9962f44671a86e167c028415c7e21548"
         },
         "ASDKL": {
             "name": "Android Software Development Kit License",
