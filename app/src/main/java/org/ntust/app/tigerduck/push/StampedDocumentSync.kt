@@ -55,7 +55,7 @@ internal suspend fun <D> syncStampedDocument(
     now: Instant = Instant.now(),
     mayWrite: () -> Boolean,
 ): D? {
-    var current = if (held != null) held.envelope else transport.read()
+    var current = if (held != null) held.envelope else transport.read(mayWrite)
     repeat(2) {
         val server = codec.read(current?.document ?: JsonObject())
         val all = codec.merged(local = local, server = server)
@@ -101,6 +101,9 @@ internal fun settingsDocuments(client: SettingsDocumentApiClient, namespace: Str
         object : SettingsDocumentTransport {
             override suspend fun read(): SettingsDocumentEnvelope<JsonObject>? =
                 client.read(namespace, signIn, JsonObject::class.java)
+
+            override suspend fun read(isCurrent: () -> Boolean): SettingsDocumentEnvelope<JsonObject>? =
+                client.read(namespace, signIn, JsonObject::class.java, isCurrent)
 
             override suspend fun write(
                 document: JsonObject,

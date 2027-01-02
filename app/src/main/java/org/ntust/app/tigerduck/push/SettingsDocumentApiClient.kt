@@ -1,10 +1,15 @@
 package org.ntust.app.tigerduck.push
 
 import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONException
 import org.json.JSONObject
 import org.ntust.app.tigerduck.auth.AuthTokenManager
@@ -103,11 +108,16 @@ class SettingsDocumentApiClient @Inject constructor(
      * this namespace yet, which is the normal state for every user before
      * their first write to it (e.g. every pre-v2.1.0 user has never written
      * `live_activity`, and may never have written `notification` at all).
+     *
+     * [isCurrent] is asked as [write] asks it; false sends nothing and throws.
      */
-    suspend fun <T> read(namespace: String, signIn: SignIn, type: Class<T>): SettingsDocumentEnvelope<T>? =
+    suspend fun <T> read(
+        namespace: String, signIn: SignIn, type: Class<T>, isCurrent: () -> Boolean = { true },
+    ): SettingsDocumentEnvelope<T>? =
         withContext(Dispatchers.IO) {
-            val service = api.at(baseUrl)
-            service.document(authHeader(signIn), namespace).execute().use { response ->
+            val call = api.at(baseUrl).document(authHeader(signIn), namespace)
+            if (!isCurrent()) throw SettingsDocumentApiException("read $namespace: no longer wanted")
+            call.execute().use { response ->
                 if (response.code == 404) return@use null
                 val text = response.body.string()
                 if (!response.isSuccessful) {
@@ -154,13 +164,8 @@ class SettingsDocumentApiClient @Inject constructor(
         type: Class<T>,
         isCurrent: () -> Boolean = { true },
     ): SettingsWriteResult<T> = withContext(Dispatchers.IO) {
-        val payload = mapOf(
-            "schema_version" to 1,
-            "document" to document,
-            "base_revision" to baseRevision,
-        )
-        val service = api.at(baseUrl)
-        val call = service.putDocument(authHeader(signIn), namespace, payload)
+        val body = settingsWriteBody(document as? JsonElement ?: gson.toJsonTree(document), baseRevision)
+        val call = api.at(baseUrl).putDocument(authHeader(signIn), namespace, body)
         if (!isCurrent()) return@withContext SettingsWriteResult.Abandoned
         call.execute().use { response ->
             val text = response.body.string()
@@ -179,6 +184,16 @@ class SettingsDocumentApiClient @Inject constructor(
         }
     }
 }
+
+/**
+ * A write's body. As text of its own: Gson, as it writes the other requests' bodies, leaves out the
+ * nulls [document] was read with, which another client may have put there.
+ */
+internal fun settingsWriteBody(document: JsonElement, baseRevision: Long?): RequestBody = JsonObject().apply {
+    addProperty("schema_version", 1)
+    add("document", document)
+    baseRevision?.let { addProperty("base_revision", it) }
+}.toString().toRequestBody("application/json".toMediaType())
 
 /**
  * Parses `{..., "document": {...}, "revision": N, ...}` into [T] — the body-parsing

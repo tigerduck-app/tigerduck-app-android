@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.push
 
 import okhttp3.Call
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -44,6 +45,6 @@ internal interface SettingsDocumentApi {
     fun putDocument(
         @Header("Authorization") auth: String,
         @Path("namespace", encoded = true) namespace: String,
-        @Body payload: Map<String, Any?>,
+        @Body payload: RequestBody,
     ): Call
 }

@@ -131,13 +131,9 @@ internal data class AssignmentSyncValues(
  * than a [SettingsDocumentApiClient] reference, so the push logic is
  * testable on the plain JVM these unit tests run on.
  *
- * [SettingsDocumentApiClient] can't be constructed in such a test — it needs
- * `AppPreferences` (a real `Context.getSharedPreferences`) and
- * `AuthTokenManager` (Android Keystore via `EncryptedSharedPreferences`) —
- * and neither it nor those are `open`, with no mocking library or
- * Robolectric in this module. Same reasoning, and the same shape, as
- * `parseEnvelope` taking its deserialize step as a parameter, and as
- * `applyOptOutIfAccepted` being lifted out of `PushRegistrationService`.
+ * [SettingsDocumentApiClient] needs a token manager and a backend to answer it.
+ * Same reasoning, and the same shape, as `parseEnvelope` taking its deserialize step as a
+ * parameter, and as `applyOptOutIfAccepted` being lifted out of `PushRegistrationService`.
  *
  * Bound to one sign-in: every request it makes carries the one [NotificationSettingsSync] read
  * where its push or pull began.
@@ -145,6 +141,9 @@ internal data class AssignmentSyncValues(
 internal interface SettingsDocumentTransport {
     /** `GET /v3/settings/notification`; null when the user has no document yet (404). */
     suspend fun read(): SettingsDocumentEnvelope<JsonObject>?
+
+    /** [read], which asks [isCurrent] as [write] does; false sends nothing and throws [SettingsDocumentApiException]. */
+    suspend fun read(isCurrent: () -> Boolean): SettingsDocumentEnvelope<JsonObject>? = read()
 
     /**
      * `PUT /v3/settings/notification` with [document], compare-and-swapping on [baseRevision].
