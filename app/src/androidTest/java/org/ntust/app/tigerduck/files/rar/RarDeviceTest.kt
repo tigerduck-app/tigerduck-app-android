@@ -14,11 +14,13 @@ import org.ntust.app.tigerduck.files.ArchiveProblem
 import org.ntust.app.tigerduck.files.ArchiveSource
 import org.ntust.app.tigerduck.files.Archives
 import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Base64
 
 /**
- * RAR archives through all of it: the process of their own, and libarchive in it, which runs on a
- * device alone. Most of all their names, which it turns into text by the phone's own means.
+ * RAR archives through all of it: the process of their own, and rar-reader in it, which runs on a
+ * device alone. Most of all their names and dates, which it reads by the phone's own means.
  */
 @RunWith(AndroidJUnit4::class)
 class RarDeviceTest {
@@ -41,6 +43,9 @@ class RarDeviceTest {
             listOf("👋🌎.txt" to null, "Ⓗⓐⓡⓓ Ⓛⓘⓝⓚ.txt" to ArchiveProblem.LINK, "𝒮𝓎𝓂𝒷𝑜𝓁𝒾𝒸 𝐿𝒾𝓃𝓀.txt" to ArchiveProblem.LINK),
             items.map { it.path to it.problem },
         )
+        assertEquals(listOf(13L, null, null), items.map { it.size })
+        // In UTC, so the same moment wherever the phone is.
+        assertEquals(1_695_235_404_000L, items.first().modified)
         assertEquals("Hello, world!", Archives.extract(archive, items.first(), folder).readText())
     }
 
@@ -61,6 +66,9 @@ class RarDeviceTest {
             items.map { it.path to it.problem },
         )
         assertEquals("kanji", Archives.extract(archive, items[1], folder).readText())
+        // A RAR 4 has the clock's time where it was made, and not where that was: here, then, as any other app shows it.
+        val changed = LocalDateTime.of(2012, 3, 7, 16, 38, 58).atZone(ZoneId.systemDefault())
+        assertEquals(changed.toInstant().toEpochMilli(), items.last().modified)
     }
 
     /** Without it, an archive that takes long to get through would pass for one that got stuck ([RarReader]). */

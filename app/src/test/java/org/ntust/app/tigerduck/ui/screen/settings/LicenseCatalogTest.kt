@@ -153,14 +153,14 @@ class LicenseCatalogTest {
         }
     }
 
+    /** It holds parts of libarchive, whose licenses ask that what this says be shown. */
     @Test
-    fun `libarchive and every library built into it are listed, which its artifact says nothing of`() {
+    fun `the notice inside rar-reader's classes is shown with it`() {
         for (flavor in listOf("play", "fdroid")) {
-            val shipped = shipped(flavor)
-            assertTrue(flavor, shipped.any { entry -> entry.artifacts.any { it.startsWith("me.zhanghai.android.libarchive:library ") } })
-            for (built in listOf("libarchive", "bzip2", "liblzma", "LZ4", "Mbed TLS", "zlib", "Zstandard")) {
-                val entry = shipped.single { it.title == built }
-                assertTrue("$flavor $built", entry.holders.isNotEmpty() && entry.texts.single().content.orEmpty().length > 400)
+            val entry = shipped(flavor).single { entry -> entry.artifacts.any { it.startsWith("app.tigerduck:rar-reader ") } }
+            val notice = entry.notices.single().content
+            for (part in listOf("Copyright (c) 2003-2011 Tim Kientzle", "The Regents of the University of California", "UNICODE LICENSE V3")) {
+                assertTrue("$flavor: $part", part in notice)
             }
         }
     }

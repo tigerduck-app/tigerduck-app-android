@@ -14,8 +14,8 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * RAR archives, for [Archives]. What decodes them is native code with holes known and to come, and
- * the files are other people's, so none of it runs here: a process of its own with no access to the
+ * RAR archives, for [Archives]. What decodes them is native code, in which holes turn up now and then,
+ * and the files are other people's, so none of it runs here: a process of its own with no access to the
  * app's data reads the archive ([RarService]), a new one for each pass. What it says is taken for
  * the archive's own word at most, and held to the limits and names every other format is.
  */
@@ -28,7 +28,7 @@ internal object RarArchives {
             while (true) {
                 val frame = pass.next()
                 if (frame == RarFrame.End) break
-                val item = item(index++, entry(frame)) ?: continue
+                val item = item(source, index++, entry(frame)) ?: continue
                 if (!items.add(item)) break
             }
             items.listing(ArchiveFormat.RAR)
@@ -37,7 +37,7 @@ internal object RarArchives {
     fun extract(source: ArchiveSource, item: ArchiveItem, out: OutputStream, limits: ArchiveLimits, deadline: Long) =
         pass(source, item.index, limits, deadline) { pass ->
             val entry = entry(pass.next())
-            val found = item(item.index, entry)?.takeIf { it.path == item.path } ?: throw ArchiveProblemException(ArchiveProblem.BROKEN)
+            val found = item(source, item.index, entry)?.takeIf { it.path == item.path } ?: throw ArchiveProblemException(ArchiveProblem.BROKEN)
             found.problem?.let { throw ArchiveProblemException(it) }
             if (found.isDirectory) throw ArchiveProblemException(ArchiveProblem.UNSUPPORTED)
             val data = EntryData(pass)
@@ -55,10 +55,12 @@ internal object RarArchives {
     private fun entry(frame: RarFrame): RarEntry =
         (frame as? RarFrame.Entry)?.entry ?: throw ArchiveProblemException(ArchiveProblem.BROKEN)
 
-    /** [entry] as the viewer lists it, or null for one with no name. */
-    private fun item(index: Int, entry: RarEntry): ArchiveItem? {
+    /** [entry] as the viewer lists it, or null for one whose name is none, as `./`. */
+    private fun item(source: ArchiveSource, index: Int, entry: RarEntry): ArchiveItem? {
         // In UTF-8 but for an old archive's plain names, which don't say what they are in, as a zip's.
-        val path = ArchiveNames.normalize(ArchiveNames.zipName(entry.name, utf8 = false))
+        // Where the name couldn't be read it is the archive's: left out, the file would be missing without a word.
+        val name = ArchiveNames.zipName(entry.name, utf8 = false).ifEmpty { Archives.defaultName(source) }
+        val path = ArchiveNames.normalize(name)
         if (path.isEmpty()) return null
         val isDirectory = entry.kind == RarEntryKind.FOLDER
         return ArchiveItem(
@@ -71,7 +73,6 @@ internal object RarArchives {
                 isDirectory -> null
                 entry.encrypted -> ArchiveProblem.PASSWORD
                 entry.kind == RarEntryKind.LINK -> ArchiveProblem.LINK
-                entry.kind == RarEntryKind.OTHER -> ArchiveProblem.UNSUPPORTED
                 else -> null
             },
         )

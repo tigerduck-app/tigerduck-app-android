@@ -110,7 +110,7 @@ class RarServingTest {
 
     @Test
     fun `a library that isn't there, memory that runs out and a reader's own slip are said too`() {
-        assertEquals(listOf("UNSUPPORTED: UnsatisfiedLinkError"), said(entry = null) { throw UnsatisfiedLinkError("libarchive-jni.so") })
+        assertEquals(listOf("UNSUPPORTED: UnsatisfiedLinkError"), said(entry = null) { throw UnsatisfiedLinkError("librarreader.so") })
         assertEquals(listOf("TOO_LARGE: OutOfMemoryError"), said(entry = null) { throw OutOfMemoryError() })
         assertEquals(listOf("BROKEN: IllegalStateException"), said(entry = null) { error("/data/somewhere") })
         assertEquals(listOf("BROKEN: StackOverflowError"), said(entry = null) { throw StackOverflowError() })

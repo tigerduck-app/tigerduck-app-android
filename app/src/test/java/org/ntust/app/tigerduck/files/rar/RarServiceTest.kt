@@ -78,9 +78,9 @@ class RarServiceTest {
         }
     }
 
-    /** The native library has known holes: only the isolated process may load it, which the class that names it does. */
+    /** The native library reads what anyone may have sent: only the isolated process may load it, which the class that names it does. */
     @Test
-    fun `only the service's own reader knows libarchive, and only the service makes one`() {
+    fun `only the service's own reader knows rar-reader, and only the service makes one`() {
         val sources = generateSequence(File("").absoluteFile) { it.parentFile }
             .flatMap { sequenceOf(File(it, "src"), File(it, "app/src")) }
             .first { File(it, "main/AndroidManifest.xml").isFile }
@@ -89,7 +89,7 @@ class RarServiceTest {
             .associate { it.name to it.readText() }
 
         fun naming(text: String) = sources.filterValues { text in it }.keys
-        assertEquals(setOf("LibarchiveReader.kt"), naming("me.zhanghai.android.libarchive"))
-        assertEquals(setOf("LibarchiveReader.kt", "RarService.kt"), naming("LibarchiveReader("))
+        assertEquals(setOf("NativeRarReader.kt"), naming("app.tigerduck.rarreader"))
+        assertEquals(setOf("NativeRarReader.kt", "RarService.kt"), naming("NativeRarReader("))
     }
 }

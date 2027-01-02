@@ -31,7 +31,7 @@ internal fun rarFile(
     encrypted: Boolean = false,
 ) = FakeRarEntry(RarEntry(name.toByteArray(), kind, encrypted, size, modified), data)
 
-/** Reads [entries] as libarchive would a RAR archive of them, a few bytes of a file at a time. */
+/** Reads [entries] as rar-reader would a RAR archive of them, a few bytes of a file at a time. */
 internal class FakeRarReader(private val entries: List<FakeRarEntry>, private val before: (index: Int) -> Unit = {}) : RarReader {
     private var index = -1
     private var at = 0

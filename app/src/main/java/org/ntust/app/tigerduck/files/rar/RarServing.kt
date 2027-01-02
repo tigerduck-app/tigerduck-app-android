@@ -24,7 +24,7 @@ internal object RarServing {
             } catch (e: IOException) {
                 throw e
             } catch (e: LinkageError) {
-                // No library for this phone's processor.
+                // No library for this phone's processor, as where a part of the app is missing from an install by hand.
                 frames.problem(ArchiveProblem.UNSUPPORTED, e.javaClass.simpleName)
             } catch (e: OutOfMemoryError) {
                 frames.problem(ArchiveProblem.TOO_LARGE, e.javaClass.simpleName)

@@ -78,7 +78,7 @@ data class ArchiveListing(val format: ArchiveFormat, val items: List<ArchiveItem
 
 /**
  * An archive to read, [size] bytes, opened afresh by [open] for each pass. [name] names a file
- * packed without one: a 7z's unnamed entry, or the one file in a `.gz`. [rar] starts the process
+ * packed without one: a 7z's or a RAR's unnamed entry, or the one file in a `.gz`. [rar] starts the process
  * that reads it if it's a RAR, a new one for each pass; without one, a RAR isn't read.
  */
 class ArchiveSource(val name: String, val size: Long, val rar: RarProcesses? = null, val open: () -> SeekableByteChannel) {
@@ -791,7 +791,7 @@ object Archives {
         head.array().copyOf(head.position())
     }
 
-    private fun defaultName(source: ArchiveSource): String {
+    internal fun defaultName(source: ArchiveSource): String {
         val name = source.name.substringAfterLast('/')
         val dot = name.lastIndexOf('.')
         return (if (dot > 0) name.substring(0, dot) else name).ifEmpty { "file" }

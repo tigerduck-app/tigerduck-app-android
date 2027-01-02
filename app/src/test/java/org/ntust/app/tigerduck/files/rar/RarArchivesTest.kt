@@ -82,6 +82,16 @@ class RarArchivesTest : RarTestCase() {
     }
 
     @Test
+    fun `an entry whose name can't be read is listed by the archive's, and taken out`() {
+        val processes = FakeRarProcesses.holding(rarFile("a.txt"), rarFile(""))
+
+        val items = list(processes).items
+
+        assertEquals(listOf("a.txt", "fake"), items.map { it.path })
+        assertEquals("fake", extract(processes, items[1]).readText())
+    }
+
+    @Test
     fun `a name longer than any archive has is damage, and never held`() {
         val processes = FakeRarProcesses { _, answer ->
             val data = DataOutputStream(answer)
@@ -125,17 +135,16 @@ class RarArchivesTest : RarTestCase() {
     }
 
     @Test
-    fun `encrypted files, links and other things that are no file say so, and aren't asked for`() {
+    fun `encrypted files and links say so, and aren't asked for`() {
         val processes = FakeRarProcesses.holding(
             rarFile("secret.txt", encrypted = true),
             rarFile("shortcut", kind = RarEntryKind.LINK),
-            rarFile("pipe", kind = RarEntryKind.OTHER),
             rarFile("private", kind = RarEntryKind.FOLDER, encrypted = true),
         )
 
         val items = list(processes).items
 
-        assertEquals(listOf(ArchiveProblem.PASSWORD, ArchiveProblem.LINK, ArchiveProblem.UNSUPPORTED, null), items.map { it.problem })
+        assertEquals(listOf(ArchiveProblem.PASSWORD, ArchiveProblem.LINK, null), items.map { it.problem })
         assertEquals(ArchiveProblem.PASSWORD, problem { extract(processes, items[0]) })
         assertEquals(1, processes.started.size)
     }

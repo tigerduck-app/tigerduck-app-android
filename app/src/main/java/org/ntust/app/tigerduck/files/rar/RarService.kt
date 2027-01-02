@@ -31,7 +31,7 @@ class RarService : Service() {
                 archive.use {
                     ParcelFileDescriptor.AutoCloseOutputStream(answer).use { out ->
                         // One archive for one process: what this one held may still be in its memory.
-                        if (!asked.getAndSet(true)) RarServing.answer({ LibarchiveReader(archive) }, entry, RarStart.isSolid(head(archive)), out)
+                        if (!asked.getAndSet(true)) RarServing.answer({ NativeRarReader(archive) }, entry, RarStart.isSolid(head(archive)), out)
                     }
                 }
             }

@@ -3,6 +3,7 @@ agp = "9.5.3"
 kotlin = "2.5.0"
 coreKtx = "1.20.0"
 liveUpdatesCompat = "0.3.0"
+rarReader = "0.1.0"
 lifecycleRuntimeKtx = "2.11.1"
 activityCompose = "1.13.1"
 composeBom = "2026.12.00"
@@ -25,7 +26,6 @@ media3 = "1.11.2"
 libvlc = "3.7.8"
 commonsCompress = "1.28.0"
 xz = "1.13"
-libarchive = "1.1.7"
 appcompat = "1.8.0"
 work = "2.12.0"
 jsoup = "1.24.1"
@@ -57,6 +57,7 @@ camerax = "1.7.0"
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 live-updates-compat = { group = "app.tigerduck", name = "live-updates-compat", version.ref = "liveUpdatesCompat" }
+rar-reader = { group = "app.tigerduck", name = "rar-reader", version.ref = "rarReader" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycleRuntimeKtx" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
@@ -94,7 +95,6 @@ androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.re
 libvlc = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
-libarchive = { group = "me.zhanghai.android.libarchive", name = "library", version.ref = "libarchive" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
