@@ -8,9 +8,9 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
 /**
- * Render the API-supplied virtual-code string to a square QR [Bitmap]. Shared
- * between phone and watch so the encoding choices (margin, color, pixel
- * batching) stay identical.
+ * Render the API-supplied virtual-code string to a square QR [Bitmap] for the
+ * watch, in square modules as Apple's watch app draws it. The phone rounds its
+ * modules (`RoundedQrCode` in `:app`).
  */
 object LibraryQRRenderer {
 

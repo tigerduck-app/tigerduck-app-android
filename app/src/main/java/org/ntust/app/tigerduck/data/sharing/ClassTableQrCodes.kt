@@ -49,8 +49,8 @@ object ClassTableShareQrCode {
     }
 
     /** One pixel a module, for the sheet to scale up without smoothing. */
-    fun bitmap(text: String, level: ErrorCorrectionLevel = ErrorCorrectionLevel.M): Bitmap? {
-        val matrix = matrix(text, level) ?: return null
+    fun bitmap(text: String): Bitmap? {
+        val matrix = matrix(text) ?: return null
         val pixels = IntArray(matrix.width * matrix.height) { index ->
             if (matrix[index % matrix.width, index / matrix.width]) BLACK else WHITE
         }
