@@ -245,7 +245,6 @@ internal fun MainNavigation(
     val classTableImportViewModel: ClassTableImportViewModel = hiltViewModel()
     // The pages that need an account read it here, and so does the scanner's QR button.
     val signedIn by classTableViewModel.isLoggedIn.collectAsStateWithLifecycle()
-    ShowOwnClassTableFromWidget(widgetStartRoute) { classTableViewModel.showTable(null) }
     LaunchedEffect(Unit) {
         homeViewModel.load()
         classTableViewModel.load()
@@ -304,7 +303,7 @@ internal fun MainNavigation(
     // so reordering via TabEditor doesn't pop to a removed route.
     val startDest = remember { configuredTabs.firstOrNull()?.toRoute() ?: Screen.Home.route }
     val popUpToDest = configuredTabs.firstOrNull()?.toRoute() ?: Screen.Home.route
-    val leaveGuard = remember { LeaveGuard() }
+    val leaveGuard = checkNotNull(LocalLeaveGuard.current) // PageSettingsHost's, which the pages ask through.
     // A tab the user picks: a course sheet under a page it opened closes, rather than coming back
     // over its page later.
     val goToTab: (String) -> Unit = { route ->
@@ -346,7 +345,8 @@ internal fun MainNavigation(
         snapshotFlow { navController.currentBackStackEntry }
             .filterNotNull()
             .first()
-        navController.followLink(target, leaveGuard, linkOverlays) {
+        val then = classTableStart(target, showOwn = { classTableViewModel.showTable(null) }, classTableImportViewModel.takeLink())
+        navController.followLink(target, leaveGuard, linkOverlays, then) {
             // A tab through the bottom bar's own path: launchSingleTop alone looks only at the
             // page on top, and pushed a second class table over its course detail.
             navController.openStartRoute(target, tabRoutes, firstTab = popUpToDest, tabTap)
@@ -753,7 +753,7 @@ internal fun NavController.popIfTop(entry: NavBackStackEntry) {
  * Compose reports it as a pop.
  */
 internal fun NavController.navigateToTab(route: String, firstTab: String, tabTap: TabTap) {
-    val fromId = currentBackStackEntry?.id
+    val fromIds = visibleEntries.value.map { it.id }.toSet()
     navigate(route) {
         popUpTo(firstTab) {
             inclusive = false
@@ -761,5 +761,5 @@ internal fun NavController.navigateToTab(route: String, firstTab: String, tabTap
         launchSingleTop = true
         restoreState = route != Screen.More.route
     }
-    tabTap.record(fromId, currentBackStackEntry?.id)
+    tabTap.record(fromIds, currentBackStackEntry?.id)
 }

@@ -84,6 +84,9 @@ internal class TabDrag {
         landing = if (preview != null) feature else null
     }
 
+    /** The tab held over the grid, where letting go takes it off the bar, which closes up meanwhile; null for none. */
+    val leaving: AppFeature? get() = lifted?.takeIf { it.fromBar && target == DropTarget.Grid }?.feature
+
     /** A tab that may not leave the bar (the last one) is held over the grid, where it would. */
     var refused by mutableStateOf(false)
 

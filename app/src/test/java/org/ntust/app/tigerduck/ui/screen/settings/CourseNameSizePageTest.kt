@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -30,10 +32,14 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
+import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableWeek
+import org.ntust.app.tigerduck.ui.screen.classtable.NOW_LINE_TAG
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 /**
  * Course name size: the class table itself under the text size buttons, in steps of five percent
@@ -164,5 +170,23 @@ class CourseNameSizePageTest {
         val mark = composeRule.activity.getString(R.string.score_grade_withdrew)
         composeRule.onNode(hasContentDescription("Left", substring = true) and hasContentDescription(mark, substring = true)).assertExists()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_font_size_preview_course_name)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the class table has the line at the current time, as its page does, and none with it turned off`() {
+        var minute by mutableStateOf<Int?>(10 * 60)
+        val monday = ClassTableWeek(LocalDate.of(2026, 11, 2), CourseChanges.EMPTY)
+        composeRule.setContent {
+            TigerDuckAppTheme {
+                SizedClassTable(
+                    courses, emptyList(), emptyMap(), 1f, showRoomHints = false, outlineRequiredCourses = false, showAllPeriods = false,
+                    thisWeek = monday, nowMinute = minute,
+                )
+            }
+        }
+        composeRule.onNodeWithTag(NOW_LINE_TAG).assertExists()
+        minute = null
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(NOW_LINE_TAG).assertDoesNotExist()
     }
 }
