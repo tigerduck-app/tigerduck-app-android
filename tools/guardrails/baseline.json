@@ -119,7 +119,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailRepository.kt",
     "kind": "demo-check",
-    "count": 25
+    "count": 24
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailRepository.kt",
@@ -820,7 +820,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",
     "kind": "long-file",
-    "count": 448
+    "count": 434
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",
@@ -832,7 +832,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",
     "kind": "long-function",
     "name": "LibraryScreen(LibraryViewModel)",
-    "lines": 153
+    "lines": 138
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/library/LibraryScreen.kt",

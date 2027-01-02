@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -81,6 +82,28 @@ class PenPalCodeSheetTest {
         // Chat apps make no link of the code's own HTTPS://.
         assertEquals("https://share.tigerduck.app/PENPAL/" + "0".repeat(26), link)
         assertEquals(PenPalLink.code(PenPalLink.DEMO), PenPalLink.code(link))
+    }
+
+    /** As the library page, for the scanner it is held up to (iOS's `brightensScreen`). */
+    @Test
+    fun `the screen is at its brightest while the code is up, and as it was after`() {
+        val window = composeRule.activity.window
+        fun brightness() = window.attributes.screenBrightness
+        composeRule.runOnUiThread { window.attributes = window.attributes.apply { screenBrightness = 0.3f } }
+        var shown by mutableStateOf(true)
+        val backend = FakePenPalBackend()
+        val answer = CompletableDeferred<OwnPenPalLink>()
+        backend.answer("link") { answer.await() }
+        val store = PenPalLinkStore(app.getSharedPreferences("pen_pal_link", 0), backend, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        val model = PenPalLinkModel(SignInSeries().current, "B11300000", store, { false }, { null })
+        composeRule.setContent { if (shown) PenPalCodeSheet(model, AppIcon.DEFAULT, onDismiss = {}, onScan = {}, onOpenSyncSettings = {}, onSave = { _, _ -> true }) }
+        composeRule.runOnIdle { assertEquals("no code yet", 0.3f, brightness()) }
+
+        answer.complete(OwnPenPalLink(PenPalLink.DEMO, PenPalStudent("B11300000", "王小華")))
+        composeRule.runOnIdle { assertEquals(1f, brightness()) }
+
+        shown = false
+        composeRule.runOnIdle { assertEquals(0.3f, brightness()) }
     }
 
     @Test

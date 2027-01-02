@@ -60,6 +60,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.penpal.PenPalLinkModel
 import org.ntust.app.tigerduck.penpal.PenPalStudent
+import org.ntust.app.tigerduck.ui.component.BrightScreenForCode
 import org.ntust.app.tigerduck.ui.component.CenteredTitleRow
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
@@ -137,6 +138,7 @@ internal fun PenPalCodeSheet(
         }
     }
     ReadsWhileStarted(model)
+    BrightScreenForCode(state.link != null)
     DetentSheet(
         // Not for a sheet gone meanwhile, as a link closes it: it never comes to rest closed.
         onDismissed = { left(leaving) },

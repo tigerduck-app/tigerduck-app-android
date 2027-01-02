@@ -60,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.BrightScreenForCode
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -97,22 +98,7 @@ fun LibraryScreen(
         }
     }
 
-    // Hold the screen at full brightness while a QR is on screen — handheld
-    // scanners struggle with dim panels. Restore the previous value (which may
-    // be the platform default, BRIGHTNESS_OVERRIDE_NONE = -1f) when the user
-    // navigates away or logs out.
-    DisposableEffect(activity, isLoggedIn) {
-        val window = activity?.window
-        if (window == null || !isLoggedIn) {
-            onDispose { }
-        } else {
-            val previous = window.attributes.screenBrightness
-            window.attributes = window.attributes.apply { screenBrightness = 1.0f }
-            onDispose {
-                window.attributes = window.attributes.apply { screenBrightness = previous }
-            }
-        }
-    }
+    BrightScreenForCode(isShown = isLoggedIn)
 
     // Keep the library QR — a credential-equivalent token — out of screenshots
     // and screen recordings the whole time it is on screen (issue #88). Keyed
