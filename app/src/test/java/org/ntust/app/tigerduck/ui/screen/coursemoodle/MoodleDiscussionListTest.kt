@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -54,11 +56,15 @@ class MoodleDiscussionListTest {
 
     private val asked = mutableListOf<Int>()
 
+    /** What every answer after the first waits for. */
+    private var slow: CompletableDeferred<Unit>? = null
+
     private val api = object : MoodleCourseApi {
         override suspend fun functions() = setOf(MoodleCourseApi.FORUMS_FUNCTION, MoodleCourseApi.DISCUSSIONS_FUNCTION)
         override suspend fun forums(courseIds: List<Int>) = listOf(news)
         override suspend fun discussions(forumId: Int, page: Int): List<MoodleDiscussion> {
             asked += page
+            if (asked.size > 1) slow?.await()
             // Three full pages, each newer than the one after it, so the list keeps its order.
             return if (page > 2) emptyList() else (1..20).map { i ->
                 val id = page * 20 + i
@@ -107,12 +113,7 @@ class MoodleDiscussionListTest {
         composeRule.waitForIdle()
         val loaded = asked.size
 
-        composeRule.onRoot().performTouchInput {
-            down(Offset(centerX, height * 0.3f))
-            repeat(20) { moveBy(Offset(0f, height * 0.01f), delayMillis = 16) }
-            up()
-        }
-        composeRule.waitForIdle()
+        pullSearchOpen()
         composeRule.onNode(hasSetTextAction()).performTextInput("d7")
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription("D7", substring = true)).assertIsDisplayed()
@@ -125,5 +126,40 @@ class MoodleDiscussionListTest {
         composeRule.onNode(hasSetTextAction()).performTextReplacement("")
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription("D1,", substring = true)).assertIsDisplayed()
+    }
+
+    private fun pullSearchOpen() {
+        composeRule.onRoot().performTouchInput {
+            down(Offset(centerX, height * 0.3f))
+            repeat(20) { moveBy(Offset(0f, height * 0.01f), delayMillis = 16) }
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `a page that waits for a refresh to end is not asked for once a search has begun`() {
+        val store = MoodleCourseStore(5, emptyList(), emptyList(), api, MoodleCacheContext("B1", cache, { true }), scope)
+        val pages = store.discussions(news)
+        composeRule.setContent { DiscussionList(pages = pages, onOpen = {}) }
+        composeRule.waitUntil(5_000) { pages.list.value?.discussions?.size == 20 }
+        composeRule.waitForIdle()
+        val refreshed = CompletableDeferred<Unit>().also { slow = it }
+        scope.launch { pages.refresh() }
+        composeRule.waitUntil(5_000) { asked == listOf(0, 0) }
+
+        composeRule.onNodeWithTag(DISCUSSION_LIST_TAG).performScrollToIndex(19)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(DISCUSSION_LIST_TAG).performScrollToIndex(0)
+        pullSearchOpen()
+        composeRule.onNode(hasSetTextAction()).performTextInput("d7")
+        composeRule.waitForIdle()
+        refreshed.complete(Unit)
+        composeRule.waitForIdle()
+        assertEquals("the search lets a page load", listOf(0, 0), asked)
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("")
+        composeRule.onNodeWithTag(DISCUSSION_LIST_TAG).performScrollToIndex(19)
+        composeRule.waitUntil(5_000) { asked == listOf(0, 0, 1) }
     }
 }

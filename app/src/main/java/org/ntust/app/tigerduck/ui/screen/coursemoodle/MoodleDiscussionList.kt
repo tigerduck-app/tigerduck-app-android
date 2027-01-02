@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,15 +67,7 @@ internal fun DiscussionList(
     val discussions = remember(all, search.query) { MoodleDiscussionSearch.matching(search.query, all) }
     ScrollToTopOnSearch(search, listState)
 
-    // The next page once the list's end comes on screen, and not while searching, when the end is
-    // the last match. Read through the latest list: the effect outlives the page it started with.
-    val latestLastId by rememberUpdatedState(discussions.lastOrNull()?.id)
-    LaunchedEffect(listState, pages) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key.takeIf { !search.hasQuery } to latestLastId }
-            .distinctUntilChanged()
-            .filter { (visible, last) -> visible != null && visible == last }
-            .collect { (visible, _) -> pages.loadMore(visible as Int) }
-    }
+    if (!search.hasQuery) NextPageAtEnd(pages, listState, discussions.lastOrNull()?.id)
 
     // The pull on both: a drag that starts on the drawer scrolls the list as one on the list does.
     Column(Modifier.fillMaxSize().searchPull(search.pull)) {
@@ -124,6 +117,22 @@ internal fun DiscussionList(
                 }
             }
         }
+    }
+}
+
+/**
+ * Loads the next page once the list's end, [lastId], comes on screen. Left out while searching, when
+ * the end is the last match: a search takes back a page still waited for too, as on iOS.
+ */
+@Composable
+private fun NextPageAtEnd(pages: MoodleDiscussionPages, listState: LazyListState, lastId: Int?) {
+    // Read through the latest list: the effect outlives the page it started with.
+    val latestLastId by rememberUpdatedState(lastId)
+    LaunchedEffect(listState, pages) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key to latestLastId }
+            .distinctUntilChanged()
+            .filter { (visible, last) -> visible != null && visible == last }
+            .collect { (visible, _) -> pages.loadMore(visible as Int) }
     }
 }
 
