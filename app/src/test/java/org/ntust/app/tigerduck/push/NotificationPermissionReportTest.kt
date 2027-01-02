@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.push
 
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -92,7 +93,13 @@ class NotificationPermissionReportTest {
         val held = backend.holdNext()
         val report = report()
         val signIn = testSignIn()
-        val reporting = async(Dispatchers.Default) { report.sendIfChanged(signIn) }
+        // Held open past the report's end until the registration went: its answer lets the registration
+        // go, which a busy machine can run before the report's own caller has gone on.
+        val registrationWent = CompletableDeferred<Unit>()
+        val reporting = async(Dispatchers.Default) {
+            report.sendIfChanged(signIn)
+            registrationWent.await()
+        }
         held.out.await()
 
         var sentWhileOut: Boolean? = null
@@ -100,15 +107,17 @@ class NotificationPermissionReportTest {
         val registering = async(Dispatchers.Default) {
             // Built before the student allowed notifications.
             report.registering(DeviceRegisterRequest("device-1", notificationPermission = "denied"), signIn) { request, _ ->
-                sentWhileOut = !reporting.isCompleted
+                // The backend keeps the report once it is let go, so none kept is one still out.
+                sentWhileOut = patches().isEmpty()
                 registered = request.notificationPermission
             }
         }
         // Time for the registration to go, were it not waiting for the report.
         withContext(Dispatchers.Default) { delay(300) }
         held.release()
-        reporting.await()
         registering.await()
+        registrationWent.complete(Unit)
+        reporting.await()
         report.sendIfChanged(signIn)
 
         assertEquals(false, sentWhileOut)
