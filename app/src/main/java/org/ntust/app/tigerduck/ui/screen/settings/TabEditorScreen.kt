@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
@@ -22,14 +23,35 @@ fun TabEditorScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var edit by remember { mutableStateOf(TabBarEdit(appState.configuredTabs)) }
-    TabBarEditor(
-        edit = edit,
-        onEdit = { next ->
-            edit = next
-            appState.configuredTabs = next.tabs
-        },
+    TabEditorContent(
+        tabs = appState.configuredTabs,
+        onTabs = { appState.configuredTabs = it },
         onHaptic = { Haptics.perform(context, HapticScenario.TabReorder) },
         onBack = onBack,
+    )
+}
+
+/**
+ * The editor over [tabs] as they are stored, which another device may change while it is open; only
+ * what is selected is the editor's own. A selection is no change of theirs to store ([onTabs]).
+ */
+@Composable
+internal fun TabEditorContent(
+    tabs: List<AppFeature>,
+    onTabs: (List<AppFeature>) -> Unit,
+    onHaptic: () -> Unit,
+    onBack: () -> Unit,
+    showExample: Boolean = true,
+) {
+    var selected by remember { mutableStateOf<AppFeature?>(null) }
+    TabBarEditor(
+        edit = TabBarEdit(tabs, selected),
+        onEdit = { next ->
+            selected = next.selected
+            if (next.tabs != tabs) onTabs(next.tabs)
+        },
+        onHaptic = onHaptic,
+        onBack = onBack,
+        showExample = showExample,
     )
 }
