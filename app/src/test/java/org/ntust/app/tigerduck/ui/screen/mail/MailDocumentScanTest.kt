@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -385,6 +386,22 @@ class MailDocumentScanTest {
         assertEquals(2, scanner.calledOff)
         assertFalse("the page under it stays", composeRule.activity.isFinishing)
         assertNull(open)
+    }
+
+    @Test
+    fun `a download that ends as it is called off opens nothing`() {
+        scanner.downloads = true
+        show()
+        tapScan()
+        val callOff = cancel.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        // Both before the page is drawn again, which is what ends the wait for the scanner.
+        composeRule.runOnUiThread {
+            callOff()
+            scanner.downloaded.complete(Unit)
+        }
+        composeRule.waitForIdle()
+        assertNull(open)
+        cancel.assertDoesNotExist()
     }
 
     @Test

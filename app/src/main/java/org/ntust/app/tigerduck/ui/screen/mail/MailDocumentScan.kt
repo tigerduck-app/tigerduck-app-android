@@ -62,7 +62,8 @@ internal fun rememberDocumentScan(scanner: DocumentScanner?, opening: ScannerOpe
         if (!opening.isOn) return@LaunchedEffect
         try {
             val start = scanner.open(activity, opening::downloading)
-            lifecycle.withResumed { if (mayOpen) page.launchOrSay(context, IntentSenderRequest.Builder(start).build(), R.string.school_mail_error_generic) }
+            // Asked of [opening] itself: called off, it ends at once, and this effect only as the page is next drawn.
+            lifecycle.withResumed { if (opening.isOn && mayOpen) page.launchOrSay(context, IntentSenderRequest.Builder(start).build(), R.string.school_mail_error_generic) }
         } catch (e: DocumentScannerException) {
             if (e.reason == Reason.UNSUPPORTED) offered = false
             tell(if (e.reason == Reason.OFFLINE) R.string.error_network_unavailable else R.string.school_mail_error_generic)
