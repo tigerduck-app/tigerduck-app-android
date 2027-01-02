@@ -90,6 +90,14 @@ class BrowserPageState {
     /** Whether the page's certificate was refused: then nothing calls its connection secure. */
     val certificateRefused: Boolean get() = error is BrowserError.BadCertificate
 
+    /** How far the page's connection can be trusted; every lock the browser draws says this. */
+    val connection: PageConnection
+        get() = when {
+            certificateRefused || atRisk -> PageConnection.UNTRUSTED
+            isHttps -> PageConnection.SECURE
+            else -> PageConnection.PLAIN
+        }
+
     /** The refused page the student may open at their own risk, under the certificate notice. */
     val riskRefusal: CertificateRefusal? get() = (error as? BrowserError.BadCertificate)?.refusal
 
@@ -99,6 +107,16 @@ class BrowserPageState {
             is BrowserError.BadCertificate -> refused.certificate
             else -> certificate
         }
+}
+
+/** A page's connection, as the browser calls it. */
+enum class PageConnection {
+    /** Encrypted, to a certificate the phone accepts. */
+    SECURE,
+    /** Not encrypted. */
+    PLAIN,
+    /** To a certificate that was refused, now or before the student opened the page at their own risk. */
+    UNTRUSTED,
 }
 
 sealed interface BrowserError {

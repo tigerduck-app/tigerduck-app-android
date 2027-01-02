@@ -66,6 +66,10 @@ Offense kinds (counts in the baseline):
   api-version-literal string literals that are "v3" or "v4", or hold /v3 or
                   /v4 as a path segment, outside ApiBase, which turns a base
                   from one version to the other. Takes no baseline entries.
+  regex-brace     patterns with a "{" or "}" that is neither part of a
+                  quantifier nor escaped. Android's engine refuses them, and the
+                  desktop JVM the unit tests run on does not, so such a pattern
+                  ends the app on a phone alone. It has no home.
 
 Every source set of app, shared and wear is read except the test ones (test,
 androidTest, testFixtures and anything starting with test or androidTest).
@@ -247,6 +251,43 @@ COMPANION = re.compile(r"\bcompanion\s+object\s*(?=[{:])")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_BASELINE = os.path.join(HERE, "baseline.json")
+
+
+KOTLIN_STRING = r'(?:"""(?:(?!""").)*"*"""|"(?:\\.|[^"\\\n])*")'
+REGEX_PATTERN = re.compile(
+    r"\b(?:Regex|Pattern\.compile)\s*\(\s*(?:pattern\s*=\s*)?(" + KOTLIN_STRING + r"(?:\s*\+\s*" + KOTLIN_STRING + r")*)"
+    r"|(" + KOTLIN_STRING + r")\s*\.toRegex\s*\(", re.DOTALL)
+LITERAL_MODE = re.compile(r"\b(?:RegexOption|Pattern)\.LITERAL\b")
+# What holds a brace by right, and a character class, where a brace is a plain character.
+BRACED = re.compile(
+    r"\\Q.*?(?:\\E|$)|\\[pPxN]\{[^}]*\}|\\.|\$\{[^}]*\}"
+    r"|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\])*\]|\{\d+(?:,\d*)?\}", re.DOTALL)
+
+
+def call_arguments(kept, opening):
+    """What stands between the parenthesis at opening and its own closing one, strings aside."""
+    rest = re.sub(KOTLIN_STRING, lambda s: " " * len(s.group()), kept[opening:], flags=re.DOTALL)
+    depth = 0
+    for i, c in enumerate(rest):
+        depth += (c == "(") - (c == ")")
+        if depth == 0:
+            return rest[:i]
+    return rest
+
+
+def regex_braces(kept):
+    """The patterns in kept, comments blanked and strings not, that hold a bare brace."""
+    count = 0
+    for match in REGEX_PATTERN.finditer(kept):
+        opening = kept.index("(", match.start()) if match.group(1) else match.end() - 1
+        if LITERAL_MODE.search(call_arguments(kept, opening)):
+            continue
+        pattern = ""
+        for literal in re.findall(KOTLIN_STRING, match.group(1) or match.group(2), re.DOTALL):
+            raw = literal.startswith('"""')
+            pattern += literal[3:-3] if raw else re.sub(r"\\(.)", r"\1", literal[1:-1])
+        count += bool(re.search(r"[{}]", BRACED.sub("", pattern)))
+    return count
 
 
 # ---------------------------------------------------------------- lexing
@@ -742,6 +783,7 @@ def scan(root):
             rest = kept.replace(UNREGISTER_BEARER, "", 1) if rel == PUSH_API else kept
             add(rel, "bearer-home", rest.count(BEARER_LITERAL))
         add(rel, "status-in-message", len(STATUS_IN_MESSAGE.findall(kept)))
+        add(rel, "regex-brace", regex_braces(kept))
     return found
 
 

@@ -239,6 +239,7 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `firstTriggerPromptSeen.*` | device | |
 | tigerduck_prefs | `flipToLibraryDefaultOffChecked` | device | |
 | tigerduck_prefs | `flipToLibraryEnabled` | device | |
+| tigerduck_prefs | `fullResetOwed` | device | |
 | tigerduck_prefs | `guessDepartmentsInCourseMembers` | device |  |
 | tigerduck_prefs | `haptic_duration_*` | device | |
 | tigerduck_prefs | `haptic_strength_*` | device | |
