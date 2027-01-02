@@ -587,4 +587,51 @@ class MailDocumentScanTest {
         assertFalse(left.exists())
         assertNothingIsWaitedFor()
     }
+
+    @Test
+    fun `nor does it join the next student's mail, once its own has signed out meanwhile`() {
+        val restoration = StateRestorationTester(composeRule)
+        show(restoration = restoration)
+        tapScan()
+        // The next process, in which the first student signs out and another in, before the scanner is done.
+        cache = newCache()
+        cache.clearAll()
+        val left = scanned()
+        vm = composer()
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle { close(Activity.RESULT_OK) }
+        settle()
+        assertFalse(left.exists())
+        assertEquals(emptyList<ComposeAttachment>(), files)
+        assertNull("not theirs to be told of", state.error)
+        assertNothingIsWaitedFor()
+    }
+
+    @Test
+    fun `a scan taken off the mail is deleted`() {
+        answer = Activity.RESULT_OK
+        show()
+        scanned()
+        tapScan()
+        settle()
+        composeRule.runOnIdle { vm!!.removeAttachment(files.single().id) }
+        settle()
+        assertEquals(emptyList<File>(), kept)
+        assertEquals(emptySet<String>(), cache.attachmentSlotsInUse())
+    }
+
+    @Test
+    fun `it does not open over a save begun just now, before the page is drawn with it`() {
+        scanner.downloads = true
+        show()
+        tapScan()
+        composeRule.runOnIdle {
+            vm!!.addPicked(listOf(null))
+            vm!!.saveDraft()
+            assertTrue(state.savesOnceAttached)
+            scanner.downloaded.complete(Unit)
+        }
+        composeRule.waitForIdle()
+        assertNull(open)
+    }
 }

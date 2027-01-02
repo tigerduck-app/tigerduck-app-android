@@ -18,8 +18,8 @@ internal class ComposeCaptures(
     /** The composer's, which says whether the scanner was opened for it: one made anew once the system ended the app under the scanner takes that scan. */
     private val saved: SavedStateHandle,
     private val io: CoroutineDispatcher,
-    /** Whether a scan may still join the mail: not one on its way out or closing, nor one whose student has left. */
-    val takesScans: () -> Boolean,
+    /** Whether a file may still join the mail: not one on its way out or closing, nor one whose student has left. */
+    private val takesFiles: () -> Boolean,
 ) {
     private val slots = mutableListOf<File>()
     @Volatile private var closed = false
@@ -30,29 +30,46 @@ internal class ComposeCaptures(
     /** What [cache] keeps the scanner's folder for while this mail waits for a scan. */
     private val scan = Any()
 
+    /**
+     * Where the scan waited for goes, made as the scanner opens. A sign-out deletes it, also while
+     * the system has ended the app under the scanner: a scan that finds it gone is not for whoever
+     * is signed in by then.
+     */
+    private var scanFolder: File? = saved.get<String>(SCANNING)?.let(cache::attachmentSlot)
+
     init {
-        if (saved.contains(SCANNING)) cache.awaitScan(scan) else sweepScans()
+        scanFolder?.let { slots += it; cache.awaitScan(scan) } ?: sweepScans()
     }
+
+    val mayScan: Boolean get() = !closed && takesFiles()
+
+    /** Whether the scan waited for may still join the mail. */
+    val takesScan: Boolean get() = mayScan && scanFolder?.isDirectory == true
 
     fun newPhoto(): File = newFile("IMG_" + PHOTO_NAME_TIME.format(LocalDateTime.now()) + ".jpg")
 
     /** The scanner opens for this mail, until [scannerClosed]. */
+    @Synchronized
     fun scannerOpens() {
-        saved[SCANNING] = true
+        val folder = cache.newAttachmentSlot().also { slots += it }
+        scanFolder = folder
+        saved[SCANNING] = folder.name
         cache.awaitScan(scan)
     }
 
     /** The scanner has closed, and [takeScan] has had what it made. */
+    @Synchronized
     fun scannerClosed() {
-        saved.remove<Boolean>(SCANNING)
+        saved.remove<String>(SCANNING)
+        scanFolder?.takeIf { it.list().isNullOrEmpty() }?.let { slots -= it; deleteSlot(it) }
+        scanFolder = null
         cache.scanEnded(scan)
         sweepScans()
     }
 
-    /** The scan the scanner left in [file], as [name] in a folder of this mail's; null when it is not there, or [takesScans] turns it down. [file] is gone after. */
+    /** The scan the scanner left in [file], as [name] in its folder; null when it is not there, or not [takesScan]. [file] is gone after. */
     @Synchronized
-    fun takeScan(file: File, name: String): File? =
-        cache.takeScanIf(file, name) { !closed && takesScans() }?.also { slots += it.parentFile!! }
+    fun takeScan(file: File, name: String): File? = cache.takeScanIf(file, scanFolder?.let { File(it, name) }) { takesScan }
 
     /** Deletes those of [uris] that are photos or scans of this mail's own: refused, nothing opens them any more. */
     fun discard(uris: List<Uri?>) {
@@ -92,7 +109,7 @@ internal class ComposeCaptures(
     }
 
     private companion object {
-        /** Set in the composer's saved state while the scanner is open for it. */
+        /** In the composer's saved state while the scanner is open for it: the name of [scanFolder]. */
         const val SCANNING = "scanning"
     }
 }

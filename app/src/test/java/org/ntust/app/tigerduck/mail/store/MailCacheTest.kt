@@ -450,17 +450,29 @@ class MailCacheTest {
     }
 
     @Test
-    fun `a scan is taken into a folder in use, or is gone`() {
-        val taken = scans.takeScanIf(scan(), "Scan document.pdf") { true }!!
-        assertEquals("Scan document.pdf" to "scan", taken.name to taken.readText())
-        assertEquals(setOf(taken.parentFile!!.name), scans.attachmentSlotsInUse())
-
+    fun `a scan is moved to its place, or is gone`() {
+        val place = File(scans.newAttachmentSlot(), "Scan document.pdf")
         val refused = scan()
-        assertNull("its account has left", scans.takeScanIf(refused, "Scan document.pdf") { false })
+        assertNull("its account has left", scans.takeScanIf(refused, place) { false })
         assertFalse(refused.exists())
-        assertNull("it is not there", scans.takeScanIf(File(scansDir, "2.pdf"), "Scan document.pdf") { true })
-        assertEquals(setOf(taken.parentFile!!.name), scans.attachmentSlotsInUse())
-        assertEquals(listOf(taken.parentFile), scans.attachmentsDir.listFiles()!!.toList())
+        assertNull("it is not there", scans.takeScanIf(File(scansDir, "2.pdf"), place) { true })
+        assertEquals(place, scans.takeScanIf(scan(), place) { true })
+        assertEquals("scan", place.readText())
+
+        scans.clearAll()
+        val late = scan()
+        assertNull("its folder went with its account", scans.takeScanIf(late, place) { true })
+        assertFalse(late.exists())
+    }
+
+    @Test
+    fun `a folder is found again in the next process, until a sign-out`() {
+        val folder = scans.newAttachmentSlot()
+        val next = MailCache(File(tmp.root, "mail"), scansDir = scansDir)
+        assertEquals(folder, next.attachmentSlot(folder.name))
+        assertEquals(setOf(folder.name), next.attachmentSlotsInUse())
+        next.clearAll()
+        assertNull(MailCache(File(tmp.root, "mail")).attachmentSlot(folder.name))
     }
 
     @Test

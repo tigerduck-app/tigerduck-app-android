@@ -12,7 +12,6 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Versioned JSON files under cacheDir/mail (spec §8.1). The server is the
@@ -233,6 +232,10 @@ class MailCache(
             slotsInUse += it.name
         }
 
+    /** The folder [newAttachmentSlot] named [name] before the system ended the app, in use again; null once it is gone, as after a sign-out. */
+    @Synchronized
+    fun attachmentSlot(name: String): File? = File(attachmentsDir, name).takeIf { it.isDirectory }?.also { slotsInUse += name }
+
     @Synchronized
     fun releaseAttachmentSlot(slot: File) {
         slotsInUse -= slot.name
@@ -280,13 +283,15 @@ class MailCache(
     }
 
     /** Who a scan in [scansDir] may still be for: each composer the scanner was opened from, until it has the scan. */
-    private val scansAwaited = ConcurrentHashMap.newKeySet<Any>()
+    private val scansAwaited = mutableSetOf<Any>()
 
     /** The scanner opens for [by]: [sweepScans] leaves [scansDir] alone until [scanEnded]. */
+    @Synchronized
     fun awaitScan(by: Any) {
         scansAwaited += by
     }
 
+    @Synchronized
     fun scanEnded(by: Any) {
         scansAwaited -= by
     }
@@ -298,18 +303,13 @@ class MailCache(
     }
 
     /**
-     * [scan], as the scanner left it, moved into a [newAttachmentSlot] as [name], while [stillCurrent]
-     * says it is still the signed-in account's, asked as [saveAttachmentIf] asks. Null when it is not,
-     * or the file is not there. Either way [scan] is gone after.
+     * [scan], as the scanner left it, moved to [place], while [stillCurrent] says it is still the
+     * signed-in account's, asked as [saveAttachmentIf] asks. Null when it is not, or the file or
+     * [place]'s folder is not there. Either way [scan] is gone after.
      */
     @Synchronized
-    fun takeScanIf(scan: File, name: String, stillCurrent: () -> Boolean): File? {
-        if (stillCurrent()) {
-            val slot = newAttachmentSlot()
-            File(slot, name).let { if (scan.renameTo(it)) return it }
-            slot.delete()
-            releaseAttachmentSlot(slot)
-        }
+    fun takeScanIf(scan: File, place: File?, stillCurrent: () -> Boolean): File? {
+        if (place != null && stillCurrent() && scan.renameTo(place)) return place
         scan.delete()
         return null
     }

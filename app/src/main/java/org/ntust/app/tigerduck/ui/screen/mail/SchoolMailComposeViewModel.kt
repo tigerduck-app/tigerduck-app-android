@@ -478,7 +478,7 @@ class SchoolMailComposeViewModel @Inject constructor(
 
     fun addAttachments(list: List<ComposeAttachment?>) = _state.update { it.withPicked(list) }
 
-    fun removeAttachment(id: String) = _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.id == id }).edited() }
+    fun removeAttachment(id: String) = _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.id == id }).edited() }.also { captures.discard(listOf(Uri.parse(id))) }
 
     /**
      * Resolves each picked document's metadata off the injected [io] dispatcher (never Main) via

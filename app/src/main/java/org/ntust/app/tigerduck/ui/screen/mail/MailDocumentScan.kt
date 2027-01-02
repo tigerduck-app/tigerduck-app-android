@@ -75,8 +75,8 @@ internal fun rememberDocumentScan(scanner: DocumentScanner?, captures: ComposeCa
         if (!opening.isOn) return@LaunchedEffect
         try {
             val start = scanner.open(activity, opening::downloading)
-            // Asked of [opening] itself: called off, it ends at once, and this effect only as the page is next drawn.
-            lifecycle.withResumed { if (opening.isOn && mayOpen) open(start) }
+            // Asked of [opening] and the mail itself: called off or on its way out they say so at once, the page only as it is next drawn.
+            lifecycle.withResumed { if (opening.isOn && mayOpen && captures.mayScan) open(start) }
         } catch (e: DocumentScannerException) {
             if (e.reason == Reason.UNSUPPORTED) offered = false
             tell(if (e.reason == Reason.OFFLINE) R.string.error_network_unavailable else R.string.school_mail_error_generic)
