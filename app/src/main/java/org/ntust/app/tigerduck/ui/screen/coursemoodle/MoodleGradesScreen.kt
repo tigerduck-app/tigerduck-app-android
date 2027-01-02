@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Description
@@ -48,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -228,9 +232,9 @@ private fun GradeTotalCard(total: MoodleGradeItem) {
 
 /**
  * An item of the gradebook: its kind's icon, its name, and its grade over the most it could be, or
- * a dash while there is none. An assignment's opens its page; another with feedback shows it under
- * the row; the rest cannot be tapped. Long-pressed, an item an activity gives opens that activity
- * in Moodle.
+ * a dash while there is none. An assignment's opens its page, and its feedback here has a button of
+ * its own ([FeedbackButton]); another with feedback shows it under the row; the rest cannot be
+ * tapped. Long-pressed, an item an activity gives opens that activity in Moodle.
  */
 @Composable
 private fun GradeRow(
@@ -244,7 +248,8 @@ private fun GradeRow(
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val activity = MoodleGrades.activityPath(item)
-    val showsFeedback = onOpen == null && item.shownFeedback.isNotEmpty()
+    val hasFeedback = item.shownFeedback.isNotEmpty()
+    val showsFeedback = onOpen == null && hasFeedback
     val openInMoodle = stringResource(R.string.action_open_in_moodle)
     val spoken = spokenGrade(item).ifEmpty { stringResource(R.string.course_moodle_grade_pending) }
     val state = if (!showsFeedback) spoken else {
@@ -269,8 +274,9 @@ private fun GradeRow(
                         stateDescription = state
                     },
             )
+            if (onOpen != null && hasFeedback) FeedbackButton(expanded, onToggle)
             AnimatedVisibility(
-                visible = expanded && showsFeedback,
+                visible = expanded && hasFeedback,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
@@ -296,6 +302,30 @@ private fun GradeRow(
                 )
             }
         }
+    }
+}
+
+/**
+ * Shows or hides the gradebook's feedback to an assignment, whose row opens its page: the page has
+ * only the submission's own, and nothing before it was first opened with a connection.
+ */
+@Composable
+private fun FeedbackButton(expanded: Boolean, onToggle: () -> Unit) {
+    val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
+    val state = stringResource(if (expanded) R.string.course_moodle_grade_expanded else R.string.course_moodle_grade_collapsed)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = state }
+            .heightIn(min = 48.dp)
+            .padding(start = 56.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.AutoMirrored.Outlined.Comment, contentDescription = null, tint = secondary, modifier = Modifier.size(16.dp))
+        Text(stringResource(R.string.assignment_detail_feedback), style = MaterialTheme.typography.labelLarge, color = secondary)
+        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = secondary)
     }
 }
 
@@ -325,7 +355,7 @@ private fun GradeSummary(item: MoodleGradeItem, opens: Boolean, modifier: Modifi
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
             )
-            if (item.shownFeedback.isNotEmpty()) {
+            if (item.shownFeedback.isNotEmpty() && !opens) {
                 Icon(
                     Icons.AutoMirrored.Outlined.Comment,
                     contentDescription = null,

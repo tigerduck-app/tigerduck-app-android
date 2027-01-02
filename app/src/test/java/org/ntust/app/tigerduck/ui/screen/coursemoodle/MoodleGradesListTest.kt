@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import androidx.compose.ui.test.onNodeWithText
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -94,5 +95,17 @@ class MoodleGradesListTest {
         val pending = composeRule.activity.getString(R.string.course_moodle_grade_pending)
         row(2).assert(says(pending))
         row(5).assert(says(pending))
+    }
+
+    @Test
+    fun `an assignment's feedback in the gradebook is read here, without opening it`() {
+        val feedback = composeRule.onNodeWithText(composeRule.activity.getString(R.string.assignment_detail_feedback))
+        composeRule.onNodeWithText("Good").assertDoesNotExist()
+
+        feedback.assert(says(composeRule.activity.getString(R.string.course_moodle_grade_collapsed))).performClick()
+
+        composeRule.onNodeWithText("Good", useUnmergedTree = true).assertExists()
+        feedback.assert(says(composeRule.activity.getString(R.string.course_moodle_grade_expanded)))
+        assertEquals(emptyList<String>(), opened)
     }
 }
