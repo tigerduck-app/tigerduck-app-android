@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -36,6 +37,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.session.mailSignOutPlans
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.FakeDemoGate
 import org.ntust.app.tigerduck.mail.FakeMailServer
@@ -49,6 +51,7 @@ import org.ntust.app.tigerduck.mail.RecordingScheduler
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.mailSummary
+import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.schoolMailSite
 import org.ntust.app.tigerduck.mail.signInNow
 import org.ntust.app.tigerduck.mail.store.MailCache
@@ -106,21 +109,25 @@ class SchoolMailComposeButtonTest {
             state, RecordingScheduler(), ExactAlarmAccess { false }, account,
             SystemPermissions(RuntimeEnvironment.getApplication()),
         )
+        val peek = MailPeekViewModel(repo, account, schoolMailSite(), main.dispatcher, AppPreferences(RuntimeEnvironment.getApplication()).mailTextSize)
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) {
                 SchoolMailScreen(
                     browserPreference = "in_app",
-                    onOpenMessage = { _, _ -> },
+                    onOpenMessage = { folder, uid -> opened += folder to uid },
                     onComposeFrom = { mode, folder, uid -> composedFrom += Triple(mode, folder, uid) },
                     onCompose = { composes++ },
                     viewModel = list,
                     accountViewModel = accountViewModel,
                     settingsViewModel = settings,
+                    preview = { row, onOpen -> MailRowPreview(row, onOpen, peek) },
                 )
             }
         }
         composeRule.waitForIdle()
     }
+
+    private val opened = mutableListOf<Pair<String, Long>>()
 
     private val composedFrom = mutableListOf<Triple<ComposeMode, String, Long>>()
 
@@ -207,6 +214,27 @@ class SchoolMailComposeButtonTest {
         composeRule.onNodeWithText("Reply all").assertDoesNotExist()
 
         assertEquals(listOf(Triple(ComposeMode.REPLY_ALL, "INBOX", 1L), Triple(ComposeMode.DRAFT, "草稿匣", 2L)), composedFrom)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h891dp")
+    fun `a held mail shows its text over its menu, stays unread, and opens at a tap`() {
+        repo.add("INBOX", mailSummary(1))
+        repo.bodies[1] = MailBody(null, "see you at noon", emptyList(), emptyMap())
+        show()
+
+        composeRule.onNodeWithText("subject 1").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        val text = bounds(composeRule.onNodeWithText("see you at noon"))
+        assertTrue(text.bottom <= bounds(composeRule.onNodeWithText("Mark as read")).top)
+        assertEquals("one request for the mail", listOf("INBOX" to 1L), repo.bodyCalls)
+        assertTrue(repo.seenCalls.isEmpty())
+        assertEquals(emptyList<Pair<String, Long>>(), opened)
+
+        composeRule.onNodeWithText("see you at noon").performScrollTo().performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("INBOX" to 1L), opened)
+        composeRule.onNodeWithText("see you at noon").assertDoesNotExist()
     }
 
     @Test

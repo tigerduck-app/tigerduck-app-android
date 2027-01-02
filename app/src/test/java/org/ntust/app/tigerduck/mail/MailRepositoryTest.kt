@@ -842,6 +842,36 @@ class MailRepositoryTest {
         assertEquals(null, setup.cache.loadBody("INBOX", uid, 1))
     }
 
+    /** A preview closed while its mail is on the way: the fetch runs to its end, and the mail's page needs no other. */
+    @Test
+    fun `a body whose reader left while it was fetched is kept, but for an account that has left too`() = runTest {
+        val read = server.deliver("a")
+        val signedOut = server.deliver("b")
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        repo.loadPage("INBOX", null)
+
+        fun fetchingLeft(uid: Long, meanwhile: suspend () -> Unit) = runBlocking {
+            val fetching = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            server.onFetchBody = { fetching.countDown(); release.await(5, TimeUnit.SECONDS) }
+            val body = launch(Dispatchers.IO) { repo.body("INBOX", uid) }
+            assertTrue(fetching.await(5, TimeUnit.SECONDS))
+            body.cancel()
+            meanwhile()
+            release.countDown()
+            body.join()
+            server.onFetchBody = null
+        }
+
+        fetchingLeft(read) {}
+        assertEquals("body of a", repo.body("INBOX", read).plain)
+        assertEquals("fetched once", 1, server.bodyFetches)
+
+        fetchingLeft(signedOut) { setup.account.signOut(SignOutReason.MAIL) }
+        assertEquals(null, setup.cache.loadBody("INBOX", signedOut, 1))
+    }
+
     @Test
     fun `a cached body is served for the cached page's own validity without touching the server`() = runTest {
         val uid = server.deliver("a")

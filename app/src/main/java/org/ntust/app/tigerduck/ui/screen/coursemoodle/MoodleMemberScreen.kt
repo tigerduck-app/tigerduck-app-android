@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +81,7 @@ import org.ntust.app.tigerduck.data.moodle.name
 import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.PersonPictureButton
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.launchOrSay
@@ -514,21 +514,9 @@ internal fun MemberPicture(
     onChange: (() -> Unit)? = null,
     changing: Boolean = false, member: MoodleMember? = null,
 ) {
-    val label = stringResource(R.string.course_member_profile_picture)
     val changeLabel = stringResource(R.string.course_member_change_picture)
-    val button = if (onOpen == null) {
-        Modifier
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .clickable(enabled = !opening && !changing, role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = label }
-    }
     Box {
-        Box(button, contentAlignment = Alignment.Center) {
-            MoodleAvatar(fullName, 88.dp, picture, member)
-            if (opening || changing) CircularProgressIndicator(Modifier.size(32.dp))
-        }
+        PersonPictureButton(onOpen, busy = opening || changing) { MoodleAvatar(fullName, 88.dp, picture, member) }
         if (onChange != null) {
             Surface(
                 shape = CircleShape,

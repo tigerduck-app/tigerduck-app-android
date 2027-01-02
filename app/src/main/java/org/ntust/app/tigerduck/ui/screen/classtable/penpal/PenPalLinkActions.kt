@@ -11,7 +11,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Environment
 import android.provider.MediaStore
@@ -28,6 +27,7 @@ import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.ui.component.sensitive
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.IOException
+import kotlin.math.roundToInt
 
 /** Copies [link], a pairing link as the backend writes it, in the form to paste, and says so. */
 internal fun copyPenPalLink(context: Context, link: String) {
@@ -52,7 +52,7 @@ internal object PenPalCodePicture {
 
     /** The code of [link] with [icon] in its center, over who its [owner] is, black on white in any theme; null for no code. */
     fun draw(context: Context, link: String, owner: PenPalStudent?, icon: AppIcon): Bitmap? {
-        val code = PenPalQrCode.bitmap(link) ?: return null
+        val code = PenPalQrCode.of(link) ?: return null
         val name = owner?.name?.takeIf { it.isNotEmpty() }
         val width = CODE_SIDE + 2 * MARGIN
         var height = CODE_SIDE + 2 * MARGIN
@@ -61,9 +61,8 @@ internal object PenPalCodePicture {
         val picture = createBitmap(width.toInt(), height.toInt())
         val canvas = Canvas(picture)
         canvas.drawColor(Color.WHITE)
-        // Each module a crisp square, not a blur of its neighbors.
-        canvas.drawBitmap(code, null, RectF(MARGIN, MARGIN, MARGIN + CODE_SIDE, MARGIN + CODE_SIDE), Paint().apply { isFilterBitmap = false })
-        drawIcon(context, canvas, icon, center = MARGIN + CODE_SIDE / 2)
+        code.draw(canvas, MARGIN, MARGIN, CODE_SIDE)
+        drawIcon(context, canvas, icon, side = code.middleSide(CODE_SIDE), center = MARGIN + CODE_SIDE / 2)
         var baseline = MARGIN + CODE_SIDE
         fun line(text: String, size: Float, bold: Boolean, color: Int) {
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -80,15 +79,11 @@ internal object PenPalCodePicture {
         return picture
     }
 
-    private fun drawIcon(context: Context, canvas: Canvas, icon: AppIcon, center: Float) {
+    private fun drawIcon(context: Context, canvas: Canvas, icon: AppIcon, side: Float, center: Float) {
         val drawable = ContextCompat.getDrawable(context, icon.icon) ?: return
-        val half = CODE_SIDE * PenPalQrCode.ICON_SHARE / 2
-        canvas.drawRoundRect(
-            RectF(center - half, center - half, center + half, center + half), half / 2, half / 2,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE },
-        )
-        val inner = (half * 0.92f).toInt()
-        drawable.setBounds(center.toInt() - inner, center.toInt() - inner, center.toInt() + inner, center.toInt() + inner)
+        val from = (center - side / 2).roundToInt()
+        val until = (center + side / 2).roundToInt()
+        drawable.setBounds(from, from, until, until)
         drawable.draw(canvas)
     }
 
