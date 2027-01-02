@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -158,7 +159,8 @@ class RecordingSeenScheduler : PendingSeenScheduler {
 class RecordingNotifier : MailNotifier {
     val posted = mutableListOf<List<MailSummary>>()
     var authFailures = 0
-    val cancelledUids = mutableListOf<Long>()
+    /** Read by the test's thread while the one that cancels adds to it. */
+    val cancelledUids: MutableList<Long> = CopyOnWriteArrayList()
     var cancelledAll = 0
 
     /** Fires inside [postNewMail] -- lets a test act at the exact point the check notifies. */
@@ -170,7 +172,12 @@ class RecordingNotifier : MailNotifier {
     override fun postAuthFailure() { authFailures++ }
     var authFailuresCancelled = 0
     override fun cancelAuthFailure() { authFailuresCancelled++ }
-    override fun cancelMessage(uid: Long) { cancelledUids += uid }
+    /** Fires inside [cancelMessage], before it is recorded -- lets a test hold it back. */
+    var onCancelMessage: (() -> Unit)? = null
+    override fun cancelMessage(uid: Long) {
+        onCancelMessage?.invoke()
+        cancelledUids += uid
+    }
     val cancelledPosted = mutableListOf<List<MailSummary>>()
     override fun cancelPosted(messages: List<MailSummary>) { cancelledPosted += messages }
     /** Fires inside [cancelAll] -- lets a test wait for sign-out's own cleanup, which runs on its own. */
