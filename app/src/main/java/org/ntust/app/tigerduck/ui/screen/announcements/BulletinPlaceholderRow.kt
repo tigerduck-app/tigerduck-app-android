@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ internal fun LazyListScope.bulletinPlaceholderRow(
     fill: () -> Modifier,
     onRetry: () -> Unit,
     onSignIn: () -> Unit,
+    onLoadMore: () -> Unit = {},
 ) {
     when (placeholder) {
         BulletinPlaceholder.EMPTY -> item(key = "empty-state") {
@@ -34,7 +36,17 @@ internal fun LazyListScope.bulletinPlaceholderRow(
                 unreadOnly = state.unreadOnly,
                 hasActiveFilter = state.hasActiveFilter,
             )
-            CenteredEmptyState(modifier = fill(), title = stringResource(title), message = stringResource(message))
+            CenteredEmptyState(
+                modifier = fill(),
+                title = stringResource(title),
+                message = stringResource(message),
+                actionLabel = if (state.canGoOn) stringResource(R.string.action_continue) else null,
+                onAction = onLoadMore,
+            )
+        }
+
+        BulletinPlaceholder.SEARCHING -> item(key = "searching-state") {
+            Box(modifier = fill().fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
 
         BulletinPlaceholder.FAILED -> item(key = "failed-state") {

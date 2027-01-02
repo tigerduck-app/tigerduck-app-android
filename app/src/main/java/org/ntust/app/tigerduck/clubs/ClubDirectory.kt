@@ -181,7 +181,8 @@ class ClubDirectory internal constructor(
         internal fun isFresh(storedAtMs: Long?, maxAgeSeconds: Long, now: Instant): Boolean {
             val stored = storedAtMs ?: return false
             val age = runCatching { Math.subtractExact(now.toEpochMilli(), stored) }.getOrNull() ?: return false
-            return age < maxAgeSeconds * 1000
+            // Ahead of the clock, which was set back since, it has no age: fetched again, or it would stand until the clock caught up.
+            return age in 0 until maxAgeSeconds * 1000
         }
 
         /** The order of the list's groups; a club of another attribute, or of none, comes after them. */

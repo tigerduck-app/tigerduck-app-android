@@ -3,6 +3,8 @@ package org.ntust.app.tigerduck.sync
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,7 +55,10 @@ class SchoolUploads internal constructor(
         @Suppress("UNUSED_PARAMETER") prefs: AppPreferences,
     ) : this(gate, scope, dataCache, { assignments, signIn -> pushApiClient.uploadAssignments(assignments, signIn) })
 
-    private class Later(val signIn: SignIn)
+    private class Later(val signIn: SignIn) {
+        /** Its run at the gate. One that left [waiting] before the pull is canceled: it would only hold what it was asked with. */
+        @Volatile var run: Job? = null
+    }
 
     private val lock = Any()
 
@@ -74,13 +79,12 @@ class SchoolUploads internal constructor(
      */
     suspend fun afterFirstPull(signIn: SignIn, what: String, now: suspend () -> Unit, later: suspend (SignIn) -> Unit) {
         if (gate == null || gate.hasPulled(signIn)) {
-            synchronized(lock) { waiting.remove(what) }
+            synchronized(lock) { if (waiting[what]?.signIn === signIn) waiting.remove(what) else null }?.run?.cancel()
             return now()
         }
         if (!signIn.isCurrent) return
         val mine = Later(signIn)
-        synchronized(lock) { waiting[what] = mine }
-        scope.launch {
+        val run = scope.launch(start = CoroutineStart.LAZY) {
             val pulled = gate.awaitPull(signIn)
             // Taken under the lock: only the newest of its kind goes, and only once.
             val newest = synchronized(lock) {
@@ -100,6 +104,14 @@ class SchoolUploads internal constructor(
                 synchronized(lock) { if (released[what] === mine) released.remove(what) }
             }
         }
+        // Set before anyone knows of it, so whoever takes its place finds a run to cancel.
+        mine.run = run
+        // In one step with the sign-in's end: past it, the one waiting is the next account's.
+        val placed = signIn.ifCurrent {
+            synchronized(lock) { waiting.put(what, mine) }?.run?.cancel()
+            true
+        }
+        if (placed == true) run.start() else run.cancel()
     }
 
     /**
@@ -111,7 +123,7 @@ class SchoolUploads internal constructor(
     internal fun forgetTerm(semester: String) {
         synchronized(lock) {
             for (what in listOf("$COURSES$semester", "$COURSES$semester$REQUESTED")) {
-                waiting.remove(what)
+                waiting.remove(what)?.run?.cancel()
                 released.remove(what)
             }
         }

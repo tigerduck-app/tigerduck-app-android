@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -29,10 +32,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -70,6 +76,8 @@ internal fun CourseEvaluationFormPage(
     val state by draft.state.collectAsStateWithLifecycle()
     var confirming by remember { mutableStateOf(false) }
     var confirmingFill by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    ScrollToCode(listState, asked = state.captchaImage != null)
     PageScaffold(
         title = draft.course.name,
         onBack = onBack,
@@ -88,7 +96,9 @@ internal fun CourseEvaluationFormPage(
             }
             EvaluationDraft.Phase.Failed -> LoadFailed(onRetry, Modifier.padding(padding))
             is EvaluationDraft.Phase.Ready -> LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                // The keyboard covers the bottom of an edge-to-edge window: a field at the end of the form must be able to scroll clear of it.
+                modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -129,6 +139,20 @@ internal fun CourseEvaluationFormPage(
     }
     if (state.notSent) NotSentDialog(onDismiss = draft::dismissNotSent)
     state.sendFailure?.let { SendFailureDialog(it, onDismiss = draft::dismissSendFailure) }
+}
+
+/** Brings the code's field on screen as the form first asks for one: at its end, where a student who sent from the top sees none. */
+@Composable
+private fun ScrollToCode(listState: LazyListState, asked: Boolean) {
+    var shown by rememberSaveable { mutableStateOf(asked) }
+    LaunchedEffect(asked) {
+        val appeared = asked && !shown
+        shown = asked
+        if (!appeared) return@LaunchedEffect
+        // Once the list is laid out with the field in it.
+        withFrameNanos {}
+        listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+    }
 }
 
 /** Why Send sent nothing while no captcha came: the form keeps its answers for another. */

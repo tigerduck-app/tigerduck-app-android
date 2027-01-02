@@ -56,6 +56,7 @@ import org.ntust.app.tigerduck.ui.navigation.HeldMove
 import org.ntust.app.tigerduck.ui.navigation.LeaveGuard
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.ComposeError
 import org.ntust.app.tigerduck.util.replaceIosArg
+import org.ntust.app.tigerduck.ui.launchOrSay
 
 /**
  * How long a confirmed send is held for Undo: [SchoolMailComposeViewModel.SEND_HOLD_MS], or as
@@ -265,7 +266,8 @@ internal fun rememberPhotoPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) onPicked(uris)
     }
-    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val context = LocalContext.current
+    return { launcher.launchOrSay(context, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly), R.string.school_mail_error_generic) }
 }
 
 /** The one place that turns a [ComposeError] into display text, shared by the inline [ErrorText]
