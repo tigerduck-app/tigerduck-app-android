@@ -85,6 +85,10 @@ class PenPalBlockAndReportTest {
 
         composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertExists()
         composeRule.onNodeWithText(string(R.string.pen_pal_blocked_empty)).assertDoesNotExist()
+
+        backend.answer("blocks") { listOf(PenPalBlock("B11300001", "林小美")) }
+        tap(R.string.action_retry)
+        composeRule.onNodeWithText("林小美").assertExists()
     }
 
     private fun showReport() {
