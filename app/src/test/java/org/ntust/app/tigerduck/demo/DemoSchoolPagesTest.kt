@@ -10,6 +10,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePage
 import org.ntust.app.tigerduck.ui.screen.informationsystem.displayNameRes
 import org.robolectric.RobolectricTestRunner
@@ -117,7 +118,12 @@ class DemoSchoolPagesTest {
     }
 
     @Test
-    fun `the opener of a link and the session's own flag read one answer`() {
-        assertEquals(store.demoMode, inDemo(context))
+    fun `the opener of a link and the school's session give one answer`() {
+        for (demo in listOf(true, false)) {
+            store.demoMode = demo
+
+            assertEquals(demo, inDemo(context))
+            assertEquals(testSessions(context).school.isDemo, inDemo(context))
+        }
     }
 }
