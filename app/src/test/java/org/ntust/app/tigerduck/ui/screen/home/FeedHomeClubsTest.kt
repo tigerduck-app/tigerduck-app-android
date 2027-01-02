@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubDirectory
+import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.clubs.FakeClubServer
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Answer
@@ -30,8 +31,8 @@ class FeedHomeClubsTest {
     private var minute = 0L
 
     private var today = java.time.LocalDate.of(2026, 11, 5)
-    private val activities = ClubActivities(context.getSharedPreferences("club_activities", 0), server.api) { today }
-    private val subscriptions = ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)) {
+    private val activities = ClubActivities(context.getSharedPreferences("club_activities", 0), server.api)
+    private val subscriptions = ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0), today = { today }) {
         Instant.ofEpochSecond(1_793_620_800L + 60 * ++minute)
     }
     private val directory = ClubDirectory(
@@ -42,6 +43,8 @@ class FeedHomeClubsTest {
     private val signIn = testSignIn()
 
     private val day = setOf("2026-11-05")
+
+    private fun ignore(occurrence: ClubOccurrence) = subscriptions.setIgnored(true, occurrence.id, occurrence.day, signIn)
 
     private fun fetch() = runBlocking {
         server.enqueue(
@@ -87,7 +90,7 @@ class FeedHomeClubsTest {
         moved("a color") { subscriptions.setColor(0x445566, 9001, signIn) }
         moved("the language") { chinese = false; language.tryEmit(Unit) }
         assertEquals(listOf("Test Hiking Club", "Test Chess Club"), clubs.occurrences(day).map { it.clubName })
-        moved("an ignore") { activities.setIgnored(true, clubs.occurrences(day).first(), signIn) }
+        moved("an ignore") { ignore(clubs.occurrences(day).first()) }
         job.cancel()
     }
 
@@ -122,7 +125,7 @@ class FeedHomeClubsTest {
         subscriptions.subscribe(9002, signIn)
         val chess = clubs.occurrences(day).single { it.id == 1 }
 
-        activities.setIgnored(true, chess, signIn)
+        ignore(chess)
 
         assertEquals(listOf(2), clubs.occurrences(day).map { it.id })
         assertTrue(clubs.occurrences(day).none { it.isIgnored })
@@ -133,14 +136,14 @@ class FeedHomeClubsTest {
 
     @Test
     fun `an ignore closes the open activity`() = runBlocking {
-        assertTrue(!openAfter { activities.setIgnored(true, clubs.occurrences(day).single(), signIn) })
+        assertTrue(!openAfter { ignore(clubs.occurrences(day).single()) })
     }
 
     @Test
     fun `a new day is a change, so the time machine redraws an activity whose ignore has ended`() = runBlocking {
         fetch()
         subscriptions.subscribe(9001, signIn)
-        activities.setIgnored(true, clubs.occurrences(day).single(), signIn)
+        ignore(clubs.occurrences(day).single())
         var changes = 0
         val job = launch(Dispatchers.Unconfined) { clubs.changes.collect { changes++ } }
         val before = changes

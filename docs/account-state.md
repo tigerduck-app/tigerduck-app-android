@@ -165,12 +165,12 @@ A file listed with an account's scope is cleared whole, and its keys have no row
 The club subscriptions (`club_subscriptions`: the `club_subscriptions` settings document as this
 phone holds it, and whether a change of it has yet to reach the backend) and the club activity
 feed fetched for them (`club_activities`, with its ETag) are the school account's, and its sign-out
-drops both, as one of `SchoolStores.atOnce`. So are the activities the student ignores
-(`club_activities`' `ignoredClubActivities`, the iPhone's key and shape: a JSON object of each
-activity's id to its `yyyy-MM-dd` day), kept on this phone alone for now; an ignore whose day has
-passed stops applying and leaves the file at the class table's next opening. The club directory
-(`club_directory`, with when it was fetched and its `max-age`) is the school's public list of
-clubs, the same for every student, so it is the device's, as on iOS.
+drops both, as one of `SchoolStores.atOnce`. The activities the student ignores are in that document
+(`ignored`), each with its Taipei day; one leaves it a day after its own. A build before 4.3 kept
+them on that phone alone, under `club_activities`' `ignoredClubActivities`: `ClubSubscriptions` takes
+them into the document once, stamped 1970, and removes the key. The club directory (`club_directory`,
+with when it was fetched and its `max-age`) is the school's public list of clubs, the same for every
+student, so it is the device's, as on iOS.
 
 The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
 each pen pal's nickname and list section, their order and the student's own nickname, and whether a

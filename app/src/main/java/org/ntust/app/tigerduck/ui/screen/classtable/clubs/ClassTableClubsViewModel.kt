@@ -3,7 +3,6 @@ package org.ntust.app.tigerduck.ui.screen.classtable.clubs
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -70,14 +69,14 @@ class ClassTableClubsViewModel @Inject constructor(
         // The class table's load: the ignores whose day has passed leave storage, as on the iPhone.
         @OptIn(StartsAccountWork::class)
         val signIn = sessions.school.current
-        viewModelScope.launch { built.await().activities.dropPassedIgnores(signIn) }
+        viewModelScope.launch { built.await().subscriptions.dropExpiredIgnores(signIn) }
     }
 
     /** The activities by weekday, 1 = Monday … 7 = Sunday, for the dates the columns stand for. */
     val week: StateFlow<Map<Int, List<ClubOccurrence>>> = flow {
         with(built.await()) {
             val names = directory::displayName
-            emitAll(week(activities.activities, activities.ignored, subscriptions.document, directory.state, today, uiLanguage.changes, subscriptions::subscribed, names))
+            emitAll(week(activities.activities, subscriptions.document, directory.state, today, uiLanguage.changes, subscriptions::subscribed, names))
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
@@ -120,12 +119,9 @@ class ClassTableClubsViewModel @Inject constructor(
     @OptIn(StartsAccountWork::class)
     fun unsubscribe(id: Int) = edits.unsubscribe(id, sessions.school.current)
 
-    /** Ignores [occurrence] on its day, or stops, from its block's menu; on this device alone. */
+    /** Ignores [occurrence] on its day, or stops, from its block's menu. */
     @OptIn(StartsAccountWork::class)
-    fun setIgnored(ignore: Boolean, occurrence: ClubOccurrence) {
-        val signIn = sessions.school.current
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { built.await().activities.setIgnored(ignore, occurrence, signIn) }
-    }
+    fun setIgnored(ignore: Boolean, occurrence: ClubOccurrence) = edits.setIgnored(ignore, occurrence, sessions.school.current)
 
     /** [ids] is the subscribed clubs in their new order. */
     @OptIn(StartsAccountWork::class)
@@ -142,7 +138,6 @@ class ClassTableClubsViewModel @Inject constructor(
          */
         internal fun week(
             feed: Flow<List<ClubActivity>>,
-            ignored: Flow<Map<Int, String>>,
             document: Flow<ClubSubscriptionsDocument>,
             clubs: Flow<ClubDirectoryState>,
             today: Flow<LocalDate>,
@@ -150,11 +145,10 @@ class ClassTableClubsViewModel @Inject constructor(
             subscribed: (ClubSubscriptionsDocument) -> List<SubscribedClub>,
             name: (ClubCard) -> String,
         ): Flow<Map<Int, List<ClubOccurrence>>> = combine(
-            combine(feed, ignored, ::Pair), document, clubs, today, language.onStart { emit(Unit) },
-        ) { (activities, ignores), doc, directory, day, _ ->
+            feed, document, clubs, today, language.onStart { emit(Unit) },
+        ) { activities, doc, directory, day, _ ->
             val names = directory.clubs.associate { it.id to name(it) }
-            val applying = ClubActivities.unpassed(ignores, day)
-            val shown = ClubActivities.occurrences(activities, ClassTableClubLayout.weekDays(day), subscribed(doc), names, applying)
+            val shown = ClubActivities.occurrences(activities, ClassTableClubLayout.weekDays(day), subscribed(doc), names, doc.ignoredDays(day))
             ClassTableClubLayout.byWeekday(shown, day)
         }
 

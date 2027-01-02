@@ -7,6 +7,7 @@ package org.ntust.app.tigerduck.push
 import com.google.gson.JsonObject
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsWire
+import java.time.Instant
 
 /** The settings-document namespace of the club subscriptions. */
 internal const val CLUB_SUBSCRIPTIONS_NAMESPACE = "club_subscriptions"
@@ -21,11 +22,14 @@ internal object ClubSubscriptionsCodec : StampedDocumentCodec<ClubSubscriptionsD
 
     override fun merged(local: ClubSubscriptionsDocument, server: ClubSubscriptionsDocument): ClubSubscriptionsDocument =
         ClubSubscriptionsDocument.merged(local = local, server = server)
+
+    override fun unexpired(document: ClubSubscriptionsDocument, now: Instant): ClubSubscriptionsDocument = document.unexpired(now)
 }
 
 /** The club document's one sync step: [syncStampedDocument] with [ClubSubscriptionsCodec]. */
 internal suspend fun syncClubSubscriptions(
     local: ClubSubscriptionsDocument,
     transport: SettingsDocumentTransport,
+    now: Instant = Instant.now(),
     mayWrite: () -> Boolean,
-): ClubSubscriptionsDocument? = syncStampedDocument(local, ClubSubscriptionsCodec, transport, mayWrite)
+): ClubSubscriptionsDocument? = syncStampedDocument(local, ClubSubscriptionsCodec, transport, now = now, mayWrite = mayWrite)

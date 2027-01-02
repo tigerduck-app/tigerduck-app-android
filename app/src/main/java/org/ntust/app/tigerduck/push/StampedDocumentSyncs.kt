@@ -32,15 +32,15 @@ class StampedDocumentSyncs internal constructor(
     val owesRun: Boolean get() = syncers.any { it.owesRun }
 
     /**
-     * Each document's run after a full sync for [signIn] at [revision]
+     * Each document's run after a full sync for [signIn] at [revision], over its copy among [documents]
      * ([StampedDocumentSyncing.afterFullSync]), side by side. The job is their parent, on [scope]:
      * it ends once every run has, which the sync's apply report waits for before it reads
      * [owesRun], and cancelling it cancels them all at once, as cancelling one document's own run
      * did. A supervisor, so one run's failure leaves the others be, as each run on [scope] alone did.
      */
-    fun afterFullSync(signIn: SignIn, revision: Long): Job {
+    fun afterFullSync(signIn: SignIn, revision: Long, documents: SettingsDocumentsSnapshot? = null): Job {
         val parent = SupervisorJob(scope.coroutineContext[Job])
-        syncers.forEach { it.afterFullSync(signIn, revision, parent) }
+        syncers.forEach { it.afterFullSync(signIn, revision, parent, documents) }
         parent.complete()
         return parent
     }

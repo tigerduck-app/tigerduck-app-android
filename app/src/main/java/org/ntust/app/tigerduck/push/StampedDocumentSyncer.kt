@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.auth.NotSignedInException
+import org.ntust.app.tigerduck.demo.keepsDocumentsHere
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInBound
 import org.ntust.app.tigerduck.sync.SyncOutcome
@@ -41,8 +42,11 @@ interface StampedDocumentSyncing {
     /** [sync] on the application scope, for an edit made here. */
     fun requestSync(signIn: SignIn)
 
-    /** After a full sync for [signIn] at [revision]; the job is the run's, a child of [parent] when one is given. */
-    fun afterFullSync(signIn: SignIn, revision: Long, parent: Job? = null): Job
+    /**
+     * After a full sync for [signIn] at [revision], from the copy its snapshot carried among
+     * [documents], or read when it has none; the job is the run's, a child of [parent] when one is given.
+     */
+    fun afterFullSync(signIn: SignIn, revision: Long, parent: Job? = null, documents: SettingsDocumentsSnapshot? = null): Job
 
     /** At a revision poll: a run while a change waits to go up or a run is owed. */
     fun retryIfOwed(signIn: SignIn)
@@ -52,7 +56,8 @@ interface StampedDocumentSyncing {
  * Runs a stamped document's sync ([syncStampedDocument]) for a sign-in while TigerSync is on, as
  * iOS's `StampedDocumentSyncer`: after each edit here ([requestSync]), after every full sync
  * ([afterFullSync]), and at a revision poll while a run is owed ([retryIfOwed]). One run goes at a
- * time; calls during a run get one more run after it, which reads the server's copy again.
+ * time; calls during a run get one more run after it, which reads the server's copy again. Nothing of
+ * the demo account's is read or sent.
  *
  * Every request carries the sign-in the run is for, and a write is sent only while that sign-in is
  * current and TigerSync is on, asked once its bearer is on it ([SettingsDocumentApiClient.write]).
@@ -74,9 +79,12 @@ class StampedDocumentSyncer<D> internal constructor(
 ) : StampedDocumentSyncing {
     private val runLock = Mutex()
 
-    /** The sign-in the next run is for, set by each call; null once a run took it. */
+    /** What a run is for, and a full sync's copy of the document to start from, or null to read it. */
+    private class Wanted(val signIn: SignIn, val held: DocumentCopy?)
+
+    /** The next run, set by each call; null once a run took it. */
     @Volatile
-    private var wanted: SignIn? = null
+    private var wanted: Wanted? = null
 
     @Volatile
     private var lastOutcome = SyncOutcome.SKIPPED
@@ -88,9 +96,11 @@ class StampedDocumentSyncer<D> internal constructor(
 
     override val owesRun: Boolean get() = owed.value
 
-    override suspend fun sync(signIn: SignIn): SyncOutcome {
+    override suspend fun sync(signIn: SignIn): SyncOutcome = sync(Wanted(signIn, held = null))
+
+    private suspend fun sync(asked: Wanted): SyncOutcome {
         if (!tigerSyncOn()) return SyncOutcome.SKIPPED
-        wanted = signIn
+        wanted = asked
         return runLock.withLock {
             // A run that started after this call asked has covered it.
             val next = wanted ?: return@withLock lastOutcome
@@ -104,15 +114,15 @@ class StampedDocumentSyncer<D> internal constructor(
     }
 
     /**
-     * A run, unless nothing waits to go up and the last run read the server's copy at this
-     * revision. Any device's write of the document moves the account's revision, so until it moves
+     * A run over the copy the snapshot carried, which costs no read, unless nothing waits to go up
+     * and the last run had the server's copy at this revision. Any device's write of the document moves the account's revision, so until it moves
      * there is nothing new to read. The job is the run's, which the sync's apply report waits for
      * before it reads [owesRun]; on [scope], under [parent] when one is given ([StampedDocumentSyncs]).
      */
-    override fun afterFullSync(signIn: SignIn, revision: Long, parent: Job?): Job =
+    override fun afterFullSync(signIn: SignIn, revision: Long, parent: Job?, documents: SettingsDocumentsSnapshot?): Job =
         scope.launch(parent ?: EmptyCoroutineContext) {
             if (!store().hasUnsentChanges && !owed.value && settledAt.value == revision) return@launch
-            if (sync(signIn) == SyncOutcome.SYNCED) settledAt.set(revision, signIn)
+            if (sync(Wanted(signIn, documents?.get(codec.namespace))) == SyncOutcome.SYNCED) settledAt.set(revision, signIn)
         }
 
     /** A run while a change waits to go up or a run is owed, as a failed read leaves nothing unsent. */
@@ -121,14 +131,15 @@ class StampedDocumentSyncer<D> internal constructor(
         scope.launch { if (store().hasUnsentChanges || owed.value) sync(signIn) }
     }
 
-    private suspend fun run(signIn: SignIn): SyncOutcome {
-        val mayWrite = { signIn.isCurrent && tigerSyncOn() }
+    private suspend fun run(asked: Wanted): SyncOutcome {
+        val signIn = asked.signIn
+        val mayWrite = { signIn.isCurrent && tigerSyncOn() && !signIn.keepsDocumentsHere }
         if (!mayWrite()) return SyncOutcome.SKIPPED
         return try {
             val store = store()
             // The store may take a while to build or load; TigerSync turned off meanwhile reads nothing.
             if (!mayWrite()) return SyncOutcome.SKIPPED
-            val synced = syncStampedDocument(store.toSend(), codec, documents(signIn), mayWrite)
+            val synced = syncStampedDocument(store.toSend(), codec, documents(signIn), asked.held, mayWrite = mayWrite)
             if (synced == null || !mayWrite()) return SyncOutcome.SKIPPED
             val follows = store.adopt(synced, signIn)
             owed.set(false, signIn)

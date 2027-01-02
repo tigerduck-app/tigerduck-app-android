@@ -148,7 +148,7 @@ class ClubSubscriptionsDocumentTest {
 
         val local = ClubSubscriptionsDocument(mapOf(93 to club(true, 0, 0xD35400, 0)))
         assertEquals(local.clubs[93], ClubSubscriptionsDocument.merged(local, read).clubs[93])
-        for (broken in listOf("[]", "null", "not json", """{"clubs": [], "order": "93"}""", """{"order": {"ids": [93]}}""", null)) {
+        for (broken in listOf("[]", "null", "not json", """{"clubs": [], "order": "93"}""", """{"order": {"ids": [93]}, "ignored": {}}""", null)) {
             assertEquals(broken, ClubSubscriptionsDocument(), ClubSubscriptionsWire.read(broken))
         }
     }
@@ -172,7 +172,7 @@ class ClubSubscriptionsDocumentTest {
                 """{"clubs": {"33": {"subscribed": false, "subscribed_at": "2026-11-02T12:02:00.000Z"},
                     "93": {"color": "#0000FF", "color_at": "2026-11-02T12:01:00.000Z", "subscribed": true,
                            "subscribed_at": "2026-11-02T14:00:00.123456+00:00"}},
-                    "order": {"at": "2026-11-02T12:03:00.000Z", "ids": [93]}}""",
+                    "order": {"at": "2026-11-02T12:03:00.000Z", "ids": [93]}, "ignored": {}}""",
             ),
             written,
         )
