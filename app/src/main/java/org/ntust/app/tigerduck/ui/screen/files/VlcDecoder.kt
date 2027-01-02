@@ -2,6 +2,8 @@ package org.ntust.app.tigerduck.ui.screen.files
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -9,6 +11,7 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import java.io.IOException
+import java.util.concurrent.Executors
 
 /**
  * libVLC's software decoders on the file at [uri]. Made off the main thread, as loading the library
@@ -17,19 +20,34 @@ import java.io.IOException
  * The picture is drawn with OpenGL, where libVLC brings an HDR video down to what a screen without
  * HDR shows (libplacebo, by its default curve); drawn straight to the page's surface, it would be
  * left washed out.
+ *
+ * libVLC ends a file by waiting for its own threads, which a slow phone may keep at one picture for
+ * seconds, and as long it keeps waiting whoever asks it about the file or its view. So what it is told
+ * goes through [commands], in the order given, and while it is [ending] a file the main thread, where
+ * the rest is, asks nothing of it.
  */
 internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDecoder {
     private val resolver = context.applicationContext.contentResolver
+    private val main = Handler(Looper.getMainLooper())
     private val vlc = LibVLC(context.applicationContext, OPTIONS.toMutableList()) // which adds its own
     private val player = MediaPlayer(vlc)
+    private val commands = Executors.newSingleThreadExecutor { Thread(it, "VlcDecoder") }
+
+    /** [commands]' own. */
     private var file: ParcelFileDescriptor? = null
     private var onEvent: (SoftwareDecoder.Event) -> Unit = {}
     private var surface: SurfaceView? = null
 
-    /** The opening asked for before the page's view was ready: a picture with nowhere to go breaks off, and the frames after it with it. */
+    /**
+     * The opening asked for, until the page's view is there and the file before it ended: a picture
+     * with nowhere to go breaks off, and the frames after it with it.
+     */
     private var waiting: Opening? = null
 
-    /** Whether the file is open, which it no longer is at its end. */
+    /** How many times over libVLC was told to end a file and has not yet: until then it gets no view and no other file. */
+    private var ending = 0
+
+    /** Whether the file is open, which it no longer is at its end; nothing is heard of one that is not. */
     private var opened = false
     private var rate = 1f
 
@@ -57,20 +75,20 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
      * let go of there and opened again where it stood, which draws that picture also while paused.
      */
     private val surfaces = object : SurfaceHolder.Callback {
-        override fun surfaceCreated(holder: SurfaceHolder) = attach()
+        override fun surfaceCreated(holder: SurfaceHolder) = goOn()
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = player.vlcVout.setWindowSize(width, height)
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            if (opened) open(positionMs, plays, later = true)
-            player.stop()
-            player.vlcVout.detachViews()
+            if (opened) waiting = Opening(positionMs, plays)
+            end()
         }
     }
 
     override fun listen(onEvent: (SoftwareDecoder.Event) -> Unit) {
         this.onEvent = onEvent
         player.setEventListener { event ->
+            if (!opened) return@setEventListener
             if (drawing) mute()
             when (event.type) {
                 MediaPlayer.Event.Buffering -> onEvent(if (event.buffering < FULL) SoftwareDecoder.Event.Waiting else SoftwareDecoder.Event.Ready)
@@ -87,7 +105,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
                     hasDrawn() -> {
                         drawing = false
                         ranOn = true
-                        player.pause()
+                        commands.execute { player.pause() }
                     }
                 }
                 MediaPlayer.Event.EndReached -> {
@@ -133,19 +151,50 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         if (width > 0 && height > 0) onEvent(SoftwareDecoder.Event.Picture(width, height))
     }
 
-    override fun open(atMs: Long, playing: Boolean) = open(atMs, playing, later = !player.vlcVout.areViewsAttached())
+    override fun open(atMs: Long, playing: Boolean) {
+        plays = playing
+        waiting = Opening(atMs, playing)
+        end()
+    }
 
-    private fun open(atMs: Long, playing: Boolean, later: Boolean) {
+    /** Lets go of the file, and [goOn] from there once libVLC has. The view goes first, as it does without any wait only until then. */
+    private fun end() {
         opened = false
         ranOn = false
-        plays = playing
-        if (later) {
-            waiting = Opening(atMs, playing)
-            return
+        player.vlcVout.detachViews()
+        ending++
+        commands.execute {
+            player.stop()
+            file?.close()
+            file = null
+            main.post {
+                ending--
+                goOn()
+            }
         }
+    }
+
+    /** Gives libVLC the page's view and the file [waiting] for it, as soon as it can take them. */
+    private fun goOn() {
+        val view = surface?.takeIf { it.holder.surface.isValid } ?: return
+        if (ending > 0) return
+        val vout = player.vlcVout
+        if (!vout.areViewsAttached()) {
+            vout.setVideoView(view)
+            vout.setWindowSize(view.width, view.height)
+            vout.attachViews()
+        }
+        val (atMs, playing) = waiting ?: return
         waiting = null
-        player.stop()
-        file?.close()
+        heldAt = atMs
+        if (playing) letBeHeard() else runUnheard(from = atMs)
+        opened = true
+        val rate = rate
+        commands.execute { start(atMs, rate) }
+    }
+
+    /** On [commands]: the file from [atMs] on. */
+    private fun start(atMs: Long, rate: Float) {
         // A descriptor of its own each time: libVLC reads on from where the last one stood.
         val descriptor = try {
             resolver.openFileDescriptor(uri, "r")
@@ -155,26 +204,32 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
             null
         }
         file = descriptor
-        if (descriptor == null) return onEvent(SoftwareDecoder.Event.Failed)
+        if (descriptor == null) {
+            main.post {
+                opened = false
+                onEvent(SoftwareDecoder.Event.Failed)
+            }
+            return
+        }
         val media = Media(vlc, descriptor.fileDescriptor)
         media.setHWDecoderEnabled(false, false)
         if (atMs > 0) media.addOption(":start-time=${atMs / MS_PER_SECOND}")
         player.media = media
         media.release()
-        heldAt = atMs
-        if (playing) letBeHeard() else runUnheard(from = atMs)
         player.play()
         player.setRate(rate)
-        opened = true
     }
 
     override fun play() {
         plays = true
         waiting?.let { waiting = it.copy(playing = true) } ?: run {
             letBeHeard()
-            heldAt?.takeIf { ranOn }?.let { player.time = it }
+            val backTo = heldAt?.takeIf { ranOn }
             ranOn = false
-            player.play()
+            commands.execute {
+                backTo?.let { player.time = it }
+                player.play()
+            }
         }
     }
 
@@ -182,7 +237,7 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
         plays = false
         waiting?.let { waiting = it.copy(playing = false) } ?: when {
             drawing || !opened -> Unit
-            player.isPlaying -> player.pause()
+            player.isPlaying -> commands.execute { player.pause() }
             // Still opening.
             else -> runUnheard(from = positionMs)
         }
@@ -190,59 +245,54 @@ internal class VlcDecoder(context: Context, private val uri: Uri) : SoftwareDeco
 
     override fun stop() {
         waiting = null
-        opened = false
-        player.stop()
+        end()
     }
 
     override fun seekTo(ms: Long) {
         waiting?.let { waiting = it.copy(atMs = ms) } ?: run {
             heldAt = ms
             ranOn = false
-            player.time = ms
+            commands.execute { player.time = ms }
         }
     }
 
     override fun setRate(rate: Float) {
         this.rate = rate
-        player.setRate(rate)
+        commands.execute { player.setRate(rate) }
     }
 
     override fun show(on: Any?) {
         surface?.holder?.removeCallback(surfaces)
         player.vlcVout.detachViews()
         surface = on as? SurfaceView
-        val holder = surface?.holder ?: return
-        holder.addCallback(surfaces)
+        surface?.holder?.addCallback(surfaces)
         // One made already tells nobody of it again.
-        if (holder.surface.isValid) attach()
-    }
-
-    private fun attach() {
-        val view = surface ?: return
-        val vout = player.vlcVout
-        if (vout.areViewsAttached()) return
-        vout.setVideoView(view)
-        vout.setWindowSize(view.width, view.height)
-        vout.attachViews()
-        waiting?.let { open(it.atMs, it.playing) }
+        goOn()
     }
 
     override fun release() {
         onEvent = {}
         player.setEventListener(null)
         show(null)
-        player.stop()
-        player.release()
-        vlc.release()
-        file?.close()
-        file = null
+        commands.execute {
+            player.stop()
+            player.release()
+            vlc.release()
+            file?.close()
+        }
+        commands.shutdown() // once that is done
     }
 
     private companion object {
         const val FULL = 100f
         const val MS_PER_SECOND = 1000.0
 
-        /** As VLC sets a phone of our Android versions: no deblocking of frames no other builds on. */
-        val OPTIONS = listOf("--vout=gles2,none", "--avcodec-skiploopfilter", "1", "--no-video-title-show")
+        /**
+         * As VLC sets a phone of our Android versions: no deblocking of frames no other builds on.
+         *
+         * No text on the picture, subtitles among it: to draw any, libVLC first reads every font on the
+         * phone, which held up the first video for 20 seconds and more.
+         */
+        val OPTIONS = listOf("--vout=gles2,none", "--avcodec-skiploopfilter", "1", "--no-video-title-show", "--text-renderer=none")
     }
 }
