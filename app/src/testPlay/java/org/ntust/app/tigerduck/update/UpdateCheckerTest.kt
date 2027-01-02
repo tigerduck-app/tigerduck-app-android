@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.os.Looper
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
@@ -60,6 +61,32 @@ class UpdateCheckerTest {
         nextLaunch.maybePromptForUpdate()
         idle()
         assertNotNull(nextLaunch.pendingUpdate.value)
+    }
+
+    /** The launch and a return to the app each ask; the dialog of the first reply is answered before the second comes. */
+    @Test
+    fun `a reply that comes after the dialog was answered does not bring it back`() {
+        val offer = play.appUpdateInfo.also { idle() }.result
+        val answers: List<(UpdateChecker) -> Unit> = listOf({ it.onUpdateNow(activity) }, { it.dismissPrompt() })
+        for (answer in answers) {
+            val replies = mutableListOf<TaskCompletionSource<AppUpdateInfo>>()
+            val slow = object : AppUpdateManager by play {
+                override fun getAppUpdateInfo(): Task<AppUpdateInfo> =
+                    TaskCompletionSource<AppUpdateInfo>().also { replies += it }.task
+            }
+            val checker = UpdateChecker(slow, prefs)
+            checker.maybePromptForUpdate()
+            checker.resume(activity)
+            replies[0].setResult(offer)
+            idle()
+            assertNotNull(checker.pendingUpdate.value)
+
+            answer(checker)
+            replies[1].setResult(offer)
+            idle()
+
+            assertNull(checker.pendingUpdate.value)
+        }
     }
 
     @Test

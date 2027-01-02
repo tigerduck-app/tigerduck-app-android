@@ -95,6 +95,8 @@ class UpdateChecker internal constructor(
         task
             .addOnSuccessListener { info ->
                 runCatching {
+                    // The dialog may have been answered while this reply was on its way.
+                    if (dismissedThisSession) return@runCatching
                     if (info.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE) return@runCatching
                     val available = info.availableVersionCode()
                     val allowed = UpdatePromptGate.shouldStartFlow(
