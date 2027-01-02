@@ -47,6 +47,7 @@ wearProtoLayout = "1.4.2"
 wearComplications = "1.3.0"
 wearRemoteInteractions = "1.2.0"
 playServicesWearable = "20.0.1"
+playServicesMlkitDocumentScanner = "16.0.0"
 datastore = "1.3.0"
 aboutLibraries = "15.3.0"
 camerax = "1.7.0"
@@ -125,6 +126,7 @@ androidx-wear-watchface-complications-data-source = { group = "androidx.wear.wat
 androidx-wear-watchface-complications-data-source-ktx = { group = "androidx.wear.watchface", name = "watchface-complications-data-source-ktx", version.ref = "wearComplications" }
 androidx-wear-remote-interactions = { group = "androidx.wear", name = "wear-remote-interactions", version.ref = "wearRemoteInteractions" }
 play-services-wearable = { group = "com.google.android.gms", name = "play-services-wearable", version.ref = "playServicesWearable" }
+play-services-mlkit-document-scanner = { group = "com.google.android.gms", name = "play-services-mlkit-document-scanner", version.ref = "playServicesMlkitDocumentScanner" }
 play-app-update-ktx = { group = "com.google.android.play", name = "app-update-ktx", version.ref = "playAppUpdate" }
 play-review = { group = "com.google.android.play", name = "review", version.ref = "playReview" }
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }

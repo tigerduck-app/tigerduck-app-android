@@ -417,4 +417,69 @@ class MailCacheTest {
         cache.saveSource("INBOX", 5, 7, "x".repeat(1_001))
         assertNull(cache.loadBody("INBOX", 5, 7))
     }
+
+    private val scansDir by lazy { File(tmp.root, "scanner") }
+    private val scans by lazy { MailCache(File(tmp.root, "mail"), scansDir = scansDir) }
+
+    private fun scan() = File(scansDir, "1.pdf").apply { parentFile!!.mkdirs(); writeText("scan") }
+
+    @Test
+    fun `a scan is kept while a composer waits for one, and the scanner its folder`() {
+        val (one, other) = Any() to Any()
+        scans.awaitScan(one)
+        scans.awaitScan(other)
+        val left = scan()
+        scans.scanEnded(one)
+        scans.sweepScans()
+        assertTrue(left.exists())
+        scans.scanEnded(other)
+        scans.sweepScans()
+        assertFalse(left.exists())
+        assertTrue(scansDir.exists())
+    }
+
+    @Test
+    fun `the clear of an account that leaves takes its scans, and waits for none after it`() {
+        scans.awaitScan(Any())
+        val left = scan()
+        scans.clearAll()
+        assertFalse(left.exists())
+        val late = scan()
+        scans.sweepScans()
+        assertFalse(late.exists())
+    }
+
+    @Test
+    fun `a scan is moved to its place, or is gone`() {
+        val place = File(scans.newAttachmentSlot(), "Scan document.pdf")
+        val refused = scan()
+        assertNull("its account has left", scans.takeScanIf(refused, place) { false })
+        assertFalse(refused.exists())
+        assertNull("it is not there", scans.takeScanIf(File(scansDir, "2.pdf"), place) { true })
+        assertEquals(place, scans.takeScanIf(scan(), place) { true })
+        assertEquals("scan", place.readText())
+
+        scans.clearAll()
+        val late = scan()
+        assertNull("its folder went with its account", scans.takeScanIf(late, place) { true })
+        assertFalse(late.exists())
+    }
+
+    @Test
+    fun `a folder is found again in the next process, until a sign-out`() {
+        val folder = scans.newAttachmentSlot()
+        val next = MailCache(File(tmp.root, "mail"), scansDir = scansDir)
+        assertEquals(folder, next.attachmentSlot(folder.name))
+        assertEquals(setOf(folder.name), next.attachmentSlotsInUse())
+        next.clearAll()
+        assertNull(MailCache(File(tmp.root, "mail")).attachmentSlot(folder.name))
+    }
+
+    @Test
+    fun `a build without a scanner has no scans to clear`() {
+        val cache = MailCache(File(tmp.root, "mail"))
+        cache.sweepScans()
+        cache.clearAll()
+        assertEquals(emptyList<File>(), tmp.root.listFiles()!!.toList())
+    }
 }

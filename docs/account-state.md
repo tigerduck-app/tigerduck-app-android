@@ -104,6 +104,7 @@ Scopes:
 | The library's pass code, in memory | `LibrarySession.refresh()`, which `LibrarySession.signOut()` calls |
 | Entries taken out of an opened archive, `cacheDir/archive_entries/` | deleted when the viewer closes; a folder a process death left goes once it is a day old, when the next archive opens; not at a sign-out |
 | Exported class table images, `cacheDir/class_table_export/` | kept a day so a share target can still read one, then swept by the next export; not at a sign-out |
+| The PDF of a document scanned for a mail, which Google's scanner leaves in `cacheDir/mlkit_docscan_ui_client/`, on the Play build alone | moved into School Mail's cache as the scanner closes (`MailCache.takeScanIf`), or deleted when its mail no longer takes it. What no composer waits for goes as a composer opens or closes, as the scanner's page closes, and at School Mail's sign-out with its cache (`MailCache.sweepScans`) |
 | The TLS pin document, `noBackupFilesDir/tls/` | device |
 | The debug viewer samples, `cacheDir/viewer_samples/` | device |
 | The course catalog of each term in each language, the school's for every student, with its ETag, `cacheDir/course_catalog/`, which Add course searches (`CourseCatalogFiles`) | device |
