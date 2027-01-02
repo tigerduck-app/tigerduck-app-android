@@ -32,6 +32,8 @@ class RegistrationMark internal constructor(private val prefs: SharedPreferences
 
     // Which of this process's logins (V3TokenStore.logins) the registration kept went under.
     @Volatile private var keptLogin: Int? = null
+    // The one the last sign-in told of here went with.
+    @Volatile private var toldLogin = 0
 
     /** [login] is the one whose session registered the account; null when none did. */
     fun keep(content: String, login: Int?) {
@@ -45,7 +47,8 @@ class RegistrationMark internal constructor(private val prefs: SharedPreferences
      * Once for each login: a sign-in after it that stored no session of its own registers again.
      */
     fun signedIn(login: Int) {
-        if (login == 0 || login != keptLogin) clear() else keptLogin = null
+        if (login == toldLogin || login != keptLogin) clear()
+        toldLogin = login
     }
 
     fun clear() = prefs.edit().remove("registered_content").remove("registered_at").apply()

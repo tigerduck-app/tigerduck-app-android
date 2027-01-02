@@ -541,14 +541,17 @@ class PushRegistrationServiceTest {
         service.awaitRegistrations()
         assertEquals(1, backend.received(REGISTER).size)
 
-        service.onSignedIn()
-        service.awaitRegistrations()
-        assertEquals(2, backend.received(REGISTER).size)
+        // Ones that stored no session of their own, as when Moodle gave no token.
+        for (registered in 2..4) {
+            service.onSignedIn()
+            service.awaitRegistrations()
+            assertEquals(registered, backend.received(REGISTER).size)
+        }
 
         auth.login("B00000000", "moodle", moodlePrivateToken = null, signIn = currentSignIn())
         service.onSignedIn()
         service.awaitRegistrations()
-        assertEquals(3, backend.received(REGISTER).size)
+        assertEquals(5, backend.received(REGISTER).size)
     }
 
     @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
