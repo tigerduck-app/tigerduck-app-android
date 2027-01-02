@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.AuthService
-import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.MoodleColorStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
@@ -57,8 +56,8 @@ class CourseNameSizeViewModel @Inject constructor(
             // While the class table shows them (ClassTableViewModel.showsWithdrawn), from where it takes them.
             val showsWithdrawn = authService.authState.value && prefs.showWithdrawnCourses.value
             val withdrawn = if (showsWithdrawn) CourseNameOverrides.resolve(dataCache.withdrawnRows.toUpload(term), customNames, locale) else emptyList()
+            // Read as they are: a course to give a color or to move waits for Home or the class table, which show it and the widgets too.
             moodleColorStore.ensureLoaded()
-            MoodleColorBook.shared.reconcile(own, term)
             _table.value = OwnClassTable(own, withdrawn, buildCourseColorAssignments(own).mapValues { it.value.toArgb() and 0xFFFFFF })
         }
     }

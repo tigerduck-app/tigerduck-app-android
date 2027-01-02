@@ -99,6 +99,23 @@ class CourseNameSizeViewModelTest {
         assertEquals("apart from the term's own", emptyList<Course>(), shown.courses)
     }
 
+    @Test
+    fun `opening the page moves no color, which Home and the widgets would still show as it was`() = runBlocking {
+        val w = accountWorld(context, context.getSharedPreferences("tigerduck_credentials", Context.MODE_PRIVATE), appScope, idleScope)
+        val now = w.dataCache.currentSemesterCode()
+        val course = Course(courseNo = "CS1", courseName = "CS1", moodleIdNumber = "${now}CS1")
+        w.dataCache.saveCourses(listOf(course), now, w.sessions.school.signIns.current)
+        TigerDuckTheme.buildCourseColorMap(listOf(course), now)
+        MoodleColorBook.shared.setIds(mapOf("${now}CS1" to 4127))
+        val store = MoodleColorStore(File(context.noBackupFilesDir, "t.json"), w.dataCache, MoodleColorBook()) { null }
+
+        val table = withTimeout(10_000) { CourseNameSizeViewModel(w.dataCache, store, w.appPrefs, w.semesterCatalog, w.auth).table.first { it != null } }!!
+
+        assertEquals("as Home has it", mapOf("CS1" to 0x8F88E0), table.colors)
+        assertEquals(mapOf("CS1" to 0x8F88E0), MoodleColorBook.shared.colorsFor(listOf(course)))
+        assertEquals(emptyMap<String, String>(), MoodleColorBook.shared.late())
+    }
+
     private companion object {
         const val PAST = "1101"
     }
