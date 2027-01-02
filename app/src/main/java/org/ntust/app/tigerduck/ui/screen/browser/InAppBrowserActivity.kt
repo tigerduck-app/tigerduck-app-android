@@ -941,9 +941,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             state.progress = newProgress
         }
 
-        override fun onReceivedTitle(view: WebView, title: String?) {
-            state.title = title
-        }
+        override fun onReceivedTitle(view: WebView, title: String?) { state.title = title }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) = fullScreen.show(view, callback)
 

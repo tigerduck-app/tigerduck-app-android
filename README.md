@@ -214,6 +214,9 @@ git submodule update --init --recursive
 # 目前有 play 與 fdroid 兩個 product flavor，請擇一
 ./gradlew :app:assemblePlayDebug     # 或 :app:assembleFdroidDebug
 ./gradlew :app:installPlayDebug      # 或 :app:installFdroidDebug
+
+# 上傳 Google Play 的 bundle，libVLC 放在隨選安裝的模組裡；APK 則直接內建
+./gradlew -PdecoderOnDemand :app:bundlePlayRelease
 ```
 
 > 💡 課程/教室簡稱（`name-abbr/`）與多語系字串（`app-translation/`）皆由子模組提供，clone 後
@@ -328,6 +331,7 @@ tigerduck-app-android/                  # Android App + Wear OS（Kotlin 2.4 / C
 │       ├── widget/                     # 桌面 widget
 │       ├── MainActivity.kt
 │       └── TigerDuckApp.kt
+├── decoder/                            # libVLC 原生函式庫，由 Google Play 隨選安裝（`:decoder`，加上 `-PdecoderOnDemand` 才會 build）
 ├── shared/                             # 手機 + 手錶共用模組（`:shared`）
 │   └── src/main/java/org/ntust/app/tigerduck/shared/
 │       ├── clock/                      # AppClock 抽象（可被 debug 時鐘覆寫）

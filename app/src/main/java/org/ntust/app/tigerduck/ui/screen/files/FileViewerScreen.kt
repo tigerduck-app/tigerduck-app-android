@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.files
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.TextFileOptions
+import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -60,6 +62,8 @@ internal fun FileViewerScreen(
     onUnreadable: () -> Unit = onOpenElsewhere,
     /** False while a swipe only passes the file by; see [FilePager]. */
     isShown: Boolean = true,
+    /** Where the decoder for a video or a sound the phone does not play comes from. */
+    decoderInstaller: DecoderInstaller = DecoderInstaller.None,
 ) {
     var failed by rememberSaveable(file.uri) { mutableStateOf(false) }
     var reason by rememberSaveable(file.uri) { mutableStateOf<Int?>(null) }
@@ -106,8 +110,8 @@ internal fun FileViewerScreen(
                 when (file.kind) {
                     ViewerKind.PDF -> PdfViewer(file.uri, onFailed = fail)
                     ViewerKind.IMAGE -> ImageViewer(file.uri, onFailed = fail)
-                    ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, isShown, onFailed = fail)
-                    ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, isShown, onFailed = fail)
+                    ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, isShown, decoderInstaller, onOpenElsewhere, onFailed = fail)
+                    ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, isShown, decoderInstaller, onOpenElsewhere, onFailed = fail)
                     ViewerKind.TEXT, ViewerKind.CODE, ViewerKind.TEXT_IF_READABLE -> TextViewer(file, textOptions, isShown, onFailed = fail, onUnreadable)
                     ViewerKind.MARKDOWN -> MarkdownViewer(file.uri, browserPreference, onFailed = fail)
                     ViewerKind.DOCX, ViewerKind.PPTX -> OfficeViewer(file.uri, file.kind, onFailed = fail)
@@ -124,13 +128,9 @@ internal fun Reading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
 
-/**
- * A file its viewer couldn't read: saying so, and why when [reason] says or the device can't
- * decode it, then the error itself, raw ([ViewerErrors]), so a screenshot of it says why; and
- * offering another app.
- */
+/** A page that says something in place of the file, [message], with what there is to do about it under it. */
 @Composable
-internal fun CannotShow(reason: Int?, shown: ShownFailure?, onOpenElsewhere: () -> Unit) {
+internal fun ViewerNotice(message: String, messageModifier: Modifier = Modifier, below: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -143,11 +143,19 @@ internal fun CannotShow(reason: Int?, shown: ShownFailure?, onOpenElsewhere: () 
             modifier = Modifier.size(48.dp),
         )
         Spacer(Modifier.height(16.dp))
-        Text(
-            stringResource(R.string.file_viewer_cannot_show),
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-        )
+        Text(message, messageModifier, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        below()
+    }
+}
+
+/**
+ * A file its viewer couldn't read: saying so, and why when [reason] says or the device can't
+ * decode it, then the error itself, raw ([ViewerErrors]), so a screenshot of it says why; and
+ * offering another app.
+ */
+@Composable
+internal fun CannotShow(reason: Int?, shown: ShownFailure?, onOpenElsewhere: () -> Unit) {
+    ViewerNotice(stringResource(R.string.file_viewer_cannot_show)) {
         if (reason != null) {
             Spacer(Modifier.height(8.dp))
             Text(

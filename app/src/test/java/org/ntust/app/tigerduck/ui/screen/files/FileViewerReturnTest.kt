@@ -141,7 +141,15 @@ class FileViewerReturnTest {
     fun `a sound left playing was paused as it went, and waits to be played on from there`() {
         show(sound, notes)
         val first = player()!!
-        composeRule.runOnUiThread { first.seekTo(40_000) }
+        // Held as by a phone call, still meant to play: left alone, the sound is over in no time here.
+        val audio = shadowOf(composeRule.activity.getSystemService(AudioManager::class.java))
+        composeRule.waitUntil(5_000) { audio.lastAudioFocusRequest != null }
+        composeRule.runOnUiThread { audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) }
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            first.seekTo(40_000)
+            assertTrue(first.playWhenReady)
+        }
 
         swipe(left = true)
         awaitText("only;")
@@ -149,7 +157,7 @@ class FileViewerReturnTest {
 
         val again = player()!!
         composeRule.runOnUiThread {
-            assertTrue("${again.currentPosition}", again.currentPosition >= 40_000)
+            assertEquals(40_000, again.currentPosition)
             assertFalse(again.playWhenReady)
         }
     }
@@ -211,6 +219,7 @@ class FileViewerReturnTest {
 
         isShown = true
         composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) { opened.size > 1 }
         assertEquals(listOf("shown", "passed by"), opened)
     }
 

@@ -228,6 +228,9 @@ git submodule update --init --recursive
 # There are two product flavors — play and fdroid — pick one:
 ./gradlew :app:assemblePlayDebug     # or :app:assembleFdroidDebug
 ./gradlew :app:installPlayDebug      # or :app:installFdroidDebug
+
+# The bundle for Google Play, with libVLC in an on-demand module; APKs have it inside
+./gradlew -PdecoderOnDemand :app:bundlePlayRelease
 ```
 
 > 💡 Course / classroom abbreviations (`name-abbr/`) and localization strings (`app-translation/`)
@@ -349,6 +352,7 @@ tigerduck-app-android/                  # Android App + Wear OS (Kotlin 2.4 / Co
 │       ├── widget/                     # Home screen widgets
 │       ├── MainActivity.kt
 │       └── TigerDuckApp.kt
+├── decoder/                            # libVLC's native libraries, on demand from Google Play (`:decoder`, only with `-PdecoderOnDemand`)
 ├── shared/                             # Phone + watch shared module (`:shared`)
 │   └── src/main/java/org/ntust/app/tigerduck/shared/
 │       ├── clock/                      # AppClock abstraction (overridable by debug clock)

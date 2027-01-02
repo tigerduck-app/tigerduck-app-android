@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +40,7 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.debug.ViewerSample
 import org.ntust.app.tigerduck.debug.ViewerSamples
+import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.ntust.app.tigerduck.files.FileOpening
 import org.ntust.app.tigerduck.files.FileViewing
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -48,12 +50,18 @@ import java.io.File
 /**
  * Opens the debug build's file viewer samples, and any file picked on the phone, as a downloaded
  * Moodle file opens ([launchMoodleFile]): in the app's own viewer when it takes the type, in
- * another app or the share sheet when not. A phone that fails on a real file fails here too.
+ * another app or the share sheet when not. A phone that fails on a real file fails here too. Beside
+ * them the page that fetches the viewer's own decoder, in each of its states ([DecoderSample]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ViewerSamplesDebugScreen(onBack: () -> Unit) {
+fun ViewerSamplesDebugScreen(onBack: () -> Unit, installerOf: (Context) -> DecoderInstaller = ::decoderInstaller) {
     val context = LocalContext.current
+    var decoderPage by rememberSaveable { mutableStateOf<DecoderSample?>(null) }
+    decoderPage?.let {
+        DecoderSamplePage(it, installerOf) { decoderPage = null }
+        return
+    }
     val scope = rememberCoroutineScope()
     val samples = remember { context.viewerSamples() }
     var copying by remember { mutableStateOf(false) }
@@ -112,20 +120,24 @@ fun ViewerSamplesDebugScreen(onBack: () -> Unit) {
                 }
             }
             samples.groupBy { it.group }.forEach { (group, inGroup) ->
-                item(key = "group:$group") {
-                    Text(
-                        group,
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                item(key = "group:$group") { SampleGroup(group) }
                 items(inGroup, key = { it.name }) { sample ->
                     SampleRow(sample) { open { context.copySample(sample) } }
                 }
             }
+            decoderSampleRows { decoderPage = it }
         }
     }
+}
+
+@Composable
+internal fun SampleGroup(name: String) {
+    Text(
+        name,
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable
@@ -136,15 +148,20 @@ private fun SampleRow(sample: ViewerSample, onClick: () -> Unit) {
         FileOpening.OtherApp -> "another app"
         FileOpening.ShareOnly -> "share sheet"
     }
+    SampleRow(sample.name, "${sample.mimeType} · ${Formatter.formatShortFileSize(context, sample.bytes)} · $goesTo", onClick)
+}
+
+@Composable
+internal fun SampleRow(name: String, about: String, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Text(sample.name, style = MaterialTheme.typography.bodyLarge)
+        Text(name, style = MaterialTheme.typography.bodyLarge)
         Text(
-            "${sample.mimeType} · ${Formatter.formatShortFileSize(context, sample.bytes)} · $goesTo",
+            about,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

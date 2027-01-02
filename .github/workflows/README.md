@@ -102,8 +102,15 @@ unless every file was built. Each leg gives Gradle 6 GB and the Kotlin daemon
 3 GB, as `ci.yaml`'s legs do: built in one Gradle run on one runner, 2.4.0's
 release ran the Kotlin compiler out of memory.
 
+The `play` leg runs Gradle twice. The bundle for Google Play has libVLC's
+libraries in the on-demand `:decoder` module, and is built with
+`-PdecoderOnDemand`; the APK for GitHub keeps them inside, as it has no Play to
+fetch them from. Gradle refuses either one built the other's way, and the leg
+checks both files for the libraries, and that R8 wrote one mapping for the two,
+before they are collected.
+
 It also runs on its own, built and signed but uploading nothing, on a pull
-request that changes any of the three release workflows, so a change to how a
+request that changes any of the three release workflows, `app/build.gradle.kts` or `:decoder`, so a change to how a
 release is built is seen to work before it reaches `main`. A pull request from
 a fork gets no secrets and is skipped. A click in the Actions tab does the same
 for any branch.
@@ -152,8 +159,8 @@ newest one's, so rerun only the newest.
 ### `ci.yaml`
 
 Runs on PRs to `main` and `dev`. Compiles both phone flavors plus `:wear`,
-builds the `:wear` release AAB/APK and both phone flavors' release APKs
-unsigned, and runs every JVM unit test. Lean on purpose: no emulator, no lint
+builds the `:wear` release AAB/APK, Play's release bundle and F-Droid's release
+APK unsigned, and runs every JVM unit test. Lean on purpose: no emulator, no lint
 baseline.
 
 Each leg of `build-and-test` has a runner of its own, so the gate takes as long
