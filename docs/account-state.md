@@ -172,17 +172,17 @@ them into the document once, stamped 1970, and removes the key. The club directo
 with when it was fetched and its `max-age`) is the school's public list of clubs, the same for every
 student, so it is the device's, as on iOS.
 
-The display choices are the class table's switches, Home's sections and the bottom bar's tabs
-(`DisplayChoices`). What the phone shows stays under the keys it always had (`alwaysShowPeriodsABC`,
+The display choices are the class table's switches, its course name size, Home's sections and the
+bottom bar's tabs (`DisplayChoices`). What the phone shows stays under the keys it always had (`alwaysShowPeriodsABC`,
 `showClassroomInClassTable`, `pinTodayCoursesOnClassTable`, `outlineRequiredCourses`,
-`showWithdrawnCourses`, `homeSections`, `configuredTabs`), and the same file holds the
+`showWithdrawnCourses`, `courseNameScale`, `homeSections`, `configuredTabs`), and the same file holds the
 `schedule_display` and `home_layout` settings documents as this phone has them, whether a change of
 either has yet to reach the backend, and a hash of the student ID they belong to. No sign-out clears
 them, as on iOS: the same student finds them again, a change not sent yet included, and any other
 typed sign-in, the demo's included, takes them all before it shows
 (`DisplayChoices.studentDidSignIn`), so that no student sees or sends another's. A full reset clears
 them. What a phone showed with nobody signed in belongs to no one: it stays as it is at the next
-sign-in, and is sent only once the student changes it. The course name size is the phone's alone.
+sign-in, and is sent only once the student changes it.
 
 The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
 each pen pal's nickname and list section, their order and the student's own nickname, and whether a

@@ -119,7 +119,7 @@ object TigerDuckTheme {
     val onAccentBrush: Color
         @Composable @ReadOnlyComposable get() = LocalOnAccentBrush.current
 
-    // User-tunable course-name scale (0.8…1.6, default 1.0). Mirrored here
+    // User-tunable course-name scale (`CourseNameScale`). Mirrored here
     // from AppState so call sites in unrelated component files (CourseCard)
     // can read it without threading a parameter through every caller —
     // same shape as [isDarkMode]. Always normalized by the AppState setter

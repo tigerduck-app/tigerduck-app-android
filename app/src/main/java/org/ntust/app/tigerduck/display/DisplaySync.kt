@@ -22,7 +22,7 @@ import org.ntust.app.tigerduck.sync.SyncPolicies
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Runs the class table switches' document's sync while TigerSync is on, which is off on fdroid; they have no switch of their own, as on iOS. */
+/** Runs the sync of the document of the class table's switches and course name size while TigerSync is on, which is off on fdroid; they have no switch of their own, as on iOS. */
 @Singleton
 class ScheduleDisplaySyncer private constructor(
     syncer: StampedDocumentSyncer<ScheduleDisplayDocument>,
@@ -66,7 +66,8 @@ class HomeLayoutSyncer private constructor(
 
 /**
  * The student's edits of [DisplayChoices], each saved at once under the sign-in the screen read and
- * sent once they pause for [SETTLE_MS]: a drag on Home saves every step it passes. One cut short
+ * sent once they pause for [SETTLE_MS]: a drag on Home saves every step it passes, and so do the
+ * course name size's buttons. One cut short
  * before that stays marked unsent and goes after the next full sync.
  */
 @Singleton
@@ -81,6 +82,10 @@ class DisplayEdits @Inject constructor(
 
     fun set(switch: ClassTableSwitch, on: Boolean, signIn: SignIn) {
         if (choices.set(switch, on, signIn)) schedule.send(signIn)
+    }
+
+    fun setCourseNameScale(scale: Float, signIn: SignIn) {
+        if (choices.setCourseNameScale(scale, signIn)) schedule.send(signIn)
     }
 
     fun setSections(sections: List<HomeSection>, signIn: SignIn) {

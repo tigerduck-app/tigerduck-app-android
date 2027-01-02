@@ -18,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -69,7 +70,7 @@ class ClassTableNameFitTest {
 
     @Test
     @Config(application = Application::class, qualifiers = "xxhdpi")
-    fun `two lines fit at the largest scale`() = assertBothLinesShow(linesShown(1.6f))
+    fun `two lines fit at the largest scale`() = assertBothLinesShow(linesShown(CourseNameScale.MAX))
 
     @Test
     @Config(application = Application::class, sdk = [36], qualifiers = "420dpi")

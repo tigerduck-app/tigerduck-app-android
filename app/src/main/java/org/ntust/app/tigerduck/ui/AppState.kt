@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.ui
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -401,29 +400,10 @@ class AppState @Inject constructor(
             prefs.invertSliderDirection = value
         }
 
-    private var courseNameScaleState by mutableFloatStateOf(
-        prefs.courseNameScale.also { TigerDuckTheme.setCourseNameScale(it) }
-    )
-
-    /**
-     * Live-observable course-name scale (0.8…1.6×). Reads recompose every
-     * call site that touches it (e.g. `CourseCard`'s name `Text`), so the
-     * buttons in `CourseNameSizeSettingsScreen` resize the class table
-     * over which they float. Always normalized on write so the persisted value never
-     * drifts off the 0.05× ticks. Also mirrored to [TigerDuckTheme] so
-     * unrelated component files can read it without DI, and pushes a widget
-     * refresh so the launcher tiles re-read the new scale on the next render.
-     */
+    /** How large course names are drawn, one of [CourseNameScale]'s steps. */
     var courseNameScale: Float
-        get() = courseNameScaleState
-        set(value) {
-            val normalized = CourseNameScale.normalize(value)
-            if (courseNameScaleState == normalized) return
-            courseNameScaleState = normalized
-            prefs.courseNameScale = normalized
-            TigerDuckTheme.setCourseNameScale(normalized)
-            widgetUpdater.requestUpdate()
-        }
+        get() = displayChoices.courseNameScale
+        set(value) { displayChoices.courseNameScale = value }
 
     private val displayScaleSetting = DisplayScaleSetting(prefs, onWidgetChange = { widgetUpdater.requestUpdate() })
 
@@ -625,7 +605,6 @@ class AppState @Inject constructor(
             themeModeState = prefs.themeMode
             appLanguageState = prefs.appLanguage
             invertSliderDirectionState = prefs.invertSliderDirection
-            courseNameScaleState = prefs.courseNameScale.also { TigerDuckTheme.setCourseNameScale(it) }
             rotationModeState = prefs.rotationMode
             displayScaleSetting.reload()
             assignmentReminderSettings.reload()

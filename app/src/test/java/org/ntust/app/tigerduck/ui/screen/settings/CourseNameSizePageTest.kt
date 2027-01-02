@@ -37,7 +37,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Course name size: the class table itself under the text size buttons, in steps of five percent
- * within the range the size always had (tigerduck-app#1386, #1387).
+ * from 50 to 200, the iPhone's range (tigerduck-app#1386, #1387).
  */
 @RunWith(RobolectricTestRunner::class)
 // A plain Application: the real one is a Hilt app these tests do not need.
@@ -94,12 +94,12 @@ class CourseNameSizePageTest {
     }
 
     @Test
-    fun `the buttons stop at the range the size always had`() {
-        show(1.55f)
+    fun `the buttons stop at 50 and 200 percent`() {
+        show(1.95f)
         larger.performClick()
         larger.assertIsNotEnabled()
-        assertEquals(listOf(160), picked)
-        composeRule.runOnIdle { scale = 0.8f }
+        assertEquals(listOf(200), picked)
+        composeRule.runOnIdle { scale = 0.5f }
         smaller.assertIsNotEnabled()
         larger.assertIsEnabled()
     }
@@ -113,12 +113,12 @@ class CourseNameSizePageTest {
         composeRule.runOnIdle { scale = 1.05f }
         smaller.performClick()
         assertEquals(listOf(110, 100), picked)
-        // Every one of them, as 4.2.0 stored it, up from the smallest and down again.
-        composeRule.runOnIdle { scale = 0.8f; picked.clear() }
-        repeat(16) { larger.performClick() }
-        repeat(16) { smaller.performClick() }
-        val stored = (0..16).map { CourseNameScale.percent(CourseNameScale.normalize(CourseNameScale.MIN + it * CourseNameScale.STEP)) }
-        assertEquals((80..160 step 5).toList(), stored)
+        // Every step there is, those 4.2.0 stored from 80 to 160 among them, up from the smallest and down again.
+        composeRule.runOnIdle { scale = 0.5f; picked.clear() }
+        repeat(30) { larger.performClick() }
+        repeat(30) { smaller.performClick() }
+        val stored = (0..30).map { CourseNameScale.percent(CourseNameScale.normalize(CourseNameScale.MIN + it * CourseNameScale.STEP)) }
+        assertEquals((50..200 step 5).toList(), stored)
         assertEquals(stored.drop(1) + stored.dropLast(1).reversed(), picked)
     }
 
@@ -132,8 +132,8 @@ class CourseNameSizePageTest {
 
     @Test
     fun `the class table is there to look at, not for TalkBack, and a swipe on it scrolls the page`() {
-        show(1.6f)
-        TigerDuckTheme.setCourseNameScale(1.6f)
+        show(2f)
+        TigerDuckTheme.setCourseNameScale(2f)
         composeRule.onNodeWithText("Calculus").assertDoesNotExist()
         composeRule.onRoot().performTouchInput { click(Offset(width * 0.25f, height * 0.4f)) }
         composeRule.onRoot().performTouchInput { longClick(Offset(width * 0.25f, height * 0.4f)) }

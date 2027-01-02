@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.parseHm
@@ -69,7 +70,7 @@ object WidgetDataLoader {
             isLoggedIn = table.isLoggedIn,
             quietDays = table.quietDays,
             changes = entry.courseChangeStore().current(),
-            courseNameScale = entry.appPreferences().courseNameScale,
+            courseNameScale = CourseNameScale.forWidgets(entry.appPreferences().courseNameScale),
             courseColors = table.courseColors,
         ).copy(termWeek = entry.academicCalendar().current().week(of = semester, on = now.toLocalDate()))
         val customCount = courses.count { it.customColorHex != null }

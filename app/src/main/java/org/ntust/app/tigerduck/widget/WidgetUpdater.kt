@@ -50,6 +50,8 @@ import org.ntust.app.tigerduck.widget.receivers.WeekDarkWidgetReceiver
 import org.ntust.app.tigerduck.widget.receivers.WeekLightWidget
 import org.ntust.app.tigerduck.widget.receivers.WeekLightWidgetReceiver
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.di.ApplicationScope
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,7 +59,7 @@ import javax.inject.Singleton
 /**
  * Redraws every placed widget, on demand and on a change of the app's
  * language, of the school's course changes ([courseChangesUpdated], empty
- * in a test that does not give one) or of the imported class tables a Today
+ * in a test that does not give one), of the course name size ([courseNameScales], the same) or of the imported class tables a Today
  * or Week widget may show ([importedClassTables], none in a test that does
  * not give them), then arms the next class boundary.
  */
@@ -71,6 +73,7 @@ class WidgetUpdater internal constructor(
     uiLanguage: UiLanguageMonitor,
     courseChangesUpdated: Flow<CourseChanges> = emptyFlow(),
     private val importedClassTables: ImportedClassTableStore? = null,
+    courseNameScales: Flow<Float> = emptyFlow(),
 ) {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -81,12 +84,15 @@ class WidgetUpdater internal constructor(
         uiLanguage: UiLanguageMonitor,
         courseChangeStore: CourseChangeStore,
         importedClassTables: ImportedClassTableStore,
+        prefs: AppPreferences,
     ) : this(
         context, dataCache, boundaryScheduler, analyticsLogger, scope, uiLanguage,
         // Cold, so the store reads its copy from disk once this is collected
         // on the app's scope, not as the updater is injected at launch.
         flow { emitAll(courseChangeStore.changes) },
         importedClassTables,
+        // As the widgets draw it: a size past theirs changes nothing there.
+        flow { emitAll(prefs.courseNameScaleShown) }.map(CourseNameScale::forWidgets).distinctUntilChanged(),
     )
 
     private val boundaryLock = Mutex()
@@ -110,6 +116,10 @@ class WidgetUpdater internal constructor(
         // first value is the copy the widgets already read.
         scope.launch {
             courseChangesUpdated.drop(1).conflate().collect { updateAll() }
+        }
+        // And another course name size, set here or on another of the student's devices.
+        scope.launch {
+            courseNameScales.drop(1).conflate().collect { updateAll() }
         }
         // And a change to the imported class tables: a widget set to someone
         // deleted goes back to the user's own, and one set to someone renamed or

@@ -636,7 +636,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         set(value) = prefs.edit().putBoolean("invertSliderDirection", value).apply()
 
     /**
-     * Multiplier (0.8…1.6, step 0.05) applied to the course-name text in
+     * Multiplier ([CourseNameScale]) applied to the course-name text in
      * class-table cards. Always normalized on read so a manually-edited
      * pref or a value persisted by a future range tweak can't escape the
      * current bounds.
@@ -648,9 +648,13 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
                 prefs.getFloat("courseNameScale", CourseNameScale.DEFAULT)
             )
         }
-        set(value) = prefs.edit()
-            .putFloat("courseNameScale", CourseNameScale.normalize(value))
-            .apply()
+        set(value) {
+            prefs.edit().putFloat("courseNameScale", CourseNameScale.normalize(value)).apply()
+            _courseNameScale.value = courseNameScale
+        }
+
+    private val _courseNameScale by lazy { MutableStateFlow(courseNameScale) }
+    val courseNameScaleShown: StateFlow<Float> get() = _courseNameScale
 
     /** One of the sizes on the Display and text size page, normalized; see [DisplayScale]. */
     fun displayScale(scale: DisplayScale): Float = scale.read(prefs)
@@ -1027,6 +1031,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         _showClassroomInClassTable.value = true
         _pinTodayCoursesOnClassTable.value = false
         _outlineRequiredCourses.value = false
+        _courseNameScale.value = courseNameScale
         forgetArrangement()
         pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear(); showWithdrawnCourses.reload()
         appIcon.reload(); mailTextSize.reload()
