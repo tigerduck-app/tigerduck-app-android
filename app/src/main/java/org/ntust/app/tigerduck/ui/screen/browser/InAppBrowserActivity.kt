@@ -947,9 +947,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             state.progress = newProgress
         }
 
-        override fun onReceivedTitle(view: WebView, title: String?) {
-            state.title = title
-        }
+        override fun onReceivedTitle(view: WebView, title: String?) { state.title = title }
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             showUpload(callback, params)

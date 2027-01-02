@@ -467,7 +467,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserActivity.kt",
     "kind": "long-file",
-    "count": 1050
+    "count": 1049
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserActivity.kt",
@@ -732,12 +732,6 @@
     "lines": 106
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeAssignmentList.kt",
-    "kind": "long-function",
-    "name": "SwipeableAssignmentRow(Assignment, Course?, Boolean, Boolean, HomeAssignmentActions)",
-    "lines": 101
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeBackendSync.kt",
     "kind": "sync-write",
     "count": 1
@@ -903,7 +897,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailScreen.kt",
     "kind": "long-file",
-    "count": 864
+    "count": 863
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailScreen.kt",
