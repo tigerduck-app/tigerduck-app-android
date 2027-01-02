@@ -79,7 +79,7 @@ class SchoolUploads internal constructor(
      */
     suspend fun afterFirstPull(signIn: SignIn, what: String, now: suspend () -> Unit, later: suspend (SignIn) -> Unit) {
         if (gate == null || gate.hasPulled(signIn)) {
-            synchronized(lock) { waiting.remove(what) }?.run?.cancel()
+            synchronized(lock) { if (waiting[what]?.signIn === signIn) waiting.remove(what) else null }?.run?.cancel()
             return now()
         }
         if (!signIn.isCurrent) return
@@ -106,8 +106,12 @@ class SchoolUploads internal constructor(
         }
         // Set before anyone knows of it, so whoever takes its place finds a run to cancel.
         mine.run = run
-        synchronized(lock) { waiting.put(what, mine) }?.run?.cancel()
-        run.start()
+        // In one step with the sign-in's end: past it, the one waiting is the next account's.
+        val placed = signIn.ifCurrent {
+            synchronized(lock) { waiting.put(what, mine) }?.run?.cancel()
+            true
+        }
+        if (placed == true) run.start() else run.cancel()
     }
 
     /**
