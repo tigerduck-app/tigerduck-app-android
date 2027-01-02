@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.OutsideApp
 import org.ntust.app.tigerduck.debug.PretendMissingApps
 import org.ntust.app.tigerduck.ui.screen.settings.MoodleOpenInSetting
@@ -125,6 +126,20 @@ class MoodleOpenInTest {
     }
 
     @Test
+    fun `in the demo no Moodle page goes to the Moodle app, by the setting or asked for there`() {
+        DebugFixtureStore(app).demoMode = true
+
+        openMoodlePage(context, "/course/view.php?id=5") { recording }
+        openMoodlePage(context, "/mod/assign/view.php?id=890", inMoodleApp = { true }) { recording }
+
+        assertTrue(started.isEmpty())
+        assertEquals(
+            listOf("https://moodle2.ntust.edu.tw/course/view.php?id=5", "https://moodle2.ntust.edu.tw/mod/assign/view.php?id=890"),
+            routed,
+        )
+    }
+
+    @Test
     fun `an install that never chose opens Moodle in the Moodle app, and the choice is kept`() {
         val prefs = AppPreferences(app)
         assertEquals(AppPreferences.MOODLE_OPEN_IN_APP, prefs.moodleOpenIn)
@@ -169,6 +184,17 @@ class MoodleOpenInTest {
         uninstallMoodle()
         packageBroadcast(Intent.ACTION_PACKAGE_REMOVED)
         composeRule.waitForIdle()
+        assertEquals(false, installed)
+    }
+
+    @Test
+    fun `in the demo nothing offers the Moodle app, installed or not`() {
+        installMoodle()
+        DebugFixtureStore(app).demoMode = true
+        var installed: Boolean? = null
+        composeRule.setContent { installed = rememberMoodleAppInstalled() }
+        composeRule.waitForIdle()
+
         assertEquals(false, installed)
     }
 

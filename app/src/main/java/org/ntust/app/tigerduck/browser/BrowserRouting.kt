@@ -84,7 +84,7 @@ object BrowserRouting {
     fun isSchoolLogout(url: String): Boolean {
         val parsed = url.toHttpUrlOrNull() ?: return false
         val host = parsed.host.trimEnd('.').lowercase()
-        if (host != SCHOOL_DOMAIN && !host.endsWith(".$SCHOOL_DOMAIN")) return false
+        if (!isSchoolHost(host)) return false
         if (MoodleAddress.isHost(host)) return false
         val routed = parsed.pathSegments.map(::routeName)
         if (routed.any { it == END_SESSION || it.isNotEmpty() && SCHOOL_LOGOUT_WORDS.any(it::endsWith) }) return true
@@ -92,6 +92,9 @@ object BrowserRouting {
             name.lowercase() in ACTION_PARAMETERS && parsed.queryParameterValues(name).any { letters(it.orEmpty()) in SCHOOL_LOGOUT_WORDS }
         }
     }
+
+    /** Whether [host], lower case and with no trailing dot, is the school's: `ntust.edu.tw` or one under it. */
+    internal fun isSchoolHost(host: String): Boolean = host == SCHOOL_DOMAIN || host.endsWith(".$SCHOOL_DOMAIN")
 
     /**
      * What a server routes [segment] by, lowercased, letters only: its path parameters left out

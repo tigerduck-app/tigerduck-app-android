@@ -8,6 +8,7 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.core.net.toUri
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.demo.DemoSchoolPages
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 
 /** The values Settings > "Open links with" stores in [AppState.browserPreference]. */
@@ -25,6 +26,9 @@ object BrowserPreference {
  * app's own profile, which holds the student's school sessions. A `mailto:`
  * link becomes a new message in the mail app, as a mail link does in the
  * message screen. The one opener every link in the app goes through.
+ *
+ * In the demo a link to the school's sites opens in the TigerDuck browser alone, whatever the
+ * setting, which shows a page made on the device for it ([DemoSchoolPages]): none reaches the school.
  *
  * Any other scheme is refused, whoever wrote the link: `file:`, `content:`,
  * `intent:` or `javascript:` from a bulletin or a web page would hand another
@@ -45,8 +49,11 @@ private fun launchLink(context: Context, url: String, browserPreference: String)
     fun Intent.inATask() = apply { if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     return try {
         when (uri.scheme) {
-            "http", "https" -> if (browserPreference != BrowserPreference.IN_APP || !InAppBrowser.openLink(context, uri.toString())) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, uri).inATask())
+            "http", "https" -> when {
+                DemoSchoolPages.holds(context, uri.toString()) ->
+                    return InAppBrowser.open(context, uri.buildUpon().scheme("https").build().toString())
+                browserPreference != BrowserPreference.IN_APP || !InAppBrowser.openLink(context, uri.toString()) ->
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri).inATask())
             }
             "mailto" -> context.startActivity(Intent(Intent.ACTION_SENDTO, uri).inATask())
             else -> return false

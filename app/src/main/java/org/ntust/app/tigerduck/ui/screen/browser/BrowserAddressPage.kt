@@ -57,7 +57,7 @@ internal fun BrowserAddressPage(
                 val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 Button(onClick = { actions.copy(url) }, contentPadding = padding) { Text(stringResource(R.string.browser_copy_short), maxLines = 1) }
                 OutlinedButton(onClick = { actions.share(url) }, contentPadding = padding) { Text(stringResource(R.string.browser_share_short), maxLines = 1) }
-                OutlinedButton(onClick = { onDismiss(); actions.openExternal(url) }, contentPadding = padding) {
+                if (actions.opensExternally(url)) OutlinedButton(onClick = { onDismiss(); actions.openExternal(url) }, contentPadding = padding) {
                     Text(stringResource(R.string.browser_open_external_short), maxLines = 1)
                 }
             }

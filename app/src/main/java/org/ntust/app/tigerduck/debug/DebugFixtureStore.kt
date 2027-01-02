@@ -78,8 +78,9 @@ class DebugFixtureStore @Inject constructor(
      * The persisted truth, which the school's session starts from at process
      * start and answers from after that
      * ([org.ntust.app.tigerduck.auth.session.AccountSession.isDemo]); only
-     * [DemoModeInterceptor] reads it live, on every call, so the demo sign-in
-     * takes hold at once.
+     * what keeps the demo off the network reads it live, so the demo sign-in
+     * takes hold at once: [DemoModeInterceptor] on every call, and what opens
+     * links and pages ([org.ntust.app.tigerduck.demo.inDemo]).
      */
     var demoMode: Boolean
         get() = prefs.getBoolean(KEY_DEMO_MODE, false)

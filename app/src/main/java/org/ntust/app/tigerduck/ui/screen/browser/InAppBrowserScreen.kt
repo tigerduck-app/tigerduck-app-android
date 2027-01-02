@@ -87,6 +87,8 @@ open class BrowserActions {
     open fun share(url: String) {}
     open fun copy(url: String) {}
     open fun openExternal(url: String) {}
+    /** Whether the phone's browser may open [url], the page or a link on it; off, no control offers it. */
+    open fun opensExternally(url: String?): Boolean = url != null
     /** The page that did not load, in the phone's browser. */
     open fun openCurrentExternal() {}
     open fun open(url: String) {}
