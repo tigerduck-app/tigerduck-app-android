@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.data.MoodleColorBook
+import org.ntust.app.tigerduck.data.model.MoodleColorState
 import org.ntust.app.tigerduck.shared.Course
 
 /**
@@ -23,7 +24,9 @@ class MoodleColorTransitionTest {
     @Before
     fun setUp() {
         MoodleColorBook.shared.clear()
-        MoodleColorBook.shared.load(saved = null, legacyIdents = emptySet())
+        // Left waiting by an older build, which gave a waiting course an app color: nothing takes a slot now.
+        val waiting = listOf("1151CS1", "CS12")
+        MoodleColorBook.shared.load(saved = MoodleColorState(known = waiting, awaiting = waiting), legacyIdents = emptySet())
         TigerDuckTheme.clearCourseColorMap()
     }
 

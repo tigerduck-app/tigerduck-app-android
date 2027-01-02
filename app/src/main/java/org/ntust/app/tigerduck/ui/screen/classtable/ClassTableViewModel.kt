@@ -1109,7 +1109,7 @@ class ClassTableViewModel @Inject constructor(
             widgetUpdater.requestUpdate()
         }
         localEdits.noteEdit()
-        TigerDuckTheme.buildCourseColorMap(updated)
+        TigerDuckTheme.buildCourseColorMap(updated, semester)
         return true
     }
 
@@ -1679,7 +1679,7 @@ class ClassTableViewModel @Inject constructor(
             if (moodleAll.isNotEmpty()) {
                 val fresh = MoodleCourseIds.idMap(moodleAll)
                 _moodleCourseIdByIdnumber.value = fresh
-                courseColorStore.saveMoodleIds(fresh, moodleAll.mapTo(mutableSetOf()) { it.id }, _courses.value, signIn)
+                courseColorStore.saveMoodleIds(fresh, moodleAll.mapTo(mutableSetOf()) { it.id }, _courses.value, coursesSemester, signIn)
             }
 
             val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll)
