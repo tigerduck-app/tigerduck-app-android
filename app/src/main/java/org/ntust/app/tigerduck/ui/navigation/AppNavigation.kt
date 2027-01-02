@@ -304,7 +304,7 @@ internal fun MainNavigation(
     // so reordering via TabEditor doesn't pop to a removed route.
     val startDest = remember { configuredTabs.firstOrNull()?.toRoute() ?: Screen.Home.route }
     val popUpToDest = configuredTabs.firstOrNull()?.toRoute() ?: Screen.Home.route
-    val leaveGuard = remember { LeaveGuard() }
+    val leaveGuard = checkNotNull(LocalLeaveGuard.current) // PageSettingsHost's, which the pages ask through.
     // A tab the user picks: a course sheet under a page it opened closes, rather than coming back
     // over its page later.
     val goToTab: (String) -> Unit = { route ->
@@ -569,7 +569,7 @@ internal fun MainNavigation(
             }
             schoolAccountPages(courseSheet, browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
             page(Screen.More.route) { MorePage(navController) }
-            settingsPages(navController, leaveGuard, classTableSheets.exportRow)
+            settingsPages(navController, classTableSheets.exportRow)
             if (BuildConfig.DEBUG) {
                 page(Screen.Debug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.DebugScreen(
@@ -661,7 +661,7 @@ internal fun MainNavigation(
             page(Screen.LanguagePicker.route) { LanguagePickerScreen(onBack = { navController.popBackStack() }) }
             page(Screen.AccentColor.route) { AccentColorScreen(onBack = { navController.popBackStack() }) }
             classTablePages(navController, classTableViewModel.ownName) { classTableViewModel.studentId }
-            penPalPages(navController, leaveGuard, classTableSheets.codes::open, classTableImportViewModel::start, openSignInSettings) {
+            penPalPages(navController, classTableSheets.codes::open, classTableImportViewModel::start, openSignInSettings) {
                 openTab(Screen.ClassTable.route)
             }
             page(Screen.TabEditor.route) {

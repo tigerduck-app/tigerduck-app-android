@@ -116,4 +116,16 @@ class EditorCloseTest {
         tap(text(R.string.action_discard_changes))
         assertEquals(listOf("second tab"), calls)
     }
+
+    @Test
+    fun `a tab asked for before Keep editing is forgotten, and a later Cancel only closes`() {
+        change()
+        rule.runOnIdle { guard.leave { calls += "tab" } }
+        rule.waitForIdle()
+        tap(text(R.string.action_keep_editing))
+
+        tap("Cancel it")
+        tap(text(R.string.action_discard_changes))
+        assertEquals(listOf("closed"), calls)
+    }
 }

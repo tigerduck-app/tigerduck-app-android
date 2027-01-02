@@ -48,7 +48,7 @@ class LeaveGuard {
     }
 }
 
-/** The app's [LeaveGuard], for an editor deep in a page; null where nothing but Back leaves it. */
+/** The app's [LeaveGuard], for an editor deep in a page ([PageSettingsHost]); null outside the app's navigation, as in a test. */
 internal val LocalLeaveGuard = staticCompositionLocalOf<LeaveGuard?> { null }
 
 /**

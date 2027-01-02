@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.navigation
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -19,12 +18,10 @@ import org.ntust.app.tigerduck.ui.screen.penpals.PenPalsScreen
 /**
  * The pen pals page and what it opens, a pen pal's own page among them, which the class table list
  * opens too. [showCode] shows the student's own QR code over the page, [scan] the scanner, and
- * [openClassTable] goes to the class table page. A report with text in it asks first before
- * [leaveGuard] lets the app away from it.
+ * [openClassTable] goes to the class table page.
  */
 internal fun NavGraphBuilder.penPalPages(
     navController: NavController,
-    leaveGuard: LeaveGuard,
     showCode: () -> Unit,
     scan: () -> Unit,
     openSignIn: () -> Unit,
@@ -55,9 +52,7 @@ internal fun NavGraphBuilder.penPalPages(
             navArgument(PenPalRoutes.ARG_STUDENT_ID) { type = NavType.StringType },
             navArgument(PenPalRoutes.ARG_NAME) { type = NavType.StringType; nullable = true },
         ),
-    ) { entry ->
-        CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { PenPalReportScreen(onBack = { navController.popIfTop(entry) }) }
-    }
+    ) { entry -> PenPalReportScreen(onBack = { navController.popIfTop(entry) }) }
     page(PenPalRoutes.PAGE, arguments = listOf(navArgument(PenPalRoutes.ARG_ID) { type = NavType.StringType })) { entry ->
         val id = entry.arguments?.getString(PenPalRoutes.ARG_ID).orEmpty()
         PenPalPageScreen(

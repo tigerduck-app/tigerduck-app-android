@@ -73,18 +73,15 @@ internal fun NavController.openSettings(link: SettingsLink) {
 /**
  * Settings, a page of settings for each page that has them, and the sub-pages of its sections.
  * [exportClassTable] is the class table's Export class table, which opens the share sheet over them.
- * A bulletin rule being changed asks first before [leaveGuard] lets the app away from it.
  */
-internal fun NavGraphBuilder.settingsPages(navController: NavController, leaveGuard: LeaveGuard, exportClassTable: ClassTableExportRow) {
+internal fun NavGraphBuilder.settingsPages(navController: NavController, exportClassTable: ClassTableExportRow) {
     val openPage = { page: PageSettings -> navController.navigate(page.route) }
     page(Screen.Settings.route) {
         SettingsScreen(open = navController::openSettings, openPage = openPage)
     }
     PageSettings.entries.forEach { settings ->
         page(settings.route) { entry ->
-            CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) {
-                PageSettingsScreen(settings, onBack = { navController.popIfTop(entry) }, open = navController::openSettings, exportClassTable)
-            }
+            PageSettingsScreen(settings, onBack = { navController.popIfTop(entry) }, open = navController::openSettings, exportClassTable)
         }
     }
     SettingsSubPage.entries.forEach { subPage ->
@@ -98,10 +95,14 @@ internal fun NavGraphBuilder.settingsPages(navController: NavController, leaveGu
     }
 }
 
-/** The app's navigation for [content], with every page under it able to open its settings. */
+/**
+ * The app's navigation for [content], with every page under it able to open its settings, and one
+ * [LocalLeaveGuard] for them all, so no page with something to lose is left out of it.
+ */
 @Composable
 internal fun PageSettingsHost(content: @Composable (NavHostController) -> Unit) {
     val navController = rememberNavController()
     val open = remember(navController) { { page: PageSettings -> navController.navigate(page.route) } }
-    CompositionLocalProvider(LocalOpenPageSettings provides open) { content(navController) }
+    val leaveGuard = remember { LeaveGuard() }
+    CompositionLocalProvider(LocalOpenPageSettings provides open, LocalLeaveGuard provides leaveGuard) { content(navController) }
 }
