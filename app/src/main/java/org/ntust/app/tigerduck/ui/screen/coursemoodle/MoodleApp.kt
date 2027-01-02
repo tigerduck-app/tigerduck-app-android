@@ -23,6 +23,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.ntust.app.tigerduck.debug.OutsideApp
 import org.ntust.app.tigerduck.debug.PretendMissingApps
+import org.ntust.app.tigerduck.demo.inDemo
 
 /**
  * Whether an app on this phone takes the Moodle app's `moodlemobile://` links, as "Open in
@@ -38,7 +39,8 @@ fun isMoodleAppInstalled(packageManager: PackageManager): Boolean {
 
 /**
  * [isMoodleAppInstalled], looked at again each time the screen comes back (`ON_RESUME`) and
- * whenever an app is installed or removed while it is up.
+ * whenever an app is installed or removed while it is up. Never in the demo, whose Moodle pages
+ * the app has none of ([openMoodlePage]), so nothing offers it there.
  */
 @Composable
 fun rememberMoodleAppInstalled(): Boolean {
@@ -67,5 +69,5 @@ fun rememberMoodleAppInstalled(): Boolean {
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { val _ = runCatching { context.unregisterReceiver(receiver) } }
     }
-    return installed
+    return installed && !inDemo(context)
 }

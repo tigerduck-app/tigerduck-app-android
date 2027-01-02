@@ -581,7 +581,7 @@ private fun AssignmentFileRows(
             state = state,
             onTap = {
                 if (opener != null) {
-                    opener.tap(ref, state)
+                    opener.tap(ref, state, files.map { MoodleFileRef(it, owner) })
                 } else {
                     openMoodleContentLink(context, MoodleFileUrls.webUrl(file.url) ?: file.url, browserPreference)
                 }

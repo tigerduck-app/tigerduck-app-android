@@ -166,10 +166,10 @@ object MoodleSections {
         if (assignmentCount > 0) {
             rows += MoodleSectionRow(MoodleSectionRow.Kind.ASSIGNMENTS, assignmentCount, false)
         }
-        val graded = grades?.let(MoodleGrades::graded)?.size ?: 0
-        // A course total shown is worth the row on its own, graded activities shown or none.
-        if (graded > 0 || grades?.let(MoodleGrades::total) != null) {
-            rows += MoodleSectionRow(MoodleSectionRow.Kind.GRADES, graded, false)
+        val items = grades?.let(MoodleGrades::listed)?.size ?: 0
+        // A course total shown is worth the row on its own, with items under it or none.
+        if (items > 0 || grades?.let(MoodleGrades::total) != null) {
+            rows += MoodleSectionRow(MoodleSectionRow.Kind.GRADES, items, false)
         }
         if (members != null && MoodleMembers.showsOthers(members)) {
             rows += MoodleSectionRow(MoodleSectionRow.Kind.MEMBERS, members.members.size, false)
@@ -226,19 +226,19 @@ object MoodleGrades {
     fun total(grades: MoodleCourseGrades): MoodleGradeItem? =
         grades.items.firstOrNull { it.isCourseTotal && it.isShown }
 
-    /** What the grades screen lists and its row counts: graded and shown, without totals. */
-    fun graded(grades: MoodleCourseGrades): List<MoodleGradeItem> =
-        grades.items.filter { !it.isCourseTotal && !it.isCategoryTotal && it.isShown }
+    /** What the grades screen lists and its row counts: every item, graded yet or not, without totals. */
+    fun listed(grades: MoodleCourseGrades): List<MoodleGradeItem> =
+        grades.items.filter { !it.isCourseTotal && !it.isCategoryTotal }
 
     private val NUMBER = Regex("-?[0-9]+([.,][0-9]+)?")
 
     /**
      * The grade as the screen writes and speaks it: a number without the zeros ending its decimals,
      * "85" for Moodle's "85.00", as the iPhone shows it. A letter, a percentage or a scale's word
-     * stays whole, and a whole number keeps its own zeros.
+     * stays whole, and a whole number keeps its own zeros. Null for one not graded, or hidden.
      */
     fun shownGrade(item: MoodleGradeItem): String? {
-        val grade = item.grade ?: return null
+        val grade = item.grade?.takeIf { item.isShown } ?: return null
         if (!NUMBER.matches(grade) || grade.none { it == '.' || it == ',' }) return grade
         return grade.trimEnd('0').trimEnd('.', ',')
     }
@@ -250,7 +250,7 @@ object MoodleGrades {
      */
     fun maxText(item: MoodleGradeItem): String? {
         val max = item.maxGrade ?: return null
-        val grade = item.grade ?: return null
+        val grade = item.grade?.takeIf { item.isShown } ?: return null
         if (!NUMBER.matches(grade)) return null
         val rounded = Math.round(max * 100) / 100.0
         return if (rounded == Math.floor(rounded)) {

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.webkit.CookieManager
 import android.webkit.WebView
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,6 +97,18 @@ class BrowserOpeningTest {
         school.forEach { assertNull(it, opening.signIns(appSignIns).forUrl(it)) }
         // signsIn gates the site fill (BrowserSiteSignIn) and SchoolSiteCookies.prepare.
         assertFalse(opening.signsIn)
+    }
+
+    @Test
+    fun `in the demo the app's own launch signs in nowhere, fills nothing and readies no cookie`() = runTest {
+        openInformationSystemLink(context, "https://i.ntust.edu.tw/student") { error("opened elsewhere") }
+        val opening = BrowserOpening.of(started(), inDemo = true)
+
+        school.forEach { assertNull(it, opening.signIns(appSignIns).forUrl(it)) }
+        assertFalse(opening.signsIn)
+        // With the cookies' language goes the page's: the demo's has one address.
+        assertEquals("https://i.ntust.edu.tw/student", opening.readied("https://i.ntust.edu.tw/student", "en"))
+        assertNull("in the app's own profile all the same", opening.profile)
     }
 
     @Test

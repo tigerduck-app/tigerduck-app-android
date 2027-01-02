@@ -18,11 +18,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.demo.inDemo
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.files.ScriptedFiles
 import org.ntust.app.tigerduck.mail.resolveAttachmentMimeType
 import org.ntust.app.tigerduck.network.moodle.MoodleAutologin
 import org.ntust.app.tigerduck.network.moodle.MoodleCredentialScrub
+import org.ntust.app.tigerduck.files.FileToOpen
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
@@ -92,7 +94,8 @@ object MoodlePage {
  * Opens [path] in the Moodle app through its `moodlemobile://` link while [inMoodleApp], the Open
  * Moodle in setting, asks for the app, or else, and when no app takes the link, on the website in
  * the TigerDuck browser, signed in; see [MoodleWebPages.of]. A link the Moodle app takes asks for
- * no key.
+ * no key. In the demo it is always the browser, whoever asks for the app: the sample's ids are
+ * someone else's in the real Moodle the app opens.
  */
 fun openMoodlePage(
     context: Context,
@@ -100,7 +103,7 @@ fun openMoodlePage(
     inMoodleApp: () -> Boolean = { opensInMoodleApp(context) },
     pages: () -> MoodleWebPages = { MoodleWebPages.of(context) },
 ) {
-    if (inMoodleApp()) {
+    if (!inDemo(context) && inMoodleApp()) {
         val app = Intent(Intent.ACTION_VIEW, MoodlePage.deepLink(path).toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         }
@@ -110,7 +113,7 @@ fun openMoodlePage(
 }
 
 /** Whether the Open Moodle in setting asks for the Moodle app, as it does until set otherwise. */
-private fun opensInMoodleApp(context: Context): Boolean =
+internal fun opensInMoodleApp(context: Context): Boolean =
     AppPreferences.storedMoodleOpenIn(context.applicationContext) != AppPreferences.MOODLE_OPEN_IN_BROWSER
 
 /**
@@ -308,9 +311,12 @@ fun moodleFileIntent(
  * Opens [file] in the app's own viewer when it can show it ([FileViewer]), otherwise as
  * [moodleFileIntent] says; with [share] in the share sheet, whatever it is. Returns whether it
  * went. A file the app cannot hand out, or a system with no chooser to take it, leaves a warning
- * in the log naming only the failure's class.
+ * in the log naming only the failure's class. The viewer swipes on to the copies [beside] it, each
+ * with its type, this one among them.
  */
-fun launchMoodleFile(context: Context, file: File, mimeType: String, share: Boolean = false): Boolean = try {
+fun launchMoodleFile(
+    context: Context, file: File, mimeType: String, share: Boolean = false, beside: List<Pair<File, String>> = emptyList(),
+): Boolean = try {
     val elsewhere = {
         context.startActivity(moodleFileIntent(context, file, mimeType, share = share))
         true
@@ -318,8 +324,9 @@ fun launchMoodleFile(context: Context, file: File, mimeType: String, share: Bool
     if (share) {
         elsewhere()
     } else {
-        val uri = FileProvider.getUriForFile(context, fileProviderAuthority(context), file)
-        FileViewer.open(context, uri, mimeType, file.name, elsewhere)
+        fun uriOf(copy: File) = FileProvider.getUriForFile(context, fileProviderAuthority(context), copy)
+        val files = beside.map { (copy, type) -> FileToOpen(uriOf(copy), type, copy.name) }
+        FileViewer.open(context, uriOf(file), mimeType, file.name, files, elsewhere)
     }
 } catch (e: RuntimeException) {
     Log.w(TAG, "attachment not opened: ${e.logSummary()}")

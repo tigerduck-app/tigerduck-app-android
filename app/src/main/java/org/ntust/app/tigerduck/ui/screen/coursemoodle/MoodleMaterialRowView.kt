@@ -40,7 +40,7 @@ internal fun MaterialRow(
                 file = row.file,
                 state = state,
                 indent = if (row.inFolder) MoodleFolderIndent else 0.dp,
-                onTap = { files.tap(row.ref, state) { store.open(material) } },
+                onTap = { files.tap(row.ref, state, among = section.materials.flatMap(MoodleMaterials::fileRefs)) { store.open(material) } },
                 onShare = { files.share(row.ref) },
                 onDelete = { files.delete(row.ref) },
                 onOpenInMoodle = { openInMoodle(material) },

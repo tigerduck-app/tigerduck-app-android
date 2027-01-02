@@ -105,6 +105,27 @@ class DemoAccountTest {
         assertEquals(listOf(null), courses.filter { it.courseNo != renamed }.map { it.customCourseName }.distinct())
     }
 
+    /** As the iPhone's: the page reads its body from there, as demo mode refuses the fetch of one. */
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `each of the demo's bulletins is kept with its summary for a body`() = runBlocking {
+        demo.enter(sessions.school.current)!!
+
+        val cache = BulletinCache(context)
+        val rows = cache.load()
+        assertTrue(rows.isNotEmpty())
+        for (row in rows) {
+            val detail = cache.loadDetail(row.id)
+            assertEquals(row, detail?.toSummary())
+            assertTrue(row.title, !row.summary.isNullOrBlank())
+            assertEquals(row.summary, detail?.bodyMd)
+        }
+
+        // Gone with the list at the sign-out, whose clear this is.
+        cache.clear()
+        assertEquals(List(rows.size) { null }, rows.map { cache.loadDetail(it.id) })
+    }
+
     /**
      * The Information System lists the portal's services from the last scrape kept for the student
      * signed in, on the page in the app's language and the other page for a search in its language;

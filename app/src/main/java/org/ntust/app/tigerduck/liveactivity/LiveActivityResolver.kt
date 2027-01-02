@@ -136,6 +136,10 @@ class LiveActivityResolver {
 
         /** Whether the class has an assessment, which its title marks. */
         val isAssessment: Boolean get() = slot.assessment != null
+
+        /** Whether the school changed its room or its time for the day, which the Live Update marks. */
+        val hasChangedRoom: Boolean get() = slot.hasChangedRoom
+        val hasChangedTime: Boolean get() = slot.hasChangedTime
     }
 
     /**
@@ -188,6 +192,8 @@ class LiveActivityResolver {
             link = AppLink.ClassTable,
             duringClass = true,
             assessment = slot.isAssessment,
+            roomChanged = slot.hasChangedRoom,
+            timeChanged = slot.hasChangedTime,
         )
     }
 
@@ -204,6 +210,8 @@ class LiveActivityResolver {
             sourceId = "$PREPARING_PREFIX${slot.id}",
             link = AppLink.ClassTable,
             assessment = slot.isAssessment,
+            roomChanged = slot.hasChangedRoom,
+            timeChanged = slot.hasChangedTime,
         )
 
     private fun assignmentSnapshot(a: Assignment, due: Date, accentHex: Int, duringClass: Boolean): LiveActivitySnapshot =

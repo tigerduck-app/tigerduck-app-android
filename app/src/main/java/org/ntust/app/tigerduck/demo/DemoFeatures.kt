@@ -14,6 +14,8 @@ import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.RankingStats
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.model.SemesterRanking
+import org.ntust.app.tigerduck.network.model.BulletinDetail
+import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -80,13 +82,21 @@ data class DemoClub(
 }
 
 /**
- * Reads and builds the demo account's course changes, transcript and clubs. Each is shown as the
- * app's own models, built here, and never as a cache's bytes written by hand.
+ * Reads and builds the demo account's course changes, transcript and clubs, and its bulletins' pages.
+ * Each is shown as the app's own models, built here, and never as a cache's bytes written by hand.
  */
 object DemoFeatures {
     /** The next date on [weekday] (1 for Monday) from [today], [today] itself included; null for no weekday. */
     fun nextDate(weekday: Int, today: LocalDate): LocalDate? =
         weekday.takeIf { it in 1..7 }?.let { today.with(TemporalAdjusters.nextOrSame(DayOfWeek.of(it))) }
+
+    /** [bulletin]'s page: its summary for a body, the one text the file has of it, as on the iPhone. */
+    fun bulletinDetail(bulletin: BulletinSummary): BulletinDetail = BulletinDetail(
+        id = bulletin.id, externalId = bulletin.externalId, title = bulletin.title, titleClean = bulletin.titleClean,
+        canonicalOrg = bulletin.canonicalOrg, contentTags = bulletin.contentTags, importance = bulletin.importance,
+        summary = bulletin.summary, sourceUrl = bulletin.sourceUrl, postedAt = bulletin.postedAt, isDeleted = bulletin.isDeleted,
+        bodyClean = null, bodyMd = bulletin.summary, rawPublisher = bulletin.canonicalOrg,
+    )
 
     /** The feed's body, as `calendar/course-changes` sends it for [term], each row on its coming class day. */
     fun courseChangeFeed(term: String, changes: List<DemoCourseChange>, today: LocalDate): String {

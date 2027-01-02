@@ -35,9 +35,8 @@ import org.ntust.app.tigerduck.util.logSummary
  * keep the session ends on the screen rather than loop.
  *
  * Nothing runs while the browser cannot be used ([usable]), and nothing is kept of a run a sign-out
- * or an account change overtook ([generation]) or that took longer than [timeoutMs]. The demo
- * account's run goes out on the session's client and fails at `DemoModeInterceptor`, as with the
- * radio off, so it ends on the screen with nothing signed in.
+ * or an account change overtook ([generation]) or that took longer than [timeoutMs]. The demo's
+ * browser has no sign-in to run (`BrowserOpening.signsIn`); a run would fail at `DemoModeInterceptor`.
  */
 class SchoolBrowserSignIn(
     private val run: suspend (target: String) -> BrowserSiteSession,

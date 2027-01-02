@@ -231,7 +231,11 @@ class DemoAccount @Inject constructor(
         fixture.moodle?.let { dataCache.saveAssignmentRecords(DemoMoodleFixture.records(it, fixture.assignments.orEmpty()), signIn) }
         // Only while still this sign-in, asked under the cache's lock: a sign-out ends it before
         // its clear, which a write let through earlier lands before.
-        fixture.bulletins?.let { bulletins -> bulletinCache.saveIf(bulletins, fetchedAt = null) { signIn.isCurrent } }
+        fixture.bulletins?.let { bulletins ->
+            bulletinCache.saveIf(bulletins, fetchedAt = null) { signIn.isCurrent }
+            // Each one's page reads its body from there, as the demo refuses the fetch.
+            bulletins.forEach { bulletinCache.saveDetail(DemoFeatures.bulletinDetail(it)) { signIn.isCurrent } }
+        }
         fixture.calendar?.let { dataCache.saveCalendarEvents(it, signIn) }
         val penPals = fixture.shownPenPals
         val shared = penPals.map { DemoPenPals.person(it, term, now()) }
@@ -305,7 +309,7 @@ class DemoAccount @Inject constructor(
         val report = fixture.scores?.let { DemoFeatures.scoreReport(it, term, enrolled) }
         if (studentId != null && report != null) dataCache.saveScoreReport(report, studentId, signIn)
         // Each page of the portal where its scrape keeps it, which the page shows while the demo
-        // refuses the scrape. A service opens as any school page does in the demo: signed in to nothing.
+        // refuses the scrape. A service opens on a page made here for it ([DemoSchoolPages]).
         if (studentId != null) {
             fixture.informationSystem?.forEach { (lang, links) -> portalLinks.save(PortalLinksSnapshot(links, null, studentId), lang, signIn) }
         }
