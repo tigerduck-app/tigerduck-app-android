@@ -198,7 +198,7 @@ internal fun EditableSection(
 internal fun homeSectionTitle(section: HomeSection): String = when (section.type) {
     // The time slider's own header, whatever the section was first titled.
     HomeSection.HomeSectionType.TODAY_COURSES -> stringResource(R.string.home_time_slider_title)
-    HomeSection.HomeSectionType.CUSTOM -> section.title
+    HomeSection.HomeSectionType.CUSTOM -> section.title.ifEmpty { stringResource(section.type.defaultTitleRes) }
     else -> stringResource(section.type.defaultTitleRes)
 }
 

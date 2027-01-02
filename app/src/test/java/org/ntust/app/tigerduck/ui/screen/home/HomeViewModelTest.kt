@@ -57,6 +57,10 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityBoundaryScheduler
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
+import org.ntust.app.tigerduck.display.DisplayChoices
+import org.ntust.app.tigerduck.display.DisplayEdits
+import org.ntust.app.tigerduck.display.HomeLayoutSyncer
+import org.ntust.app.tigerduck.display.ScheduleDisplaySyncer
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.EarlyAssignments
@@ -145,10 +149,20 @@ class HomeViewModelTest {
             HomeViewModel(
                 bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
                 liveActivity(context, prefs, calendar), bare(), bare(),
-                bare(), bare(), tokens, bare(), unsentMarks, localEdits, bare(), bare(), bare(), bare(), bare(),
+                bare(), bare(), tokens, bare(), unsentMarks, localEdits, bare(), bare(), bare(), bare(), bare(), display,
             )
         }
         home = build()
+    }
+
+    /** The real stores of Home's layout, with nothing sent: TigerSync is off. */
+    private val display by lazy {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher())
+        val choices = DisplayChoices(RuntimeEnvironment.getApplication(), prefs)
+        DisplayEdits(
+            choices, ScheduleDisplaySyncer({ error("TigerSync is off") }, choices, { false }, scope),
+            HomeLayoutSyncer({ error("TigerSync is off") }, choices, { false }, scope), scope,
+        )
     }
 
     /** Whether the Assignments sync is on: off, a tap stays on this phone and nothing leaves for a backend. */
@@ -203,6 +217,15 @@ class HomeViewModelTest {
         // A step that moves nothing answers so, and leaves the layout as it was.
         assertEquals(null, home.step { HomeSectionLayout.stepSection(it, ids[0], by = -1, shown = listOf(ids[0])) })
         assertEquals(moved, prefs.homeSections.map { it.id })
+    }
+
+    @Test
+    fun `a layout another device made shows at once, and an edit here starts from it`() {
+        prefs.homeSections = prefs.homeSections.reversed()
+        assertEquals(prefs.homeSections.map { it.id }, home.sections.value.map { it.id })
+
+        home.removeSection(home.sections.value.first().id)
+        assertEquals(listOf("today-courses"), prefs.homeSections.map { it.id })
     }
 
     @Test

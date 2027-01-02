@@ -43,9 +43,11 @@ import org.ntust.app.tigerduck.auth.session.SignOutOwed
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.cache.PortalLinksSnapshot
+import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.display.DisplayChoices
 import org.ntust.app.tigerduck.library.LibraryQRCache
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
@@ -280,6 +282,25 @@ class AccountSwitchTest {
             assertEquals(reason.name, reason, (withTimeout(10_000) { told.await() } as AccountEvent.SignedOut).reason)
             withTimeout(10_000) { signOutJob.children.toList().joinAll() }
         }
+    }
+
+    /** The display choices stay for the same student's return, and go at anyone else's sign-in, as on iOS. */
+    @Test
+    fun `a student's display choices outlast their sign-out and are not the next student's`() = runBlocking {
+        val w = world(signedInAsFirst())
+        DisplayChoices(context, w.appPrefs).start(FIRST)
+        w.appPrefs.showClassroomInClassTable = false
+        w.appPrefs.configuredTabs = listOf(AppFeature.HOME)
+        w.plans.signOut(SignOutReason.SCHOOL)
+        withTimeout(10_000) { signOutJob.children.toList().joinAll() }
+
+        assertTrue(w.auth.login(FIRST, "first-password"))
+        assertEquals(listOf(AppFeature.HOME), w.appPrefs.configuredTabs)
+        assertFalse(w.appPrefs.showClassroomInClassTable)
+
+        assertTrue(w.auth.login(SECOND, "second-password"))
+        assertEquals(AppFeature.defaultTabs, w.appPrefs.configuredTabs)
+        assertTrue(w.appPrefs.showClassroomInClassTable)
     }
 
     private val mark = UnsentMark("7", "ignored", madeAtMs = 1L)

@@ -39,6 +39,7 @@ import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.sync.startWithdrawnTurns
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.debug.DebugClockController
+import org.ntust.app.tigerduck.demo.keepsDocumentsHere
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.notification.ClassRemindersRemoval
@@ -51,6 +52,7 @@ import org.ntust.app.tigerduck.update.RequiredUpdate
 import org.ntust.app.tigerduck.update.sendWhatWaitedForAnUpdate
 import org.ntust.app.tigerduck.wear.WearScheduleBridge
 import org.ntust.app.tigerduck.widget.WidgetUpdater
+import org.ntust.app.tigerduck.ui.settleBottomBar
 import org.ntust.app.tigerduck.ui.theme.preloadKeptCjkCorrections
 import javax.inject.Inject
 import org.ntust.app.tigerduck.debug.DeveloperValues
@@ -85,30 +87,17 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @Inject
     lateinit var oldEntryTime: org.ntust.app.tigerduck.sync.outbox.OldEntryTime
 
-    @Inject
-    lateinit var dataCache: DataCache
+    @Inject lateinit var dataCache: DataCache
+    @Inject lateinit var displayChoices: org.ntust.app.tigerduck.display.DisplayChoices
+    @Inject lateinit var moodleColorStore: org.ntust.app.tigerduck.data.MoodleColorStore
 
-    @Inject
-    lateinit var moodleColorStore: org.ntust.app.tigerduck.data.MoodleColorStore
+    @Inject lateinit var authService: AuthService
+    @Inject lateinit var sessions: AccountSessions
+    @Inject lateinit var signOutPlans: org.ntust.app.tigerduck.auth.session.SignOutPlans
 
-    @Inject
-    lateinit var authService: AuthService
-
-    @Inject
-    lateinit var sessions: AccountSessions
-
-    @Inject
-    lateinit var signOutPlans: org.ntust.app.tigerduck.auth.session.SignOutPlans
-
-    @Inject
-    lateinit var wearBridge: WearScheduleBridge
-
-    @Inject
-    lateinit var pinManager: PinManager
-
-    @Inject
-    lateinit var academicCalendar: AcademicCalendarStore
-
+    @Inject lateinit var wearBridge: WearScheduleBridge
+    @Inject lateinit var pinManager: PinManager
+    @Inject lateinit var academicCalendar: AcademicCalendarStore
     @Inject lateinit var courseChangeStore: CourseChangeStore
     @Inject lateinit var courseChangeTriggers: org.ntust.app.tigerduck.coursechanges.CourseChangeTriggers
     @Inject lateinit var departmentRefresh: org.ntust.app.tigerduck.department.SchoolDepartmentRefresh
@@ -176,6 +165,16 @@ class TigerDuckApp : Application(), Configuration.Provider {
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
             .build()
+
+    /**
+     * The bottom bar's one-time fix-ups, then whose the class table's switches and Home's layout are,
+     * from what the phone shows once those are done: before any sync or sign-in of this process.
+     */
+    @OptIn(StartsAccountWork::class)
+    private fun startDisplayChoices() {
+        settleBottomBar(appPreferences)
+        displayChoices.start(authService.storedStudentId.takeUnless { sessions.school.current.keepsDocumentsHere })
+    }
 
     private fun startTlsPins() {
         // TLS pins (TLS pins spec, A5, A6 and A8): TigerSync's document on coming to the
@@ -267,6 +266,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         dataMigration.run()
         // Then its wipe, after which the school session opens (SignOutWipe).
         if (signOutCutShort) signOutPlans.finishOwedWipe()
+        startDisplayChoices()
         // What class reminders left, once (#854): their alarms, banners and channel.
         appScope.launch(Dispatchers.IO) { ClassRemindersRemoval.runOnce(this@TigerDuckApp, appPreferences) }
         analyticsLogger.setEnabled(appPreferences.analyticsEnabled)
@@ -299,9 +299,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         storedPasswordRetry.start(appScope)
         libraryPasswordRetry.start(appScope)
         followSchoolAccount()
-        // A sign-in with the stored library credentials, at a return to the app
-        // or behind the Library page, changes what Settings and the flip read.
-        // A refusal also takes the password off the watch, until the library takes it again.
+        // A sign-in with the stored library credentials, at a return to the app or behind the Library page, changes what
+        // Settings and the flip read. A refusal also takes the password off the watch, until the library takes it again.
         appScope.launch {
             libraryService.storedSignIns.collect { outcome ->
                 org.ntust.app.tigerduck.library.onStoredLibrarySignIn(

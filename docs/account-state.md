@@ -172,6 +172,18 @@ them into the document once, stamped 1970, and removes the key. The club directo
 with when it was fetched and its `max-age`) is the school's public list of clubs, the same for every
 student, so it is the device's, as on iOS.
 
+The display choices are the class table's switches, Home's sections and the bottom bar's tabs
+(`DisplayChoices`). What the phone shows stays under the keys it always had (`alwaysShowPeriodsABC`,
+`showClassroomInClassTable`, `pinTodayCoursesOnClassTable`, `outlineRequiredCourses`,
+`showWithdrawnCourses`, `homeSections`, `configuredTabs`), and the same file holds the
+`schedule_display` and `home_layout` settings documents as this phone has them, whether a change of
+either has yet to reach the backend, and a hash of the student ID they belong to. No sign-out clears
+them, as on iOS: the same student finds them again, a change not sent yet included, and any other
+typed sign-in, the demo's included, takes them all before it shows
+(`DisplayChoices.studentDidSignIn`), so that no student sees or sends another's. A full reset clears
+them. What a phone showed with nobody signed in belongs to no one: it stays as it is at the next
+sign-in, and is sent only once the student changes it. The course name size is the phone's alone.
+
 The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
 each pen pal's nickname and list section, their order and the student's own nickname, and whether a
 change of it has yet to reach the backend) is the school account's, and its sign-out drops it, as
@@ -235,6 +247,9 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `dataSchemaVersion` | device | |
 | tigerduck_prefs | `departmentUploadFingerprint` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `disableScreenCaptureProtection` | device | |
+| tigerduck_prefs | `displayChoicesFeatures` | device | |
+| tigerduck_prefs | `displayChoicesOwner` | device | |
+| tigerduck_prefs | `displayChoicesStarted` | device | |
 | tigerduck_prefs | `emptyClassroomBuilding` | school | `EmptyClassroomSignOut.kt` `forgetEmptyClassroom` |
 | tigerduck_prefs | `firstTriggerPromptSeen.*` | device | |
 | tigerduck_prefs | `flipToLibraryDefaultOffChecked` | device | |
@@ -251,6 +266,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `holidayOverrideEditTimes` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `holidayOverridesAwaitingUpload` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `homeAssignmentFilter` | device | |
+| tigerduck_prefs | `homeLayoutDocument` | device | |
+| tigerduck_prefs | `homeLayoutUnsent` | device | |
 | tigerduck_prefs | `homeSections` | device | |
 | tigerduck_prefs | `invertSliderDirection` | device | |
 | tigerduck_prefs | `lastSeenCoursesResetAt` | school | `AppPreferences.kt` `clearSyncStamps` |
@@ -293,6 +310,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `reviewPromptLastDay` | device | |
 | tigerduck_prefs | `rotationMode` | device | |
 | tigerduck_prefs | `savedAnnouncementOrgs` | device | |
+| tigerduck_prefs | `scheduleDisplayDocument` | device | |
+| tigerduck_prefs | `scheduleDisplayUnsent` | device | |
 | tigerduck_prefs | `schoolDataSyncedAtMs` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `schoolDepartment` | school | `AppPreferences.kt` `forgetSchoolChoices` |
 | tigerduck_prefs | `schoolDepartmentCheckedAtMs` | school | `AppPreferences.kt` `forgetSchoolChoices` |

@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.display.DisplayChoices
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageFiles
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
@@ -255,6 +256,7 @@ internal fun accountWorld(
         moodleTokenService = moodleTokens,
         storedPasswordLatch = latch,
         importedClassTables = imported,
+        displayChoices = DisplayChoices(context, appPrefs),
         appScope = signInScope,
         demoAccount = demoAccount,
         sessions = sessions,
