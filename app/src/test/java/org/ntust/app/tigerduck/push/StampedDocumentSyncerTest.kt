@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.sync.SyncOutcome
 import org.ntust.app.tigerduck.util.testSignIn
 import java.time.Instant
@@ -71,6 +72,8 @@ class StampedDocumentSyncerTest {
             hasUnsentChanges = true
         }
 
+        override var sendsFor: String? = "first"
+
         override fun toSend(): Notes = document
 
         override suspend fun adopt(synced: Notes, signIn: SignIn): Boolean {
@@ -93,6 +96,15 @@ class StampedDocumentSyncerTest {
         var readOutlivesCancel = false
         val writes = mutableListOf<Pair<JsonObject, Long?>>()
 
+        /** Holds each request until it completes, as one waits for its bearer; it then asks whether it still goes. */
+        var requestGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun read(isCurrent: () -> Boolean): SettingsDocumentEnvelope<JsonObject>? {
+            requestGate?.await()
+            if (!isCurrent()) throw SettingsDocumentApiException("read notes: no longer wanted")
+            return read()
+        }
+
         override suspend fun read(): SettingsDocumentEnvelope<JsonObject>? {
             reads++
             readGate?.let { gate -> if (readOutlivesCancel) withContext(NonCancellable) { gate.await() } else gate.await() }
@@ -102,6 +114,7 @@ class StampedDocumentSyncerTest {
 
         override suspend fun write(document: JsonObject, baseRevision: Long?, isCurrent: () -> Boolean): SettingsWriteResult<JsonObject> {
             currentCoroutineContext().ensureActive()
+            requestGate?.await()
             if (!isCurrent()) return SettingsWriteResult.Abandoned
             writes += document to baseRevision
             conflicts.removeFirstOrNull()?.let { stored = it; return SettingsWriteResult.Conflict(it) }
@@ -130,6 +143,9 @@ class StampedDocumentSyncerTest {
 
     private fun envelope(document: Notes, revision: Long) = SettingsDocumentEnvelope(NotesCodec.json(document), revision)
 
+    private fun snapshotOf(document: Notes, revision: Long) =
+        SettingsDocumentsSnapshot(mapOf(NotesCodec.namespace to DocumentCopy(envelope(document, revision))))
+
     private suspend fun idle() = scope.coroutineContext.job.children.toList().joinAll()
 
     @Test
@@ -146,6 +162,67 @@ class StampedDocumentSyncerTest {
         assertEquals(List(3) { SyncOutcome.SYNCED }, calls.awaitAll())
         assertEquals(2, server.reads)
         assertEquals(1, server.writes.size)
+        assertFalse(store.hasUnsentChanges)
+    }
+
+    @Test
+    fun `a run whose copy is another student's by its request writes and adopts nothing, and theirs goes in a run after it`() = runBlocking {
+        store.edit("a", "the first one's", 1)
+        // Held at the read, and with a snapshot in hand at the write, which asks again once it has its bearer.
+        for (snapshot in listOf(null, snapshotOf(Notes(), revision = 1))) {
+            store.sendsFor = "first"
+            store.document = Notes().with("a", "the first one's", 1)
+            val gate = CompletableDeferred<Unit>()
+            server.requestGate = gate
+            val run = syncer.afterFullSync(signIn, revision = 1, documents = snapshot)
+
+            store.sendsFor = "second"
+            store.document = Notes().with("b", "the second one's", 2)
+            server.requestGate = null
+            gate.complete(Unit)
+            run.join()
+
+            assertEquals(Notes().with("b", "the second one's", 2), NotesCodec.read(server.writes.single().first))
+            assertEquals(listOf(Notes().with("b", "the second one's", 2)), store.adopted)
+            assertFalse(syncer.owesRun)
+            server.writes.clear(); server.stored = null; store.adopted.clear(); store.hasUnsentChanges = true
+        }
+    }
+
+    @Test
+    fun `a run for nobody asks and sends nothing, owes none, and leaves the change unsent`() = runBlocking {
+        store.edit("a", "mine", 1)
+        store.sendsFor = null
+        assertEquals(SyncOutcome.SKIPPED, syncer.sync(signIn))
+        assertEquals(0, server.reads)
+        assertFalse(syncer.owesRun)
+
+        // Signed out while it waits: nobody to run again for.
+        store.sendsFor = "first"
+        server.requestGate = CompletableDeferred()
+        val run = scope.async { syncer.sync(signIn) }
+        store.sendsFor = null
+        server.requestGate!!.complete(Unit)
+        assertEquals(SyncOutcome.SKIPPED, run.await())
+        assertEquals(0, server.writes.size)
+        assertTrue(store.hasUnsentChanges)
+    }
+
+    @Test
+    fun `a late call for a sign-in that has ended does not take the place of the next one's run`() = runBlocking {
+        val series = SignInSeries()
+        val ended = series.current
+        series.end(); series.open()
+        store.edit("a", "mine", 1)
+        server.requestGate = CompletableDeferred()
+        val first = scope.async { syncer.sync(series.current) }
+        store.edit("b", "since", 2)
+        val next = scope.async { syncer.sync(series.current) }
+        val late = scope.async { syncer.sync(ended) }
+        server.requestGate!!.complete(Unit)
+
+        assertEquals(List(2) { SyncOutcome.SYNCED } + SyncOutcome.SKIPPED, listOf(first, next, late).awaitAll())
+        assertEquals(store.document, NotesCodec.read(server.stored!!.document))
         assertFalse(store.hasUnsentChanges)
     }
 

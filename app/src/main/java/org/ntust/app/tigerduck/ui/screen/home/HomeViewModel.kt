@@ -63,6 +63,7 @@ import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.data.model.HomeSection
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.display.DisplayEdits
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.ListedCourses
@@ -118,6 +119,7 @@ class HomeViewModel @Inject constructor(
     private val pendingCourseAdds: PendingCourseAdds,
     private val courseChangeStore: CourseChangeStore,
     private val courseIgnores: HomeCourseIgnores,
+    private val displayEdits: DisplayEdits,
 ) : ViewModel() {
 
     /** The school's course changes, which the time slider's classes follow. */
@@ -141,8 +143,7 @@ class HomeViewModel @Inject constructor(
     /** Whether Home is being arranged; held here so leaving the page can end it (see [HomeEditing]). */
     val editing = HomeEditing()
 
-    private val _sections = MutableStateFlow(prefs.homeSections)
-    val sections: StateFlow<List<HomeSection>> = _sections
+    val sections: StateFlow<List<HomeSection>> = prefs.homeSectionsShown
 
     private val _allCourses = MutableStateFlow<List<Course>>(emptyList())
     val allCourses: StateFlow<List<Course>> = _allCourses
@@ -992,15 +993,15 @@ class HomeViewModel @Inject constructor(
     // }
 
     fun removeSection(sectionId: String) {
-        persistSections(HomeSectionLayout.remove(_sections.value, sectionId))
+        persistSections(HomeSectionLayout.remove(sections.value, sectionId))
     }
 
     fun moveSections(fromId: String, toId: String) {
-        persistSections(HomeSectionLayout.move(_sections.value, fromId, toId))
+        persistSections(HomeSectionLayout.move(sections.value, fromId, toId))
     }
 
     /** A TalkBack move ([HomeSectionLayout.stepSection]) on the layout as it is now, saved at once. */
-    fun step(move: LayoutStep): HomeSectionLayout.Step? = move(_sections.value)?.also { persistSections(it.sections) }
+    fun step(move: LayoutStep): HomeSectionLayout.Step? = move(sections.value)?.also { persistSections(it.sections) }
 
     // companion object {
     //     private val SKIP_DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE
@@ -1009,7 +1010,7 @@ class HomeViewModel @Inject constructor(
     fun addSection(type: HomeSection.HomeSectionType, title: String) {
         persistSections(
             HomeSectionLayout.add(
-                sections = _sections.value,
+                sections = sections.value,
                 id = java.util.UUID.randomUUID().toString(),
                 type = type,
                 title = title,
@@ -1025,7 +1026,7 @@ class HomeViewModel @Inject constructor(
      */
     fun addQuickFeature(feature: AppFeature, quickWidgetsTitle: String) {
         val added = HomeSectionLayout.addQuickFeature(
-            sections = _sections.value,
+            sections = sections.value,
             feature = feature,
             sectionId = java.util.UUID.randomUUID().toString(),
             widgetId = java.util.UUID.randomUUID().toString(),
@@ -1035,20 +1036,19 @@ class HomeViewModel @Inject constructor(
     }
 
     fun removeWidget(sectionId: String, widgetId: String) {
-        persistSections(HomeSectionLayout.removeWidget(_sections.value, sectionId, widgetId))
+        persistSections(HomeSectionLayout.removeWidget(sections.value, sectionId, widgetId))
     }
 
     /** One step of a shortcut drag. */
     fun moveWidget(sectionId: String, widgetId: String, toIndex: Int) {
-        persistSections(HomeSectionLayout.moveWidget(_sections.value, sectionId, widgetId, toIndex))
+        persistSections(HomeSectionLayout.moveWidget(sections.value, sectionId, widgetId, toIndex))
     }
 
     // Identity, not equality: HomeSectionLayout hands back the very list it was given when a
     // change is a no-op, as most steps of a drag are, and a no-op must not write to preferences.
     private fun persistSections(sections: List<HomeSection>) {
-        if (sections === _sections.value) return
-        _sections.value = sections
-        prefs.homeSections = sections
+        if (sections === this.sections.value) return
+        displayEdits.setSections(sections, signInNow())
     }
 }
 

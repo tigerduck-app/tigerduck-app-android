@@ -23,12 +23,13 @@ enum class TombstoneKind(val wire: String) {
     }
 }
 
-/** [this] with [json]'s stamps that belong to no row: the backend's clock, the resets, the holidays. */
+/** [this] with [json]'s stamps that belong to no row: the backend's clock, the resets, the holidays, and its settings documents. */
 internal fun BackendSyncResult.withSnapshotStamps(json: JSONObject): BackendSyncResult = copy(
     serverHlc = nullableLong(json, "server_hlc"),
     coursesResetHlc = nullableLong(json, "courses_reset_hlc"),
     termResets = clockMap(json.optJSONObject("term_resets")),
     holidays = stampedHolidays(json),
+    settingsDocuments = parseSettingsDocuments(json.optJSONArray("settings_documents")),
 )
 
 /** Every row of `holiday_overrides` by holiday id, `notify: false` included; null without the section. */

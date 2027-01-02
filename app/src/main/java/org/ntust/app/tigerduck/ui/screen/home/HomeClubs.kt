@@ -63,8 +63,8 @@ interface HomeClubs {
 /**
  * The feed filtered to the subscribed clubs, the class table's way ([ClubActivities.occurrences]),
  * less the activities the student ignores, as the iPhone's time machine leaves them out; an ignore
- * whose day has passed no longer counts ([ClubActivities.ignoredNow]). A change of the feed, the
- * ignores, the subscriptions (which carry the colors and ranks), the directory (the names), the
+ * whose day has passed no longer counts ([ClubSubscriptions.ignoredNow]). A change of the feed, the
+ * subscriptions (which carry the colors, ranks and ignores), the directory (the names), the
  * interface's [language] or Taipei's day, which ends the ignores of the day before, is a change.
  */
 class FeedHomeClubs(
@@ -81,12 +81,12 @@ class FeedHomeClubs(
 
     override fun occurrences(days: Set<String>): List<ClubOccurrence> {
         val names = directory.state.value.clubs.associate { it.id to directory.displayName(it) }
-        return ClubActivities.occurrences(activities.activities.value, days, subscriptions.subscribed(), names, activities.ignoredNow())
+        return ClubActivities.occurrences(activities.activities.value, days, subscriptions.subscribed(), names, subscriptions.ignoredNow())
             .filterNot { it.isIgnored }
     }
 
     override val changes: Flow<Unit> = combine(
-        combine(activities.activities, activities.ignored, ::Pair), subscriptions.document, directory.state,
+        activities.activities, subscriptions.document, directory.state,
         language.onStart { emit(Unit) }, days,
     ) { _, _, _, _, _ -> }
 }

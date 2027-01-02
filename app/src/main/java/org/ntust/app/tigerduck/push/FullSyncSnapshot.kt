@@ -144,6 +144,8 @@ data class BackendSyncResult(
     val markRows: Int? = null,
     /** Every holiday choice the backend holds, by holiday id, `notify: false` included. Protocol 2. */
     val holidays: Map<Int, StampedValue<Boolean>>? = null,
+    /** The student's settings documents; null without the section. */
+    val settingsDocuments: SettingsDocumentsSnapshot? = null,
 ) {
     /**
      * Those of [ignoredIds] the backend holds as `locally_completed`, the done mark this app no

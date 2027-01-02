@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.push
 
+import com.google.gson.JsonObject
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -245,6 +246,9 @@ class FullSyncSnapshotTest {
             ),
             markRows = 6,
             holidays = mapOf(7 to StampedValue(true, 1792800000000000), 8 to StampedValue(false, 1792800000000001)),
+            settingsDocuments = SettingsDocumentsSnapshot(
+                mapOf("notifications" to DocumentCopy(SettingsDocumentEnvelope(JsonObject(), 3))),
+            ),
         )
     }
 }

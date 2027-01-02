@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalClub
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.ui.screen.classtable.ShownClassTable
+import org.ntust.app.tigerduck.push.DocumentStamp
 import java.time.Instant
 import java.time.LocalDate
 
@@ -40,7 +41,7 @@ class ClassTableClubsWeekTest {
         var chinese = true
         val language = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         val week = ClassTableClubsViewModel.week(
-            MutableStateFlow(feed), MutableStateFlow(emptyMap()), MutableStateFlow(ClubSubscriptionsDocument()), MutableStateFlow(directory),
+            MutableStateFlow(feed), MutableStateFlow(ClubSubscriptionsDocument()), MutableStateFlow(directory),
             MutableStateFlow(LocalDate.of(2026, 11, 9)), language,
             subscribed = { listOf(SubscribedClub(9001, 0x123456)) },
             name = { if (chinese) it.name else it.enName ?: it.name },
@@ -59,9 +60,11 @@ class ClassTableClubsWeekTest {
 
     @Test
     fun `an activity ignored on its day is marked, and only on that day`() = runTest {
-        val ignored = MutableStateFlow(mapOf(1 to "2026-11-09"))
+        val at = DocumentStamp.of(Instant.EPOCH)
+        fun ignoring(day: String) = ClubSubscriptionsDocument().setIgnored(true, 1, day, at)
+        val document = MutableStateFlow(ignoring("2026-11-09"))
         val week = ClassTableClubsViewModel.week(
-            MutableStateFlow(feed), ignored, MutableStateFlow(ClubSubscriptionsDocument()), MutableStateFlow(directory),
+            MutableStateFlow(feed), document, MutableStateFlow(directory),
             MutableStateFlow(LocalDate.of(2026, 11, 9)), MutableSharedFlow(),
             subscribed = { listOf(SubscribedClub(9001, 0x123456)) },
             name = { it.name },
@@ -72,10 +75,10 @@ class ClassTableClubsWeekTest {
         }
         assertEquals(listOf(true), marks)
 
-        ignored.value = mapOf(1 to "2026-11-16")
+        document.value = ignoring("2026-11-16")
         assertEquals(listOf(false), marks)
 
-        ignored.value = emptyMap()
+        document.value = ignoring("2026-11-09").setIgnored(false, 1, "2026-11-09", at)
         assertEquals(listOf(false), marks)
     }
 

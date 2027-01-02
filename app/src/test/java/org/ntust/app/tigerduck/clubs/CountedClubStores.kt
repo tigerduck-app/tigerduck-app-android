@@ -22,7 +22,7 @@ internal class CountedClubStores(context: Context, server: FakeClubServer) : Aut
     /** Each store built so far, as `<store> on <thread>`, in the order they were built. */
     val built: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
-    val subscriptions = counted("subscriptions") { ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)) }
+    val subscriptions = counted("subscriptions") { ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0), context.getSharedPreferences("club_activities", 0)) }
 
     val activities = counted("feed") { ClubActivities(context.getSharedPreferences("club_activities", 0), server.api) }
 

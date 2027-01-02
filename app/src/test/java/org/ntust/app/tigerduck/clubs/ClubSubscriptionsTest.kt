@@ -45,7 +45,7 @@ class ClubSubscriptionsTest {
         assertEquals(store.document.value, store().document.value)
     }
 
-    /** The stored copy, as every build since 4.1.0 wrote it, byte for byte: values sorted, stamps to the millisecond. */
+    /** The stored copy, as every build since 4.1.0 wrote it but for the empty `ignored` the iPhone writes too, byte for byte: values sorted, stamps to the millisecond. */
     @Test
     fun `the stored document is written as it always was`() {
         val store = store()
@@ -62,7 +62,7 @@ class ClubSubscriptionsTest {
                 """"subscribed_at":"2026-11-02T12:02:00.000Z"},"41":{"color":"#1ABC9C","color_at":"2026-11-02T12:04:00.000Z",""" +
                 """"subscribed":false,"subscribed_at":"2026-11-02T12:05:00.000Z"},"93":{"color":"#123456",""" +
                 """"color_at":"2026-11-02T12:03:00.000Z","subscribed":true,"subscribed_at":"2026-11-02T12:01:00.000Z"}},""" +
-                """"order":{"at":"2026-11-02T12:04:00.000Z","ids":[93,33,41]}}""",
+                """"order":{"at":"2026-11-02T12:04:00.000Z","ids":[93,33,41]},"ignored":{}}""",
             prefs.getString("document", null),
         )
     }

@@ -165,12 +165,28 @@ A file listed with an account's scope is cleared whole, and its keys have no row
 The club subscriptions (`club_subscriptions`: the `club_subscriptions` settings document as this
 phone holds it, and whether a change of it has yet to reach the backend) and the club activity
 feed fetched for them (`club_activities`, with its ETag) are the school account's, and its sign-out
-drops both, as one of `SchoolStores.atOnce`. So are the activities the student ignores
-(`club_activities`' `ignoredClubActivities`, the iPhone's key and shape: a JSON object of each
-activity's id to its `yyyy-MM-dd` day), kept on this phone alone for now; an ignore whose day has
-passed stops applying and leaves the file at the class table's next opening. The club directory
-(`club_directory`, with when it was fetched and its `max-age`) is the school's public list of
-clubs, the same for every student, so it is the device's, as on iOS.
+drops both, as one of `SchoolStores.atOnce`. The activities the student ignores are in that document
+(`ignored`), each with its Taipei day; one leaves it a day after its own. A build before 4.3 kept
+them on that phone alone, under `club_activities`' `ignoredClubActivities`: `ClubSubscriptions` takes
+them into the document once, stamped 1970, and removes the key. The club directory (`club_directory`,
+with when it was fetched and its `max-age`) is the school's public list of clubs, the same for every
+student, so it is the device's, as on iOS.
+
+The display choices are the class table's switches, Home's sections and the bottom bar's tabs
+(`DisplayChoices`). What the phone shows stays under the keys it always had (`alwaysShowPeriodsABC`,
+`showClassroomInClassTable`, `pinTodayCoursesOnClassTable`, `outlineRequiredCourses`,
+`showWithdrawnCourses`, `homeSections`, `configuredTabs`), and the same file holds the
+`schedule_display` and `home_layout` settings documents as this phone has them, whether a change of
+either has yet to reach the backend, and whose they are: a hash of the student ID, the demo, or
+nobody. Each change is one write with its owner. No sign-out clears them, as on iOS: the same student
+finds them again, a change not sent yet included. Every typed sign-in, before it shows, every start,
+and every edit and sync check the owner against the account stored (`DisplayChoices.claim`), and
+anyone else's go, the demo's included, so that no student sees or sends another's. Signed out, they
+are sent for nobody, and a sync asks again before each request whose they are, as one begun signed out
+would go on under whoever signs in (`StampedDocumentStore.sendsFor`). A full reset clears
+them. What a phone showed at its update, or was given since, with nobody signed in belongs to nobody,
+as whose it was is not known: the next student to sign in has it as it is, and sends it only once they
+change it. The course name size is the phone's alone.
 
 The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
 each pen pal's nickname and list section, their order and the student's own nickname, and whether a
@@ -235,6 +251,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `dataSchemaVersion` | device | |
 | tigerduck_prefs | `departmentUploadFingerprint` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `disableScreenCaptureProtection` | device | |
+| tigerduck_prefs | `displayChoicesFeatures` | device | |
+| tigerduck_prefs | `displayChoicesOwner` | device | |
 | tigerduck_prefs | `emptyClassroomBuilding` | school | `EmptyClassroomSignOut.kt` `forgetEmptyClassroom` |
 | tigerduck_prefs | `firstTriggerPromptSeen.*` | device | |
 | tigerduck_prefs | `flipToLibraryDefaultOffChecked` | device | |
@@ -251,6 +269,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `holidayOverrideEditTimes` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `holidayOverridesAwaitingUpload` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `homeAssignmentFilter` | device | |
+| tigerduck_prefs | `homeLayoutDocument` | device | |
+| tigerduck_prefs | `homeLayoutUnsent` | device | |
 | tigerduck_prefs | `homeSections` | device | |
 | tigerduck_prefs | `invertSliderDirection` | device | |
 | tigerduck_prefs | `lastSeenCoursesResetAt` | school | `AppPreferences.kt` `clearSyncStamps` |
@@ -294,6 +314,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `reviewPromptLastDay` | device | |
 | tigerduck_prefs | `rotationMode` | device | |
 | tigerduck_prefs | `savedAnnouncementOrgs` | device | |
+| tigerduck_prefs | `scheduleDisplayDocument` | device | |
+| tigerduck_prefs | `scheduleDisplayUnsent` | device | |
 | tigerduck_prefs | `schoolDataSyncedAtMs` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `schoolDepartment` | school | `AppPreferences.kt` `forgetSchoolChoices` |
 | tigerduck_prefs | `schoolDepartmentCheckedAtMs` | school | `AppPreferences.kt` `forgetSchoolChoices` |

@@ -131,7 +131,7 @@ internal class ForegroundSteps(
         notificationSettingsSync.pushIfUnconfirmed()
         val pull = pullSettings(pass.result.currentRevision)
         // Each stamped document sends and takes in one step, launched like the pull above.
-        val documentRuns = documents?.afterFullSync(pass.signIn, pass.result.currentRevision)
+        val documentRuns = documents?.afterFullSync(pass.signIn, pass.result.currentRevision, pass.result.settingsDocuments)
         return {
             pull.join()
             documentRuns?.join()
