@@ -100,6 +100,12 @@ class ClubDirectoryTest {
     }
 
     @Test
+    fun `a directory stored by a clock since set back is fetched again`() {
+        assertEquals(false, ClubDirectory.isFresh(now.toEpochMilli() + 60_000, 600, now))
+        assertEquals(true, ClubDirectory.isFresh(now.toEpochMilli(), 600, now))
+    }
+
+    @Test
     fun `the stored directory is fetched again only once it is older than its max-age`() = runBlocking {
         server.enqueue("clubs", Answer(body = envelope(club(9001, "測試棋藝社")), headers = mapOf("Cache-Control" to "max-age=600")))
         val first = directory()

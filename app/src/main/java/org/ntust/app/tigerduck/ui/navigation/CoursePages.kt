@@ -190,6 +190,7 @@ private fun NavGraphBuilder.moodleRecordPages(navController: NavController, brow
         MoodleGradesScreen(
             browserPreference = browserPreference(),
             onBack = { navController.popIfTop(entry) },
+            onOpenRoute = openRoute,
         )
     }
     page(

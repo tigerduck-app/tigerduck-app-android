@@ -3,9 +3,6 @@ package org.ntust.app.tigerduck.data.preferences
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.BufferOverflow
@@ -49,53 +46,6 @@ import javax.inject.Singleton
  */
 fun effectiveCloudSyncEnabled(storedValue: Boolean, flavor: String = BuildConfig.FLAVOR): Boolean =
     storedValue && !flavor.equals("fdroid", ignoreCase = true)
-
-/**
- * The stored Home layout, made safe to show: the read side of [AppPreferences.homeSections], a pure
- * function for the same reason as [effectiveCloudSyncEnabled].
- *
- * Gson builds [HomeSection] without running its constructor (CLAUDE.md, "Upgrade-safe
- * persistence"), so whatever an older build wrote differently arrives as a null behind a non-null
- * Kotlin type, which cannot be tested for once the object exists. The repairs are therefore made on
- * the JSON tree, before the types are built:
- *
- * - a section whose `type`, or a shortcut whose `feature`, names a constant this build does not
- *   have is dropped rather than left to NPE in the grid — the one rename so far, GPA to SCORE, is
- *   instead mapped by the `@SerializedName` alternate on [AppFeature.SCORE], which `gson` applies
- *   here too;
- * - a section without `widgets` reads back with none, where the Kotlin default would not have
- *   applied.
- *
- * QUICK_WIDGETS sections are kept: builds before 2.5 filtered them out of what they read ("feature
- * temporarily disabled") but left them stored, so the layout a user saved comes back now that the
- * grid ships. The renumbering remains for a layout such a build re-saved with the gap that left, as
- * HomeSectionLayout.add would otherwise hand out a duplicate.
- */
-internal fun restoreHomeSections(json: String?, gson: Gson): List<HomeSection> {
-    json ?: return HomeSection.defaults()
-    return try {
-        val repaired = JsonArray()
-        JsonParser.parseString(json).asJsonArray
-            .filterIsInstance<JsonObject>()
-            .filter { gson.fromJson(it.get("type"), HomeSection.HomeSectionType::class.java) != null }
-            .forEach { section ->
-                val kept = JsonArray()
-                section.get("widgets")?.takeIf { it.isJsonArray }?.asJsonArray
-                    ?.filterIsInstance<JsonObject>()
-                    ?.filter { gson.fromJson(it.get("feature"), AppFeature::class.java) != null }
-                    ?.forEach(kept::add)
-                section.add("widgets", kept)
-                repaired.add(section)
-            }
-        val type = object : TypeToken<List<HomeSection>>() {}.type
-        gson.fromJson<List<HomeSection>>(repaired, type)
-            ?.mapIndexed { i, s -> s.copy(sortOrder = i) }
-            ?.ifEmpty { HomeSection.defaults() }
-            ?: HomeSection.defaults()
-    } catch (e: Exception) {
-        HomeSection.defaults()
-    }
-}
 
 @Singleton
 class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
@@ -522,8 +472,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
      * Print each course's room in the corner of its class-table cell. On by default, as on the
      * iPhone: where a class meets is what students look up next to which course it is. It defaulted
      * off before 2.4.0, and a default is nothing stored, so the flip alone upgrades everyone who
-     * never touched the switch; whoever turned it off stored a false and keeps it. Device-local,
-     * like every display preference; the settings document the backend syncs does not carry it.
+     * never touched the switch; whoever turned it off stored a false and keeps it.
      */
     var showClassroomInClassTable: Boolean
         get() = _showClassroomInClassTable.value
@@ -541,7 +490,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     /**
      * Show today's courses above the class table's grid. Off by default, as
      * on the iPhone: Home already lists them, and without them the grid
-     * starts at the top of the page. Device-local.
+     * starts at the top of the page.
      */
     var pinTodayCoursesOnClassTable: Boolean
         get() = _pinTodayCoursesOnClassTable.value
@@ -558,7 +507,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
 
     /**
      * Outline each required course's class-table cell. Off by default, as on
-     * the iPhone, where it is a mark the user asks for. Device-local.
+     * the iPhone, where it is a mark the user asks for.
      */
     var outlineRequiredCourses: Boolean
         get() = _outlineRequiredCourses.value
@@ -641,7 +590,11 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         }
         set(value) {
             prefs.edit().putString("configuredTabs", gson.toJson(value.map { it.id })).apply()
+            _configuredTabs.value = value
         }
+
+    private val _configuredTabs by lazy { MutableStateFlow(configuredTabs) }
+    val configuredTabsShown: StateFlow<List<AppFeature>> get() = _configuredTabs
 
     /** Whether a bottom bar is stored at all — an untouched one isn't, and follows the default. */
     val hasStoredConfiguredTabs: Boolean
@@ -841,7 +794,22 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = restoreHomeSections(prefs.getString("homeSections", null), gson)
         set(value) {
             prefs.edit().putString("homeSections", gson.toJson(value)).apply()
+            _homeSections.value = value
         }
+
+    private val _homeSections by lazy { MutableStateFlow(homeSections) }
+    val homeSectionsShown: StateFlow<List<HomeSection>> get() = _homeSections
+
+    /** Shows the class table's switches, Home's sections and the bottom bar as the file now has them. */
+    fun reloadDisplayChoices() {
+        _alwaysShowAllPeriods.value = prefs.getBoolean("alwaysShowPeriodsABC", false)
+        _showClassroomInClassTable.value = prefs.getBoolean("showClassroomInClassTable", true)
+        _pinTodayCoursesOnClassTable.value = prefs.getBoolean(PIN_TODAY_COURSES_ON_CLASS_TABLE, false)
+        _outlineRequiredCourses.value = prefs.getBoolean(OUTLINE_REQUIRED_COURSES, false)
+        showWithdrawnCourses.reload()
+        _homeSections.value = homeSections
+        _configuredTabs.value = configuredTabs
+    }
 
     fun clearSsoTimestamp() {
         prefs.edit().remove("ssoLoginTimestamp").apply()
@@ -1059,11 +1027,8 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         if (visualPreset != presetBefore) _visualPresetChanged.tryEmit(Unit)
         forgetLegacyLastCourseSyncAt()
         // In-memory mirrors of the file, which would otherwise keep their old values until a restart.
-        _alwaysShowAllPeriods.value = false
-        _showClassroomInClassTable.value = true
-        _pinTodayCoursesOnClassTable.value = false
-        _outlineRequiredCourses.value = false
-        pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear(); showWithdrawnCourses.reload(); marksNowOnClassTable.reload()
+        reloadDisplayChoices()
+        pinMyselfInCourseMembers.reload(); guessDepartmentsInCourseMembers.reload(); school.department.clear(); marksNowOnClassTable.reload()
         appIcon.reload(); mailTextSize.reload()
         textFile.reload()
         _schoolDataSyncedAtMs.value = 0L

@@ -18,7 +18,8 @@ import androidx.compose.ui.semantics.semantics
  * A tab's one long-press action, [onLongPress], as the Home and More tabs have (#892, iOS
  * TabBarQuickAction). It only watches the tab's touches, ahead of the tab itself, so a tap still
  * switches tabs at once. A long press takes the rest of its touch, so letting go opens no tab.
- * TalkBack offers it as the tab's long-click action, labeled [label].
+ * TalkBack offers it as the tab's long-click action, labeled [label]. Good for any button Material
+ * gives no long press of its own, as Moodle's "Open in Moodle".
  */
 @Composable
 internal fun Modifier.tabLongPress(label: String, onLongPress: () -> Unit): Modifier = tabPresses(label, onLongPress) { null }

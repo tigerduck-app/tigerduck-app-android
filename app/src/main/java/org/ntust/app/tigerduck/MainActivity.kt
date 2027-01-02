@@ -406,7 +406,7 @@ class MainActivityHost : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         liveActivityManager.refresh()
-        applyRotationPreference()
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED) applyRotationPreference() // the library page's lock
         if (!RequestStop.isStopped) askServersOnReturn()
     }
 

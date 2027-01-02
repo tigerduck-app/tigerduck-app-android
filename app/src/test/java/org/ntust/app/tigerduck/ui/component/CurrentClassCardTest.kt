@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.course
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.robolectric.RobolectricTestRunner
@@ -86,9 +87,30 @@ class CurrentClassCardTest {
         }
     }
 
-    private fun fontSize(text: String): Float {
+    @Test
+    fun `a name of two lines at the largest size keeps them apart, and at 100 percent is spaced as ever`() {
+        val before = TigerDuckTheme.courseNameScale
+        try {
+            TigerDuckTheme.setCourseNameScale(CourseNameScale.MAX)
+            // Broken by hand: Robolectric measures glyphs nearly zero wide.
+            val name = "Computer\nOrganization"
+            composeRule.setContent { CourseCard(course = course().copy(courseName = name), timeRange = "13:20-15:10", weekday = 4, onClick = {}) }
+            val large = layout(name).layoutInput.style
+            assertEquals(2, layout(name).lineCount)
+            assertTrue("${large.lineHeight} for ${large.fontSize}", large.lineHeight.value >= large.fontSize.value)
+            composeRule.runOnIdle { TigerDuckTheme.setCourseNameScale(1f) }
+            composeRule.waitForIdle()
+            assertEquals(20f, layout(name).layoutInput.style.lineHeight.value, 0f)
+        } finally {
+            TigerDuckTheme.setCourseNameScale(before)
+        }
+    }
+
+    private fun fontSize(text: String): Float = layout(text).layoutInput.style.fontSize.value
+
+    private fun layout(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         val _ = composeRule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.single().layoutInput.style.fontSize.value
+        return layouts.single()
     }
 }

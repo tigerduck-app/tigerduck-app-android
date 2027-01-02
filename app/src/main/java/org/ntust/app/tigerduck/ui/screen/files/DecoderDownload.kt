@@ -39,6 +39,10 @@ internal class DecoderDownload(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val available: () -> Boolean = { SoftwarePlayback.available },
+    /** The libraries are not there, and may take any time to come. */
+    private val onMissing: () -> Unit = {},
+    /** They came by a download this page followed to its end: said just before [DecoderState.Ready]. */
+    private val onFetched: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<DecoderState>(DecoderState.Looking)
     val state: StateFlow<DecoderState> = _state.asStateFlow()
@@ -46,8 +50,14 @@ internal class DecoderDownload(
     private var work: Job? = null
     private var size = ABOUT_BYTES
 
-    fun look() = work {
-        if (withContext(io) { available() || loadsNow() }) _state.value = DecoderState.Ready else findOrAsk()
+    /** Goes no further than the app's own files unless [inStore]. */
+    fun look(inStore: Boolean = true) = work {
+        if (withContext(io) { available() || loadsNow() }) {
+            _state.value = DecoderState.Ready
+        } else {
+            onMissing()
+            if (inStore) findOrAsk()
+        }
     }
 
     /** As [look], but for a developer to see the page also where libVLC is there already. */
@@ -94,7 +104,7 @@ internal class DecoderDownload(
             _state.value = when (step) {
                 is Step.Running -> DecoderState.Downloading(step.bytes, step.total?.also { size = it })
                 Step.NeedsConsent -> DecoderState.Consent
-                Step.Installed -> if (withContext(io) { loadsNow() }) DecoderState.Ready else DecoderState.Failed
+                Step.Installed -> if (withContext(io) { loadsNow() }) DecoderState.Ready.also { onFetched() } else DecoderState.Failed
                 Step.Canceled -> DecoderState.Asking(size)
                 Step.Failed -> DecoderState.Failed
             }

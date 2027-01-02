@@ -23,8 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,14 +42,18 @@ import org.ntust.app.tigerduck.ui.screen.browser.downloadProgress
  * it plays, but a download begun goes on, and so does what comes of it.
  */
 @Composable
-internal fun PartlyPlayed(uri: Uri, installer: DecoderInstaller, available: () -> Boolean = { SoftwarePlayback.available }, onReady: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val download = remember(installer) { DecoderDownload(installer, scope, available = available) }
-    LaunchedEffect(download) { download.look() }
+internal fun PartlyPlayed(
+    uri: Uri,
+    installer: DecoderInstaller,
+    isShown: Boolean,
+    available: () -> Boolean = { SoftwarePlayback.available },
+    onReady: () -> Unit,
+) {
+    val download = rememberDecoderDownload(installer, isShown, available)
     val state by download.state.collectAsStateWithLifecycle()
     val latestOnReady by rememberUpdatedState(onReady)
     LaunchedEffect(state) { if (state == DecoderState.Ready) latestOnReady() }
-    PlaysQuestion(download, state, installer)
+    PlaysQuestion(download, state, installer, isShown)
     var closed by rememberSaveable(uri) { mutableStateOf(false) }
     if (!closed) DecoderNotice(state, download::download, download::cancel) { closed = true }
 }

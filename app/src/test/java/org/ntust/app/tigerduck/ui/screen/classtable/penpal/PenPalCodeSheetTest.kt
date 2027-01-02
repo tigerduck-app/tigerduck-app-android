@@ -12,12 +12,12 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +37,7 @@ import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.penpal.quietPenPalLink
 import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.ui.component.RestoreMidAnimation
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -81,6 +82,39 @@ class PenPalCodeSheetTest {
         // Chat apps make no link of the code's own HTTPS://.
         assertEquals("https://share.tigerduck.app/PENPAL/" + "0".repeat(26), link)
         assertEquals(PenPalLink.code(PenPalLink.DEMO), PenPalLink.code(link))
+    }
+
+    /** The narrowest window Android gives an app, where `PenPalQrCodeTest` reads the code back. */
+    @Test
+    @Config(qualifiers = "w220dp-h600dp-mdpi")
+    fun `the code is a whole square in the narrowest window`() {
+        showSheet()
+        composeRule.waitForIdle()
+        val code = composeRule.onNodeWithContentDescription(string(R.string.a11y_pen_pal_code_qr)).getUnclippedBoundsInRoot()
+        assertEquals(180f, (code.right - code.left).value, 1f)
+        assertEquals(180f, (code.bottom - code.top).value, 1f)
+    }
+
+    /** As the library page, for the scanner it is held up to (iOS's `brightensScreen`). */
+    @Test
+    fun `the screen is at its brightest while the code is up, and as it was after`() {
+        val window = composeRule.activity.window
+        fun brightness() = window.attributes.screenBrightness
+        composeRule.runOnUiThread { window.attributes = window.attributes.apply { screenBrightness = 0.3f } }
+        var shown by mutableStateOf(true)
+        val backend = FakePenPalBackend()
+        val answer = CompletableDeferred<OwnPenPalLink>()
+        backend.answer("link") { answer.await() }
+        val store = PenPalLinkStore(app.getSharedPreferences("pen_pal_link", 0), backend, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        val model = PenPalLinkModel(SignInSeries().current, "B11300000", store, { false }, { null })
+        composeRule.setContent { if (shown) PenPalCodeSheet(model, AppIcon.DEFAULT, onDismiss = {}, onScan = {}, onOpenSyncSettings = {}, onSave = { _, _ -> true }) }
+        composeRule.runOnIdle { assertEquals("no code yet", 0.3f, brightness()) }
+
+        answer.complete(OwnPenPalLink(PenPalLink.DEMO, PenPalStudent("B11300000", "王小華")))
+        composeRule.runOnIdle { assertEquals(1f, brightness()) }
+
+        shown = false
+        composeRule.runOnIdle { assertEquals(0.3f, brightness()) }
     }
 
     @Test
@@ -159,7 +193,7 @@ class PenPalCodeSheetTest {
     @Test
     fun `a close under way when the activity is made again still finishes, then opens the scanner`() {
         val calls = mutableListOf<String>()
-        val restoration = StateRestorationTester(composeRule)
+        val restoration = RestoreMidAnimation(composeRule)
         val model = demoModel()
         restoration.setContent {
             PenPalCodeSheet(
@@ -172,7 +206,7 @@ class PenPalCodeSheetTest {
         composeRule.onNodeWithContentDescription(string(R.string.a11y_pen_pal_scan_code)).performClick()
         composeRule.mainClock.advanceTimeByFrame()
         // As a rotation during the hide.
-        restoration.emulateSavedInstanceStateRestore()
+        restoration.restore()
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
 

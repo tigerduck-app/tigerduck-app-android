@@ -3,6 +3,9 @@ package org.ntust.app.tigerduck.ui.screen.informationsystem
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -14,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -34,10 +38,10 @@ class InformationSystemRowsTest {
     private val leavingForm = PortalLink(
         PortalCategory.PERSON_INFO, "Graduates' Leaving Form", "https://StuInfoSys.ntust.edu.tw/SAGraduatesServ/SAGraduates",
     )
+    private val software = PortalLink(PortalCategory.RESOURCES, "Campus Software", "https://software.ntust.edu.tw/websoftware/login.aspx")
     private val opened = mutableListOf<String>()
 
-    private fun show() {
-        val links = listOf(transcript, leavingForm)
+    private fun show(links: List<PortalLink> = listOf(transcript, leavingForm)) {
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) {
                 InformationSystemContent(
@@ -85,5 +89,19 @@ class InformationSystemRowsTest {
         assertEquals(1f, textAlpha(transcript.name), 0.01f)
         composeRule.onNodeWithText(transcript.name).assertIsEnabled().performClick()
         assertEquals(listOf(transcript.url), opened)
+    }
+
+    @Test
+    fun `a service on the campus network only is read by its name, then says so, and still opens`() {
+        show(listOf(transcript, software))
+
+        val mark = composeRule.activity.getString(R.string.information_system_campus_network_only)
+        // A content description would be read in place of the name.
+        composeRule.onNodeWithText(software.name)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, mark))
+            .performClick()
+        assertEquals(listOf(software.url), opened)
+        composeRule.onNodeWithText(transcript.name).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 }

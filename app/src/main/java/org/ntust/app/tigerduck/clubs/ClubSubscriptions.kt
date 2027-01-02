@@ -7,29 +7,73 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.ntust.app.tigerduck.auth.session.AccountScoped
+import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Ignore
 import org.ntust.app.tigerduck.push.DocumentStamp
+import org.ntust.app.tigerduck.push.Stamped
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.time.Instant
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The account's club subscriptions: which clubs, in what priority, and the color of each, as the
- * Apple apps' `ClubSubscriptions`. They are not tied to a term, so they carry over to the next one.
+ * The account's club subscriptions: which clubs, in what priority, the color of each, and the
+ * activities the student ignores, as the Apple apps' `ClubSubscriptions`. They are not tied to a term, so they carry over to the next one.
  * Each change is stamped and saved for the sign-in it was made in, and marked unsent until a sync
  * leaves nothing to send ([adopt]); the school's sign-out drops them all ([SchoolStores][org.ntust.app.tigerduck.auth.session.SchoolStores]).
  */
 @Singleton
 class ClubSubscriptions internal constructor(
     private val prefs: SharedPreferences,
+    /** The file an earlier build kept the ignored activities in; see [stored]. */
+    private val earlier: SharedPreferences? = null,
+    private val today: () -> LocalDate = TaipeiClock::today,
     private val now: () -> Instant = Instant::now,
 ) : AccountScoped {
-    @Inject constructor(@ApplicationContext context: Context) :
-        this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        context.getSharedPreferences(EARLIER_PREFS_NAME, Context.MODE_PRIVATE),
+    )
 
     private val lock = Any()
-    private val _document = MutableStateFlow(ClubSubscriptionsWire.read(prefs.getString(KEY_DOCUMENT, null)))
+    private val _document = MutableStateFlow(stored())
     val document: StateFlow<ClubSubscriptionsDocument> = _document.asStateFlow()
+
+    /**
+     * The document as saved, with the ignores a build before 4.3 kept apart, on that phone alone:
+     * each goes in older than every change, so that a stop another device made since wins, and the
+     * old key goes once the document is on disk.
+     */
+    private fun stored(): ClubSubscriptionsDocument {
+        val saved = ClubSubscriptionsWire.read(prefs.getString(KEY_DOCUMENT, null))
+        val ignores = earlier?.getString(KEY_EARLIER_IGNORED, null) ?: return saved
+        val before = DocumentStamp.of(Instant.EPOCH)
+        val held = ClubSubscriptionsDocument(ignored = ClubIgnores.read(ignores).mapValues { Stamped(Ignore(true, it.value), before) })
+        val merged = ClubSubscriptionsDocument.merged(local = held.unexpired(now()), server = saved)
+        val kept = merged == saved ||
+            prefs.edit().putString(KEY_DOCUMENT, ClubSubscriptionsWire.json(merged).toString()).putBoolean(KEY_UNSENT, true).commit()
+        if (kept) earlier.edit().remove(KEY_EARLIER_IGNORED).apply()
+        return merged
+    }
+
+    /** The activities this account ignores from today on, by id, with each one's day (`yyyy-MM-dd`); read again on each call. */
+    fun ignoredNow(): Map<Int, String> = _document.value.ignoredDays(today())
+
+    /** Ignores the activity [id] on [day], or stops. */
+    fun setIgnored(ignore: Boolean, id: Int, day: String, signIn: SignIn): Change = change(signIn) { doc, at -> doc.setIgnored(ignore, id, day, at) }
+
+    /** Takes the expired ignores out of this phone's copy, at the class table's load; the next change a device writes takes them off the server. */
+    fun dropExpiredIgnores(signIn: SignIn) {
+        signIn.ifCurrent {
+            synchronized(lock) {
+                val kept = _document.value.unexpired(now())
+                if (kept == _document.value) return@synchronized
+                prefs.edit().putString(KEY_DOCUMENT, ClubSubscriptionsWire.json(kept).toString()).apply()
+                _document.value = kept
+            }
+        }
+    }
 
     /** The subscribed clubs, highest priority first. */
     val subscribedIds: List<Int> get() = _document.value.subscribedIds
@@ -65,7 +109,7 @@ class ClubSubscriptions internal constructor(
     fun adopt(synced: ClubSubscriptionsDocument, signIn: SignIn): Boolean = signIn.ifCurrent {
         synchronized(lock) {
             val before = _document.value
-            val merged = ClubSubscriptionsDocument.merged(local = before, server = synced)
+            val merged = ClubSubscriptionsDocument.merged(local = before, server = synced).unexpired(now())
             val editor = prefs.edit()
             if (merged != before) editor.putString(KEY_DOCUMENT, ClubSubscriptionsWire.json(merged).toString())
             if (merged == synced) editor.putBoolean(KEY_UNSENT, false)
@@ -105,7 +149,9 @@ class ClubSubscriptions internal constructor(
 
     private companion object {
         const val PREFS_NAME = "club_subscriptions"
+        const val EARLIER_PREFS_NAME = "club_activities"
         const val KEY_DOCUMENT = "document"
         const val KEY_UNSENT = "unsent"
+        const val KEY_EARLIER_IGNORED = "ignoredClubActivities"
     }
 }

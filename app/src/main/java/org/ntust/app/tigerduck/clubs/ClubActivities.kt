@@ -12,9 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.shared.account.SignIn
-import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.util.logSummary
-import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,7 +36,7 @@ data class ClubOccurrence(
     val kind: ClubActivityKind,
     val name: String,
     val content: String,
-    /** Whether the student ignores this activity on its day ([ClubActivities.setIgnored]). */
+    /** Whether the student ignores this activity on its day ([ClubSubscriptions.setIgnored]). */
     val isIgnored: Boolean = false,
 )
 
@@ -55,7 +53,6 @@ data class SubscribedClub(val id: Int, val color: Int)
 class ClubActivities internal constructor(
     private val prefs: SharedPreferences,
     private val client: ClubApiClient,
-    private val today: () -> LocalDate = TaipeiClock::today,
 ) : AccountScoped {
     @Inject constructor(@ApplicationContext context: Context, client: ClubApiClient) :
         this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), client)
@@ -67,57 +64,6 @@ class ClubActivities internal constructor(
     private var shown = 0
     private val _activities = MutableStateFlow(stored())
     val activities: StateFlow<List<ClubActivity>> = _activities.asStateFlow()
-
-    private val _ignored = MutableStateFlow(unpassed(ClubIgnores.read(prefs.getString(KEY_IGNORED, null)), today()))
-
-    /**
-     * The activities this account ignores, by id, with each one's day (`yyyy-MM-dd`), as the
-     * iPhone's `ignoredClubActivities`: kept on this device alone for now, in this store's file
-     * under the same key, and dropped by the school's sign-out. One whose day has passed may still
-     * be here; [ignoredNow] is what applies.
-     */
-    val ignored: StateFlow<Map<Int, String>> = _ignored.asStateFlow()
-
-    /**
-     * [ignored] less every ignore whose day has passed, read again on each call: an activity of a
-     * day gone by shows again, even in a store kept open across midnight (tigerduck-app#1092).
-     */
-    fun ignoredNow(): Map<Int, String> = unpassed(_ignored.value, today())
-
-    /**
-     * Ignores [occurrence] on its day, or stops, for [signIn] alone: one made after it ended keeps
-     * nothing. An ignore names its activity's id and day, so an id the feed reuses on another day
-     * is not ignored; ignoring it there moves the ignore to that day.
-     */
-    fun setIgnored(ignore: Boolean, occurrence: ClubOccurrence, signIn: SignIn) {
-        signIn.ifCurrent {
-            synchronized(lock) {
-                val before = _ignored.value
-                if ((before[occurrence.id] == occurrence.day) == ignore) return@synchronized
-                val next = unpassed(before, today()).toMutableMap()
-                if (ignore) next[occurrence.id] = occurrence.day else next.remove(occurrence.id)
-                saveIgnored(next)
-            }
-        }
-    }
-
-    /** Takes the ignores whose day has passed out of storage too, at the class table's load. */
-    fun dropPassedIgnores(signIn: SignIn) {
-        signIn.ifCurrent {
-            synchronized(lock) {
-                val raw = prefs.getString(KEY_IGNORED, null)
-                val kept = unpassed(ClubIgnores.read(raw), today())
-                if (raw != null && raw != ClubIgnores.json(kept)) saveIgnored(kept) else _ignored.value = kept
-            }
-        }
-    }
-
-    private fun saveIgnored(ignored: Map<Int, String>) {
-        val editor = prefs.edit()
-        if (ignored.isEmpty()) editor.remove(KEY_IGNORED) else editor.putString(KEY_IGNORED, ClubIgnores.json(ignored))
-        editor.apply()
-        _ignored.value = ignored
-    }
 
     /**
      * Asks whether the feed changed since the stored copy; one at a time. A failed fetch keeps the
@@ -149,13 +95,12 @@ class ClubActivities internal constructor(
         _activities.value = activities
     }
 
-    /** At the school's sign-out: the feed, its ETag and the ignored activities. */
+    /** At the school's sign-out: the feed, its ETag and the ignores of a build before, if they are still here ([ClubSubscriptions]). */
     override fun forgetAccount() = clear()
 
     fun clear() = synchronized(lock) {
         prefs.edit().remove(KEY_PAYLOAD).remove(KEY_ETAG).remove(KEY_IGNORED).apply()
         _activities.value = emptyList()
-        _ignored.value = emptyMap()
     }
 
     private fun stored(): List<ClubActivity> {
@@ -174,21 +119,15 @@ class ClubActivities internal constructor(
         private const val KEY_PAYLOAD = "payload"
         private const val KEY_ETAG = "etag"
 
-        /** The iPhone's key for the same map (`AppDefaults.ignoredClubActivities`). */
+        /** The ignores' key in a build before 4.3, which [ClubSubscriptions] moves into its document. */
         private const val KEY_IGNORED = "ignoredClubActivities"
-
-        /** [ignored] less every ignore whose day is before [today]'s. */
-        internal fun unpassed(ignored: Map<Int, String>, today: LocalDate): Map<Int, String> {
-            val day = today.toString()
-            return if (ignored.values.all { it >= day }) ignored else ignored.filterValues { it >= day }
-        }
 
         /**
          * The activities of [clubs], the subscribed clubs highest priority first, on [days]
          * (`yyyy-MM-dd`), by day, start and priority. Only an activity that starts and ends on one
          * day with both times has a place ([ClubActivity.oneDay]). A club [names] lacks keeps the
          * feed's Chinese name. One [ignored] names on its day is [ClubOccurrence.isIgnored]; pass
-         * [ignoredNow], so an ignore whose day has passed no longer counts.
+         * [ClubSubscriptions.ignoredNow], so an ignore whose day has passed no longer counts.
          */
         fun occurrences(
             activities: List<ClubActivity>,

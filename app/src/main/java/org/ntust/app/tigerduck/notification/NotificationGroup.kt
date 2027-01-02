@@ -82,7 +82,11 @@ enum class NotificationGroup(
         context: Context,
         contentIntent: PendingIntent? = null,
         timeoutAfterMs: Long = 0L,
-    ) {
+    ) = postSummary(context, contentIntent, timeoutAfterMs, cancelled = emptySet())
+
+    /** [cancelled]: the untagged members just cancelled, which the system may still list. */
+    @SuppressLint("MissingPermission")
+    private fun postSummary(context: Context, contentIntent: PendingIntent?, timeoutAfterMs: Long, cancelled: Set<Int>) {
         val manager = NotificationManagerCompat.from(context)
         val channelId = channels.firstOrNull { id ->
             manager.getNotificationChannelCompat(id)
@@ -101,7 +105,7 @@ enum class NotificationGroup(
             // for the whole stack, hiding members that would show as they are.
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         if (label != null) builder.setSubText(name)
-        val timeout = if (timeoutAfterMs > 0L) longestTimeLeft(context, timeoutAfterMs) else 0L
+        val timeout = if (timeoutAfterMs > 0L) longestTimeLeft(context, timeoutAfterMs, cancelled) else 0L
         if (timeout > 0L) builder.setTimeoutAfter(timeout)
         // Tagged, so the id cannot collide with any untagged one the posters
         // pick for themselves.
@@ -125,19 +129,34 @@ enum class NotificationGroup(
         rest.forEach { manager.cancel(it.tag, it.id) }
     }
 
+    /**
+     * Cancel the untagged notifications [ids] of this stack together. The summary goes with the
+     * last of them, and otherwise stays only as long as the members left do.
+     */
+    fun cancelAll(context: Context, ids: Set<Int>) {
+        if (ids.isEmpty()) return
+        val manager = NotificationManagerCompat.from(context)
+        ids.forEach { manager.cancel(it) }
+        // The system may still list any of them, as for [cancel].
+        val isLeft = manager.activeNotifications.any {
+            it.notification.group == key && !it.isSummary && !(it.tag == null && it.id in ids)
+        }
+        if (isLeft) postSummary(context, contentIntent = null, timeoutAfterMs = 1L, cancelled = ids) else cancelSummary(context)
+    }
+
     /** Cancel this stack's summary, for a caller that has just cancelled every member it posted. */
     fun cancelSummary(context: Context) = NotificationManagerCompat.from(context).cancel(SUMMARY_TAG, summaryId)
 
     /**
      * The longest any member of this stack has left before it expires, at
      * least [newest] — the member just posted, which the system may not list
-     * yet — or 0 if a member never expires.
+     * yet — or 0 if a member never expires. Without the untagged members [cancelled].
      */
-    private fun longestTimeLeft(context: Context, newest: Long): Long {
+    private fun longestTimeLeft(context: Context, newest: Long, cancelled: Set<Int>): Long {
         val now = System.currentTimeMillis()
         var longest = newest
         for (sbn in NotificationManagerCompat.from(context).activeNotifications) {
-            if (sbn.notification.group != key || sbn.isSummary) continue
+            if (sbn.notification.group != key || sbn.isSummary || (sbn.tag == null && sbn.id in cancelled)) continue
             val after = sbn.notification.timeoutAfter
             if (after <= 0L) return 0L
             longest = maxOf(longest, sbn.postTime + after - now)

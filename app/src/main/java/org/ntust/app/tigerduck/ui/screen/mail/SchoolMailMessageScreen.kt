@@ -86,7 +86,7 @@ import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.ViewMod
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.util.replaceIosArg
-
+import org.ntust.app.tigerduck.ui.launchOrSay
 
 /** Spec §6.3 — AnnouncementDetail's layout over one mail. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,16 +118,8 @@ fun SchoolMailMessageScreen(
     val viewInLight = state.viewInLight
 
     val cs = MaterialTheme.colorScheme
-    // Not isSystemInDarkTheme(): that's the OS setting alone, while cs.surface/cs.onSurface below follow
-    // the app's own resolved theme (MainActivityHost's themeMode override -- "dark" or "light" -- can
-    // disagree with the OS). TigerDuckTheme.isDarkMode is the same Compose-observable value MainActivityHost
-    // mirrors that resolved theme into, so this stays in lockstep with the colors right next to it instead of just the OS half of the time.
     val isDark = TigerDuckTheme.isDarkMode
-    // Remembered: building it finds the link color that reads on the surface, a search not worth
-    // repeating on every recomposition.
-    val appTheme = remember(cs.surface, cs.onSurface, isDark) {
-        MailHtmlTheme(background = cs.surface.toCssHex(), foreground = cs.onSurface.toCssHex(), isDark = isDark)
-    }
+    val appTheme = rememberMailTheme()
     // Only a dark app has a darker page to leave: in light theme the surface already is one, and
     // the item is not offered. A choice made in dark theme comes back if the app turns dark again.
     // MailHtmlTheme.page decides it, for this frame and for the document the view model draws.
@@ -193,7 +185,7 @@ fun SchoolMailMessageScreen(
     LaunchedEffect(state.saveRequest) {
         val attachment = state.saveRequest ?: return@LaunchedEffect
         pendingSavePart = attachment.partId
-        saveLauncher.launch(MailFileNames.safe(attachment.fileName))
+        saveLauncher.launchOrSay(context, MailFileNames.safe(attachment.fileName), R.string.school_mail_error_generic)
         viewModel.consumeSaveRequest()
     }
 
@@ -464,7 +456,7 @@ internal fun senderLines(from: MailAddress?): Pair<String?, String?> {
  * then a To and a Cc line, each only when it has somebody in it (see [MailRecipientRow]).
  */
 @Composable
-private fun MessageHeader(summary: MailSummary, mailDomain: String, selfAddress: String?) {
+internal fun MessageHeader(summary: MailSummary, mailDomain: String, selfAddress: String?) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -512,7 +504,7 @@ internal fun SenderAddress(address: String) {
 private fun String.withAddress(address: String): String = if (address.isBlank()) this else "$this\n$address"
 
 @Composable
-private fun warningTitle(warning: MailWarning): String = when (warning) {
+internal fun warningTitle(warning: MailWarning): String = when (warning) {
     is MailWarning.ExternalSender -> stringResource(R.string.school_mail_warning_external).withAddress(warning.address)
     is MailWarning.DisplayNameMismatch ->
         stringResource(R.string.school_mail_warning_display_name).withAddress(warning.actualAddress)
@@ -524,7 +516,7 @@ private fun warningTitle(warning: MailWarning): String = when (warning) {
 
 /** FdroidNoticeCard's look: ContentCard, WarningAmber in FF9500, titleSmall. */
 @Composable
-private fun WarningCard(title: String, action: (@Composable () -> Unit)?) {
+internal fun WarningCard(title: String, action: (@Composable () -> Unit)?) {
     ContentCard(applyOuterPadding = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = MailOrange)

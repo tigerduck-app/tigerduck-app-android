@@ -43,10 +43,17 @@ internal interface SoftwareDecoder {
 
 /**
  * A [SoftwareDecoder] as a Media3 player, so the page keeps the controls it has for the phone's
- * own. It starts [atMs], [playing] or paused, once prepared.
+ * own. It starts [atMs], [playing] or paused, once prepared. The decoder is told to play only while
+ * [heard] has the phone's sound for it; refused that, the player is paused.
  */
 @OptIn(UnstableApi::class)
-internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecoder, atMs: Long, private var playing: Boolean) : SimpleBasePlayer(looper) {
+internal class SoftwarePlayer(
+    looper: Looper,
+    private val decoder: SoftwareDecoder,
+    atMs: Long,
+    private var playing: Boolean,
+    private val heard: HeardAlone,
+) : SimpleBasePlayer(looper) {
     private var stage = Player.STATE_IDLE
     private var stoodAt = atMs
     private var lengthMs = C.TIME_UNSET
@@ -58,9 +65,11 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
     private var released = false
 
     init {
+        heard.onLost = ::pause
         decoder.listen { event ->
             if (released) return@listen
             hear(event)
+            letOthersBeHeard()
             invalidateState()
             showsFirst = false
         }
@@ -113,7 +122,16 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
         .setContentPositionMs(::position)
         .build()
 
+    /** Whether the decoder is open, playing or paused. */
+    private val isOpen get() = stage == Player.STATE_READY || stage == Player.STATE_BUFFERING
+
+    /** Gives the sound back unless it plays, or will once it has read on. */
+    private fun letOthersBeHeard() {
+        if (!playing || !isOpen) heard.letGo()
+    }
+
     private fun openAt(ms: Long) {
+        playing = playing && heard.hold()
         stoodAt = ms
         stage = Player.STATE_BUFFERING
         failure = null
@@ -123,9 +141,9 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
     override fun handlePrepare() = done { if (stage == Player.STATE_IDLE) openAt(stoodAt) }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean) = done {
-        if (playing == playWhenReady) return@done
+        if (playing == playWhenReady || (playWhenReady && isOpen && !heard.hold())) return@done
         playing = playWhenReady
-        if (stage == Player.STATE_READY || stage == Player.STATE_BUFFERING) if (playWhenReady) decoder.play() else decoder.pause()
+        if (isOpen) if (playWhenReady) decoder.play() else decoder.pause()
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int) = done {
@@ -158,11 +176,13 @@ internal class SoftwarePlayer(looper: Looper, private val decoder: SoftwareDecod
 
     override fun handleRelease() = done {
         released = true
+        stage = Player.STATE_IDLE
         decoder.release()
     }
 
     private inline fun done(work: () -> Unit): ListenableFuture<*> {
         work()
+        letOthersBeHeard()
         return Futures.immediateVoidFuture()
     }
 

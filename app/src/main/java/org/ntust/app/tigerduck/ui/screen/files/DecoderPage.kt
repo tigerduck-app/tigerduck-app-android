@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -30,45 +31,71 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.files.DecoderInstaller
 import org.ntust.app.tigerduck.ui.screen.browser.downloadProgress
 
-/** [player] once libVLC is there to play with; until then the page that gets it ([DecoderPage]). */
+/**
+ * [player] once libVLC is there to play with; until then, as [onMissing] hears, the page that gets it
+ * ([DecoderPage]). Only the page [isShown] goes to the store; a download goes on without it, and
+ * [onFetched] hears of one that ends while the page, and the app, is on screen.
+ */
 @Composable
 internal fun NeedsDecoder(
     installer: DecoderInstaller,
+    isShown: Boolean,
     onOpenElsewhere: () -> Unit,
+    onMissing: () -> Unit = {},
+    onFetched: () -> Unit = {},
     available: () -> Boolean = { SoftwarePlayback.available },
     player: @Composable () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val download = remember(installer) { DecoderDownload(installer, scope, available = available) }
-    LaunchedEffect(download) { download.look() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val isShownNow by rememberUpdatedState(isShown)
+    val download = rememberDecoderDownload(installer, isShown, available, onMissing) {
+        if (isShownNow && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) onFetched()
+    }
     val state by download.state.collectAsStateWithLifecycle()
     when (state) {
         DecoderState.Ready -> player()
         // On the player's ground, which it nearly always goes on to.
         DecoderState.Looking -> Box(Modifier.fillMaxSize().background(Color.Black)) { Reading() }
-        else -> DecoderPage(download, state, installer, onOpenElsewhere)
+        else -> DecoderPage(download, state, installer, isShown, onOpenElsewhere)
     }
+}
+
+/** The page's own [DecoderDownload], which looks for the libraries at once, and in the store once the page [isShown]. */
+@Composable
+internal fun rememberDecoderDownload(
+    installer: DecoderInstaller,
+    isShown: Boolean,
+    available: () -> Boolean,
+    onMissing: () -> Unit = {},
+    onFetched: () -> Unit = {},
+): DecoderDownload {
+    val scope = rememberCoroutineScope()
+    val download = remember(installer) { DecoderDownload(installer, scope, available = available, onMissing = onMissing, onFetched = onFetched) }
+    LaunchedEffect(download, isShown) { if (download.state.value == DecoderState.Looking) download.look(isShown) }
+    return download
 }
 
 /** The page of a [download] in its [state], with Play's own question over it when it has one. */
 @Composable
-internal fun DecoderPage(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller, onOpenElsewhere: () -> Unit) {
-    PlaysQuestion(download, state, installer)
+internal fun DecoderPage(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller, isShown: Boolean = true, onOpenElsewhere: () -> Unit) {
+    PlaysQuestion(download, state, installer, isShown)
     DecoderPage(state, onDownload = download::download, onCancel = download::cancel, onOpenElsewhere)
 }
 
-/** Has Play ask its own question when [download] is at it. */
+/** Has Play ask its own question when [download] is at it, on the page [isShown]. */
 @Composable
-internal fun PlaysQuestion(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller) {
+internal fun PlaysQuestion(download: DecoderDownload, state: DecoderState, installer: DecoderInstaller, isShown: Boolean = true) {
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode != Activity.RESULT_OK) download.cancel()
     }
-    val asks = state == DecoderState.Consent
+    val asks = isShown && state == DecoderState.Consent
     LaunchedEffect(asks) { if (asks && !installer.askConsent(consent)) download.giveUp() }
 }
 

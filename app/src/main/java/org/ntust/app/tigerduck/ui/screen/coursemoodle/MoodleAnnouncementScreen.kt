@@ -14,11 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,7 +63,6 @@ fun MoodleAnnouncementScreen(
     onOpenRoute: (String) -> Unit,
     viewModel: MoodleCourseViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val store by viewModel.store.collectAsStateWithLifecycle()
     MoodleSignedOutEffect(viewModel, onBack)
     val news = store?.newsForum?.collectAsStateWithLifecycle()?.value
@@ -96,15 +91,12 @@ fun MoodleAnnouncementScreen(
         }
     }
 
+    val files = store?.let { rememberMoodleFileOpener(it, browserPreference) }
     PageScaffold(
         title = "",
         onBack = onBack,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { openMoodlePage(context, MoodlePage.discussion(discussionId)) },
-                icon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
-                text = { Text(stringResource(R.string.action_open_in_moodle)) },
-            )
+            OpenInMoodleFab(MoodlePage.discussion(discussionId), willOpenPage = { files?.forgetPendingOpen() })
         },
     ) { padding ->
         Box(
@@ -113,10 +105,10 @@ fun MoodleAnnouncementScreen(
                 .padding(padding),
         ) {
             val current = store
-            if (discussion == null || current == null) {
+            if (discussion == null || current == null || files == null) {
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
-                AnnouncementBody(current, discussion, browserPreference, onOpenRoute)
+                AnnouncementBody(current, discussion, files, browserPreference, onOpenRoute)
             }
         }
     }
@@ -126,6 +118,7 @@ fun MoodleAnnouncementScreen(
 private fun AnnouncementBody(
     store: MoodleCourseStore,
     discussion: MoodleDiscussion,
+    files: MoodleFileOpener,
     browserPreference: String,
     onOpenRoute: (String) -> Unit,
 ) {
@@ -149,7 +142,7 @@ private fun AnnouncementBody(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         rememberMoodleMarkdown(discussion.message)?.let { MoodleMarkdown(it, browserPreference, Modifier.fillMaxWidth()) }
         if (discussion.attachments.isNotEmpty()) {
-            Attachments(store, discussion, browserPreference)
+            Attachments(store, discussion, files)
         }
     }
 }
@@ -203,9 +196,8 @@ private fun AuthorRow(store: MoodleCourseStore, discussion: MoodleDiscussion, on
  * opens as its own link. A long press offers Share and "Open in Moodle".
  */
 @Composable
-private fun Attachments(store: MoodleCourseStore, discussion: MoodleDiscussion, browserPreference: String) {
+private fun Attachments(store: MoodleCourseStore, discussion: MoodleDiscussion, files: MoodleFileOpener) {
     val context = LocalContext.current
-    val files = rememberMoodleFileOpener(store, browserPreference)
     val snapshot = store.downloads?.snapshot?.collectAsStateWithLifecycle()?.value
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Spacer(Modifier.height(4.dp))
@@ -230,7 +222,7 @@ private fun Attachments(store: MoodleCourseStore, discussion: MoodleDiscussion, 
                         title = file.name,
                         file = file,
                         state = state,
-                        onTap = { files.tap(ref, state) },
+                        onTap = { files.tap(ref, state, discussion.attachments.map { MoodleFileRef(it, ref.owner) }) },
                         onShare = { files.share(ref) },
                         onDelete = { files.delete(ref) },
                         onOpenInMoodle = {

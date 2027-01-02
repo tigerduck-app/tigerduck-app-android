@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.browser.BrowserCleanup
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.display.DisplayChoices
 import org.ntust.app.tigerduck.network.MoodleTokenService
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.network.SsoLoginService
@@ -46,6 +47,7 @@ class AuthService @Inject constructor(
     private val moodleTokenService: MoodleTokenService,
     private val storedPasswordLatch: StoredPasswordLatch,
     private val importedClassTables: ImportedClassTableStore,
+    private val displayChoices: DisplayChoices,
     @param:ApplicationScope private val appScope: CoroutineScope,
     private val demoAccount: org.ntust.app.tigerduck.demo.DemoAccount,
     private val sessions: AccountSessions,
@@ -86,13 +88,11 @@ class AuthService @Inject constructor(
      * that only reads the local cache. Session *liveness* — whether an SSO
      * cookie is currently warm enough to make a network call — is a separate,
      * much shorter-lived question; ask [NtustSessionManager.cookiesValid] for
-     * it, or better, call [ensureAuthenticated], which re-logs in from stored
-     * credentials rather than merely reporting that it cannot.
+     * it, or better, [ensureAuthenticated], which signs in again rather than reporting that it cannot.
      *
-     * Conflating the two is a live hazard: the cookie jar is in-memory, so a
-     * liveness check reads false after every process restart. Gating the Live
-     * Update on one made it vanish after each reboot or background kill until
-     * the user signed in by hand.
+     * Conflating the two is a live hazard: the cookie jar is in-memory, so a liveness check reads
+     * false after every process restart. Gating the Live Update on one made it vanish after each
+     * reboot or background kill until the user signed in by hand.
      */
     private val signedInState = SignedInState(demoMode || credentials.ntustStudentId != null)
     val authState: StateFlow<Boolean> = signedInState.signedIn.also(sessions.school::signedInFrom)
@@ -255,11 +255,11 @@ class AuthService @Inject constructor(
         // the moment the school takes them; see TypedAccountSignIn.
         val outcome = typedSignIn.signIn(
             studentId, password,
-            // Before the class table can show: another account must not inherit what the last one
-            // imported, whether imported while signed out or left by a wipe that never ran.
+            // Before anything can show: another account must not inherit what the last one imported or arranged.
             prepareSignedIn = { signIn ->
                 sessions.schoolTookSignIn()
                 importedClassTables.accountDidSignIn(studentId)
+                displayChoices.studentDidSignIn(studentId, signIn)
                 // After the store knows who signed in, which empties another account's leftovers.
                 if (signIn.isDemo) demoAccount.signedIn(signIn)
             },

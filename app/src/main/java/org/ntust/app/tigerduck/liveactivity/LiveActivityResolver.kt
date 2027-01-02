@@ -32,6 +32,10 @@ internal fun leadOpensAt(targetMs: Long, leadSec: Long): Long = targetMs - (lead
  * 2. inClass         — current course for today
  * 3. classPreparing  — next course within `classPreparingLeadTime`
  *
+ * One the student swiped away is passed over for the next in that order, such
+ * as a second class at the same time. With nothing else it is still picked, for
+ * the notifier to know what goes on, which posts none.
+ *
  * Today's classes are the timetable's as the school's course changes leave
  * them ([ClassTimeline]), as iOS's `CourseTimelineResolver`
  * builds its timeline from them: a cancelled class is passed over like a
@@ -51,10 +55,12 @@ class LiveActivityResolver {
         changes: CourseChanges = CourseChanges.EMPTY,
         /** `course_change_online` in the app's language, the room of a class held online. */
         online: String,
-    ): LiveActivitySnapshot? = pick(courses, assignments, skippedDates, preferences, accentHex, now, changes, online)
+    ): LiveActivitySnapshot? = candidates(courses, assignments, skippedDates, preferences, accentHex, now, changes, online).run {
+        firstOrNull { !preferences.isDismissed(it.dismissalKey()) } ?: firstOrNull()
+    }
 
-    /** What the Live Update shows at [now], by the priority above. */
-    private fun pick(
+    /** What the Live Update could show at [now], by the priority above. */
+    private fun candidates(
         courses: List<Course>,
         assignments: List<Assignment>,
         skippedDates: Map<String, List<String>>,
@@ -63,38 +69,32 @@ class LiveActivityResolver {
         now: Date,
         changes: CourseChanges,
         online: String,
-    ): LiveActivitySnapshot? {
-        if (!preferences.isEnabled) return null
+    ): List<LiveActivitySnapshot> = buildList {
+        if (!preferences.isEnabled) return@buildList
 
-        val meeting = unskippedToday(courses, now, skippedDates)
         // Whether or not the in-class scenario is on: a deadline shown now
         // says whether a class is going on under it.
-        val current = ClassTimeline.ongoing(meeting, now.toInstant(), changes).firstOrNull()?.let(::Slot)
+        val running = ClassTimeline.ongoing(unskippedToday(courses, now, skippedDates), now.toInstant(), changes).map(::Slot)
 
         if (preferences.showAssignment) {
             // One with no due date has nothing to count down to.
-            val urgent = assignments
-                .asSequence()
+            assignments
                 .filter { !it.isCompleted }
                 .mapNotNull { a -> a.studentDueDate?.takeIf { it.after(now) }?.let { a to it } }
                 .filter { (_, due) -> now.time >= leadOpensAt(due.time, preferences.assignmentLeadTimeSec) }
-                .minByOrNull { (_, due) -> due }
-            if (urgent != null) return assignmentSnapshot(urgent.first, urgent.second, accentHex, duringClass = current != null)
+                .sortedBy { (_, due) -> due }
+                .mapTo(this) { (a, due) -> assignmentSnapshot(a, due, accentHex, duringClass = running.isNotEmpty()) }
         }
 
-        if (preferences.showInClass && current != null) {
-            return inClassSnapshot(current, now, accentHex, online)
-        }
-
-        if (preferences.showClassPreparing) {
+        if (preferences.showInClass && running.isNotEmpty()) {
+            // And no lead-in under a class, one swiped away included: it would chime in it.
+            running.mapTo(this) { inClassSnapshot(it, now, accentHex, online) }
+        } else if (preferences.showClassPreparing) {
             // Today alone: a class tomorrow is not one to get ready for.
-            val upcoming = ClassTimeline.next(meeting, now.toInstant(), changes, daysAhead = 0)?.let(::Slot)
-            if (upcoming != null && now.time >= leadOpensAt(upcoming.start.time, preferences.classPreparingLeadTimeSec)) {
-                return classPreparingSnapshot(upcoming, accentHex, online)
-            }
+            todaySlotsAfter(courses, now, skippedDates, changes)
+                .filter { it.start.after(now) && now.time >= leadOpensAt(it.start.time, preferences.classPreparingLeadTimeSec) }
+                .mapTo(this) { classPreparingSnapshot(it, accentHex, online) }
         }
-
-        return null
     }
 
     /**
@@ -118,6 +118,9 @@ class LiveActivityResolver {
     class Slot internal constructor(private val slot: ClassSlot) {
         val course: Course get() = slot.course
 
+        /** The class among the day's: a course can meet twice. */
+        val id: String get() = "${course.courseNo}-${periods.firstOrNull()}"
+
         /** This class's periods, not every period of the course that day. */
         val periods: List<String> get() = slot.periods
 
@@ -133,6 +136,10 @@ class LiveActivityResolver {
 
         /** Whether the class has an assessment, which its title marks. */
         val isAssessment: Boolean get() = slot.assessment != null
+
+        /** Whether the school changed its room or its time for the day, which the Live Update marks. */
+        val hasChangedRoom: Boolean get() = slot.hasChangedRoom
+        val hasChangedTime: Boolean get() = slot.hasChangedTime
     }
 
     /**
@@ -181,10 +188,12 @@ class LiveActivityResolver {
             countdownTarget = slot.end,
             progress = progress,
             accentHex = accentHex,
-            sourceId = "class-${slot.course.courseNo}-${slot.periods.firstOrNull()}",
+            sourceId = "$IN_CLASS_PREFIX${slot.id}",
             link = AppLink.ClassTable,
             duringClass = true,
             assessment = slot.isAssessment,
+            roomChanged = slot.hasChangedRoom,
+            timeChanged = slot.hasChangedTime,
         )
     }
 
@@ -198,9 +207,11 @@ class LiveActivityResolver {
             countdownTarget = slot.start,
             progress = null,
             accentHex = accentHex,
-            sourceId = "prep-${slot.course.courseNo}-${slot.periods.firstOrNull()}",
+            sourceId = "$PREPARING_PREFIX${slot.id}",
             link = AppLink.ClassTable,
             assessment = slot.isAssessment,
+            roomChanged = slot.hasChangedRoom,
+            timeChanged = slot.hasChangedTime,
         )
 
     private fun assignmentSnapshot(a: Assignment, due: Date, accentHex: Int, duringClass: Boolean): LiveActivitySnapshot =
@@ -213,7 +224,7 @@ class LiveActivityResolver {
             countdownTarget = due,
             progress = null,
             accentHex = accentHex,
-            sourceId = "assignment-${a.assignmentId}",
+            sourceId = "$DEADLINE_PREFIX${a.assignmentId}",
             link = AppLink.assignment(a.assignmentId),
             duringClass = duringClass,
         )
@@ -224,5 +235,12 @@ class LiveActivityResolver {
         return TimeRange.text(
             "%02d:%02d".format(startTime.hour, startTime.minute), "%02d:%02d".format(endTime.hour, endTime.minute),
         )
+    }
+
+    internal companion object {
+        /** What a class's [LiveActivitySnapshot.sourceId] starts with, before the class itself. */
+        const val IN_CLASS_PREFIX = "class-"
+        const val PREPARING_PREFIX = "prep-"
+        const val DEADLINE_PREFIX = "assignment-"
     }
 }

@@ -87,6 +87,14 @@ class HtmlParserTest {
     }
 
     @Test
+    fun `a value is decoded once, and a character that does not exist is left as written`() {
+        val html = """<form id="loginForm" action="/a?x=1&amp;y=&amp;lt;"><input name="n" value="&#39;&#9999999;"></form>"""
+        val form = HtmlParser.findFormById(html, "loginForm")!!
+        assertEquals("/a?x=1&y=&lt;", form.action)
+        assertEquals("'&#9999999;", form.inputs.single().second)
+    }
+
+    @Test
     fun `findFormById returns null when id not found`() {
         val html = """<form id="otherForm" action="/nowhere"></form>"""
         assertNull(HtmlParser.findFormById(html, "loginForm"))

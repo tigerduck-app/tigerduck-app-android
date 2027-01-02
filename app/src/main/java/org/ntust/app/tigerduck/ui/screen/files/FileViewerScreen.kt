@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,8 @@ internal fun FileViewerScreen(
     onTextOptions: (TextFileOptions) -> Unit = {},
     /** A file only its bytes could say was text turned out not to be: another app has it instead. */
     onUnreadable: () -> Unit = onOpenElsewhere,
+    /** False while a swipe only passes the file by; see [FilePager]. */
+    isShown: Boolean = true,
     /** Where the decoder for a video or a sound the phone does not play comes from. */
     decoderInstaller: DecoderInstaller = DecoderInstaller.None,
 ) {
@@ -76,6 +79,9 @@ internal fun FileViewerScreen(
         failed = true
     }
     val fail: (ViewerFailure) -> Unit = ::failWith
+    // Once shown, it is there again as it comes back in, as it was left, a player paused.
+    var wasShown by rememberSaveable(file.uri) { mutableStateOf(isShown) }
+    if (isShown) SideEffect { wasShown = true }
     PageScaffold(
         title = file.name,
         onBack = onBack,
@@ -96,15 +102,17 @@ internal fun FileViewerScreen(
         barWindowInsets = PageDefaults.systemBarWindowInsets,
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (failed) {
+            if (!isShown && !wasShown && file.kind.waitsToBeShown) {
+                Reading()
+            } else if (failed) {
                 CannotShow(reason, details?.let { ShownFailure(it, unsupportedEncoding) }, onOpenElsewhere)
             } else {
                 when (file.kind) {
                     ViewerKind.PDF -> PdfViewer(file.uri, onFailed = fail)
                     ViewerKind.IMAGE -> ImageViewer(file.uri, onFailed = fail)
-                    ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, decoderInstaller, onOpenElsewhere, onFailed = fail)
-                    ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, decoderInstaller, onOpenElsewhere, onFailed = fail)
-                    ViewerKind.TEXT, ViewerKind.CODE, ViewerKind.TEXT_IF_READABLE -> TextViewer(file, textOptions, onFailed = fail, onUnreadable)
+                    ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, isShown, decoderInstaller, onOpenElsewhere, onFailed = fail)
+                    ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, isShown, decoderInstaller, onOpenElsewhere, onFailed = fail)
+                    ViewerKind.TEXT, ViewerKind.CODE, ViewerKind.TEXT_IF_READABLE -> TextViewer(file, textOptions, isShown, onFailed = fail, onUnreadable)
                     ViewerKind.MARKDOWN -> MarkdownViewer(file.uri, browserPreference, onFailed = fail)
                     ViewerKind.DOCX, ViewerKind.PPTX -> OfficeViewer(file.uri, file.kind, onFailed = fail)
                     ViewerKind.ARCHIVE -> ArchiveViewer(file, onFailed = { why, failure -> reason = why; failWith(failure) }, onOpenElsewhere)

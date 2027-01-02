@@ -122,7 +122,7 @@ class DecoderPageTest {
     fun `a file that needs the decoder asks once, and plays as soon as it is there`() {
         val store = FakeDecoderInstaller()
         composeRule.setContent {
-            MaterialTheme { NeedsDecoder(store, onOpenElsewhere = {}, available = { store.loadable }) { Text("playing") } }
+            MaterialTheme { NeedsDecoder(store, isShown = true, onOpenElsewhere = {}, available = { store.loadable }) { Text("playing") } }
         }
         fun waitFor(what: String) = composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithText(what).assertExists() }.isSuccess }
         waitFor(text(R.string.file_viewer_decoder_download))
@@ -138,12 +138,14 @@ class DecoderPageTest {
         assertEquals(listOf("install", "consent"), store.told)
     }
 
+    private var isShown by mutableStateOf(true)
+
     private fun showPartly(store: FakeDecoderInstaller, available: () -> Boolean): () -> Int {
         var ready = 0
         composeRule.setContent {
             MaterialTheme {
                 Text("playing")
-                PartlyPlayed(Uri.parse("content://a/b.mkv"), store, available) { ready++ }
+                PartlyPlayed(Uri.parse("content://a/b.mkv"), store, isShown, available) { ready++ }
             }
         }
         composeRule.waitForIdle()
@@ -184,6 +186,21 @@ class DecoderPageTest {
     }
 
     @Test
+    fun `a file played in part asks the store only once it is the one shown`() {
+        isShown = false
+        val store = FakeDecoderInstaller()
+        val ready = showPartly(store) { store.loadable }
+        repeat(20) { composeRule.waitForIdle(); Thread.sleep(5) }
+        assertEquals(0, store.looked)
+        composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertDoesNotExist()
+
+        isShown = true
+        waitFor { composeRule.onNodeWithText(text(R.string.file_viewer_decoder_download)).assertIsDisplayed() }
+        assertEquals(1, store.looked)
+        assertEquals(0, ready())
+    }
+
+    @Test
     fun `a file played in part changes over at once where the decoder is inside`() {
         val store = FakeDecoderInstaller()
         val ready = showPartly(store) { true }
@@ -214,7 +231,7 @@ class DecoderPageTest {
     @Test
     fun `a file plays without a question where the decoder is inside`() {
         val store = FakeDecoderInstaller()
-        composeRule.setContent { MaterialTheme { NeedsDecoder(store, onOpenElsewhere = {}, available = { true }) { Text("playing") } } }
+        composeRule.setContent { MaterialTheme { NeedsDecoder(store, isShown = true, onOpenElsewhere = {}, available = { true }) { Text("playing") } } }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithText("playing").assertExists() }.isSuccess }
         assertEquals(emptyList<String>(), store.told)
     }

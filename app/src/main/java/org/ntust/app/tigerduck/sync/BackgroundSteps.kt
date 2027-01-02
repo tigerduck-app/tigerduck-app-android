@@ -89,7 +89,7 @@ internal class BackgroundSteps(
      * its own, which it hands the pass, and which have run by the time what this gives is asked.
      */
     override fun afterSync(pass: SyncPass): suspend () -> Boolean {
-        val documentRuns = documents?.afterFullSync(pass.signIn, pass.result.currentRevision)
+        val documentRuns = documents?.afterFullSync(pass.signIn, pass.result.currentRevision, pass.result.settingsDocuments)
         return {
             documentRuns?.join()
             !notificationsOwed() && documents?.owesRun != true

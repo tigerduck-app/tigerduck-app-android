@@ -84,11 +84,11 @@ Scopes:
 | Which courses take Moodle's default color, `noBackupFilesDir/moodle_course_colors.json`, and the `.tmp` a write a process death cut short left beside it | `MoodleColorStore.forgetAccount()` in `AccountSessionEffects.onSignedOut`; a sign-out a process death cut short is caught at the next load, which deletes a file whose owner (a hash of the student ID kept in it) is not the student signed in, or any file while signed out (`MoodleColorStore.ensureLoaded()`) |
 | What the outbox and the pull hold in memory for the account: a parked edit's one more try in this process, and the attempts counted for this process where a queue keeps none on disk; the courses the last course upload left out as tombstoned, for the course overrides' parked changes (`CourseOverrideMemory`); each field's last acknowledged write, by the backend's clock, which a pull keeps this phone's value of over an older snapshot (`AckClock`, LWW D12); and whether this process has pulled for the sign-in (`FirstPullGate`). The edits themselves are in each queue's own file or keys, which their rows clear | `Outbox.forgetAccount()`, on `SchoolStores.late` before DataCache, whose clearing takes the queue files. The skipped courses, the acknowledgments and the gate are each in a `SignInBound`, which reads empty once its sign-in has ended |
 | The notification permission last sent to the backend for a sign-in, in memory | Nothing: `NotificationPermissionReport` keeps it with the sign-in it went under, and reports again under any other |
-| A share link held for a sign-in, in memory | Nothing: `HeldShareLink` keeps it in a `SignInBound`, which reads empty once its sign-in has ended. So does `HomeSyncState.lastKnownRevision`, the watermark of the backend's change feed |
+| A share link held for a sign-in, in memory | Nothing: `HeldShareLink` keeps it in a `SignInBound`, which reads empty once its sign-in has ended. So does `HomeSyncState.lastKnownRevision`, the watermark of the backend's change feed, and `PenPalPictures`, which pen pals' pictures a viewer was given; the files go with the downloaded Moodle files |
 | An upload a school or Moodle fetch derived, waiting in memory for this process's first pull | Nothing: `SchoolUploads` waits on `FirstPullGate`, which lets go of it at the sign-out's event, its sign-in ended, and the upload is dropped. The upload ledger never recorded it, so the next sign-in's fetch sends its own |
 | The demo account | `DemoAccount.exit()` in `SignOutPlans`' school `clearAccount`, after everything that must still see the demo |
 | The demo account's course changes, written in `course_changes` where the account's are kept, and its club directory and activities, shown in `ClubDirectory` and `ClubActivities` in memory alone | `DemoAccount.exit()`, before it lowers the demo flag, so a sign-out a process death cut short runs it again at the next start: it empties the course changes and shows the stored directory again. The demo's club subscriptions, its activities and its transcript (`score_<id>.json`) go with the account's own stores |
-| The in-app browser's WebView data, cookies, downloads and photo uploads (`cacheDir/browser_uploads/`) | `BrowserDataCleaner.clear()`, which `AccountSessionEffects` runs after each sign-out and sign-in; `BrowserCleanup` keeps it owed across a process death |
+| The in-app browser's WebView data, cookies, downloads, the list of the files it saved (`noBackupFilesDir/browser_downloads.json`) and photo uploads (`cacheDir/browser_uploads/`) | `BrowserDataCleaner.clear()`, which `AccountSessionEffects` runs after each sign-out and sign-in; `BrowserCleanup` keeps it owed across a process death |
 | The WebView profiles a page opened at the student's risk loads in, one for each browser opened so, which start signed in to nothing but where the student may sign in by hand (`BrowserRiskProfiles`) | What each keeps: as its browser closes, and in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in. The profile itself, which the process that loaded it cannot delete, in a later process before anything loads it: at the start, as a browser opens, and in that clearing (`BrowserRiskProfiles.sweep`). `tigerduck_browser_cleanup` `risk_profiles` keeps each one's name, written before its profile can be made, until it is deleted |
 | The WebView profile the links the app was handed load in (`BrowserLinksProfile`, `tigerduck-links`), one for all of them, which the app signs in to nothing but where the student may sign in by hand | Everything it keeps, in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in, and by Settings' website data (`BrowserDataCleaner.clearWebsiteData()`); a clearing that does not report keeps the browser's clearing owed (`BrowserCleanup`). The profile itself stays, under its one name |
 | Delivered notifications of the school account | `AccountNotifications.cancelAll()` in `AccountSessionEffects.onSignedOut` |
@@ -166,12 +166,28 @@ A file listed with an account's scope is cleared whole, and its keys have no row
 The club subscriptions (`club_subscriptions`: the `club_subscriptions` settings document as this
 phone holds it, and whether a change of it has yet to reach the backend) and the club activity
 feed fetched for them (`club_activities`, with its ETag) are the school account's, and its sign-out
-drops both, as one of `SchoolStores.atOnce`. So are the activities the student ignores
-(`club_activities`' `ignoredClubActivities`, the iPhone's key and shape: a JSON object of each
-activity's id to its `yyyy-MM-dd` day), kept on this phone alone for now; an ignore whose day has
-passed stops applying and leaves the file at the class table's next opening. The club directory
-(`club_directory`, with when it was fetched and its `max-age`) is the school's public list of
-clubs, the same for every student, so it is the device's, as on iOS.
+drops both, as one of `SchoolStores.atOnce`. The activities the student ignores are in that document
+(`ignored`), each with its Taipei day; one leaves it a day after its own. A build before 4.3 kept
+them on that phone alone, under `club_activities`' `ignoredClubActivities`: `ClubSubscriptions` takes
+them into the document once, stamped 1970, and removes the key. The club directory (`club_directory`,
+with when it was fetched and its `max-age`) is the school's public list of clubs, the same for every
+student, so it is the device's, as on iOS.
+
+The display choices are the class table's switches, Home's sections and the bottom bar's tabs
+(`DisplayChoices`). What the phone shows stays under the keys it always had (`alwaysShowPeriodsABC`,
+`showClassroomInClassTable`, `pinTodayCoursesOnClassTable`, `outlineRequiredCourses`,
+`showWithdrawnCourses`, `homeSections`, `configuredTabs`), and the same file holds the
+`schedule_display` and `home_layout` settings documents as this phone has them, whether a change of
+either has yet to reach the backend, and whose they are: a hash of the student ID, the demo, or
+nobody. Each change is one write with its owner. No sign-out clears them, as on iOS: the same student
+finds them again, a change not sent yet included. Every typed sign-in, before it shows, every start,
+and every edit and sync check the owner against the account stored (`DisplayChoices.claim`), and
+anyone else's go, the demo's included, so that no student sees or sends another's. Signed out, they
+are sent for nobody, and a sync asks again before each request whose they are, as one begun signed out
+would go on under whoever signs in (`StampedDocumentStore.sendsFor`). A full reset clears
+them. What a phone showed at its update, or was given since, with nobody signed in belongs to nobody,
+as whose it was is not known: the next student to sign in has it as it is, and sends it only once they
+change it. The course name size is the phone's alone.
 
 The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
 each pen pal's nickname and list section, their order and the student's own nickname, and whether a
@@ -236,6 +252,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `dataSchemaVersion` | device | |
 | tigerduck_prefs | `departmentUploadFingerprint` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `disableScreenCaptureProtection` | device | |
+| tigerduck_prefs | `displayChoicesFeatures` | device | |
+| tigerduck_prefs | `displayChoicesOwner` | device | |
 | tigerduck_prefs | `emptyClassroomBuilding` | school | `EmptyClassroomSignOut.kt` `forgetEmptyClassroom` |
 | tigerduck_prefs | `firstTriggerPromptSeen.*` | device | |
 | tigerduck_prefs | `flipToLibraryDefaultOffChecked` | device | |
@@ -252,6 +270,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `holidayOverrideEditTimes` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `holidayOverridesAwaitingUpload` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `homeAssignmentFilter` | device | |
+| tigerduck_prefs | `homeLayoutDocument` | device | |
+| tigerduck_prefs | `homeLayoutUnsent` | device | |
 | tigerduck_prefs | `homeSections` | device | |
 | tigerduck_prefs | `invertSliderDirection` | device | |
 | tigerduck_prefs | `lastSeenCoursesResetAt` | school | `AppPreferences.kt` `clearSyncStamps` |
@@ -295,6 +315,8 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `reviewPromptLastDay` | device | |
 | tigerduck_prefs | `rotationMode` | device | |
 | tigerduck_prefs | `savedAnnouncementOrgs` | device | |
+| tigerduck_prefs | `scheduleDisplayDocument` | device | |
+| tigerduck_prefs | `scheduleDisplayUnsent` | device | |
 | tigerduck_prefs | `schoolDataSyncedAtMs` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `schoolDepartment` | school | `AppPreferences.kt` `forgetSchoolChoices` |
 | tigerduck_prefs | `schoolDepartmentCheckedAtMs` | school | `AppPreferences.kt` `forgetSchoolChoices` |
@@ -467,6 +489,8 @@ into `library_password_refusals` when it opens.
 | tigerduck_browser_settings | `zoom/*` | school | `BrowserSettings.kt` `clearSites` |
 | tigerduck_live_activity | `assignment_lead_sec` | device | |
 | tigerduck_live_activity | `class_lead_sec` | device | |
+| tigerduck_live_activity | `dismissed` | school | `LiveActivityManager.kt` `stop` via `preferences.forgetDismissed()` |
+| tigerduck_live_activity | `dismissed_under` | school | `LiveActivityManager.kt` `stop` via `preferences.forgetDismissed()` |
 | tigerduck_live_activity | `enabled` | device | |
 | tigerduck_live_activity | `has_unconfirmed_sync_edit` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` |
 | tigerduck_live_activity | `show_assignment` | device | |

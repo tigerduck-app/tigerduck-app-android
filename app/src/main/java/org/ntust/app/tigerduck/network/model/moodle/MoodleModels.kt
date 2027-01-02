@@ -142,6 +142,9 @@ data class MoodleGradeItem(
     val isCourseTotal: Boolean get() = type == "course"
     val isCategoryTotal: Boolean get() = type == "category"
     val isShown: Boolean get() = grade != null && !isHidden
+
+    /** The feedback beside a grade shown; empty until there is one. */
+    val shownFeedback: String get() = if (isShown) feedback else ""
 }
 
 /**

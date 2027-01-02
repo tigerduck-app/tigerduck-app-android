@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,13 +107,9 @@ fun CourseCard(
                     .fillMaxSize()
                     .padding(12.dp)
             ) {
-                val nameStyle = MaterialTheme.typography.bodyMedium
-                    .copy(fontWeight = FontWeight.SemiBold)
                 CourseName(
                     text = courseNameForDisplay(course.displayName, maxChars = 28), isAssessment = change?.assessment != null, onDark = style.cardFillIsDark,
-                    style = nameStyle.copy(
-                        fontSize = nameStyle.fontSize * TigerDuckTheme.courseNameScale
-                    ),
+                    style = cardNameStyle(),
                     color = textColor,
                     textDecoration = if (cancelled) TextDecoration.LineThrough else null,
                     maxLines = 2,
@@ -195,13 +192,9 @@ fun CurrentClassCard(
                     .fillMaxSize()
                     .padding(12.dp)
             ) {
-                val nameStyle = MaterialTheme.typography.bodyMedium
-                    .copy(fontWeight = FontWeight.SemiBold)
                 CourseName(
                     text = courseNameForDisplay(course.displayName, maxChars = 28), isAssessment = change?.assessment != null, onDark = style.cardFillIsDark,
-                    style = nameStyle.copy(
-                        fontSize = nameStyle.fontSize * TigerDuckTheme.courseNameScale
-                    ),
+                    style = cardNameStyle(),
                     color = textColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -243,6 +236,13 @@ fun CurrentClassCard(
             }
         }
     }
+}
+
+/** A card's course name at the size set for it; a larger one's lines move apart too, or they would print over each other. */
+@Composable
+private fun cardNameStyle(): TextStyle = MaterialTheme.typography.bodyMedium.let {
+    val scale = TigerDuckTheme.courseNameScale
+    it.copy(fontSize = it.fontSize * scale, lineHeight = it.lineHeight * scale.coerceAtLeast(1f), fontWeight = FontWeight.SemiBold)
 }
 
 /**
