@@ -46,8 +46,7 @@ class AssignmentNotificationScheduler @Inject constructor(
      * [stillCurrent] is asked under the lock, before anything is cancelled:
      * false leaves every reminder as it is.
      *
-     * A reminder in the shade leaves by itself at the deadline it was posted with; one whose
-     * deadline was since moved to a time already past goes here.
+     * Those already in the shade that no longer hold go with it ([ShownReminders.settle]).
      */
     fun scheduleAll(
         assignments: List<Assignment>,
@@ -55,7 +54,7 @@ class AssignmentNotificationScheduler @Inject constructor(
         stillCurrent: () -> Boolean = { true },
     ): Unit = synchronized(schedulerLock) {
         if (!stillCurrent()) return
-        AssignmentNotificationReceiver.removePastDue(context, assignments)
+        ShownReminders.settle(context, assignments)
         cancelAllTracked()
         if (offsets.isEmpty()) return
 
@@ -209,13 +208,14 @@ class AssignmentNotificationScheduler @Inject constructor(
         prefs: AssignmentReminderPrefs,
         signIn: SignIn,
     ) {
-        val assignment = dataCache.loadOutstandingAssignments().firstOrNull { it.assignmentId == assignmentId }
+        val outstanding = dataCache.loadOutstandingAssignments()
+        val assignment = outstanding.firstOrNull { it.assignmentId == assignmentId }
         val offsets = prefs.notifyAssignmentOffsets
         synchronized(schedulerLock) {
             if (!signIn.isCurrent) return
+            ShownReminders.settle(context, outstanding)
             cancel(assignmentId)
             if (!prefs.notifyAssignments || assignment == null) return
-            AssignmentNotificationReceiver.removePastDue(context, listOf(assignment))
             val armed = pendingFor(assignment, offsets, AppClock.nowMillis()).map(::arm)
             if (armed.isNotEmpty()) trackerPrefs.edit().putStringSet("scheduled_ids", trackedKeys() + armed).apply()
         }

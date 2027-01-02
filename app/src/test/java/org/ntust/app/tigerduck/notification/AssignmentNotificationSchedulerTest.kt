@@ -1,5 +1,8 @@
 package org.ntust.app.tigerduck.notification
 
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowNotificationManager
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
@@ -140,8 +143,7 @@ class AssignmentNotificationSchedulerTest {
 
     @Test
     fun `a reminder in the shade goes when its deadline was moved to a time already past`() {
-        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        NotificationChannelRegistrar(context, AppPreferences(context)).ensureRegistered()
+        allowReminders()
         val (moved, kept) = listOf(dueInDays("moved", 1), dueInDays("kept", 1))
         remindOf(moved)
         remindOf(kept)
@@ -154,5 +156,59 @@ class AssignmentNotificationSchedulerTest {
 
         scheduler.scheduleAll(listOf(earlier, kept.copy(dueDate = Date(AppClock.nowMillis() - 1))), emptySet())
         assertEquals("the stack goes with its last reminder", 0, shadowOf(context.getSystemService(NotificationManager::class.java)).size())
+    }
+
+    private fun allowReminders() {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        NotificationChannelRegistrar(context, AppPreferences(context)).ensureRegistered()
+    }
+
+    @Test
+    fun `a reminder in the shade goes with homework handed in or ignored, and one of a deadline that moved`() {
+        allowReminders()
+        val (done, sooner, later, kept) = listOf("done", "sooner", "later", "kept").map { dueInDays(it, 2) }
+        listOf(done, sooner, later, kept).forEach(::remindOf)
+        // The developer menu's preview is of no homework the app has.
+        AssignmentNotificationReceiver.post(context, "en", "Task preview", "Course", "preview", AssignmentReminderOffset.HR2)
+        assertEquals(5, shade().size)
+
+        // Handed in, it is no longer among the outstanding ones the scheduler is given.
+        scheduler.scheduleAll(
+            listOf(
+                sooner.copy(dueDate = Date(AppClock.nowMillis() + 3_600_000)),
+                later.copy(dueDate = Date(AppClock.nowMillis() + 5 * 86_400_000L)),
+                kept,
+            ),
+            emptySet(),
+        )
+
+        assertEquals(listOf("kept", "preview"), shade().map { it.substringAfter("Task ").substringBefore(" ").trim { c -> !c.isLetter() } }.sorted())
+    }
+
+    /** The system takes a notification out of the shade a while after it is told to. */
+    @Implements(NotificationManager::class)
+    class SlowShade : ShadowNotificationManager() {
+        @Implementation
+        override fun cancel(tag: String?, id: Int) {
+            if (tag == null) cancelled += id else super.cancel(tag, id)
+        }
+        val cancelled = mutableListOf<Int>()
+    }
+
+    @Test
+    @Config(shadows = [SlowShade::class])
+    fun `the stack goes with reminders cancelled together, though the system still lists them`() {
+        allowReminders()
+        val homework = dueInDays("1", 1)
+        for (offset in listOf(AssignmentReminderOffset.HR24, AssignmentReminderOffset.HR2)) {
+            AssignmentNotificationReceiver.post(context, "en", "Task", "Course", "1", offset, homework.dueDate?.time)
+        }
+        assertEquals(2, shade().size)
+
+        scheduler.scheduleAll(emptyList(), emptySet())
+
+        val shadow = shadowOf(context.getSystemService(NotificationManager::class.java)) as SlowShade
+        assertEquals(2, shadow.cancelled.size)
+        assertEquals("the empty stack stays", 0, shadow.allNotifications.count { it.flags and Notification.FLAG_GROUP_SUMMARY != 0 })
     }
 }
