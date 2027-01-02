@@ -113,6 +113,17 @@ class BulletinBodyRendererTest {
         assertEquals("「 **重要** 」", BulletinBodyRenderer.normalize("「**重要**」"))
     }
 
+    @Test
+    fun `bold edged by any punctuation beside a letter is spaced off it, and each pair is read as one`() {
+        assertEquals("**Deadline:** 10/31", BulletinBodyRenderer.normalize("**Deadline:**10/31"))
+        assertEquals("**截止（五）** 前", BulletinBodyRenderer.normalize("**截止（五）**前"))
+        assertEquals("請見 **「附件」** 說明", BulletinBodyRenderer.normalize("請見**「附件」**說明"))
+        assertEquals("**報名連結：** https://example.com", BulletinBodyRenderer.normalize("**報名連結：**https://example.com"))
+        // The text between two bold runs is not itself a bold run.
+        val two = "**重點** 說明。**截止**日期"
+        assertEquals(two, BulletinBodyRenderer.normalize(two))
+    }
+
     /** The renderer's own parser: what `Markdown` gets handed must come out bold, not as `**`. */
     @Test
     fun `every shape the school writes renders bold once normalised`() {
