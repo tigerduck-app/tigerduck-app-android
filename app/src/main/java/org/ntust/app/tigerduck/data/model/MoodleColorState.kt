@@ -13,9 +13,12 @@ data class MoodleColorState(
      * moved. A course is its Moodle idnumber, which carries its term, or its number while it has none.
      */
     val known: List<String>? = null,
-    /** Courses given an app color because their Moodle id was unknown, which move to Moodle's when it arrives. */
+    /** Courses colored while their Moodle id was unknown, which move to Moodle's color when it arrives. */
     val awaiting: List<String>? = null,
-    /** Courses that take Moodle's color, with it as `#RRGGBB`. */
+    /**
+     * Courses that take one of Moodle's colors, with it as `#RRGGBB`: the one Moodle draws them in,
+     * or while they wait, the one their number gives. A course waiting since before that has none.
+     */
     val moodle: Map<String, String>? = null,
     /**
      * The newest term known when this was added to an install that already had courses: a course

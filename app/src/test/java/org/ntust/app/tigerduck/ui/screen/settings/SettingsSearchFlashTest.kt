@@ -243,13 +243,13 @@ class SettingsSearchFlashTest {
     }
 
     @Test
-    fun `the reset rows of display size and of the course name's size flash`() {
+    fun `the resets of display size and of the course name's size flash, and the latter's buttons`() {
         var page by mutableStateOf<SettingsLink?>(null)
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             when (page) {
                 SettingsLink.DISPLAY_SIZE -> DisplaySizeContent(emptyMap(), 1f, { _, _ -> }, {}, {}, {})
-                SettingsLink.COURSE_NAME_SIZE -> CourseNameSizeContent(1f, {}, {}, {})
+                SettingsLink.COURSE_NAME_SIZE -> CourseNameSizeContent(1f, {}, {}) {}
                 else -> Unit
             }
         }
@@ -257,6 +257,7 @@ class SettingsSearchFlashTest {
         // Display size's is past the bottom of the screen: the page goes down to it.
         assertTrue(asked(reset) { page = SettingsLink.DISPLAY_SIZE })
         assertTrue(asked(reset) { page = SettingsLink.COURSE_NAME_SIZE })
+        assertTrue(asked(label(R.string.settings_font_size_picker_section)))
     }
 
     /** Whether, asked for [text] in [scope], a node reading it flashed within 1.5 s, and where they were. */

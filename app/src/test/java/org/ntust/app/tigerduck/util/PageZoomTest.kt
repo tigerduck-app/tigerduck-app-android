@@ -36,4 +36,16 @@ class PageZoomTest {
         val french = PageZoom.label(110, Locale.FRANCE)
         assertTrue(french, french.length == 5 && french.startsWith("110") && french.endsWith("%") && french[3] != '%')
     }
+
+    @Test
+    fun `a narrower range holds the steps to its own ends`() {
+        val range = 80..160
+        assertEquals(160, PageZoom.zoomIn(155, range))
+        assertEquals(160, PageZoom.zoomIn(160, range))
+        assertEquals(80, PageZoom.zoomOut(85, range))
+        assertEquals(80, PageZoom.zoomOut(80, range))
+        assertFalse(PageZoom.canZoomIn(160, range))
+        assertFalse(PageZoom.canZoomOut(80, range))
+        assertTrue(PageZoom.canZoomIn(155, range) && PageZoom.canZoomOut(85, range))
+    }
 }

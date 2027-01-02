@@ -146,10 +146,10 @@ object TigerDuckTheme {
     /**
      * [courses] laid out from scratch as the widgets lay theirs out ([buildCourseColorAssignments]),
      * so nothing held for them outlives what it was computed from. Other courses keep their entry:
-     * Home and the class table share the map and show other terms.
+     * Home and the class table share the map and show other terms. [term] is as [MoodleColorBook.reconcile]'s.
      */
-    fun buildCourseColorMap(courses: List<Course>) {
-        MoodleColorBook.shared.reconcile(courses)
+    fun buildCourseColorMap(courses: List<Course>, term: String? = null) {
+        MoodleColorBook.shared.reconcile(courses, term)
         courseColorMapRef.set(courseColorMapRef.get() + buildCourseColorAssignments(courses))
     }
 
