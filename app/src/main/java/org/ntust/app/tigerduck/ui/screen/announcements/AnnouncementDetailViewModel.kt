@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.BulletinRepository
 import org.ntust.app.tigerduck.data.cache.BulletinCache
+import org.ntust.app.tigerduck.demo.keepsEveryBody
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.BulletinsNeedSessionException
 import org.ntust.app.tigerduck.network.model.BulletinDetail
@@ -232,6 +233,8 @@ class AnnouncementDetailViewModel @Inject constructor(
             } catch (e: Exception) {
                 // A failure that lands after the cancel (a sign-out's) is still thrown here: it shows nothing.
                 ensureActive()
+                // The demo's fetch is always refused, sooner than the disk answers with the body.
+                if (signIn.keepsEveryBody) diskJob?.join()
                 _state.update { current ->
                     // Offline-first: when we already have a body on screen,
                     // suppress the failure so the user keeps reading. Only

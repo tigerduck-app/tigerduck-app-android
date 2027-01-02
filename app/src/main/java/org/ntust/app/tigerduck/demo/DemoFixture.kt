@@ -296,8 +296,8 @@ data class DemoFixture(
         }
 
         /**
-         * The list shape only; a bulletin's detail page is a separate fetch,
-         * which the demo account refuses like every other. [index] backs the
+         * The list shape; [DemoFeatures.bulletinDetail] makes its page of it, whose
+         * fetch the demo account refuses like every other. [index] backs the
          * id when the entry has none, so hand-written entries do not have to
          * carry unique numbers to avoid colliding in the cache.
          */
