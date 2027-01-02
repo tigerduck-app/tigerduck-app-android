@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -126,14 +127,21 @@ class SchoolMailMessagePartsTest {
     }
 
     @Test
-    fun `a mail whose folder's version is not known yet is not deleted`() {
+    fun `a mail is not deleted until its header says the folder's version, and then before its body is in`() {
         val vm = opened(MailBody(null, "x", emptyList(), emptyMap()), load = false)
-        repo.onBody = { vm.delete() }
+        val header = CompletableDeferred<Unit>().also { repo.rowGate = it }
+        repo.bodyGate = CompletableDeferred()
         vm.load()
+        assertTrue(vm.state.value.content is Content.Loading)
+        vm.delete()
         assertTrue(vm.state.value.actionError is MailError.FolderChanged)
         assertTrue(repo.deleted.isEmpty())
-        repo.onBody = null
+        vm.dismissActionError()
+
+        header.complete(Unit)
+        assertTrue(vm.state.value.content is Content.LoadingBody)
         vm.delete()
+        assertNull(vm.state.value.actionError)
         assertEquals(listOf("INBOX" to 5L), repo.deleted)
     }
 

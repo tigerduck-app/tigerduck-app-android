@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailPage
+import org.ntust.app.tigerduck.mail.model.MailRow
 import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -178,7 +179,10 @@ interface SchoolMailRepository {
      * null): once it has ended nothing is read and [MailError.Abandoned] is thrown, so a reader of the
      * student who left never gets the next one's mail under the same folder and UID.
      */
-    suspend fun summary(folder: String, uid: Long, signIn: SignIn? = null): MailSummary?
+    suspend fun summary(folder: String, uid: Long, signIn: SignIn? = null): MailSummary? = row(folder, uid, signIn)?.summary
+
+    /** [summary] with the UIDVALIDITY it was read under: the cached page's, or the server's as it answered. */
+    suspend fun row(folder: String, uid: Long, signIn: SignIn? = null): MailRow?
 
     /** As [summary]'s, cache-first, and kept on the phone only while [signIn] still stands. */
     suspend fun body(folder: String, uid: Long, signIn: SignIn? = null): MailBody
