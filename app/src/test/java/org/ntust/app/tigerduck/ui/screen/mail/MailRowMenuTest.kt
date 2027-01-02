@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import android.app.Application
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -153,6 +154,13 @@ class MailRowMenuTest {
         assertEquals(160f, previewHeight(360.dp, 400.dp).value, 0.1f)
     }
 
+    /** [body] as [MailPeekViewModel.read] has it. */
+    private fun shown(body: MailBody) =
+        MailPeek.Shown(renderMail(mailSummary(1), body, allowRemote = false, MailHtmlTheme.LIGHT, null, "mail.ntust.edu.tw").withoutLinks())
+
+    private fun webView(view: View = composeRule.activity.window.decorView): WebView? =
+        view as? WebView ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull { webView(it) }
+
     private fun showPage(peek: MailPeek) {
         composeRule.setContent {
             MailPeekPage(mailSummary(1), peek, MailHtmlTheme.LIGHT, "mail.ntust.edu.tw", null, 100, onOpen = { calls += "open" }, onRetry = { calls += "retry" })
@@ -163,7 +171,7 @@ class MailRowMenuTest {
     @Test
     fun `a tap anywhere on the mail opens it, on a link too`() {
         val body = MailBody(null, "https://example.com/a", emptyList(), emptyMap())
-        showPage(MailPeek.Shown(renderMail(mailSummary(1), body, allowRemote = false, MailHtmlTheme.LIGHT, null, "mail.ntust.edu.tw")))
+        showPage(shown(body))
 
         composeRule.onNodeWithText("https://example.com/a").performTouchInput { click(topLeft) }
         composeRule.onNodeWithText("https://example.com/a").performTouchInput { click(center) }
@@ -172,9 +180,57 @@ class MailRowMenuTest {
     }
 
     @Test
+    fun `a tap under a short mail opens it`() {
+        showPage(shown(MailBody(null, "ok", emptyList(), emptyMap())))
+        composeRule.onRoot().performTouchInput { click(bottomCenter.copy(y = bottom - 10)) }
+        composeRule.waitForIdle()
+        assertEquals(listOf("open"), calls)
+    }
+
+    @Test
+    fun `a mail out of reach opens at a tap on its header, and its Retry only tries again`() {
+        showPage(MailPeek.Failed(MailError.Network()))
+        composeRule.onNodeWithText("subject 1").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("open"), calls)
+
+        composeRule.onNodeWithText(text(R.string.action_retry)).performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("open", "retry"), calls)
+    }
+
+    /** A WebView takes no touch here: it would keep the tap, and the drag from the page's own scroll. */
+    @Test
+    fun `a formatted mail opens at a tap on its text, and scrolls at a drag`() {
+        showPage(shown(MailBody("<p>Hello</p>", null, emptyList(), emptyMap())))
+        val view = webView()!!
+        val touches = mutableListOf<MotionEvent>()
+        composeRule.runOnUiThread {
+            view.setOnTouchListener { _, event -> touches += event; true }
+            view.minimumHeight = 5_000
+            view.requestLayout()
+        }
+        composeRule.waitForIdle()
+        // Robolectric's WebView takes no layout, which its provider would do: the room it was given.
+        composeRule.runOnUiThread { (view.parent as View).let { view.right = it.width; view.bottom = it.height } }
+        assertTrue("under the whole window: ${view.width} by ${view.height}", view.width > 300 && view.height >= 5_000)
+        val before = composeRule.onNodeWithText("subject 1").getUnclippedBoundsInRoot().top
+
+        composeRule.onRoot().performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onNodeWithText("subject 1").getUnclippedBoundsInRoot().top < before)
+        assertEquals(emptyList<String>(), calls)
+
+        composeRule.onRoot().performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("open"), calls)
+        assertEquals(0, touches.size)
+    }
+
+    @Test
     fun `a long mail scrolls in its preview, which opens nothing`() {
         val body = MailBody(null, "line\n".repeat(200), emptyList(), emptyMap())
-        showPage(MailPeek.Shown(renderMail(mailSummary(1), body, allowRemote = false, MailHtmlTheme.LIGHT, null, "mail.ntust.edu.tw")))
+        showPage(shown(body))
 
         val before = composeRule.onNodeWithText("subject 1").getUnclippedBoundsInRoot().top
         composeRule.onRoot().performTouchInput { swipeUp() }
@@ -205,9 +261,7 @@ class MailRowMenuTest {
     @Test
     fun `a mail whose WebView stopped is tried again by its Retry, which does not open it`() {
         val body = MailBody("<p>Hello</p>", null, emptyList(), emptyMap())
-        showPage(MailPeek.Shown(renderMail(mailSummary(1), body, allowRemote = false, MailHtmlTheme.LIGHT, null, "mail.ntust.edu.tw")))
-        fun webView(view: View = composeRule.activity.window.decorView): WebView? =
-            view as? WebView ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull { webView(it) }
+        showPage(shown(body))
         val stopped = webView()!!
         val gone = object : RenderProcessGoneDetail() {
             override fun didCrash() = true

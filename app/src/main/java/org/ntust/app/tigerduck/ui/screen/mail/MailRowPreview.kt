@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +53,7 @@ internal fun MailRowPreview(row: MailRow, onOpen: () -> Unit, viewModel: MailPee
 
 /**
  * The mail as its own page draws it, its header, its warnings and its text, to be looked at alone:
- * it scrolls, and a tap anywhere on it opens the mail, on a link or a picture in it too.
+ * it scrolls, and a tap anywhere on it opens the mail, but on a Retry, which takes its own.
  */
 @Composable
 internal fun MailPeekPage(
@@ -69,10 +68,9 @@ internal fun MailPeekPage(
 ) {
     val latestOnOpen by rememberUpdatedState(onOpen)
     val openLabel = stringResource(R.string.school_mail_open)
-    val webViewGone = rememberSaveable { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { latestOnOpen() } }.verticalScroll(rememberScrollState())) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            // For TalkBack, whose tap the layer over the page does not get.
+            // For TalkBack, whose tap the card does not get.
             Box(Modifier.semantics(mergeDescendants = true) { onClick(openLabel) { latestOnOpen(); true } }) {
                 MessageHeader(summary, mailDomain, selfAddress)
             }
@@ -86,31 +84,34 @@ internal fun MailPeekPage(
                     actionLabel = stringResource(R.string.action_retry),
                     onAction = countedRefresh(onRetry),
                 )
-                is MailPeek.Shown -> MailText(peek.mail, theme, textZoom, webViewGone)
+                is MailPeek.Shown -> MailText(peek.mail, theme, textZoom)
             }
         }
-        // Not over a Retry, the page's own or its WebView's, which is there to be tapped.
-        val offersRetry = peek is MailPeek.Failed || peek is MailPeek.Shown && webViewGone.value
-        if (!offersRetry) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { latestOnOpen() } })
     }
 }
 
 @Composable
-private fun MailText(mail: RenderedMail, theme: MailHtmlTheme, textZoom: Int, webViewGone: MutableState<Boolean>) {
+private fun MailText(mail: RenderedMail, theme: MailHtmlTheme, textZoom: Int) {
     val content = mail.content
     content.warnings.forEach { WarningCard(warningTitle(it), null) }
     val document = content.document
     if (document != null) {
-        MailWebView(
-            document = document.html,
-            allowedRemoteUrls = emptySet(),
-            linkCount = 0,
-            backgroundColor = (if (mail.page == theme) MaterialTheme.colorScheme.surface else MailHtmlTheme.LIGHT_PAPER).toArgb(),
-            onLink = {},
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            textZoom = textZoom,
-            unavailable = webViewGone,
-        )
+        val webViewGone = rememberSaveable { mutableStateOf(false) }
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            MailWebView(
+                document = document.html,
+                allowedRemoteUrls = emptySet(),
+                linkCount = 0,
+                backgroundColor = (if (mail.page == theme) MaterialTheme.colorScheme.surface else MailHtmlTheme.LIGHT_PAPER).toArgb(),
+                onLink = {},
+                modifier = Modifier.fillMaxWidth(),
+                textZoom = textZoom,
+                unavailable = webViewGone,
+            )
+            // Over the WebView, which would keep the card's taps and drags for itself; not over the
+            // Retry that stands in for one that is gone.
+            if (!webViewGone.value) Box(Modifier.matchParentSize().pointerInput(Unit) { })
+        }
     } else {
         LinkedPlainText(content.plain, content.plainLinks, onLink = {}, modifier = Modifier.fillMaxWidth().padding(16.dp), textZoom = textZoom)
     }
