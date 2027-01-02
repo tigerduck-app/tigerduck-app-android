@@ -104,7 +104,7 @@ class SchoolMailListAnswerTest {
                     composable(MailRoutes.LIST) {
                         SchoolMailScreen(
                             browserPreference = "in_app", onOpenMessage = { _, _ -> }, onComposeFrom = nav::composeFromMailList, onCompose = {},
-                            viewModel = list, accountViewModel = accountViewModel, settingsViewModel = settings,
+                            viewModel = list, accountViewModel = accountViewModel, settingsViewModel = settings, preview = { _, _ -> },
                         )
                     }
                     composable(MailRoutes.COMPOSE, arguments = mailComposeArguments) { entry ->

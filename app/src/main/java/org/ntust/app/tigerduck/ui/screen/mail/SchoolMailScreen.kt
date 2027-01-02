@@ -148,6 +148,7 @@ fun SchoolMailScreen(
     viewModel: SchoolMailListViewModel = hiltViewModel(),
     accountViewModel: MailAccountViewModel = hiltViewModel(),
     settingsViewModel: SchoolMailSettingsViewModel = hiltViewModel(),
+    preview: @Composable (row: MailRow, onOpen: () -> Unit) -> Unit = { row, onOpen -> MailRowPreview(row, onOpen) },
 ) {
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val authFailed by viewModel.authFailed.collectAsStateWithLifecycle()
@@ -342,7 +343,7 @@ fun SchoolMailScreen(
                                     )
                                 }
                             }
-                            else -> mailRows(state, arrived, viewModel, onComposeFrom, onOpenMessage)
+                            else -> mailRows(state, arrived, viewModel, onComposeFrom, onOpenMessage, preview)
                         }
                         // The end of the rows or of the empty list's own state, never under one still
                         // loading or searching, whose spinner is the one that shows (#752).
@@ -444,10 +445,7 @@ fun SchoolMailScreen(
             confirmText = stringResource(R.string.school_mail_delete),
             onConfirm = { viewModel.confirmDelete(true) },
             dismissText = stringResource(R.string.action_cancel),
-            confirmColors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-            ),
+            confirmColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
         )
     }
     state.pendingMove?.let { pending ->
@@ -631,9 +629,9 @@ internal fun MailCard(
 }
 
 /**
- * Swiped to the right it toggles read, to the left it deletes ([SwipeableRow]). A long press opens
- * the two as a menu, with Move to… between them. Both swipes are custom accessibility actions as
- * well, under the labels their icons announce.
+ * Swiped to the right it toggles read, to the left it deletes ([SwipeableRow]). A long press shows
+ * the mail's [preview] over the two and the mail's other actions ([MailRowMenu]). Both swipes are
+ * custom accessibility actions as well, under the labels their icons announce.
  *
  * [writing] while the mail's delete or move is still out ([SchoolMailListViewModel.UiState.writing]):
  * the card is dimmed and offers nothing, not even a tap into a mail on its way out of the folder,
@@ -653,6 +651,7 @@ internal fun SwipeableMailCard(
     onToggleFlag: (() -> Unit)? = null,
     /** Opens the composer to answer or forward the mail; null for a draft. */
     onAnswer: ((ComposeMode) -> Unit)? = null,
+    preview: @Composable (onOpen: () -> Unit) -> Unit = {},
 ) {
     val message = row.summary
     val latestToggle by rememberUpdatedState(onToggleRead)
@@ -691,13 +690,12 @@ internal fun SwipeableMailCard(
             mailDomain,
             onClick = onClick,
             onLongClick = { menuOpen = true },
-            // The long press opens the same actions as the mail's own ⋮ button.
             onLongClickLabel = stringResource(R.string.school_mail_message_actions),
             enabled = !writing,
             modifier = Modifier.semantics { customActions = accessibilityActions },
         )
-        MailRowMenu(
-            expanded = menuOpen && !writing, onDismiss = { menuOpen = false }, onAnswer = onAnswer,
+        if (menuOpen && !writing) MailRowMenu(
+            onDismiss = { menuOpen = false }, onOpen = onClick, preview = preview, onAnswer = onAnswer,
             isRead = isRead, readLabel = readDescription, onToggleRead = { latestToggle() },
             flagLabel = flagDescription, onToggleFlag = { latestFlag?.invoke() },
             onMove = { latestMove() },

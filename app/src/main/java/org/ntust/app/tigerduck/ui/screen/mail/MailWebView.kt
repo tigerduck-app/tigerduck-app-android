@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,6 +36,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.newWebViewOrNull
+import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.PageZoom
 import java.io.ByteArrayInputStream
 
@@ -259,4 +261,19 @@ private val LINK_URL = Regex("""^https://link\.invalid/(0|[1-9][0-9]*)$""")
 internal fun parseLinkIndex(url: String, linkCount: Int): Int? {
     val index = LINK_URL.matchEntire(url)?.groupValues?.get(1)?.toIntOrNull() ?: return null
     return index.takeIf { it in 0 until linkCount }
+}
+
+/**
+ * The app's own colors for a mail's page. By [TigerDuckTheme.isDarkMode], the theme the app is drawn
+ * in, and not isSystemInDarkTheme(): that is the system's setting alone, which the app's own may
+ * disagree with. Remembered: building it finds the link color that reads on the surface, a search not
+ * worth repeating on every recomposition.
+ */
+@Composable
+internal fun rememberMailTheme(): MailHtmlTheme {
+    val cs = MaterialTheme.colorScheme
+    val isDark = TigerDuckTheme.isDarkMode
+    return remember(cs.surface, cs.onSurface, isDark) {
+        MailHtmlTheme(background = cs.surface.toCssHex(), foreground = cs.onSurface.toCssHex(), isDark = isDark)
+    }
 }
