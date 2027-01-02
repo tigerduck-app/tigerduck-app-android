@@ -8,7 +8,9 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -46,6 +48,12 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.backend.ApiBase
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.notification.BackgroundSyncWorker
+import org.ntust.app.tigerduck.library.LibrarySession
+import org.ntust.app.tigerduck.ui.AppState
+import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsViewModel
+import org.ntust.app.tigerduck.util.bare
+import org.ntust.app.tigerduck.util.set
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -508,7 +516,143 @@ class PushRegistrationServiceTest {
         onboardingEndsDuringTypedSignIn(loginOut = true)
     }
 
-    private suspend fun TestScope.onboardingEndsDuringTypedSignIn(loginOut: Boolean) {
+    /**
+     * What waits for the login goes on as it lands, and can register before the typed sign-in, held
+     * up on a busy phone, asks for its own registration: that one has nothing left to say.
+     */
+    @Test
+    fun `a typed sign-in that asks once the registration that waited for it has landed sends no second one`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = true) { service ->
+            awaitUntil { service.diagnostic.value.isRegistered }
+            service.awaitRegistrations()
+        }
+    }
+
+    /** Left out only when it would say the same: what changed since the login landed still goes out. */
+    @Test
+    fun `a typed sign-in that asks after that registration sends what changed since`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = true, registrations = 2) { service ->
+            awaitUntil { service.diagnostic.value.isRegistered }
+            service.awaitRegistrations()
+            permission = "denied"
+        }
+        assertEquals("denied", JSONObject(backend.received(REGISTER).last().body).getString("notification_permission"))
+    }
+
+    @Test
+    fun `a sign-in after the one a registration waited for registers again`() = runTest {
+        val service = service(signedIn = false, signsIn = true)
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        // The automatic sign-in's own, as AuthService asks for it.
+        service.onSignedIn()
+        service.awaitRegistrations()
+        assertEquals(1, backend.received(REGISTER).size)
+
+        // Ones that stored no session of their own, as when Moodle gave no token.
+        for (registered in 2..4) {
+            service.onSignedIn()
+            service.awaitRegistrations()
+            assertEquals(registered, backend.received(REGISTER).size)
+        }
+
+        auth.login("B00000000", "moodle", moodlePrivateToken = null, signIn = currentSignIn())
+        service.onSignedIn()
+        service.awaitRegistrations()
+        assertEquals(5, backend.received(REGISTER).size)
+    }
+
+    // The next student's sign-in while the last one's registration is out
+
+    private fun registeredAs() = backend.received(REGISTER).map { it.authorization }
+
+    /** The debug page's, which no sign-out cancels, so that its answer still lands after one. */
+    private suspend fun TestScope.registrationOut(service: PushRegistrationService): Pair<FakeBackend.Held, Job> {
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        val held = backend.hold(REGISTER)
+        val running = launch { service.syncNow() }
+        held.arrived.await()
+        return held to running
+    }
+
+    @Test
+    fun `the last student's registration, landing late, does not stand for the next student's`() = runTest {
+        val service = service()
+        val (held, running) = registrationOut(service)
+
+        auth.logout()
+        service.unregister(departing())
+        awaitUntil { deletes().isNotEmpty() && owed.pending == null }
+        testScheduler.advanceUntilIdle()
+        nextStudentSignsIn()
+        service.onSignedIn()
+        held.release(200)
+        running.join()
+        service.awaitRegistrations()
+
+        assertEquals(listOf("Bearer access-1", "Bearer access-1", "Bearer access-b"), registeredAs())
+    }
+
+    @Test
+    fun `nor does it pay for the registration the next student is owed once the DELETE is done`() = runTest {
+        val service = service()
+        val (held, running) = registrationOut(service)
+        val deleting = backend.hold(deleteEndpoint())
+
+        auth.logout()
+        service.unregister(departing())
+        deleting.arrived.await()
+        nextStudentSignsIn()
+        service.onSignedIn()
+        held.release(200)
+        running.join()
+        deleting.release(204)
+        awaitUntil { owed.pending == null }
+        testScheduler.advanceUntilIdle()
+        service.awaitRegistrations()
+
+        assertEquals(listOf("Bearer access-1", "Bearer access-1", "Bearer access-b"), registeredAs())
+    }
+
+    /** The app's own registration, which the sign-out cancels: its answer covers nobody. */
+    @Test
+    fun `a registration a sign-out cancelled does not stand for the next student's`() = runTest {
+        val service = service()
+        val held = backend.hold(REGISTER)
+        service.update("fcm-1")
+        held.arrived.await()
+
+        auth.logout()
+        service.unregister(departing())
+        awaitUntil { deletes().isNotEmpty() && owed.pending == null }
+        testScheduler.advanceUntilIdle()
+        nextStudentSignsIn()
+        service.onSignedIn()
+        held.release(200)
+        awaitUntil { registeredAs().size == 2 }
+        service.awaitRegistrations()
+
+        assertEquals(listOf("Bearer access-1", "Bearer access-b"), registeredAs())
+    }
+
+    @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
+    private fun currentSignIn() = auth.session.current
+
+    /** The same two, the other way around: the typed sign-in asks while that registration is out. */
+    @Test
+    fun `a typed sign-in that asks while the registration that waited for it is out sends no second one`() = runTest {
+        val register = backend.hold(REGISTER)
+        onboardingEndsDuringTypedSignIn(loginOut = true, asked = { register.release(200) }) { register.arrived.await() }
+    }
+
+    /** [beforeAsking] holds the typed sign-in between its login and its registration; [asked] is told after that. */
+    private suspend fun TestScope.onboardingEndsDuringTypedSignIn(
+        loginOut: Boolean,
+        registrations: Int = 1,
+        asked: () -> Unit = {},
+        beforeAsking: suspend (PushRegistrationService) -> Unit = {},
+    ) {
         prefs.hasCompletedOnboarding = false
         val service = service(signedIn = false)
         // AuthService's automatic sign-in, which a registration finding no session makes unless
@@ -534,7 +678,8 @@ class PushRegistrationServiceTest {
                 runCatching { auth.login("B00000000", "moodle", moodlePrivateToken = null, signIn = signIn) }
                     .fold(onSuccess = { SignInAttempt.SIGNED_IN }, onFailure = { SignInAttempt.FAILED })
             }
-            followTypedSignIn(startSettingsCopy = {}, gained = {}, register = service::onSignedIn)
+            followTypedSignIn(startSettingsCopy = {}, gained = {}, register = { beforeAsking(service); service.onSignedIn() })
+            asked()
         }
         underWay.await()
         if (loginOut) {
@@ -550,15 +695,15 @@ class PushRegistrationServiceTest {
         assertEquals("no account registration before its login lands", emptyList<FakeBackend.Received>(), backend.received(REGISTER))
 
         harvest.complete(Unit)
+        // Answered during the wait: the registration that waited says it, and nothing is left for the next.
+        permission = "allowed"
         login.release(200)
         typed.join()
         service.awaitRegistrations()
 
         assertEquals("the registration waited for the sign-in's login", 1, backend.received(LOGIN).size)
         assertEquals(0, automaticSignIns)
-        val registrations = backend.received(REGISTER)
-        assertEquals("registered the account once", 1, registrations.size)
-        assertEquals("Bearer access-2", registrations.single().authorization)
+        assertEquals("registered the account once", List(registrations) { "Bearer access-2" }, backend.received(REGISTER).map { it.authorization })
         assertTrue(service.diagnostic.value.isRegistered)
     }
 
@@ -573,6 +718,61 @@ class PushRegistrationServiceTest {
         assertEquals("Bearer access-2", patch.authorization)
         assertEquals(false, JSONObject(patch.body).getBoolean("server_push_enabled"))
         assertEquals(emptyList<FakeBackend.Received>(), backend.received(ANNOUNCE))
+    }
+
+    /** The settings page closed with the request out: its view model's scope is cancelled. */
+    @Test
+    fun `a server push choice is kept once the backend takes it, though the page that asked has gone`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val page = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+
+        page.cancel()
+        held.release(200)
+        page.join()
+
+        assertTrue(service.isServerPushOptedOut())
+    }
+
+    /** Each page builds its own flows, as its view model does. */
+    @Test
+    fun `a page opened while a server push change is out shows it under way, then how it went`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val first = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+        first.cancel()
+
+        val on = service.serverPush.isOn(backgroundScope)
+        val changing = service.serverPush.isChanging(backgroundScope)
+        assertEquals(false, on.value)
+        assertTrue("no tap meanwhile", changing.value)
+        held.release(200)
+        first.join()
+        runCurrent()
+
+        assertEquals(false, on.value)
+        assertEquals(false, changing.value)
+    }
+
+    @Test
+    fun `a page opened while a server push change is out goes back to the kept choice once it is refused`() = runTest {
+        val service = service()
+        val held = backend.hold(PREFERENCES)
+        val first = launch { service.updateServerPushOptOut(true) }
+        held.arrived.await()
+        first.cancel()
+        val on = service.serverPush.isOn(backgroundScope)
+        var failures = 0
+        backgroundScope.launch { service.serverPush.failures.collect { failures++ } }
+        runCurrent()
+        held.release(400)
+        first.join()
+        runCurrent()
+
+        assertTrue(on.value)
+        assertEquals(1, failures)
     }
 
     // The sign-out's unregister
@@ -620,6 +820,37 @@ class PushRegistrationServiceTest {
 
         assertTrue(service.isServerPushOptedOut())
         assertEquals(emptyList<Any>(), backend.received(PREFERENCES))
+    }
+
+    /** The settings page's view model over [service]; of its other collaborators the switch reaches none. */
+    private fun settingsPage(service: PushRegistrationService): SettingsViewModel {
+        val sessions = testSessions(context)
+        return SettingsViewModel(
+            appState = bare<AppState>().also { it.set("librarySession", bare<LibrarySession>()) },
+            analyticsLogger = bare(), authService = bare(), libraryService = bare(), credentials = credentials, prefs = prefs,
+            courseColorStore = bare(), wearBridge = bare(), identity = PushIdentity(prefs, context, credentials),
+            pushRegistration = service, pushApiClient = bare(), syncApiClient = bare(), semesterCatalog = bare(), dataCache = bare(),
+            signOutLossCheck = bare(), debugFixtures = bare(), demoAccount = bare(), courseIgnoreSync = bare(), unsentMarks = bare(),
+            pendingCourseOverrides = bare(), termResets = bare(), reenableCheck = bare(), importedClassTableStore = bare(),
+            appScope = CoroutineScope(Dispatchers.Unconfined), context = context, pinManager = bare(), sessions = sessions, signOutPlans = bare(),
+        )
+    }
+
+    @Test
+    fun `the demo's server push switch on the settings page turns off and on again`() = runTest {
+        val service = service()
+        auth.session.signIns.startDemo()
+        val page = settingsPage(service)
+        assertTrue(page.serverPushOn.value)
+
+        page.setServerPushOn(false)
+        assertEquals(false, page.serverPushOn.value)
+        assertTrue(service.isServerPushOptedOut())
+
+        page.setServerPushOn(true)
+        assertTrue(page.serverPushOn.value)
+        assertEquals(false, service.isServerPushOptedOut())
+        assertEquals(false, page.isTogglingServerPush.value)
     }
 
     @Test

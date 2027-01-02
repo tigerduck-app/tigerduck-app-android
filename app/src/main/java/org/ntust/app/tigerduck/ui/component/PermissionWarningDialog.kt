@@ -1,12 +1,12 @@
 package org.ntust.app.tigerduck.ui.component
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Checkbox
@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -153,19 +154,13 @@ private fun RevokedPermissionItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable {
-                    muteChecked = !muteChecked
-                    if (muteChecked) onMute() else systemPermissions.setMuted(permission, false)
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = muteChecked,
-                onCheckedChange = {
+                .toggleable(muteChecked, role = Role.Checkbox) {
                     muteChecked = it
                     if (it) onMute() else systemPermissions.setMuted(permission, false)
                 },
-            )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RowCheckbox(muteChecked)
             Text(
                 stringResource(R.string.permission_warning_mute_item),
                 style = MaterialTheme.typography.labelMedium,

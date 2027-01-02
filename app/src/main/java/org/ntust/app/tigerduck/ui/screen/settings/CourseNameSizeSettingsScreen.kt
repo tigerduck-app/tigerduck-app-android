@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,8 +97,9 @@ internal fun CourseNameSizeContent(
     // Compose Slider's `steps` is the count of discrete values *between*
     // the two endpoints. For 0.8…1.6 at 0.05 we have 17 stops total →
     // 15 in between.
-    val stepCount = ((CourseNameScale.MAX - CourseNameScale.MIN) / CourseNameScale.STEP)
-        .roundToInt() - 1
+    val stepCount = ((CourseNameScale.MAX - CourseNameScale.MIN) / CourseNameScale.STEP).roundToInt() - 1
+    val name = stringResource(R.string.settings_font_size_title)
+    val percent = scaleLabel(scale)
 
     PageScaffold(
         title = stringResource(R.string.settings_font_size_title),
@@ -156,7 +161,7 @@ internal fun CourseNameSizeContent(
                                     // re-normalises and dedups internally.
                                     onCommit(dragScale)
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).semantics { contentDescription = name; stateDescription = percent },
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -169,7 +174,7 @@ internal fun CourseNameSizeContent(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = scaleLabel(scale),
+                            text = percent,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                                 .copy(alpha = ContentAlpha.SECONDARY),
@@ -180,13 +185,12 @@ internal fun CourseNameSizeContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth().flashOnRequest(stringResource(R.string.settings_font_size_reset_button))
-                                .height(SettingRowHeight)
-                                .clickable(
-                                    enabled = scale != CourseNameScale.DEFAULT,
-                                ) {
+                                .heightIn(min = SettingRowHeight)
+                                .clickable(enabled = scale != CourseNameScale.DEFAULT) {
                                     dragScale = CourseNameScale.DEFAULT
                                     onCommit(CourseNameScale.DEFAULT)
-                                },
+                                }
+                                .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {

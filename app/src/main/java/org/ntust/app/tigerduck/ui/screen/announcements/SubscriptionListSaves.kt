@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.isOffline
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.model.SubscriptionRule
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -192,7 +193,7 @@ class SubscriptionListSaves @Inject constructor(
                 if (newer) held.copy(agreed = kept) else held.copy(rules = kept, agreed = kept, save = SaveState.Saved)
             },
             onFailure = { e ->
-                if (newer) held else held.copy(rules = held.agreed, save = SaveState.Failed(e.message ?: "error"))
+                if (newer) held else held.copy(rules = held.agreed, save = SaveState.Failed(isOffline(e)))
             },
         )
     }

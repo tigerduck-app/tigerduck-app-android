@@ -31,6 +31,15 @@ class V3TokenStore internal constructor(private val prefs: SharedPreferences) {
     val studentId: String? get() = prefs.getString(KEY_STUDENT_ID, null)
 
     /**
+     * How many logins this process has stored a pair of, which tells one login's session from the
+     * next's; a refresh, which stores no student, keeps the count. Raised once the pair is stored,
+     * so a count read never belongs to a session that is not there yet.
+     */
+    @Volatile
+    var logins = 0
+        private set
+
+    /**
      * How many sends of [refreshToken] may have reached the backend without
      * this device getting the pair it answered with: those that got no reply,
      * and those answered with a 5xx. 0 in a store written before the count
@@ -73,6 +82,7 @@ class V3TokenStore internal constructor(private val prefs: SharedPreferences) {
         if (studentId != null) editor.putString(KEY_STUDENT_ID, studentId)
         val written = editor.commit()
         if (!written) Log.w(TAG, "v3 token pair not written to disk")
+        if (studentId != null) logins++
         onAccessToken(accessToken)
     }
 

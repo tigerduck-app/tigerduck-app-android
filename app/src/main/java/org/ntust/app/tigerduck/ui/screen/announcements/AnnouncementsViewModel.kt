@@ -30,6 +30,7 @@ import org.ntust.app.tigerduck.data.BulletinRepository
 import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.notification.SyncSource
+import org.ntust.app.tigerduck.network.isOffline
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.BulletinsNeedSessionException
 import org.ntust.app.tigerduck.network.model.BulletinSummary
@@ -65,7 +66,7 @@ class AnnouncementsViewModel @Inject constructor(
         data object Idle : LoadState
         data object Loading : LoadState
         data object Loaded : LoadState
-        data class Failed(val message: String) : LoadState
+        data class Failed(val offline: Boolean) : LoadState
 
         /** The Play build signed out: the feed is read with the session alone, so nothing is asked. */
         data object SignedOut : LoadState
@@ -289,8 +290,7 @@ class AnnouncementsViewModel @Inject constructor(
                 // newer refresh that triggered our cancellation.
                 coroutineContext.ensureActive()
                 if (droppedAfterLetGo(owner)) return@launch
-                // Wall clock, for the "Last synced" row and across restarts;
-                // the session's elapsedRealtime below is neither.
+                // Wall clock, for the "Last synced" row and across restarts, unlike elapsedRealtime below.
                 val fetchedAt = System.currentTimeMillis()
                 val merged = sortedUnique(_state.value.items + response.items)
                 nextCursor = response.nextCursor
@@ -330,7 +330,7 @@ class AnnouncementsViewModel @Inject constructor(
                 coroutineContext.ensureActive()
                 // Allow load() to retry on next screen entry if there's no cached data to fall back on.
                 if (_state.value.items.isEmpty()) hasLoaded = false
-                _state.update { it.copy(loadState = LoadState.Failed(e.message ?: "error")) }
+                _state.update { it.copy(loadState = LoadState.Failed(isOffline(e))) }
             }
         }
     }

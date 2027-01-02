@@ -107,6 +107,7 @@ class SubscriptionListSavesTest {
 
         first.release()
         page.eventually("the second save fails") { vm.state.value.saveState is SaveState.Failed }
+        assertEquals("a refusal is not the network's", SaveState.Failed(offline = false), vm.state.value.saveState)
 
         // The first save landed while the second edit waited, and only the second was refused.
         assertEquals(listOf("Scholarships" to false, "Lectures" to true), vm.shown())

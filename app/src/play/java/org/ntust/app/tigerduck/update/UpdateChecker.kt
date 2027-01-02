@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.update
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.InstallException
 import com.google.android.play.core.install.model.InstallErrorCode
@@ -37,11 +38,14 @@ import javax.inject.Singleton
  * outcome in [lastManualCheckResult] for the Settings row to render.
  */
 @Singleton
-class UpdateChecker @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+class UpdateChecker internal constructor(
+    private val manager: AppUpdateManager,
     private val appPreferences: AppPreferences,
 ) {
-    private val manager = AppUpdateManagerFactory.create(context)
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        appPreferences: AppPreferences,
+    ) : this(AppUpdateManagerFactory.create(context), appPreferences)
 
     private val _pendingUpdate = MutableStateFlow<PendingUpdate?>(null)
 
@@ -81,9 +85,18 @@ class UpdateChecker @Inject constructor(
      */
     fun maybePromptForUpdate() {
         if (dismissedThisSession) return
-        manager.appUpdateInfo
+        // Can throw at once, as in [checkManually].
+        val task = try {
+            manager.appUpdateInfo
+        } catch (t: Throwable) {
+            Log.w(TAG, "appUpdateInfo query threw synchronously: ${t.logSummary()}")
+            return
+        }
+        task
             .addOnSuccessListener { info ->
                 runCatching {
+                    // The dialog may have been answered while this reply was on its way.
+                    if (dismissedThisSession) return@runCatching
                     if (info.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE) return@runCatching
                     val available = info.availableVersionCode()
                     val allowed = UpdatePromptGate.shouldStartFlow(
@@ -194,8 +207,9 @@ class UpdateChecker @Inject constructor(
 
     /**
      * User tapped "Update Now". Deep-links to Play Store; clears the pending
-     * prompt (without stamping the Later cooldown — the next cold start will
-     * re-evaluate, and once the install completes Play will report
+     * prompt for this process, so coming back while the update downloads does
+     * not ask again (without stamping the Later cooldown — the next cold start
+     * will re-evaluate, and once the install completes Play will report
      * `UPDATE_NOT_AVAILABLE` and the prompt stays quiet) only once an intent
      * actually launches. If both the market and web links fail to resolve, the
      * prompt stays armed so the user can retry rather than losing the action.
@@ -205,9 +219,7 @@ class UpdateChecker @Inject constructor(
         // Only retire the prompt once an intent actually launched. If both the
         // market deep link and the web fallback have no handler, keep it armed
         // so the user can retry instead of silently losing the update action.
-        if (launched) {
-            _pendingUpdate.value = null
-        }
+        if (launched) dismissPrompt()
     }
 
     /**

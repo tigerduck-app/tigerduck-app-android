@@ -30,7 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +57,7 @@ import org.ntust.app.tigerduck.push.PushDiagnostic
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.SwitchRow
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.openLink
@@ -124,8 +124,8 @@ fun CloudSyncSettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // The server-push opt-out PATCH can be rejected by the backend; setServerPushOn
-    // reverts the switch itself in that case, and this just surfaces why.
+    // The server-push opt-out PATCH can be rejected by the backend; the switch
+    // goes back by itself in that case, and this just surfaces why.
     val serverPushFailedMessage = stringResource(R.string.settings_server_push_update_failed)
     LaunchedEffect(Unit) {
         viewModel.serverPushUpdateFailed.collect {
@@ -300,7 +300,7 @@ fun CloudSyncSettingsScreen(
 
 /**
  * A settings row shaped like the pre-restructure master TigerSync card: a
- * two-line label (title + footer) next to a [Switch]. Used for every
+ * two-line label (title + footer) next to a switch. Used for every
  * root-level TigerSync toggle so the essential-info, course-sync, and
  * server-push rows read as one consistent family.
  */
@@ -312,22 +312,13 @@ private fun ToggleWithFooterRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth().flashOnRequest(label)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                footer,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-            )
-        }
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+    SwitchRow(checked, onCheckedChange, Modifier.flashOnRequest(label), enabled) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            footer,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+        )
     }
 }
 
@@ -529,18 +520,7 @@ internal fun SyncToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = SettingRowHeight)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    SwitchRow(checked, onCheckedChange, Modifier.heightIn(min = SettingRowHeight), contentPadding = PaddingValues(horizontal = 16.dp), gap = 0.dp) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }

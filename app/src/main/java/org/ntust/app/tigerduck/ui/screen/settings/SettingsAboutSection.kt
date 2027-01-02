@@ -3,7 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -81,10 +81,10 @@ internal fun CheckForUpdatesRow(isChecking: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .flashOnRequest(label)
-            .height(SettingRowHeight)
+            .heightIn(min = SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .clickable(enabled = !isChecking) { onClick() }
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

@@ -40,9 +40,8 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Manages v3 JWT access and refresh tokens, and signs in again on its own
- * when they are refused or gone.
- * Tokens are stored in EncryptedSharedPreferences via [V3TokenStore].
+ * Manages v3 JWT access and refresh tokens, and signs in again on its own when they are refused or
+ * gone. Tokens are stored in EncryptedSharedPreferences via [V3TokenStore].
  */
 class AuthTokenManager(
     private val tokens: V3TokenStore,
@@ -70,10 +69,9 @@ class AuthTokenManager(
     private val jsonType = "application/json".toMediaType()
 
     /**
-     * Signs in with the stored account, passing the sign-in it is given to
-     * [login], and says what it sent: AuthService's. Run only by the automatic
-     * sign-in: after a refused refresh, for [signInAgain], and when something
-     * finds no session.
+     * Signs in with the stored account, passing the sign-in it is given to [login], and says what
+     * it sent: AuthService's. Run only by the automatic sign-in: after a refused refresh, for
+     * [signInAgain], and when something finds no session.
      */
     var signInWithStoredAccount: (suspend (SignIn) -> SignInAttempt)? = null
 
@@ -126,6 +124,7 @@ class AuthTokenManager(
         get() = resolveAnnouncementEndpoint(prefs).url.trimEnd('/')
 
     val isLoggedIn: Boolean get() = tokens.refreshToken != null
+    val loginsStored: Int get() = tokens.logins
 
     /**
      * Whether this phone holds a session from [base], at any of its API versions. Signing in moves
