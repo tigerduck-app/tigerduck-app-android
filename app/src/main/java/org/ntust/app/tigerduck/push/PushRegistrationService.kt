@@ -440,9 +440,8 @@ class PushRegistrationService @Inject constructor(
     }
 
     private suspend fun performRegister(): Boolean {
-        // The demo account contacts no server, so there is nothing to
-        // register; report what a registered device reports, rather than the
-        // refusal every request gets.
+        // The demo account contacts no server, so there is nothing to register; report what a
+        // registered device reports, rather than the refusal every request gets.
         if (authTokenManager.session.isDemo) {
             recordRegistrationAttempt(landed = true)
             updateDiagnostic { it.copy(isRegistered = true, lastError = null) }
@@ -451,19 +450,18 @@ class PushRegistrationService @Inject constructor(
         // Snapshot token under the mutex so a concurrent token rotation or
         // updateServerPushOptOut can't flip state between read and POST.
         val token = mutex.withLock {
-            // An unregister in flight is not an attempt at anything: the row
-            // is being deleted on purpose, nothing is owed while it is, and
-            // moving the retry's clock here would space out the registration
-            // the next sign-in asks for.
+            // An unregister in flight is not an attempt at anything: the row is being deleted on
+            // purpose, nothing is owed while it is, and moving the retry's clock here would space
+            // out the registration the next sign-in asks for.
             if (isUnregistering) return false
             registrationsRunning++
             fcmToken
         }
         var pass: RegistrationPass? = null
+        // The sign-in first: a sign-out during the pass stops its POST, rather than sending it as the
+        // next account.
+        val signIn = signInNow()
         try {
-            // The sign-in first: a sign-out during the pass stops its POST, rather than sending
-            // it as the next account.
-            val signIn = signInNow()
             val ended = registerWith(token, signIn)
             // Switches a PATCH may have lost, before the pass ends and what waits on it reads the pen
             // pals (iOS resendSyncPreferencesIfPending, awaited in the registration). The pass is
@@ -473,17 +471,19 @@ class PushRegistrationService @Inject constructor(
             return ended.landed
         } finally {
             // Also after an unregister cancelled this pass, or the count stays up.
-            withContext(NonCancellable) { endRegistration(token, pass) }
+            withContext(NonCancellable) { endRegistration(token, pass, signIn) }
         }
     }
 
     /**
      * Ends a [performRegister] pass that sent [token]. A registration asked for while it ran starts
-     * now, unless [pass] covered it: so a failure is followed at once rather than after the retry's
-     * backoff, and a token or sign-in that arrived during the pass is still registered.
+     * now, unless [ended] covered it: so a failure is followed at once rather than after the retry's
+     * backoff, and a token or sign-in that arrived during the pass is still registered. One whose
+     * [signIn] has ended covers nothing: the account it registered is not the next one's.
      */
-    private suspend fun endRegistration(token: String?, pass: RegistrationPass?) {
+    private suspend fun endRegistration(token: String?, ended: RegistrationPass?, signIn: SignIn) {
         mutex.withLock {
+            val pass = ended?.takeIf { signIn.isCurrent }
             registrationsRunning--
             if (registrationsRunning == 0) streakResetWhileRunning = false
             if (pass != null && pass.landed && pass.withAccount) {
@@ -515,7 +515,7 @@ class PushRegistrationService @Inject constructor(
             // No token in this process — the fetch has never succeeded. This pass failed as surely as
             // a rejected POST does, so it has to climb the same backoff; without it the retry spins
             // on every trigger for as long as the device stays offline.
-            recordRegistrationAttempt(landed = false)
+            recordRegistrationAttempt(landed = false, signIn = signIn)
             return RegistrationPass(landed = false)
         }
         // Nothing identifying leaves the device until the user has been through onboarding and seen
@@ -532,7 +532,7 @@ class PushRegistrationService @Inject constructor(
         // hour for no reason. Moving the clock alone is still right: this process did just run the
         // registration path.
         if (!appPreferences.hasCompletedOnboarding) {
-            recordRegistrationAttempt(landed = false, countsAsFailure = false)
+            recordRegistrationAttempt(landed = false, countsAsFailure = false, signIn = signIn)
             return RegistrationPass(landed = false)
         }
         val signedIn = authTokenManager.isLoggedIn
@@ -542,7 +542,7 @@ class PushRegistrationService @Inject constructor(
         val saidToday = content != null && _diagnostic.value.lastError == null && mark.covers(content)
         if (saidToday && (signedIn || !authTokenManager.signInIfSignedOut())) {
             updateDiagnostic { it.copy(hasFcmToken = true, isRegistered = signedIn) }
-            recordRegistrationAttempt(landed = true)
+            recordRegistrationAttempt(landed = true, signIn = signIn)
             return RegistrationPass(landed = true, withAccount = signedIn, syncOn = signedIn && syncOn)
         }
         return sendRegistration(token, signIn, syncOn, announced = content.takeUnless { signedIn }) { said, login ->
@@ -581,7 +581,7 @@ class PushRegistrationService @Inject constructor(
                     lastError = announceError?.diagnosticText(),
                 )
             }
-            recordRegistrationAttempt(landed = announceError == null)
+            recordRegistrationAttempt(landed = announceError == null, signIn = signIn)
             if (announceError == null) landed(announced, null)
             return RegistrationPass(landed = announceError == null)
         }
@@ -611,7 +611,7 @@ class PushRegistrationService @Inject constructor(
                 false
             },
         ).let { took ->
-            recordRegistrationAttempt(landed = took)
+            recordRegistrationAttempt(landed = took, signIn = signIn)
             RegistrationPass(took, withAccount = true, syncOn = syncOn)
         }
     }
@@ -625,18 +625,18 @@ class PushRegistrationService @Inject constructor(
     }.getOrNull()
 
     /**
-     * Records one pass through the registration path for the retry's backoff:
-     * always when it happened, and what it did to the debt and the failure
-     * streak.
+     * Records one pass through the registration path for the retry's backoff: always when it happened,
+     * and what it did to the debt and the failure streak, which are the next account's once the pass's
+     * [signIn] has ended.
      *
-     * [countsAsFailure] `false` moves the clock without climbing the backoff
-     * ladder — for a gate that is closed for a reason no retry can change
-     * (consent), as opposed to one that failed and should be spaced out (no
-     * token, a rejected POST).
+     * [countsAsFailure] `false` moves the clock without climbing the backoff ladder — for a gate that
+     * is closed for a reason no retry can change (consent), as opposed to one that failed and should be
+     * spaced out (no token, a rejected POST).
      */
-    private suspend fun recordRegistrationAttempt(landed: Boolean, countsAsFailure: Boolean = true) {
+    private suspend fun recordRegistrationAttempt(landed: Boolean, countsAsFailure: Boolean = true, signIn: SignIn? = null) {
         mutex.withLock {
             lastRegistrationAttemptAt = SystemClock.elapsedRealtime()
+            if (signIn?.isCurrent == false) return@withLock
             val counts = countsAsFailure && failureCounts(streakResetWhileRunning)
             val next = RegistrationAttemptState(registrationOwed, consecutiveRegistrationFailures)
                 .afterRegistrationAttempt(landed, counts)

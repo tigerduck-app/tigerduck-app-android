@@ -9,6 +9,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -552,6 +553,80 @@ class PushRegistrationServiceTest {
         service.onSignedIn()
         service.awaitRegistrations()
         assertEquals(5, backend.received(REGISTER).size)
+    }
+
+    // The next student's sign-in while the last one's registration is out
+
+    private fun registeredAs() = backend.received(REGISTER).map { it.authorization }
+
+    /** The debug page's, which no sign-out cancels, so that its answer still lands after one. */
+    private suspend fun TestScope.registrationOut(service: PushRegistrationService): Pair<FakeBackend.Held, Job> {
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        val held = backend.hold(REGISTER)
+        val running = launch { service.syncNow() }
+        held.arrived.await()
+        return held to running
+    }
+
+    @Test
+    fun `the last student's registration, landing late, does not stand for the next student's`() = runTest {
+        val service = service()
+        val (held, running) = registrationOut(service)
+
+        auth.logout()
+        service.unregister(departing())
+        awaitUntil { deletes().isNotEmpty() && owed.pending == null }
+        testScheduler.advanceUntilIdle()
+        nextStudentSignsIn()
+        service.onSignedIn()
+        held.release(200)
+        running.join()
+        service.awaitRegistrations()
+
+        assertEquals(listOf("Bearer access-1", "Bearer access-1", "Bearer access-b"), registeredAs())
+    }
+
+    @Test
+    fun `nor does it pay for the registration the next student is owed once the DELETE is done`() = runTest {
+        val service = service()
+        val (held, running) = registrationOut(service)
+        val deleting = backend.hold(deleteEndpoint())
+
+        auth.logout()
+        service.unregister(departing())
+        deleting.arrived.await()
+        nextStudentSignsIn()
+        service.onSignedIn()
+        held.release(200)
+        running.join()
+        deleting.release(204)
+        awaitUntil { owed.pending == null }
+        testScheduler.advanceUntilIdle()
+        service.awaitRegistrations()
+
+        assertEquals(listOf("Bearer access-1", "Bearer access-1", "Bearer access-b"), registeredAs())
+    }
+
+    /** The app's own registration, which the sign-out cancels: its answer covers nobody. */
+    @Test
+    fun `a registration a sign-out cancelled does not stand for the next student's`() = runTest {
+        val service = service()
+        val held = backend.hold(REGISTER)
+        service.update("fcm-1")
+        held.arrived.await()
+
+        auth.logout()
+        service.unregister(departing())
+        awaitUntil { deletes().isNotEmpty() && owed.pending == null }
+        testScheduler.advanceUntilIdle()
+        nextStudentSignsIn()
+        service.onSignedIn()
+        held.release(200)
+        awaitUntil { registeredAs().size == 2 }
+        service.awaitRegistrations()
+
+        assertEquals(listOf("Bearer access-1", "Bearer access-b"), registeredAs())
     }
 
     @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
