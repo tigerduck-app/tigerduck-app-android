@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -39,7 +40,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The app's password field: what is typed is its screen's at once, the screen clearing it empties
- * it, every character is drawn as a dot until it is revealed, its keyboard action runs with the
+ * it, every character is drawn and told as a dot until it is revealed, its keyboard action runs with the
  * password typed, and it is the same pill as every other field.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -73,6 +74,14 @@ class SecureTextFieldTest {
         val layouts = mutableListOf<TextLayoutResult>()
         composeRule.runOnIdle { fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts) }
         return layouts.first().layoutInput.text.text
+    }
+
+    /** The text an accessibility service reads of the field. */
+    private fun SemanticsNodeInteraction.told(): String {
+        val node = fetchSemanticsNode()
+        return composeRule.runOnIdle {
+            (node.root as ViewRootForTest).view.accessibilityNodeProvider.createAccessibilityNodeInfo(node.id)!!.text.toString()
+        }
     }
 
     @Test
@@ -112,6 +121,29 @@ class SecureTextFieldTest {
         composeRule.runOnIdle { revealed = false }
         assertEquals("•••", field().drawn())
         field().assertIsFocused()
+    }
+
+    /** As Android's own password field tells it: an accessibility service learns how long it is, not what it says. */
+    @Test
+    fun `hidden it tells an accessibility service dots, and revealed the password`() {
+        show()
+        field().performTextInput("abc")
+        assertEquals("•••", field().told())
+        composeRule.runOnIdle { revealed = true }
+        assertEquals("abc", field().told())
+        composeRule.runOnIdle { revealed = false }
+        field().performTextInput("d")
+        assertEquals("••••", field().told())
+    }
+
+    /** What is filled in for the student and read back by autofill stays the password itself. */
+    @Test
+    fun `hidden it still holds the password typed`() {
+        show()
+        field().performTextInput("abc")
+        field().performTextInput("d")
+        assertEquals("abcd", composeRule.runOnIdle { password })
+        assertEquals("abcd", field().fetchSemanticsNode().config[SemanticsProperties.InputText].text)
     }
 
     @Test
