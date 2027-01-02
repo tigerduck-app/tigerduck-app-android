@@ -110,8 +110,8 @@ class PenPalReportViewModel internal constructor(
 
 /**
  * The report of a student to TigerDuck's administrators (iOS PenPalReportView.swift): the reason, what
- * happened, and whether to block them too, as it does unless turned off. With text in it, leaving asks
- * first ([rememberEditorClose]).
+ * happened, and whether to block them too, as it does unless turned off. With any of them
+ * changed, leaving asks first ([rememberEditorClose]).
  */
 @Composable
 fun PenPalReportScreen(onBack: () -> Unit, viewModel: PenPalReportViewModel = hiltViewModel()) {
@@ -121,7 +121,8 @@ fun PenPalReportScreen(onBack: () -> Unit, viewModel: PenPalReportViewModel = hi
     var blocks by rememberSaveable { mutableStateOf(true) }
     val enabled = state != PenPalReportViewModel.State.Sending
     // Nothing to lose once it is on its way: it is sent whether this page stays or not.
-    val close = rememberEditorClose(hasChanges = details.isNotEmpty() && enabled && state != PenPalReportViewModel.State.Sent, onBack)
+    val changed = reason != PenPalReportReason.HARASSMENT || details.isNotEmpty() || !blocks
+    val close = rememberEditorClose(hasChanges = changed && enabled && state != PenPalReportViewModel.State.Sent, onBack)
     ClosesAtSignOut(viewModel.signedIn, onBack)
     PageScaffold(
         title = stringResource(R.string.pen_pal_report),

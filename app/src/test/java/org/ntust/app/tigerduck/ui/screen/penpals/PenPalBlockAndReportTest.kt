@@ -136,11 +136,29 @@ class PenPalBlockAndReportTest {
     }
 
     @Test
-    fun `a report with nothing written closes at once, whatever is picked`() {
+    fun `a report as it opened, or put back so, closes at once`() {
         showReport()
         tap(R.string.pen_pal_report_other)
+        tap(R.string.pen_pal_report_block)
+        tap(R.string.pen_pal_report_harassment)
+        tap(R.string.pen_pal_report_block)
         back()
         assertEquals(listOf("back"), done)
+    }
+
+    @Test
+    fun `a report with another reason picked, or the block off, asks before it is dropped, as iOS's`() {
+        showReport()
+        for ((change, putBack) in listOf(
+            R.string.pen_pal_report_other to R.string.pen_pal_report_harassment,
+            R.string.pen_pal_report_block to R.string.pen_pal_report_block,
+        )) {
+            tap(change)
+            back()
+            assertEquals(emptyList<String>(), done)
+            tap(R.string.action_keep_editing)
+            tap(putBack)
+        }
     }
 
     @Test
