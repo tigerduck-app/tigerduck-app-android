@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -33,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.RefreshLimited
 import org.ntust.app.tigerduck.ui.component.countedRefresh
+import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.replaceIosArg
 
 @Composable
@@ -55,6 +58,11 @@ private fun StatusPage(icon: ImageVector, title: String, message: String, modifi
         }
     }
 }
+
+/** What a control shows itself in, [color]: at Material's 38% while it is not [enabled]. */
+@Composable
+internal fun controlInk(enabled: Boolean, color: Color = LocalContentColor.current): Color =
+    if (enabled) color else color.copy(alpha = ContentAlpha.DISABLED)
 
 /** In place of a page that did not load: try again, or the phone's browser. A bad certificate offers neither way past it. */
 @Composable
