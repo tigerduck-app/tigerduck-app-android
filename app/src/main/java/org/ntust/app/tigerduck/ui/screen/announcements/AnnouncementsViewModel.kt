@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,13 +38,6 @@ import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
-
-/**
- * When the announcement list fetches on its own — see [RefreshPolicy]. The
- * default: on the first visit after launch only. Bulletins arrive a few a
- * day, and the ones a user subscribes to are pushed.
- */
-internal val AnnouncementsRefreshPolicy = RefreshPolicy()
 
 /**
  * Drives AnnouncementsScreen. Ports BulletinsViewModel.swift faithfully:
@@ -96,6 +90,8 @@ class AnnouncementsViewModel @Inject constructor(
         val displayed: List<BulletinSummary> = emptyList(),
         /** For the sync dot's "Last synced" row; see [BulletinCache.loadFetchedAt]. */
         val syncedAtMs: Long = 0L,
+        /** An older page failed to load, so a search of the older bulletins stopped short. */
+        val olderFailed: Boolean = false,
     ) {
         /** The feed is not the page's to read now, signed out or refused, so no filter shows either. */
         val feedClosed: Boolean
@@ -129,7 +125,11 @@ class AnnouncementsViewModel @Inject constructor(
 
     init {
         readState.readIds
-            .onEach { ids -> _state.update { withDisplayed(it.copy(readIds = ids)) } }
+            .onEach { ids ->
+                _state.update { withDisplayed(it.copy(readIds = ids)) }
+                // Read marks empty an unread-only list, whose older bulletins may be unread still.
+                if (_state.value.unreadOnly) searchOlder()
+            }
             .launchIn(viewModelScope)
         // A search left behind for more than five minutes in the background is cleared, so coming
         // back later does not open on a stale filtered list; a quick switch to another app keeps
@@ -152,24 +152,22 @@ class AnnouncementsViewModel @Inject constructor(
     // Main-thread-only: read/written from coroutines launched on
     // viewModelScope, which inherits Dispatchers.Main.immediate. Do not
     // touch from a non-Main dispatcher without adding synchronisation.
+    // None once the list it goes on from ([loadedFor]'s) is let go of: it is that one's backend's word.
     private var nextCursor: Int? = null
+        get() = field?.takeIf { loadedFor?.let(::keeps) == true }
     private var inflight: Job? = null
-    private var prefetch: Job? = null
-    private var loadMoreJob: Job? = null
-
-    // Main-thread-only — see nextCursor.
+    private var older = OlderBulletins()
+    private var olderWalk: Job? = null
+    /** The walk whose request for a page is out. */
+    private var askingWalk: Job? = null
+    /** Older pages are on screen that the cache does not hold yet. */
+    private var unsavedOlder = false
     private var hasLoaded = false
-
-    // Main-thread-only — see nextCursor. Whose list the last load was for.
+    /** Whose list is held, or the last one was. */
     private var loadedFor: ListOwner? = null
 
     fun load() {
-        // A list held since a sign-out or an endpoint move is let go of here too: this view model
-        // outlives a tab switch when its tab is the first, which never leaves the back stack.
-        loadedFor?.let { held ->
-            if (held.generation != repository.generation) forgetTaxonomy()
-            if (!keeps(held)) startOver()
-        }
+        letGoOfOldList()
         if (hasLoaded || signedOut()) return
         hasLoaded = true
         val owner = listOwner()
@@ -210,6 +208,7 @@ class AnnouncementsViewModel @Inject constructor(
                 _state.update {
                     it.copy(loadState = LoadState.Loaded, hasMore = session?.nextCursor != null)
                 }
+                searchOlder()
             }
             launch {
                 try {
@@ -234,6 +233,7 @@ class AnnouncementsViewModel @Inject constructor(
         _state.update {
             applyFilters(it.copy(taxonomy = tax, selectedOrgs = savedOrgs(tax), selectedTags = savedTags(tax)))
         }
+        searchOlder()
     }
 
     /**
@@ -247,17 +247,11 @@ class AnnouncementsViewModel @Inject constructor(
      * once stopped doing (#376).
      */
     private fun savedOrgs(taxonomy: TaxonomyResponse?): Set<String> =
-        savedIds(KEY_SELECTED_ORGS, taxonomy?.orgs?.map { it.id })
+        savedState.ids(KEY_SELECTED_ORGS, taxonomy?.orgs?.map { it.id })
 
     /** The categories this entry has selected; see [savedOrgs]. */
     private fun savedTags(taxonomy: TaxonomyResponse?): Set<String> =
-        savedIds(KEY_SELECTED_TAGS, taxonomy?.tags?.map { it.id })
-
-    private fun savedIds(key: String, known: List<String>?): Set<String> {
-        if (known == null) return emptySet()
-        val saved = savedState.get<Array<String>>(key) ?: return emptySet()
-        return saved.toSet() intersect known.toSet()
-    }
+        savedState.ids(KEY_SELECTED_TAGS, taxonomy?.tags?.map { it.id })
 
     fun refresh() {
         // The demo account's bulletins are the ones its sign-in cached, and
@@ -268,17 +262,18 @@ class AnnouncementsViewModel @Inject constructor(
             return
         }
         if (signedOut()) return
+        letGoOfOldList()
         inflight?.cancel()
-        prefetch?.cancel()
-        loadMoreJob?.cancel()
+        olderWalk?.cancel()
         nextCursor = null
         inflight = viewModelScope.launch {
             // Capture before any suspend so a concurrent toggle of showDeleted
             // can't desync the fetch filter from the UI state.
             val includeDeleted = _state.value.showDeleted
-            _state.update { it.copy(loadState = LoadState.Loading, isPaginating = false) }
+            _state.update { it.copy(loadState = LoadState.Loading, isPaginating = false, olderFailed = false) }
             // The school account and backend as they are now; a page that arrives for another is dropped.
             val owner = listOwner()
+            loadedFor = owner
             try {
                 val response = api.fetchList(
                     owner.signIn,
@@ -305,6 +300,9 @@ class AnnouncementsViewModel @Inject constructor(
                         )
                     )
                 }
+                older.onRefreshed()
+                // Before the save: a search with no match yet is still looking.
+                showAwaited()
                 if (!saveUnlessLetGo(merged, fetchedAt, owner)) return@launch
                 repository.listRefreshed(
                     SystemClock.elapsedRealtime(), includeDeleted, response.nextCursor,
@@ -317,7 +315,7 @@ class AnnouncementsViewModel @Inject constructor(
                     readState.prune(ids)
                     cache.pruneDetails(ids.toSet())
                 } else {
-                    startBackgroundPrefetch(includeDeleted, owner)
+                    walkOlder(OlderBulletins.PAGE_REST_MS)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -330,65 +328,105 @@ class AnnouncementsViewModel @Inject constructor(
                 coroutineContext.ensureActive()
                 // Allow load() to retry on next screen entry if there's no cached data to fall back on.
                 if (_state.value.items.isEmpty()) hasLoaded = false
-                _state.update { it.copy(loadState = LoadState.Failed(isOffline(e))) }
+                _state.update { it.copy(loadState = LoadState.Failed(isOffline(e)), isPaginating = false) }
             }
         }
     }
 
-    // refresh() cancels prefetch before relaunching, but cancellation of a
-    // coroutine suspended inside withContext(Dispatchers.IO) (the OkHttp call)
-    // is deferred until the network returns. In that window prefetch and the
-    // new inflight can both resume on Main and race on nextCursor / state.
-    // Dispatchers.Main.immediate makes overlap vanishingly rare today, but the
-    // ensureActive() before each write is what actually keeps the older job
-    // from clobbering newer state — don't remove it on the assumption that
-    // Main scheduling alone is enough.
-    private fun startBackgroundPrefetch(includeDeleted: Boolean, owner: ListOwner) {
-        prefetch?.cancel()
-        prefetch = viewModelScope.launch {
-            // Walk the cursor chain in the background so the user doesn't see
-            // a load spinner mid-scroll. Cap at 5 pages — anything older is
-            // legitimately a "load more" tap.
-            var pages = 0
-            var latest: List<BulletinSummary>? = null
-            while (pages < 5 && nextCursor != null) {
-                pages++
-                delay(150)
-                val cursor = nextCursor ?: break
-                val response = try {
-                    api.fetchList(owner.signIn, cursor = cursor, includeDeleted = includeDeleted)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: BulletinsNeedSessionException) {
-                    // As the first page's refusal; nothing of the walk is saved after it.
-                    coroutineContext.ensureActive()
-                    if (!droppedAfterLetGo(owner)) unavailable(owner)
-                    return@launch
-                } catch (_: Exception) {
-                    break
+    /**
+     * Loads older pages after [pause], one at a time, while [older] wants them. A walk whose request
+     * is out goes on by itself and sees what is wanted now when its page lands, so no page is asked
+     * for twice; one that is only waiting starts over.
+     *
+     * refresh() cancels it first, but a coroutine suspended in the OkHttp call hears of that only as
+     * the network returns: the ensureActive() before each write keeps it from clobbering newer state.
+     */
+    private fun walkOlder(pause: Long) {
+        showAwaited()
+        if (askingWalk?.isActive == true) return
+        olderWalk?.cancel()
+        olderWalk = viewModelScope.launch {
+            val owner = loadedFor ?: return@launch
+            val includeDeleted = _state.value.showDeleted
+            if (pause > 0) delay(pause)
+            do {
+                var landed = false
+                while (older.wanted(_state.value)) {
+                    val cursor = nextCursor ?: break
+                    if (landed) delay(OlderBulletins.PAGE_REST_MS)
+                    if (!olderPage(cursor, includeDeleted, owner)) return@launch
+                    landed = true
                 }
-                coroutineContext.ensureActive()
-                if (droppedAfterLetGo(owner)) return@launch
-                val merged = sortedUnique(_state.value.items + response.items)
-                nextCursor = response.nextCursor
-                repository.putSummaries(merged)
-                _state.update {
-                    applyFilters(it.copy(items = merged, hasMore = response.nextCursor != null))
-                }
-                latest = merged
-                if (response.nextCursor == null) {
-                    val ids = merged.map { it.id }
-                    readState.prune(ids)
-                    cache.pruneDetails(ids.toSet())
-                    break
-                }
-            }
-            // Persist the final merged snapshot once when the prefetch chain
-            // settles, instead of rewriting summaries.json on every page.
-            latest?.let {
-                if (saveUnlessLetGo(it, null, owner)) repository.listAdvanced(includeDeleted, nextCursor)
-            }
+                // Once as the walk settles, rather than rewriting summaries.json on every page.
+                if (!saveOlder(includeDeleted, owner)) return@launch
+                // The search may have changed while the list was written.
+            } while (nextCursor != null && older.wanted(_state.value))
         }
+    }
+
+    /** Loads the page at [cursor]; false when the list was let go of or the feed closed. A failure ends the walk. */
+    private suspend fun olderPage(cursor: Int, includeDeleted: Boolean, owner: ListOwner): Boolean {
+        val walk = currentCoroutineContext()[Job]
+        askingWalk = walk
+        try {
+            val response = api.fetchList(owner.signIn, cursor = cursor, includeDeleted = includeDeleted)
+            currentCoroutineContext().ensureActive()
+            if (droppedAfterLetGo(owner)) return false
+            val merged = sortedUnique(_state.value.items + response.items)
+            nextCursor = response.nextCursor
+            unsavedOlder = true
+            repository.putSummaries(merged)
+            _state.update { applyFilters(it.copy(items = merged, hasMore = response.nextCursor != null)) }
+            older.onPage()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: BulletinsNeedSessionException) {
+            // As the first page's refusal, so nothing asks for the refused page again.
+            currentCoroutineContext().ensureActive()
+            if (!droppedAfterLetGo(owner)) unavailable(owner)
+            return false
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            older.onFailed()
+            _state.update { it.copy(olderFailed = true) }
+        } finally {
+            if (askingWalk === walk) askingWalk = null
+        }
+        showAwaited()
+        return true
+    }
+
+    /** Saves what the walk loaded, then moves the list's cursor on; false when the list was let go of. */
+    private suspend fun saveOlder(includeDeleted: Boolean, owner: ListOwner): Boolean {
+        if (!unsavedOlder) return true
+        val items = _state.value.items
+        val reached = nextCursor
+        if (!saveUnlessLetGo(items, null, owner)) return false
+        unsavedOlder = false
+        repository.listAdvanced(includeDeleted, reached)
+        if (reached == null) {
+            val ids = items.map { it.id }
+            readState.prune(ids)
+            cache.pruneDetails(ids.toSet())
+        }
+        return true
+    }
+
+    /** The failed list's Retry: on from the older page that failed, or the first page again. */
+    fun retry() {
+        if (!_state.value.olderFailed || nextCursor == null) return refresh()
+        older.onRetried()
+        _state.update { it.copy(olderFailed = false) }
+        walkOlder(pause = 0)
+    }
+
+    private fun showAwaited() = _state.update { it.copy(isPaginating = nextCursor != null && older.awaited(it)) }
+
+    /** A changed search or filter: looks for its matches in older pages too, while there are few ([OlderBulletins]). */
+    private fun searchOlder() {
+        older.onNarrowed()
+        _state.update { it.copy(olderFailed = false) }
+        if (nextCursor != null && older.awaited(_state.value)) walkOlder(OlderBulletins.TYPING_REST_MS) else showAwaited()
     }
 
     /**
@@ -399,49 +437,15 @@ class AnnouncementsViewModel @Inject constructor(
      */
     fun loadMoreIfNeeded(lastVisibleId: Int) {
         val s = _state.value
-        if (!s.hasMore || s.isPaginating) return
-        val tail = s.displayed.takeLast(5).map { it.id }
-        if (lastVisibleId !in tail) return
-        val cursor = nextCursor ?: return
-        prefetch?.cancel()
-        _state.update { it.copy(isPaginating = true) }
-        loadMoreJob = viewModelScope.launch {
-            val owner = listOwner()
-            try {
-                val response = api.fetchList(owner.signIn, cursor = cursor, includeDeleted = s.showDeleted)
-                coroutineContext.ensureActive()
-                if (droppedAfterLetGo(owner)) return@launch
-                val merged = sortedUnique(_state.value.items + response.items)
-                nextCursor = response.nextCursor
-                repository.putSummaries(merged)
-                _state.update {
-                    applyFilters(
-                        it.copy(
-                            items = merged,
-                            isPaginating = false,
-                            hasMore = response.nextCursor != null,
-                        )
-                    )
-                }
-                if (!saveUnlessLetGo(merged, null, owner)) return@launch
-                repository.listAdvanced(s.showDeleted, response.nextCursor)
-                if (response.nextCursor == null) {
-                    val ids = merged.map { it.id }
-                    readState.prune(ids)
-                    cache.pruneDetails(ids.toSet())
-                }
-            } catch (e: CancellationException) {
-                _state.update { it.copy(isPaginating = false) }
-                throw e
-            } catch (_: BulletinsNeedSessionException) {
-                // As the first page's refusal, so a scroll does not ask for the refused page again.
-                _state.update { it.copy(isPaginating = false) }
-                coroutineContext.ensureActive()
-                if (!droppedAfterLetGo(owner)) unavailable(owner)
-            } catch (_: Exception) {
-                _state.update { it.copy(isPaginating = false) }
-            }
-        }
+        if (!s.hasMore || s.isPaginating || nextCursor == null) return
+        if (s.displayed.takeLast(5).any { it.id == lastVisibleId }) loadMore()
+    }
+
+    /** The next older page, asked for by hand: a search that rested goes on past it. */
+    fun loadMore() {
+        older.onMoreAsked(_state.value.displayed.size)
+        _state.update { it.copy(olderFailed = false) }
+        walkOlder(pause = 0)
     }
 
     /**
@@ -467,6 +471,14 @@ class AnnouncementsViewModel @Inject constructor(
         savedState.remove<Array<String>>(KEY_SELECTED_ORGS)
         savedState.remove<Array<String>>(KEY_SELECTED_TAGS)
         _state.update { applyFilters(it.copy(taxonomy = null, selectedOrgs = emptySet(), selectedTags = emptySet())) }
+    }
+
+    // For a list held since a sign-out or an endpoint move, as the page is back or pulled: this view
+    // model outlives a tab switch when its tab is the first, which never leaves the back stack.
+    private fun letGoOfOldList() {
+        val held = loadedFor ?: return
+        if (held.generation != repository.generation) forgetTaxonomy()
+        if (!keeps(held)) startOver()
     }
 
     /**
@@ -505,13 +517,13 @@ class AnnouncementsViewModel @Inject constructor(
      * page shows [loadState] meanwhile: a closed feed's, or nothing yet.
      */
     private fun startOver(loadState: LoadState = LoadState.Idle) {
-        prefetch?.cancel()
-        loadMoreJob?.cancel()
+        olderWalk?.cancel()
+        older = OlderBulletins()
         nextCursor = null
         hasLoaded = false
         _state.update {
             applyFilters(
-                it.copy(items = emptyList(), loadState = loadState, isPaginating = false, hasMore = true, syncedAtMs = 0L)
+                it.copy(items = emptyList(), loadState = loadState, isPaginating = false, olderFailed = false, hasMore = true, syncedAtMs = 0L)
             )
         }
     }
@@ -541,18 +553,24 @@ class AnnouncementsViewModel @Inject constructor(
     fun setOrgFilter(orgs: Set<String>) {
         savedState[KEY_SELECTED_ORGS] = orgs.toTypedArray()
         _state.update { applyFilters(it.copy(selectedOrgs = orgs)) }
+        searchOlder()
     }
 
     fun setTagFilter(tags: Set<String>) {
         savedState[KEY_SELECTED_TAGS] = tags.toTypedArray()
         _state.update { applyFilters(it.copy(selectedTags = tags)) }
+        searchOlder()
     }
 
-    fun setSearch(text: String) =
+    fun setSearch(text: String) {
         _state.update { applyFilters(it.copy(searchText = text)) }
+        searchOlder()
+    }
 
-    fun setUnreadOnly(value: Boolean) =
+    fun setUnreadOnly(value: Boolean) {
         _state.update { withDisplayed(it.copy(unreadOnly = value)) }
+        searchOlder()
+    }
 
     fun setShowDeleted(value: Boolean) {
         if (_state.value.showDeleted == value) return
@@ -565,24 +583,6 @@ class AnnouncementsViewModel @Inject constructor(
     fun markAllRead() {
         val visibleIds = _state.value.filtered.map { it.id }
         readState.markAllRead(visibleIds)
-    }
-
-    private fun applyFilters(s: State): State {
-        val text = s.searchText.trim()
-        val filtered = s.items.asSequence()
-            .filter { s.showDeleted || !it.isDeleted }
-            .filter { s.selectedOrgs.isEmpty() || it.canonicalOrg in s.selectedOrgs }
-            .filter {
-                s.selectedTags.isEmpty() || it.contentTags.any { tag -> tag in s.selectedTags }
-            }
-            .filter { text.isEmpty() || it.matchesSearch(text) }
-            .toList()
-        return withDisplayed(s.copy(filtered = filtered))
-    }
-
-    private fun withDisplayed(s: State): State {
-        val displayed = if (s.unreadOnly) s.filtered.filter { it.id !in s.readIds } else s.filtered
-        return s.copy(displayed = displayed)
     }
 
     private companion object {

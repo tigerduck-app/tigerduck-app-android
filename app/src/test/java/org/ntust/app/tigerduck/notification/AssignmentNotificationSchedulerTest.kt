@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.clock.ClockOverride
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -108,6 +109,31 @@ class AssignmentNotificationSchedulerTest {
         // Still tracked, so a full cancel finds them.
         scheduler.cancelAllTracked()
         assertEquals(emptyList<String?>(), armedIds())
+    }
+
+    @Test
+    fun `a reminder due but not delivered yet outlives a rebuild, while its homework still stands`() {
+        val offsets = setOf(AssignmentReminderOffset.HR24, AssignmentReminderOffset.HR2)
+        val homework = listOf(dueInDays("1", 3), dueInDays("2", 3))
+        scheduler.scheduleAll(homework, offsets)
+        // Half an hour past the 24-hour ones, which Doze still holds: nothing was delivered.
+        val late = AppClock.nowMillis() + 2 * 86_400_000L + 30 * 60_000
+        AppClock.setOverride(ClockOverride(late, frozen = true, savedAtRealMillis = System.currentTimeMillis()))
+        try {
+            scheduler.scheduleAll(homework, offsets)
+            assertEquals(mapOf("1" to 2, "2" to 2), armedIds().groupingBy { it }.eachCount())
+
+            // Handed in meanwhile, it is reminded of no more; and the other goes with a full cancel.
+            scheduler.scheduleAll(homework.drop(1), offsets)
+            assertEquals(mapOf("2" to 2), armedIds().groupingBy { it }.eachCount())
+            scheduler.scheduleAll(homework.drop(1), setOf(AssignmentReminderOffset.HR2))
+            assertEquals("its offset turned off", listOf("2"), armedIds())
+            scheduler.scheduleAll(homework.drop(1), offsets)
+            scheduler.cancelAllTracked()
+            assertEquals(emptyList<String?>(), armedIds())
+        } finally {
+            AppClock.setOverride(null)
+        }
     }
 
     @Test
@@ -205,6 +231,30 @@ class AssignmentNotificationSchedulerTest {
 
         assertEquals(listOf(false, false, true), listOf(done, moved, kept).map(::postChecked))
         assertEquals(1, shade().size)
+    }
+
+    @Test
+    fun `a reminder Android still holds is not posted once its homework was handed in or moved`() {
+        val offsets = setOf(AssignmentReminderOffset.HR24)
+        val (done, moved, kept) = listOf("done", "moved", "kept").map { dueInDays(it, 3) }
+        scheduler.scheduleAll(listOf(done, moved, kept), offsets)
+        val held = armed()
+        val late = AppClock.nowMillis() + 2 * 86_400_000L + 30 * 60_000
+        AppClock.setOverride(ClockOverride(late, frozen = true, savedAtRealMillis = System.currentTimeMillis()))
+        try {
+            // An hour earlier, so the 24-hour reminder of its new deadline is past too, and the alarm stays.
+            scheduler.scheduleAll(listOf(moved.copy(dueDate = Date(moved.dueDate!!.time - 3_600_000)), kept), offsets)
+            assertEquals(setOf<String?>("moved", "kept"), armedIds().toSet())
+        } finally {
+            AppClock.setOverride(null)
+        }
+
+        // Delivered now, the one of the homework handed in just ahead of its cancelling.
+        val posted = held.map {
+            it.getStringExtra(AssignmentNotificationReceiver.EXTRA_ASSIGNMENT_ID)!! to
+                it.getLongExtra(AssignmentNotificationReceiver.EXTRA_DUE_AT, 0)
+        }.filter { (id, due) -> scheduler.postIfStillDue(id, due, testSignIn()) {} }
+        assertEquals(listOf("kept"), posted.map { it.first })
     }
 
     @Test

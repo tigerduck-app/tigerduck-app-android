@@ -154,6 +154,49 @@ class LiveActivityResolverTest {
         online = "Online",
     )
 
+    private fun swipeAway(snapshot: LiveActivitySnapshot?) =
+        assertTrue(preferences.dismiss(snapshot!!.dismissalKey(), preferences.swipedUnder(), today = "2026-09-16"))
+
+    // Overlaps [wednesdayCourse]: period 4 alone, 11:20–12:10, or as long with period 5 too.
+    private fun resolveOverlapping(at: Date, periods: List<String> = listOf("4")) = LiveActivityResolver().resolve(
+        courses = listOf(wednesdayCourse, Course.fromSchedule("CS4001301", "Compilers", schedule = mapOf(3 to periods))),
+        assignments = emptyList(),
+        skippedDates = emptyMap(),
+        preferences = preferences,
+        accentHex = 0,
+        now = at,
+        online = "Online",
+    )
+
+    @Test
+    fun `a class swiped away gives way to another at the same time`() {
+        assertEquals("class-CS3005301-3", resolveOverlapping(taipei(11, 30))?.sourceId)
+        swipeAway(resolveOverlapping(taipei(10, 30)))
+
+        // The next one's lead-in still waits for the class going on, in which it would chime.
+        assertEquals("class-CS3005301-3", resolveOverlapping(taipei(11, 10))?.sourceId)
+        assertEquals("class-CS4001301-4", resolveOverlapping(taipei(11, 30))?.sourceId)
+    }
+
+    @Test
+    fun `a lead-in swiped away gives way to that of a class starting with it`() {
+        val at = taipei(10, 10)
+        assertEquals("prep-CS3005301-3", resolveOverlapping(at, listOf("3"))?.sourceId)
+        swipeAway(resolveOverlapping(at, listOf("3")))
+
+        assertEquals("prep-CS4001301-3", resolveOverlapping(at, listOf("3"))?.sourceId)
+    }
+
+    @Test
+    fun `a deadline swiped away gives way to the next one, then to the class under it`() {
+        val due = listOf(dueAt("2", taipei(12, 30)), dueAt("1", taipei(12, 0)))
+        swipeAway(resolveAt(taipei(10, 30), due))
+        assertEquals("assignment-2", resolveAt(taipei(10, 30), due)?.sourceId)
+
+        swipeAway(resolveAt(taipei(10, 30), due))
+        assertEquals("class-CS3005301-3", resolveAt(taipei(10, 30), due)?.sourceId)
+    }
+
     @Test
     fun `a due-soon assignment shows during class, as on the iPhone`() {
         val at = taipei(10, 30)

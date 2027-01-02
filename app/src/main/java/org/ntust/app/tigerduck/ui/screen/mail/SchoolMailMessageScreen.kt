@@ -86,7 +86,7 @@ import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.ViewMod
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.util.replaceIosArg
-
+import org.ntust.app.tigerduck.ui.launchOrSay
 
 /** Spec §6.3 — AnnouncementDetail's layout over one mail. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -193,7 +193,7 @@ fun SchoolMailMessageScreen(
     LaunchedEffect(state.saveRequest) {
         val attachment = state.saveRequest ?: return@LaunchedEffect
         pendingSavePart = attachment.partId
-        saveLauncher.launch(MailFileNames.safe(attachment.fileName))
+        saveLauncher.launchOrSay(context, MailFileNames.safe(attachment.fileName), R.string.school_mail_error_generic)
         viewModel.consumeSaveRequest()
     }
 

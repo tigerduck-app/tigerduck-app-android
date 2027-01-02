@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.widget.ImageView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -52,6 +53,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -165,8 +167,11 @@ class FileViewerReturnTest {
             composeRule.waitForIdle()
             return player()!!.let { composeRule.runOnUiThread { it.playWhenReady } }
         }
+        val audio = shadowOf(composeRule.activity.getSystemService(AudioManager::class.java))
         assertFalse("it plays off screen", plays(shown = false))
+        assertNull("a page passing by takes the sound", audio.lastAudioFocusRequest)
         assertTrue(plays(shown = true))
+        composeRule.waitUntil(5_000) { audio.lastAudioFocusRequest != null }
         assertFalse(plays(shown = false))
         assertFalse(plays(shown = true))
     }

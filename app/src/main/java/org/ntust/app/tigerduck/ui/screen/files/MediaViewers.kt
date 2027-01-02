@@ -152,7 +152,7 @@ private fun PhoneMedia(
     val context = LocalContext.current
     val player = remember(uri) {
         // Another of the phone's decoders before software of our own, where it has one.
-        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build().apply {
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).heardAlone().build().apply {
             setMediaItem(MediaItem.fromUri(uri), resume.at)
             setPlaybackSpeed(resume.speed)
             prepare()
@@ -224,7 +224,7 @@ internal fun SoftwareMedia(
             latestOnFailed(ViewerFailure(it))
             return@produceState
         }
-        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.starts && isShownNow)
+        val made = SoftwarePlayer(Looper.getMainLooper(), decoder, resume.at, resume.starts && isShownNow, HeardAlone(context))
         made.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = latestOnFailed(ViewerFailure(error))
         })
@@ -254,6 +254,7 @@ private fun MediaPage(player: Player, audio: Boolean, prepares: Boolean = false)
             factory = {
                 PlayerView(it).apply {
                     this.player = player
+                    keepScreenOnWhilePlaying(player)
                     if (audio) {
                         controllerShowTimeoutMs = 0
                         controllerHideOnTouch = false

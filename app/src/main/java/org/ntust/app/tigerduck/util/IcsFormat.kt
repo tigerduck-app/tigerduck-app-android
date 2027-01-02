@@ -18,6 +18,14 @@ object IcsFormat {
         }
     }
 
+    /** A TEXT value as it reads, on one line: the reverse of [escaped], a written line break a space. */
+    fun unescaped(text: String): String = ESCAPE.replace(text) { match ->
+        val char = match.groupValues[1]
+        if (char == "n" || char == "N") " " else char
+    }
+
+    private val ESCAPE = Regex("""\\([\\;,nN])""")
+
     /**
      * RFC 5545 §3.1: a content line past 75 octets goes on after a CRLF and a space, which counts
      * toward the next line's 75, and a fold must not split a UTF-8 sequence.

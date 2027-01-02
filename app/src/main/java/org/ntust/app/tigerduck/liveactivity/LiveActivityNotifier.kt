@@ -97,8 +97,7 @@ class LiveActivityNotifier @Inject constructor(
             if (BuildConfig.DEBUG) {
                 Log.w(TAG, "dropping ${snapshot.scenario}: POST_NOTIFICATIONS is denied")
             }
-            lastScenario = null
-            lastDuringClass = false
+            forgetShown()
             return
         }
 
@@ -113,6 +112,15 @@ class LiveActivityNotifier @Inject constructor(
             setOf(lastScenario, snapshot.scenario) ==
             setOf(LiveActivityScenario.IN_CLASS, LiveActivityScenario.ASSIGNMENT_URGENT)
         val alerting = scenarioChanged && !(quiet && lastScenario == null) && !swappedInClass
+
+        if (preferences.isDismissed(snapshot.dismissalKey())) {
+            // Swiped away, with nothing else to show: it stays away, and what showed before it goes.
+            // The rest counts as shown, so nothing chimes for it.
+            LiveUpdates.cancel(context, NOTIFICATION_ID)
+            lastScenario = snapshot.scenario
+            lastDuringClass = snapshot.duringClass
+            return
+        }
 
         notificationChannels.ensureRegistered()
         // The real clock's now: the countdown's end is handed over in real time too.
@@ -178,6 +186,9 @@ class LiveActivityNotifier @Inject constructor(
             locale = localized.resources.configuration.locales[0],
             customize = { builder ->
                 builder.setVisibility(visibility)
+                // The timeout live-updates-compat set, built to be read: the builder does not tell it.
+                val timeoutMs = builder.build().timeoutAfter
+                builder.setDeleteIntent(LiveUpdateDismissedReceiver.pendingIntent(context, snapshot, preferences.swipedUnder(), timeoutMs))
                 if (!soundWanted) builder.setSilent(true)
             },
         )
@@ -186,6 +197,11 @@ class LiveActivityNotifier @Inject constructor(
     /** Takes the Live Update down, whichever way it went up. */
     fun cancel() {
         LiveUpdates.cancel(context, NOTIFICATION_ID)
+        forgetShown()
+    }
+
+    /** What showed is gone by the student's own hand: a quiet [apply] after it is as silent as in a new process. */
+    internal fun forgetShown() {
         lastScenario = null
         lastDuringClass = false
     }

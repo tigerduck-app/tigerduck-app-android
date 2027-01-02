@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.files
 
 import android.app.Application
+import android.media.AudioManager
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -19,12 +20,15 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The software player comes a while after its page, which may have been swiped away from or to by then. */
@@ -35,13 +39,28 @@ class SoftwareMediaTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val decoder = SoftwarePlayerTest.FakeDecoder()
+    private val audio = shadowOf(RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java))
+
+    /** Each time the decoder was told to play: whether the phone's sound had been asked for. */
+    private val soundAsked = mutableListOf<Boolean>()
+    private val listening = object : SoftwareDecoder by decoder {
+        override fun open(atMs: Long, playing: Boolean) {
+            if (playing) soundAsked += audio.lastAudioFocusRequest != null
+            decoder.open(atMs, playing)
+        }
+
+        override fun play() {
+            soundAsked += audio.lastAudioFocusRequest != null
+            decoder.play()
+        }
+    }
     private val isMade = CountDownLatch(1)
     private var isShown by mutableStateOf(true)
 
     private fun show(shown: Boolean) {
         isShown = shown
         composeRule.setContent {
-            val made = { isMade.await(10, TimeUnit.SECONDS); decoder }
+            val made = { isMade.await(10, TimeUnit.SECONDS); listening }
             SoftwareMedia("content://files/a".toUri(), audio = true, isShown, remember { Resume(0L, true) }, open = { _, _ -> made() }) {
                 throw AssertionError(it.toString())
             }
@@ -107,6 +126,29 @@ class SoftwareMediaTest {
         assertFalse(plays())
         swipe(true)
         assertFalse("a page come back to waits to be played", plays())
+    }
+
+    @Test
+    fun `the phone's sound is left to others until the page is shown, and asked for before it plays`() {
+        show(false)
+        finishMaking()
+        assertNull("a page passing by takes the sound", audio.lastAudioFocusRequest)
+
+        swipe(true)
+        assertEquals(listOf(true), soundAsked)
+
+        swipe(false)
+        assertNotNull("a page left keeps the sound", audio.lastAbandonedAudioFocusRequest)
+    }
+
+    @Test
+    fun `refused the sound as its page is shown, during a call, it stays paused`() {
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        show(false)
+        finishMaking()
+        swipe(true)
+        assertFalse(plays())
+        assertEquals(emptyList<Boolean>(), soundAsked)
     }
 
     @Test

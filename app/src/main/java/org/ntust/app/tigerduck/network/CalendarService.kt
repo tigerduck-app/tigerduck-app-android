@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.data.model.EventSource
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.util.logSummary
+import org.ntust.app.tigerduck.util.IcsFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -232,7 +233,7 @@ class CalendarService internal constructor(
                     when {
                         trimmed.startsWith("SUMMARY") -> {
                             val colonIdx = trimmed.indexOf(':')
-                            if (colonIdx >= 0) summary = trimmed.substring(colonIdx + 1)
+                            if (colonIdx >= 0) summary = IcsFormat.unescaped(trimmed.substring(colonIdx + 1))
                         }
 
                         trimmed.startsWith("DTSTART") -> dtStart = parseICSDate(trimmed)

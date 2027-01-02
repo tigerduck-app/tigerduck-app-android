@@ -80,7 +80,8 @@ class SemesterCatalog @Inject constructor(
         val last = appPreferences.semesterCatalogRefreshedAt
         // Wall-clock, not AppClock: this is a network cache TTL, which the
         // debug clock deliberately does not move (see AppClock's contract).
-        if (System.currentTimeMillis() - last <= REFRESH_TTL_MS) return
+        // One from a clock since set back is no age at all, and is fetched again.
+        if (System.currentTimeMillis() - last in 0..REFRESH_TTL_MS) return
         refresh()
     }
 
