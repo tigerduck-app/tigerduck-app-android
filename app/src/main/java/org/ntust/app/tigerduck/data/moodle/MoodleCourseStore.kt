@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
+import org.ntust.app.tigerduck.network.moodle.largePictureUrl
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
@@ -620,19 +621,7 @@ class MoodleCourseStore(
         }
     }
 
-    /** The picture kept in [folder], its one whole file: never one a write left cut short. */
-    private fun keptOpenedPicture(folder: File): MoodleOpenedPicture? {
-        val file = folder.listFiles()?.singleOrNull { it.isFile && !it.name.startsWith(".") } ?: return null
-        return MoodleOpenedPicture(file, MoodlePictureType.ofExtension(file.extension).mimeType)
-    }
-
-    /**
-     * Writes [bytes] as [name]'s picture in [folder], dropping the member's other copies, named
-     * [replacing]; null when it could not, or when a sign-out began meanwhile. One blocking step,
-     * the sign-out's question last: a cancellation, as the sign-out ends the screen, cannot come
-     * between the write and the question. A sign-out says so before its wipe starts, so a copy
-     * written as it began goes here, and one written before is the wipe's to delete.
-     */
+    /** [bytes] as [name]'s picture in [folder], dropping the member's other copies, named [replacing]; see [keepOpenedPicture]. */
     private suspend fun keepOpenedPicture(
         dir: File,
         folder: String,
@@ -640,33 +629,10 @@ class MoodleCourseStore(
         bytes: ByteArray,
         replacing: String?,
     ): MoodleOpenedPicture? = withContext(Dispatchers.IO) {
-        runCatching {
-            val type = MoodlePictureType.of(bytes)
-            if (replacing != null) {
-                dir.listFiles { file -> file.name.startsWith(replacing) && file.name != folder }
-                    ?.forEach { it.deleteRecursively() }
-            }
-            val target = File(dir, folder).apply {
-                deleteRecursively()
-                mkdirs()
-            }
-            val file = File(target, "${openedPictureName(name)}.${type.extension}")
-            // Written apart and moved in once whole: a write cut short, as on a full disk, leaves
-            // no copy a later open would take.
-            val part = File(target, ".${file.name}.part")
-            try {
-                part.writeBytes(bytes)
-                check(part.renameTo(file)) { "not moved into place" }
-            } finally {
-                part.delete()
-            }
-            if (context.isCurrent()) {
-                MoodleOpenedPicture(file, type.mimeType)
-            } else {
-                target.deleteRecursively()
-                null
-            }
-        }.onFailure { Log.w(TAG, "member picture not kept to open: ${it.logSummary()}") }.getOrNull()
+        if (replacing != null) {
+            dir.listFiles { file -> file.name.startsWith(replacing) && file.name != folder }?.forEach { it.deleteRecursively() }
+        }
+        keepOpenedPicture(File(dir, folder), name, bytes, context.isCurrent)
     }
 
     /** Replaces the member's earlier pictures. */
