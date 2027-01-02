@@ -127,7 +127,9 @@ class AddressParserTest {
             val again = org.ntust.app.tigerduck.mail.compose.ComposeRules.formatRecipients(listOf(from))
             assertEquals(listOf("a@evil.example"), AddressParser.parseList(again).map { it.address })
         }
-        val quotedLocalPart = AddressParser.parseList("\"dean@mail.ntust.edu.tw, x\"@evil.example")
-        assertTrue("$quotedLocalPart", quotedLocalPart.none { it.address.endsWith("ntust.edu.tw") })
+        // A quoted part before the @ is no address the app takes: it shows none, rather than the one inside.
+        val quoted = "\"dean@mail.ntust.edu.tw, x\"@evil.example"
+        assertEquals(emptyList<MailAddress>(), AddressParser.parseList(quoted))
+        assertEquals(listOf(MailAddress("Dean", "")), AddressParser.parseList("Dean <$quoted>"))
     }
 }
