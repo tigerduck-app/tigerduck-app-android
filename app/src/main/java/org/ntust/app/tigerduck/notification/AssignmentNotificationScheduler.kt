@@ -29,6 +29,9 @@ class AssignmentNotificationScheduler @Inject constructor(
     // never cancelled.
     private val schedulerLock = Any()
 
+    /** When each assignment of the list last given is due, by its id; null before the first list. Under [schedulerLock]. */
+    private var outstandingDue: Map<String, Long?>? = null
+
     /**
      * Schedule a reminder for each (upcoming assignment × enabled offset).
      *
@@ -49,6 +52,8 @@ class AssignmentNotificationScheduler @Inject constructor(
      *
      * [stillCurrent] is asked under the lock, before anything is cancelled:
      * false leaves every reminder as it is.
+     *
+     * Those already in the shade that no longer hold go with it ([ShownReminders.settle]).
      */
     fun scheduleAll(
         assignments: List<Assignment>,
@@ -56,6 +61,7 @@ class AssignmentNotificationScheduler @Inject constructor(
         stillCurrent: () -> Boolean = { true },
     ): Unit = synchronized(schedulerLock) {
         if (!stillCurrent()) return
+        settle(assignments)
         val now = AppClock.nowMillis()
         val (pending, due) = assignments.flatMap { remindersFor(it, offsets) }.partition { it.triggerTime > now }
         val tracked = trackedKeys()
@@ -203,15 +209,41 @@ class AssignmentNotificationScheduler @Inject constructor(
         prefs: AssignmentReminderPrefs,
         signIn: SignIn,
     ) {
-        val assignment = dataCache.loadOutstandingAssignments().firstOrNull { it.assignmentId == assignmentId }
+        val outstanding = dataCache.loadOutstandingAssignments()
+        val assignment = outstanding.firstOrNull { it.assignmentId == assignmentId }
         val offsets = prefs.notifyAssignmentOffsets
         synchronized(schedulerLock) {
             if (!signIn.isCurrent) return
+            settle(outstanding)
             cancel(assignmentId)
             if (!prefs.notifyAssignments || assignment == null) return
             val armed = remindersFor(assignment, offsets).filter { it.triggerTime > AppClock.nowMillis() }.map(::arm)
             if (armed.isNotEmpty()) trackerPrefs.edit().putStringSet("scheduled_ids", trackedKeys() + armed).apply()
         }
+    }
+
+    /**
+     * Runs [post], which shows the reminder of [assignmentId] its check found still due at
+     * [dueAtMs] (null for one armed without it), unless that is over: [signIn], the one it was
+     * checked under, has ended, or the scheduler was given a list since that has the homework no
+     * more or due at another time. Returns whether it ran.
+     *
+     * Under the lock, so a reminder is in the shade by the time a [scheduleAll] looks there, or a
+     * sign-out does after its [cancelAllTracked]; or it comes after them and is not shown.
+     */
+    fun postIfStillDue(assignmentId: String, dueAtMs: Long?, signIn: SignIn, post: () -> Unit): Boolean =
+        synchronized(schedulerLock) {
+            val due = outstandingDue
+            val isOver = !signIn.isCurrent ||
+                (due != null && (assignmentId !in due || (dueAtMs != null && due[assignmentId] != dueAtMs)))
+            if (!isOver) post()
+            !isOver
+        }
+
+    /** Takes the reminders that [outstanding] no longer has out of the shade, and has later ones asked of it. Under [schedulerLock]. */
+    private fun settle(outstanding: List<Assignment>) {
+        outstandingDue = outstanding.associate { it.assignmentId to it.studentDueDate?.time }
+        ShownReminders.settle(context, outstanding)
     }
 
     fun cancelAllTracked(): Unit = synchronized(schedulerLock) {

@@ -174,12 +174,14 @@ class BrowserDataCleaner(
         BrowserSession.setClearing(true)
         try {
             BrowserSession.end()
-            downloads.clear()
+            val listCleared = downloads.clear()
             settings.clearSites()
             val cleared = runCatching { storage.clear() }
                 .onFailure { Log.w(TAG, "browser storage not cleared: ${it.javaClass.simpleName}") }
                 .getOrNull()
             when {
+                // The departing student's list is still there: the next start clears it all again.
+                !listCleared -> Unit
                 cleared?.inTime == true -> cleanup.markDone(request)
                 // The browser stays closed till the late deletions report, and opens again then.
                 cleared != null -> scope.launch { if (cleared.settled()) cleanup.markDone(request) }

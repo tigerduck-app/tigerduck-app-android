@@ -42,4 +42,7 @@ data class LiveActivitySnapshot(
     val accentGradient: AccentGradient? = null,
     /** The class has an assessment, which marks its title; see [liveUpdateTitle]. As iOS's `assessment`. */
     val assessment: Boolean = false,
+    /** The school moved the class to another room or online, or to another time; see [changeMarked]. As iOS's. */
+    val roomChanged: Boolean = false,
+    val timeChanged: Boolean = false,
 )

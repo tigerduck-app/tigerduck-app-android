@@ -16,12 +16,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BrushPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,9 +37,11 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.wear.BuildConfig
 import org.ntust.app.tigerduck.wear.R
+import org.ntust.app.tigerduck.wear.data.SyncRequester
 import org.ntust.app.tigerduck.wear.data.WatchSnapshot
 import org.ntust.app.tigerduck.wear.ui.theme.LocalAccentColor
 import org.ntust.app.tigerduck.wear.ui.theme.LocalAccentGradient
@@ -50,6 +54,7 @@ fun SettingsListScreen(
     snapshot: WatchSnapshot,
     onPaddingClick: () -> Unit,
     onQrPaddingClick: () -> Unit,
+    onSyncNow: () -> Unit = rememberSyncNow(),
 ) {
     val listState = rememberScalingLazyListState()
     val pad = LocalScreenPadding.current
@@ -68,6 +73,13 @@ fun SettingsListScreen(
             item { LastSyncRow(syncedAtMs = snapshot.syncedAtMs) }
             item {
                 AccentButton(
+                    text = stringResource(R.string.watch_settings_sync_now),
+                    onClick = onSyncNow,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                AccentButton(
                     text = stringResource(R.string.watch_screen_padding),
                     onClick = onPaddingClick,
                     modifier = Modifier.fillMaxWidth(),
@@ -83,6 +95,14 @@ fun SettingsListScreen(
             item { VersionRow() }
         }
     }
+}
+
+/** Asks the phone for all it sends; the last sync's time above the button says when it has answered. */
+@Composable
+private fun rememberSyncNow(): () -> Unit {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    return { scope.launch { SyncRequester.request(context) } }
 }
 
 @Composable
@@ -175,7 +195,7 @@ private fun VersionRow() {
 }
 
 /**
- * A Settings button in the phone's accent: the two that open the padding screens.
+ * A Settings button in the phone's accent: Sync now and the two that open the padding screens.
  * A single color fills it as a tonal button; a gradient is laid across it as its
  * container's painter.
  */

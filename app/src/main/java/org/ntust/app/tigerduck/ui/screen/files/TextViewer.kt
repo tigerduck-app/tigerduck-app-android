@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -70,6 +71,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withStarted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.TextFileOptions
@@ -87,14 +89,22 @@ import java.io.FileNotFoundException
  * A text file, or source code in color, line after line in a fixed-width face, as the iPhone's
  * viewer (tigerduck-app#1238). The app draws the text itself, so nothing in the file is ever run.
  * It is read, split and colored off the main thread, and only the rows on screen are laid out.
- * [onUnreadable] hears of a file that turned out to be no text.
+ * [onUnreadable] hears of a file that turned out to be no text, once the file [isShown]: one a swipe
+ * passes by opens no other app over the file being read.
  */
 @Composable
-internal fun TextViewer(file: ViewedFile, options: TextFileOptions, onFailed: (ViewerFailure) -> Unit, onUnreadable: () -> Unit) {
+internal fun TextViewer(
+    file: ViewedFile,
+    options: TextFileOptions,
+    isShown: Boolean,
+    onFailed: (ViewerFailure) -> Unit,
+    onUnreadable: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val failed by rememberUpdatedState(onFailed)
     val unreadable by rememberUpdatedState(onUnreadable)
+    val isShownNow by rememberUpdatedState(isShown)
     var loaded by remember(file.uri) { mutableStateOf<LoadedText?>(null) }
     LaunchedEffect(file.uri) {
         val text = try {
@@ -105,8 +115,13 @@ internal fun TextViewer(file: ViewedFile, options: TextFileOptions, onFailed: (V
             failed(ViewerFailure(e))
             return@LaunchedEffect
         }
-        // Another app only opens from a screen that is showing.
-        if (text != null) loaded = text else lifecycle.withStarted { unreadable() }
+        if (text != null) {
+            loaded = text
+        } else {
+            // Another app only opens from a screen that is showing.
+            snapshotFlow { isShownNow }.first { it }
+            lifecycle.withStarted { unreadable() }
+        }
     }
     val text = loaded ?: return Reading()
     val note = if (text.truncated) {

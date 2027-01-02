@@ -27,6 +27,7 @@ import org.ntust.app.tigerduck.browser.MediaStoreDownloadTransfer
 import org.ntust.app.tigerduck.browser.MoodleBrowserSignIn
 import org.ntust.app.tigerduck.browser.MoodleWebSessionSignIn
 import org.ntust.app.tigerduck.browser.PinnedPageCertificate
+import org.ntust.app.tigerduck.browser.SavedDownloadFile
 import org.ntust.app.tigerduck.browser.SchoolBrowserSignIn
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.MoodleTokenService
@@ -59,6 +60,7 @@ object BrowserModule {
         scope = scope,
         // One already gone counts as deleted.
         deleteFile = { uri -> withContext(Dispatchers.IO) { val _ = context.contentResolver.delete(uri, null, null) } },
+        saved = SavedDownloadFile.of(context),
         transfer = MediaStoreDownloadTransfer(
             context = context,
             allowlist = { allowlist.allowlist.value },

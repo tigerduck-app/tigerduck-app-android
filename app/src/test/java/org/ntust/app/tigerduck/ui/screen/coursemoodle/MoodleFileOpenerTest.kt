@@ -63,6 +63,9 @@ class MoodleFileOpenerTest {
 
     private val presented = mutableListOf<Pair<String, Boolean>>()
 
+    /** The files the last one opened has beside it. */
+    private var beside = emptyList<String>()
+
     private fun kotlinx.coroutines.test.TestScope.opener(): Pair<MoodleFileOpener, MoodleCourseStore> {
         val store = MoodleCourseStore(
             courseId = 5, termCourseIds = emptyList(), courseCodes = emptyList(), api = api,
@@ -78,8 +81,9 @@ class MoodleFileOpenerTest {
             downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined),
             filesDir = File(tmp.root, "acct/5"),
         )
-        val opener = MoodleFileOpener(store, JvmContext(), backgroundScope, { "system" }) { copy, _, share ->
+        val opener = MoodleFileOpener(store, JvmContext(), backgroundScope, { "system" }) { copy, _, share, besides ->
             presented += copy.name to share
+            beside = besides.map { (_, file) -> file.name }
         }
         opener.isOnScreen = true
         return opener to store
@@ -147,5 +151,23 @@ class MoodleFileOpenerTest {
         runCurrent()
 
         assertTrue("$presented", presented.isEmpty())
+    }
+
+    @Test
+    fun `a file opens beside the others of its item already on the phone, in their order`() = runTest(UnconfinedTestDispatcher()) {
+        val (files, store) = opener()
+        val item = listOf("a.pdf", "b.pdf", "c.pdf", "d.pdf").map(::ref)
+        listOf("a.pdf", "c.pdf", "d.pdf").forEach { gates[it] = CompletableDeferred(Unit) }
+        files.tap(item[3], MoodleDownloadState.NotDownloaded, among = item)
+        assertEquals(listOf("d.pdf"), beside)
+        files.tap(item[0], MoodleDownloadState.NotDownloaded, among = item)
+        assertEquals(listOf("a.pdf", "d.pdf"), beside)
+        files.tap(item[2], MoodleDownloadState.NotDownloaded, among = item)
+        assertEquals(listOf("a.pdf", "c.pdf", "d.pdf"), beside)
+        files.tap(item[0], store.downloadState(item[0], store.downloads!!.snapshot.value), among = item)
+        assertEquals(listOf("a.pdf", "c.pdf", "d.pdf"), beside)
+
+        files.share(item[0])
+        assertEquals("a share is of one file", emptyList<String>(), beside)
     }
 }

@@ -54,6 +54,9 @@ enum class ReminderDropReason {
      */
     SUPERSEDED,
 
+    /** The deadline passed before the reminder could show; the receiver's own reason. */
+    PAST_DUE,
+
     /** The whole check ran past its budget; the receiver's own reason. */
     TIMED_OUT,
 

@@ -18,11 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -172,7 +170,6 @@ fun MoodleDiscussionScreen(
     onBack: () -> Unit,
     viewModel: MoodleCourseViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val store by viewModel.store.collectAsStateWithLifecycle()
     MoodleSignedOutEffect(viewModel, onBack)
     val forums = store?.forums?.state?.collectAsStateWithLifecycle()?.value
@@ -199,14 +196,7 @@ fun MoodleDiscussionScreen(
         onBack = onBack,
         syncDot = { MoodlePullDot(pull) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    files?.forgetPendingOpen()
-                    openMoodlePage(context, MoodlePage.discussion(discussionId))
-                },
-                icon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
-                text = { Text(stringResource(R.string.action_open_in_moodle)) },
-            )
+            OpenInMoodleFab(MoodlePage.discussion(discussionId), willOpenPage = { files?.forgetPendingOpen() })
         },
     ) { padding ->
         Box(
@@ -383,7 +373,7 @@ private fun MoodlePostCard(
                         MoodleFileRow(
                             title = file.name, file = file,
                             state = state,
-                            onTap = { files.tap(ref, state) },
+                            onTap = { files.tap(ref, state, post.attachments.map { MoodleFileRef(it, ref.owner) }) },
                             onShare = { files.share(ref) },
                             onDelete = { files.delete(ref) },
                             onOpenInMoodle = {
