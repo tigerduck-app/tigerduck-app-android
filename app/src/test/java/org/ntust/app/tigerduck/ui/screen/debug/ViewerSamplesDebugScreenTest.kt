@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.files.DecoderInstaller
+import org.ntust.app.tigerduck.files.DecoderModule
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.screen.files.FileViewerActivity
@@ -110,6 +111,24 @@ class ViewerSamplesDebugScreenTest {
         composeRule.onNodeWithText(text(R.string.browser_download_failed)).assertExists()
         back()
         composeRule.onNodeWithText("Open a file on this phone").assertExists()
+    }
+
+    @Test
+    fun `the live page asks and really tries, and is only there where there is a store`() {
+        show()
+        val list = composeRule.onNode(hasScrollToNodeAction())
+        if (!DecoderModule.FROM_STORE) {
+            assertTrue(runCatching { list.performScrollToNode(hasText(DecoderSample.LIVE.title)) }.isFailure)
+            return
+        }
+        list.performScrollToNode(hasText(DecoderSample.LIVE.title))
+        composeRule.onNodeWithText(DecoderSample.LIVE.title).performClick()
+        composeRule.waitForIdle()
+
+        // The test's store is one that has nothing, as Play is to an app it did not install.
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.file_viewer_decoder_download)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.browser_download_failed)).assertExists()
     }
 
     @Test
