@@ -557,7 +557,7 @@ fun ClassTableScreen(
                         },
                         editable = shownPerson == null,
                         thisWeek = thisWeek,
-                        nowMinute = currentMinute,
+                        nowMinute = viewModel.nowMinute.collectAsStateWithLifecycle().value,
                         onRowsPlaced = { rows, rowHeightPx ->
                             val content = scrolledContent[0]
                             if (content != null && content.isAttached && rows.isAttached) {

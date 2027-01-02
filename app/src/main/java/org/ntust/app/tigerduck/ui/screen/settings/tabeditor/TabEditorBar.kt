@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -68,6 +69,9 @@ internal const val BAR_TAG = "tab_editor_bar_"
 internal const val SLOT_TAG = "tab_editor_bar_slot"
 internal const val REMOVE_TAG = "tab_editor_remove_"
 
+/** A place's share of the bar while its tab leaves it, next to the others' 1: a weight has to be over zero. */
+private const val NO_ROOM = 0.0001f
+
 /** A feature's place is empty while it is lifted: the one under the finger is the feature itself, not a copy. */
 internal fun TabDrag.placeAlpha(feature: AppFeature): Float =
     if (lifted?.feature == feature || landing == feature || inExample == feature) 0f else 1f
@@ -76,20 +80,22 @@ internal fun TabDrag.placeAlpha(feature: AppFeature): Float =
  * The bar as the app draws it, at the foot of the editor: [edit]'s tabs, the empty slot while there
  * is room, and More, locked, last. The place a drag would land on, or a tap's selection, takes the
  * accent frame; only the tab a tap selected shows the bar's own indicator, and has a remove button
- * if it may leave the bar.
+ * if it may leave the bar. A tab held over the grid ([TabDrag.leaving]) has left already: the others
+ * close up and the slot is there.
  */
 @Composable
 internal fun TabEditorBar(edit: TabBarEdit, gestures: TabEditorGestures) {
     // A tab that joins once the editor is on screen grows into its place; the first ones are there.
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { settled = true }
+    val leaving = gestures.drag.leaving
     // Laid out in this same frame: a drag reads the cells as this bar's.
-    SideEffect { gestures.drag.cellsTabs = edit.tabs }
+    SideEffect { gestures.drag.cellsTabs = edit.tabs.filter { it != leaving } }
     Column {
         CurrentTabsHeader()
         NavigationBar(Modifier.onGloballyPositioned { gestures.drag.bar = it.boundsInRoot() }) {
             edit.tabs.forEach { feature -> key(feature) { EditorTab(feature, edit, gestures, settled) } }
-            if (edit.hasRoom) key(DropTarget.Slot) { EditorSlot(gestures, settled, waiting = edit.selected != null) }
+            if (edit.hasRoom || leaving != null) key(DropTarget.Slot) { EditorSlot(gestures, settled, waiting = edit.selected != null) }
             LockedMore()
         }
     }
@@ -103,6 +109,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     val remove = stringResource(R.string.action_remove)
     val cancel = stringResource(R.string.action_cancel)
     val canRemove = edit.canDrop(feature, DropTarget.Grid)
+    val leaving = drag.leaving == feature
     val chosen = drag.landing == feature || edit.selected == feature
     NavigationBarItem(
         // Only a tap's selection is the bar's selected tab, with its indicator. A drag's target is
@@ -119,9 +126,12 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
         label = { TabBarLabel(stringResource(feature.shortDisplayNameRes)) },
         alwaysShowLabel = true,
         modifier = Modifier
-            .onGloballyPositioned { drag.cells[target] = it.boundsInRoot() }
+            // Kept while it leaves the bar, as its node holds the drag, but it takes no room there.
+            .then(if (leaving) Modifier.weight(NO_ROOM) else Modifier)
+            .onGloballyPositioned { if (!leaving) drag.cells[target] = it.boundsInRoot() }
             .animatePlacement()
             .arrival(settled)
+            .then(if (leaving) Modifier.clipToBounds() else Modifier)
             .placeFrame(if (chosen) PlaceFrame.Chosen else PlaceFrame.Open)
             .graphicsLayer { alpha = drag.placeAlpha(feature) }
             .flashOnRequest(stringResource(feature.displayNameRes))

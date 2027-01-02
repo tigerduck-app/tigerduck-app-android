@@ -2,10 +2,6 @@
 
 package org.ntust.app.tigerduck.ui.navigation
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigation.NavHostController
 import org.ntust.app.tigerduck.ui.screen.penpals.PenPalRoutes
 
@@ -27,13 +23,15 @@ internal fun NavHostController.openStartRoute(target: String, tabRoutes: Set<Str
 }
 
 /**
- * The class table widget draws the user's own class table, so each start from it, a
- * [startRoute] that opens the class table, shows that one with [showOwnClassTable].
+ * What a start at [target] does to the class table as it opens, for [followLink]: only then, as a page
+ * that keeps its user, an editor with changes, keeps the class table as it was too. The class table
+ * widget draws the user's own class table, so each start that opens it shows that one with [showOwn],
+ * and then the import of the share code a link came with, [openSharedLink], if one did. That one is
+ * taken with any [target], and dropped with another: the link that came after it wins.
  */
-@Composable
-internal fun ShowOwnClassTableFromWidget(startRoute: String?, showOwnClassTable: () -> Unit) {
-    val latest by rememberUpdatedState(showOwnClassTable)
-    LaunchedEffect(startRoute) {
-        if (startRoute == Screen.ClassTable.route) latest()
+internal fun classTableStart(target: String, showOwn: () -> Unit, openSharedLink: (() -> Unit)?): () -> Unit = {
+    if (target == Screen.ClassTable.route) {
+        showOwn()
+        openSharedLink?.invoke()
     }
 }

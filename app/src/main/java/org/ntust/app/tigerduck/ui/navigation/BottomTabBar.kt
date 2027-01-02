@@ -107,10 +107,7 @@ internal fun BottomTabBar(
         showSwitcher = actions.showSwitcher,
         chooseClassTable = { entry -> leaveGuard.leave { actions.chooseClassTable(entry) } },
         classTableDoubleTapped = actions.classTableDoubleTapped,
-        scan = {
-            val page = navController.currentBackStackEntry
-            leaveGuard.leaveOver(closeAsker = { page?.let(navController::popIfTop) }, move = actions.scan)
-        },
+        scan = { leaveGuard.leave(actions.scan) },
         openSettings = { leaveGuard.leave(actions.openSettings) },
     )
     // The tab editor draws the bar itself, in this one's place, for features to be dragged onto.
