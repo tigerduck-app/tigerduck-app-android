@@ -600,7 +600,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
          * size is not used even in the message: a part only reaches this point by contradicting it.
          */
         fun writeBounded(part: Part, out: OutputStream, limit: Long) {
-            val more = part.inputStream.use { copyBounded(it, out, limit) }
+            val more = PartDecoding.open(part).use { copyBounded(it, out, limit) }
             if (more) throw MailError.TooLarge(limit + 1, limit)
         }
 
