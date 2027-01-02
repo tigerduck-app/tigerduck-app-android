@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.crash
 
 import android.app.ActivityManager
+import android.app.Application
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.SharedPreferences
@@ -17,11 +18,16 @@ internal class PastExit(val kind: Kind, val timestampMs: Long, val summary: Byte
     enum class Kind { NATIVE_CRASH, ANR, JAVA_CRASH, OTHER }
 
     companion object {
-        /** This app's past exits, newest first, on Android 11 and later; none before it. */
+        /**
+         * This app's past exits, newest first, on Android 11 and later; none before it. Its own
+         * process' alone: the history has those a RAR archive was read in too, whose end, a crash as
+         * much as any, is only an archive that didn't open.
+         */
         fun of(context: Context): List<PastExit> {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
             val manager = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
-            return manager.getHistoricalProcessExitReasons(context.packageName, 0, 0).map { of(it) }
+            return manager.getHistoricalProcessExitReasons(context.packageName, 0, 0)
+                .filter { it.processName == Application.getProcessName() }.map { of(it) }
         }
 
         @RequiresApi(Build.VERSION_CODES.R)

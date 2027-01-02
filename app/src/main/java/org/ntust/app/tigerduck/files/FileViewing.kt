@@ -122,11 +122,11 @@ object FileViewing {
     /** Rich text and PostScript are text inside, but nobody wants to read them so. */
     private val DOCUMENT_TYPES = setOf(
         "application/rtf", "text/rtf", "text/richtext", "application/postscript", "application/msword", "application/epub+zip",
-        "application/java-archive", "application/x-rar-compressed", "application/x-rar",
+        "application/java-archive",
     )
     private val DOCUMENT_TYPE_PREFIXES = listOf("application/vnd.", "image/", "video/", "audio/", "font/")
     private val DOCUMENT_EXTENSIONS = setOf(
-        "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "rtf", "ps", "eps", "ai", "pages", "numbers", "key", "rar", "iso", "dmg", "exe", "msi",
+        "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "rtf", "ps", "eps", "ai", "pages", "numbers", "key", "iso", "dmg", "exe", "msi",
         "apks", "xapk", "aab", "ipa", "psd", "tif", "tiff", "ico", "avi", "wmv", "flv", "mpg", "mpeg", "wma", "aiff", "mid", "ttf", "otf",
         "woff", "woff2",
     )
@@ -148,7 +148,7 @@ object FileViewing {
     )
 
     /**
-     * The other archives [Archives] reads: 7z, tar, and gzip, bzip2 or xz, around a tar or on their
+     * The other archives [Archives] reads: 7z, RAR, tar, and gzip, bzip2 or xz, around a tar or on their
      * own. Each spelling is one a real source declares; [Archives] goes by the bytes anyway.
      */
     private val ARCHIVE_TYPES = setOf(
@@ -161,8 +161,10 @@ object FileViewing {
         "application/x-gtar-compressed",
         // shared-mime-info's names for bzip2 and a tar in it.
         "application/bzip2", "application/x-bzip2-compressed-tar",
+        // IANA's for RAR, Moodle's, and older ones of desktop systems and of Android.
+        "application/vnd.rar", "application/x-rar-compressed", "application/x-rar", "application/rar",
     )
-    private val ARCHIVE_EXTENSIONS = setOf("zip", "7z", "tar", "gz", "gzip", "tgz", "bz2", "tbz", "tbz2", "xz", "txz")
+    private val ARCHIVE_EXTENSIONS = setOf("zip", "7z", "rar", "tar", "gz", "gzip", "tgz", "bz2", "tbz", "tbz2", "xz", "txz")
 
     private val IMAGE_TYPES = setOf(
         "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif", "image/bmp", "image/x-ms-bmp",

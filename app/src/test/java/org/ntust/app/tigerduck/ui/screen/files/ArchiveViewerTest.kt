@@ -5,6 +5,9 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
@@ -19,6 +22,7 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -29,6 +33,10 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.files.markedEncrypted
+import org.ntust.app.tigerduck.files.rar.FakeRarProcesses
+import org.ntust.app.tigerduck.files.rar.RarProcesses
+import org.ntust.app.tigerduck.files.rar.rar5
+import org.ntust.app.tigerduck.files.rar.rarFile
 import org.ntust.app.tigerduck.util.forgetFileProviderRoots
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -70,17 +78,22 @@ class ArchiveViewerTest {
     private var failed: Int? = -1
     private var elsewhere = 0
 
-    private fun show(file: File, type: String = "application/zip") {
+    private var open by mutableStateOf(true)
+
+    private fun show(file: File, type: String = "application/zip", rar: RarProcesses? = null) {
         composeRule.setContent {
             MaterialTheme {
-                ArchiveViewer(
+                if (open) ArchiveViewer(
                     ViewedFile(Uri.fromFile(file), type, file.name, ViewerKind.ARCHIVE),
                     onFailed = { reason, _ -> failed = reason },
                     onOpenElsewhere = { elsewhere++ },
+                    rar = { _, _ -> rar ?: RarProcesses { error("No RAR here") } },
                 )
             }
         }
     }
+
+    private fun rar(head: ByteArray = rar5()): File = temp.newFile("fake.rar").apply { writeBytes(head) }
 
     private fun waitFor(text: String) =
         composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -177,6 +190,51 @@ class ArchiveViewerTest {
 
         composeRule.waitUntil(10_000) { failed != -1 }
         assertEquals(null, failed)
+    }
+
+    @Test
+    fun `a rar opens as the others do, and a file in it is taken out`() {
+        show(rar(), type = "application/vnd.rar", FakeRarProcesses.holding(rarFile("Labs/readme.txt"), rarFile("secret.txt", encrypted = true)))
+        waitFor("Labs")
+        composeRule.onNodeWithText("secret.txt").performClick()
+        composeRule.onNodeWithText(string(R.string.file_viewer_archive_password)).assertExists()
+        composeRule.onNodeWithText(string(R.string.action_close)).performClick()
+
+        composeRule.onNodeWithText("Labs").performClick()
+        composeRule.onNodeWithText("readme.txt").performClick()
+        composeRule.waitUntil(10_000) { shadowOf(composeRule.activity).peekNextStartedActivity() != null }
+
+        assertEquals("readme.txt", shadowOf(composeRule.activity).nextStartedActivity.getStringExtra(FileViewer.EXTRA_NAME))
+        assertEquals("fake", File(composeRule.activity.cacheDir, "archive_entries").walkTopDown().single { it.isFile }.readText())
+    }
+
+    @Test
+    fun `leaving the page ends the process that reads a rar`() {
+        val looping = FakeRarProcesses { _, _ -> hang() }
+        show(rar(), rar = looping)
+        composeRule.waitUntil(10_000) { looping.started.isNotEmpty() }
+        assertFalse(looping.started.single().ended)
+
+        open = false
+        composeRule.waitForIdle()
+
+        assertTrue(looping.started.single().awaitEnd())
+        assertEquals(-1, failed)
+    }
+
+    @Test
+    fun `a rar whose process dies fails the viewer, and nothing more`() {
+        show(rar(), rar = FakeRarProcesses { _, _ -> })
+
+        composeRule.waitUntil(10_000) { failed != -1 }
+        assertEquals(null, failed)
+    }
+
+    @Test
+    fun `a rar with its names encrypted says why`() {
+        show(rar(rar5(headerType = 4)), rar = FakeRarProcesses.holding())
+        composeRule.waitUntil(10_000) { failed != -1 }
+        assertEquals(R.string.file_viewer_archive_password, failed)
     }
 
     @Test

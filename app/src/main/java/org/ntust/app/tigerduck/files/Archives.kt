@@ -13,6 +13,9 @@ import org.apache.commons.compress.archivers.zip.ZipMethod
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.ntust.app.tigerduck.files.rar.RarArchives
+import org.ntust.app.tigerduck.files.rar.RarProcesses
+import org.ntust.app.tigerduck.files.rar.RarStart
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FilterInputStream
@@ -32,7 +35,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.file.StandardOpenOption
 
 /** The kinds of archive the viewer reads, told by their first bytes ([Archives.format]). */
-enum class ArchiveFormat { ZIP, SEVEN_Z, TAR, GZIP, BZIP2, XZ }
+enum class ArchiveFormat { ZIP, SEVEN_Z, RAR, TAR, GZIP, BZIP2, XZ }
 
 /** Why an archive, or a file in one, isn't shown. */
 enum class ArchiveProblem {
@@ -70,14 +73,15 @@ data class ArchiveItem(
     val problem: ArchiveProblem?,
 )
 
-/** An archive's entries, the first [ArchiveLimits.maxItems] of them: [truncated] when there were more. */
+/** An archive's entries, the first of them that [ArchiveItems] holds: [truncated] when there were more. */
 data class ArchiveListing(val format: ArchiveFormat, val items: List<ArchiveItem>, val truncated: Boolean)
 
 /**
  * An archive to read, [size] bytes, opened afresh by [open] for each pass. [name] names a file
- * packed without one: a 7z's unnamed entry, or the one file in a `.gz`.
+ * packed without one: a 7z's or a RAR's unnamed entry, or the one file in a `.gz`. [rar] starts the process
+ * that reads it if it's a RAR, a new one for each pass; without one, a RAR isn't read.
  */
-class ArchiveSource(val name: String, val size: Long, val open: () -> SeekableByteChannel) {
+class ArchiveSource(val name: String, val size: Long, val rar: RarProcesses? = null, val open: () -> SeekableByteChannel) {
     companion object {
         fun of(file: File) = ArchiveSource(file.name, file.length()) { FileChannel.open(file.toPath(), StandardOpenOption.READ) }
     }
@@ -90,6 +94,10 @@ class ArchiveSource(val name: String, val size: Long, val open: () -> SeekableBy
 data class ArchiveLimits(
     /** The most entries listed. */
     val maxItems: Int = 5_000,
+    /** The longest path of an entry listed: as long as Android's own may be, so no file has a longer one. */
+    val maxNameChars: Int = 4_096,
+    /** The most the paths listed may come to, some 400 for each of the most entries. */
+    val maxAllNameChars: Long = 2L shl 20,
     /** The most a zip's directory may declare; more, and it isn't read at all. */
     val maxZipEntries: Long = 100_000,
     /** The largest file taken out. */
@@ -107,13 +115,15 @@ data class ArchiveLimits(
     /** The most memory, in KiB, a 7z or an xz may ask its decoder for: 7-Zip's Ultra, a 64 MiB dictionary, fits. */
     val maxMemoryKiB: Int = 96 shl 10,
     val timeLimitMillis: Long = 60_000,
+    /** How long a RAR's process may go without reading or saying anything more ([RarArchives]). */
+    val stallMillis: Long = 10_000,
     val now: () -> Long = System::currentTimeMillis,
 )
 
 /**
- * Reads the archives the file viewer shows: ZIP, 7z, and tar, plain or in gzip, bzip2 or xz, or
- * one file compressed on its own. Lists what's inside, and takes out one file at a time into a
- * folder of the caller's, under a name of the app's that keeps only the extension: no path
+ * Reads the archives the file viewer shows: ZIP, 7z, RAR (in a process of its own, [RarArchives]), and tar,
+ * plain or in gzip, bzip2 or xz, or one file compressed on its own. Lists what's inside, and takes out one
+ * file at a time into a folder of the caller's, under a name of the app's that keeps only the extension: no path
  * an archive claims is ever written.
  */
 object Archives {
@@ -122,6 +132,7 @@ object Archives {
         head.startsWith(0x50, 0x4B, 0x03, 0x04) || head.startsWith(0x50, 0x4B, 0x05, 0x06) ||
             head.startsWith(0x50, 0x4B, 0x07, 0x08) -> ArchiveFormat.ZIP
         head.startsWith(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> ArchiveFormat.SEVEN_Z
+        RarStart.isRar(head) -> ArchiveFormat.RAR
         head.startsWith(0x1F, 0x8B) -> ArchiveFormat.GZIP
         isBzip2(head) -> ArchiveFormat.BZIP2
         head.startsWith(0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) -> ArchiveFormat.XZ
@@ -145,6 +156,7 @@ object Archives {
             when (val format = formatOf(source)) {
                 ArchiveFormat.ZIP -> listZip(source, limits, deadline)
                 ArchiveFormat.SEVEN_Z -> list7z(source, limits, deadline)
+                ArchiveFormat.RAR -> RarArchives.list(source, limits, deadline)
                 else -> listStreamed(source, format, limits, deadline)
             }
         }
@@ -165,6 +177,7 @@ object Archives {
                     when (val format = formatOf(source)) {
                         ArchiveFormat.ZIP -> extractZip(source, item, out, limits, deadline)
                         ArchiveFormat.SEVEN_Z -> extract7z(source, item, out, limits, deadline)
+                        ArchiveFormat.RAR -> RarArchives.extract(source, item, out, limits, deadline)
                         else -> extractStreamed(source, format, item, out, limits, deadline)
                     }
                 }
@@ -180,17 +193,12 @@ object Archives {
 
     private fun listZip(source: ArchiveSource, limits: ArchiveLimits, deadline: Long): ArchiveListing =
         openZip(source, limits).use { zip ->
-            val items = ArrayList<ArchiveItem>()
-            var truncated = false
+            val items = ArchiveItems(limits)
             for ((index, entry) in zip.entries.asSequence().withIndex()) {
                 limits.check(deadline)
                 val path = ArchiveNames.normalize(zipName(entry))
                 if (path.isEmpty()) continue
-                if (items.size == limits.maxItems) {
-                    truncated = true
-                    break
-                }
-                items += ArchiveItem(
+                val item = ArchiveItem(
                     index = index,
                     path = path,
                     size = entry.size.takeIf { it >= 0 && !entry.isDirectory },
@@ -198,8 +206,9 @@ object Archives {
                     isDirectory = entry.isDirectory,
                     problem = zipProblem(zip, entry),
                 )
+                if (!items.add(item)) break
             }
-            ArchiveListing(ArchiveFormat.ZIP, items, truncated)
+            items.listing(ArchiveFormat.ZIP)
         }
 
     private fun extractZip(source: ArchiveSource, item: ArchiveItem, out: OutputStream, limits: ArchiveLimits, deadline: Long) {
@@ -356,19 +365,14 @@ object Archives {
 
     private fun list7z(source: ArchiveSource, limits: ArchiveLimits, deadline: Long): ArchiveListing =
         open7z(source, limits, deadline).use { sevenZ ->
-            val items = ArrayList<ArchiveItem>()
-            var truncated = false
+            val items = ArchiveItems(limits)
             for ((index, entry) in sevenZ.entries.withIndex()) {
                 limits.check(deadline)
                 // An anti-item deletes a file from an earlier archive: nothing to show.
                 if (entry.isAntiItem) continue
                 val path = ArchiveNames.normalize(entry.name ?: defaultName(source))
                 if (path.isEmpty()) continue
-                if (items.size == limits.maxItems) {
-                    truncated = true
-                    break
-                }
-                items += ArchiveItem(
+                val item = ArchiveItem(
                     index = index,
                     path = path,
                     size = entry.size.takeIf { !entry.isDirectory },
@@ -377,8 +381,9 @@ object Archives {
                     // Whether a file needs a password, or a method the app lacks, shows when it's read.
                     problem = if (!entry.isDirectory && isWindowsOrUnixLink(entry.hasWindowsAttributes, entry.windowsAttributes)) ArchiveProblem.LINK else null,
                 )
+                if (!items.add(item)) break
             }
-            ArchiveListing(ArchiveFormat.SEVEN_Z, items, truncated)
+            items.listing(ArchiveFormat.SEVEN_Z)
         }
 
     private fun extract7z(source: ArchiveSource, item: ArchiveItem, out: OutputStream, limits: ArchiveLimits, deadline: Long) {
@@ -556,8 +561,7 @@ object Archives {
                 listOf(ArchiveItem(0, pass.singleName, null, pass.singleModified, isDirectory = false, problem = null)),
                 truncated = false,
             )
-            val items = ArrayList<ArchiveItem>()
-            var truncated = false
+            val items = ArchiveItems(limits)
             var index = 0
             var unread = 0L
             while (true) {
@@ -567,11 +571,7 @@ object Archives {
                 val path = ArchiveNames.normalize(entry.name)
                 val at = index++
                 if (path.isEmpty()) continue
-                if (items.size == limits.maxItems) {
-                    truncated = true
-                    break
-                }
-                items += ArchiveItem(
+                val item = ArchiveItem(
                     index = at,
                     path = path,
                     size = entry.size.takeIf { !entry.isDirectory && it >= 0 },
@@ -579,8 +579,9 @@ object Archives {
                     isDirectory = entry.isDirectory,
                     problem = tarProblem(entry),
                 )
+                if (!items.add(item)) break
             }
-            ArchiveListing(format, items, truncated)
+            items.listing(format)
         }
 
     private fun extractStreamed(
@@ -780,13 +781,17 @@ object Archives {
 
     // Shared
 
-    private fun formatOf(source: ArchiveSource): ArchiveFormat = source.open().use { channel ->
+    private fun formatOf(source: ArchiveSource): ArchiveFormat =
+        format(headOf(source)) ?: throw ArchiveProblemException(ArchiveProblem.UNSUPPORTED)
+
+    /** The first bytes of [source], as many as tell its format. */
+    internal fun headOf(source: ArchiveSource): ByteArray = source.open().use { channel ->
         val head = ByteBuffer.allocate(TAR_HEADER)
         while (head.hasRemaining()) if (channel.read(head) < 0) break
-        format(head.array().copyOf(head.position())) ?: throw ArchiveProblemException(ArchiveProblem.UNSUPPORTED)
+        head.array().copyOf(head.position())
     }
 
-    private fun defaultName(source: ArchiveSource): String {
+    internal fun defaultName(source: ArchiveSource): String {
         val name = source.name.substringAfterLast('/')
         val dot = name.lastIndexOf('.')
         return (if (dot > 0) name.substring(0, dot) else name).ifEmpty { "file" }
@@ -887,41 +892,6 @@ object ArchiveNames {
 
     private val CP950: Charset? = charset("x-windows-950", "MS950", "windows-950", "Big5")
     private val CP437: Charset = charset("IBM437", "cp437") ?: Charsets.ISO_8859_1
-}
-
-/** A folder's entry in the viewer's list. */
-sealed interface ArchiveNode {
-    val name: String
-
-    data class Folder(val path: String, override val name: String) : ArchiveNode
-
-    data class File(val item: ArchiveItem, override val name: String) : ArchiveNode
-}
-
-/** An archive's entries as folders: those its files sit in count, whether or not it lists them. */
-object ArchiveTree {
-
-    /** What's directly in [folder] (`""` for the top): its folders first, then its files, each by name. */
-    fun children(items: List<ArchiveItem>, folder: String): List<ArchiveNode> {
-        val prefix = if (folder.isEmpty()) "" else "$folder/"
-        val folders = linkedMapOf<String, ArchiveNode.Folder>()
-        val files = ArrayList<ArchiveNode.File>()
-        for (item in items) {
-            if (!item.path.startsWith(prefix) || item.path == folder) continue
-            val rest = item.path.substring(prefix.length)
-            val slash = rest.indexOf('/')
-            when {
-                slash >= 0 -> rest.substring(0, slash).let { name -> val _ = folders.getOrPut(name) { ArchiveNode.Folder(prefix + name, name) } }
-                item.isDirectory -> { val _ = folders.getOrPut(rest) { ArchiveNode.Folder(prefix + rest, rest) } }
-                else -> files += ArchiveNode.File(item, rest)
-            }
-        }
-        val byName = compareBy<ArchiveNode>({ it.name.lowercase() }, { it.name })
-        return folders.values.sortedWith(byName) + files.sortedWith(byName)
-    }
-
-    /** The folder [folder] is in, `""` for the top. */
-    fun parent(folder: String): String = folder.substringBeforeLast('/', missingDelimiterValue = "")
 }
 
 /** Counts what's read through it, and stops a pass past [limit] bytes or the deadline. */

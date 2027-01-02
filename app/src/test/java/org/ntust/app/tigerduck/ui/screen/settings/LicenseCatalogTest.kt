@@ -153,6 +153,18 @@ class LicenseCatalogTest {
         }
     }
 
+    /** It holds parts of libarchive, whose licenses ask that what this says be shown. */
+    @Test
+    fun `the notice inside rar-reader's classes is shown with it`() {
+        for (flavor in listOf("play", "fdroid")) {
+            val entry = shipped(flavor).single { entry -> entry.artifacts.any { it.startsWith("app.tigerduck:rar-reader ") } }
+            val notice = entry.notices.single().content
+            for (part in listOf("Copyright (c) 2003-2011 Tim Kientzle", "The Regents of the University of California", "UNICODE LICENSE V3")) {
+                assertTrue("$flavor: $part", part in notice)
+            }
+        }
+    }
+
     @Test
     fun `each entry that ships without a POM says why it ships, and carries its licence`() {
         for (entry in shipped("play").filter { it.artifacts.isEmpty() }) {

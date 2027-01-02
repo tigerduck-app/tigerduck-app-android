@@ -3581,6 +3581,13 @@
             "internalHash": "53fd4258bfc673f0a8df38dbd5ae8eb3",
             "hash": "53fd4258bfc673f0a8df38dbd5ae8eb3"
         },
+        "5d39b2b2c9f0e4e51a8f31e3535b2f4d": {
+            "name": "BSD-2-Clause, BSD-3-Clause and Unicode-3.0",
+            "url": "https://github.com/tigerduck-app/rar-reader/blob/main/NOTICE",
+            "content": "The licenses of the parts of libarchive that are compiled into rar-reader's native library. Their texts, each with its copyright lines and the files it is for, are in the library's NOTICE, which is shown here with it.",
+            "internalHash": "5d39b2b2c9f0e4e51a8f31e3535b2f4d",
+            "hash": "5d39b2b2c9f0e4e51a8f31e3535b2f4d"
+        },
         "73252b46f36df25ef51a7994de439aea": {
             "name": "Bouncy Castle Licence",
             "url": "https://www.bouncycastle.org/licence.html",

@@ -255,7 +255,9 @@ class RequestStopTest {
     @Test
     fun `the app is judged before anything of it runs`() {
         val onCreate = source("TigerDuckApp.kt").substringAfter("override fun onCreate() {")
-        assertTrue(Regex("""^\s*super\.onCreate\(\)\s*(//[^\n]*\s*)*requiredUpdate\.start\(\)""").containsMatchIn(onCreate))
+        // But where nothing of it runs at all: the process a RAR archive is read in.
+        val isolated = """(if \(android\.os\.Process\.isIsolated\(\)\) return[^\n]*\s*)"""
+        assertTrue(Regex("""^\s*$isolated?super\.onCreate\(\)\s*(//[^\n]*\s*)*requiredUpdate\.start\(\)""").containsMatchIn(onCreate))
     }
 
     // --- what a stopped request counts as ---
