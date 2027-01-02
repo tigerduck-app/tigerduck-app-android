@@ -244,19 +244,19 @@ interface SchoolMailRepository {
      * one student that waited for the session while another signed in over them would otherwise
      * move a mail of theirs with the same UID.
      *
-     * [uidValidity], when the caller has it, is the UIDVALIDITY [uid] was read under, checked
+     * [uidValidity], null only when the caller has none, is the UIDVALIDITY [uid] was read under, checked
      * against the server's as the folder is selected for the write ([MailSession.move]): a folder
      * recreated since ends the call with [MailError.FolderChanged] and nothing sent, even when the
      * cache has been replaced by a page of the new folder meanwhile, which the cache's own check
      * would let through.
      */
-    suspend fun move(folder: String, uid: Long, target: String, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
+    suspend fun move(folder: String, uid: Long, target: String, uidValidity: Long?, stillWanted: () -> Boolean = { true })
 
     /** [stillWanted] as on [move], for the LIST and CREATE a missing trash costs. */
     suspend fun deletesPermanently(folder: String, stillWanted: () -> Boolean = { true }): Boolean
 
     /** [uidValidity] and [stillWanted] as on [move]. */
-    suspend fun delete(folder: String, uid: Long, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
+    suspend fun delete(folder: String, uid: Long, uidValidity: Long?, stillWanted: () -> Boolean = { true })
 
     /**
      * The mail of [folder] whose sender, subject or text holds [query], found in the search index
@@ -314,8 +314,8 @@ interface SchoolMailRepository {
      */
     suspend fun draftRecipients(folder: String, uid: Long, signIn: SignIn? = null): DraftRecipients
 
-    /** [uidValidity] ([MailBody.uidValidity]), when given, must still be the folder's: under another the UID names another mail, and nothing is written. */
-    suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long? = null)
+    /** [uidValidity] ([MailBody.uidValidity]), unless null, must still be the folder's: under another the UID names another mail, and nothing is written. */
+    suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream, uidValidity: Long?)
     /**
      * Sends [mail]. Throws only when the mail did not go out; what became of the student's own
      * copy of it comes back as [SentCopy] instead, because by then the mail is already delivered
@@ -328,10 +328,10 @@ interface SchoolMailRepository {
      * read under ([DraftRecipients.uidValidity]): in a drafts folder made anew since, the UID names
      * another draft, so nothing is removed, and the save still stands. [stillWanted] as on [move], for each write of it.
      */
-    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
+    suspend fun saveDraft(mail: OutgoingMail, replacingUid: Long?, uidValidity: Long?, stillWanted: () -> Boolean = { true })
 
     /** Permanently removes a draft after it was sent from the compose screen; [uidValidity] and [stillWanted] as on [move]. */
-    suspend fun discardDraft(uid: Long, uidValidity: Long? = null, stillWanted: () -> Boolean = { true })
+    suspend fun discardDraft(uid: Long, uidValidity: Long?, stillWanted: () -> Boolean = { true })
     fun selfAddress(): MailAddress
     fun release()
 

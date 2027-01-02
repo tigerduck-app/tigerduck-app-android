@@ -2,6 +2,8 @@
 
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import org.ntust.app.tigerduck.mail.imap.SpecialFolder
+import org.ntust.app.tigerduck.mail.model.InlineImage
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -368,6 +370,21 @@ class SchoolMailComposeViewModelTest {
         assertEquals(listOf("a.pdf" to "attachment 2"), repo.sentAttachments.single())
         assertEquals(null, repo.sent.single().second)
         assertTrue(cache.attachmentsDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `forward and a reopened draft carry the pictures in the body, each once`() {
+        val pictures = mapOf("logo@x" to InlineImage("image/png", byteArrayOf(1, 2, 3)))
+        for ((mode, folder) in listOf(ComposeMode.FORWARD to "INBOX", ComposeMode.DRAFT to repo.resolved.nameOf(SpecialFolder.DRAFTS)!!)) {
+            repo.add(folder, mailSummary(5, hasAttachments = true))
+            repo.bodies[5] = MailBody("""<p>see <img src="cid:logo@x"></p>""", null, listOf(MailAttachment("2", "a.pdf", "application/pdf", 12, null)), pictures)
+            val vm = vm(mode, folder, 5)
+            assertEquals(mode.name, listOf("a.pdf", "image.png"), vm.state.value.attachments.map { it.fileName })
+            assertFalse(vm.state.value.dirty)
+        }
+        val saved = vm(ComposeMode.DRAFT, repo.resolved.nameOf(SpecialFolder.DRAFTS)!!, 5)
+        saved.saveDraft()
+        assertEquals(listOf("a.pdf", "image.png"), repo.drafts.single().first.attachments.map { it.fileName })
     }
 
     @Test

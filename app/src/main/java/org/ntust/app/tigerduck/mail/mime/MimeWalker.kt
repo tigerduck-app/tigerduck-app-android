@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail.mime
 
 import jakarta.mail.Part
 import jakarta.mail.internet.MimeMultipart
+import jakarta.mail.internet.MimePart
 
 /**
  * Walks a MIME tree through each part's DataSource, never through
@@ -31,7 +32,18 @@ internal object MimeWalker {
 
     fun leaves(root: Part): List<Leaf> = mutableListOf<Leaf>().also { walk(root, "", it, depth = 0) }
 
-    fun find(root: Part, path: String): Part? = leaves(root).firstOrNull { it.path == path }?.part
+    /** What a path starts with that names a leaf by its Content-ID, where the path itself was not kept. */
+    const val CONTENT_ID_PATH = "cid:"
+
+    fun find(root: Part, path: String): Part? {
+        val leaves = leaves(root)
+        if (!path.startsWith(CONTENT_ID_PATH)) return leaves.firstOrNull { it.path == path }?.part
+        return leaves.firstOrNull { contentId(it.part) == path.removePrefix(CONTENT_ID_PATH) }?.part
+    }
+
+    /** [part]'s Content-ID without its angle brackets; null for none. */
+    fun contentId(part: Part): String? =
+        runCatching { (part as? MimePart)?.contentID }.getOrNull()?.trim()?.removePrefix("<")?.removeSuffix(">")?.takeIf { it.isNotEmpty() }
 
     private fun walk(part: Part, path: String, out: MutableList<Leaf>, depth: Int) {
         if (out.size >= MAX_LEAVES) return

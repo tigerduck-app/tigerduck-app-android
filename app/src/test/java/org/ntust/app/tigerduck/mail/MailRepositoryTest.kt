@@ -286,8 +286,8 @@ class MailRepositoryTest {
         server.passwords["B10000002"] = "pw"
         setup.account.signIn("b10000002", "pw")
 
-        val moved = runCatching { repo.move("INBOX", uid, trash) { setup.account.signInNow == before } }
-        val deleted = runCatching { repo.delete("INBOX", uid) { setup.account.signInNow == before } }
+        val moved = runCatching { repo.move("INBOX", uid, trash, uidValidity = null) { setup.account.signInNow == before } }
+        val deleted = runCatching { repo.delete("INBOX", uid, uidValidity = null) { setup.account.signInNow == before } }
 
         assertTrue(moved.exceptionOrNull() is MailError.Abandoned)
         assertTrue(deleted.exceptionOrNull() is MailError.Abandoned)
@@ -312,7 +312,7 @@ class MailRepositoryTest {
         setup.account.signIn("b10000002", "pw")
 
         val asked = runCatching { repo.deletesPermanently("INBOX") { setup.account.signInNow == before } }
-        val deleted = runCatching { repo.delete("INBOX", uid) { setup.account.signInNow == before } }
+        val deleted = runCatching { repo.delete("INBOX", uid, uidValidity = null) { setup.account.signInNow == before } }
 
         assertTrue(asked.exceptionOrNull() is MailError.Abandoned)
         assertTrue(deleted.exceptionOrNull() is MailError.Abandoned)
@@ -395,7 +395,7 @@ class MailRepositoryTest {
         val repo = setup.signedIn()
         repo.loadPage("INBOX", null)
 
-        repo.move("INBOX", uid, "回收筒")
+        repo.move("INBOX", uid, "回收筒", uidValidity = null)
 
         assertEquals("b10000002", credentials.mailStudentId?.lowercase())
         assertTrue("the first student's flagged mail was recorded as the second's", state.ownedDeleted("INBOX", server.uidValidity).isEmpty())
@@ -415,7 +415,7 @@ class MailRepositoryTest {
         val repo = setup.signedIn()
         repo.loadPage("INBOX", null)
 
-        repo.move("INBOX", uid, "回收筒")
+        repo.move("INBOX", uid, "回收筒", uidValidity = null)
 
         assertEquals(setOf(uid), state.ownedDeleted("INBOX", server.uidValidity))
     }
@@ -435,7 +435,7 @@ class MailRepositoryTest {
         repo.loadPage("INBOX", null)
         val before = setup.account.signInNow
 
-        val moved = runCatching { repo.move("INBOX", uid, "回收筒") { setup.account.signInNow == before } }
+        val moved = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) { setup.account.signInNow == before } }
 
         assertTrue(moved.exceptionOrNull() is MailError.Network)
         assertEquals("the flagged mail went unrecorded", setOf(uid), state.ownedDeleted("INBOX", server.uidValidity))
@@ -491,7 +491,7 @@ class MailRepositoryTest {
         val signIn = async(Dispatchers.IO) { setup.account.signIn("b10000002", "pw").also { signedInNext.countDown() } }
         assertTrue(closing.await(5, TimeUnit.SECONDS))
 
-        val moved = runCatching { repo.move("INBOX", uid, "回收筒") }
+        val moved = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) }
         assertNull(signIn.await())
 
         assertTrue(moved.exceptionOrNull() is MailError.Network)
@@ -511,7 +511,7 @@ class MailRepositoryTest {
         val readOn = java.util.concurrent.CopyOnWriteArrayList<Thread>()
         credentials.onPasswordRead = { readOn += Thread.currentThread() }
 
-        repo.move("INBOX", uid, "回收筒")
+        repo.move("INBOX", uid, "回收筒", uidValidity = null)
         credentials.onPasswordRead = null
 
         assertTrue(readOn.isNotEmpty())
@@ -528,7 +528,7 @@ class MailRepositoryTest {
         repo.loadPage("INBOX", null)
         val before = setup.account.signInNow
 
-        val moved = runCatching { repo.move("INBOX", uid, "回收筒") { setup.account.signInNow == before } }
+        val moved = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) { setup.account.signInNow == before } }
 
         assertTrue(moved.exceptionOrNull() is MailError.Network)
         assertTrue(state.ownedDeleted("INBOX", server.uidValidity).isEmpty())
@@ -563,7 +563,7 @@ class MailRepositoryTest {
         // The move reaches the wait for it, and another student signs in meanwhile.
         val reached = CountDownLatch(1)
         setup.repository.holder.onWait = { reached.countDown() }
-        val move = async(Dispatchers.IO) { runCatching { repo.move("INBOX", uid, "回收筒") } }
+        val move = async(Dispatchers.IO) { runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) } }
         assertTrue(reached.await(5, TimeUnit.SECONDS))
         setup.repository.holder.onWait = null
         server.passwords["B10000002"] = "pw"
@@ -584,7 +584,7 @@ class MailRepositoryTest {
         val repo = setup.signedIn()
         repo.loadPage("INBOX", null)
 
-        val moved = runCatching { repo.move("INBOX", uid, "回收筒") }
+        val moved = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) }
 
         assertTrue(moved.exceptionOrNull() is MailError.Network)
         assertTrue("the first student's flagged mail was recorded as the second's", state.ownedDeleted("INBOX", server.uidValidity).isEmpty())
@@ -724,12 +724,12 @@ class MailRepositoryTest {
         val repo = TestSetup(backgroundScope).signedIn()
         repo.loadPage("INBOX", null)
         assertFalse(repo.deletesPermanently("INBOX"))
-        repo.delete("INBOX", uid)
+        repo.delete("INBOX", uid, uidValidity = null)
         assertEquals(listOf("a"), server.subjects("回收筒"))
         assertTrue(repo.cachedPage("INBOX")!!.messages.isEmpty())
         val trashUid = server.folders.getValue("回收筒").single().summary.uid
         assertTrue(repo.deletesPermanently("回收筒"))
-        repo.delete("回收筒", trashUid)
+        repo.delete("回收筒", trashUid, uidValidity = null)
         assertTrue(server.subjects("回收筒").isEmpty())
     }
 
@@ -738,7 +738,7 @@ class MailRepositoryTest {
         val uid = server.deliver("a")
         server.expungeOnMove = false
         val repo = TestSetup(backgroundScope).signedIn()
-        repo.move("INBOX", uid, "回收筒")
+        repo.move("INBOX", uid, "回收筒", uidValidity = null)
         assertEquals(setOf(uid), state.ownedDeleted("INBOX", server.uidValidity))
     }
 
@@ -769,11 +769,11 @@ class MailRepositoryTest {
         // A real dispatcher, so the second delete keeps running while the first is paused.
         backgroundScope.launch(Dispatchers.IO) {
             firstHoldsTheSession.await(10, TimeUnit.SECONDS)
-            val _ = runCatching { repo.move("INBOX", second, "回收筒") }
+            val _ = runCatching { repo.move("INBOX", second, "回收筒", uidValidity = null) }
             secondFinished.countDown()
         }
 
-        repo.move("INBOX", first, "回收筒")
+        repo.move("INBOX", first, "回收筒", uidValidity = null)
         assertTrue(secondFinished.await(10, TimeUnit.SECONDS))
         assertEquals(setOf(first, second), state.ownedDeleted("INBOX", server.uidValidity))
     }
@@ -786,7 +786,7 @@ class MailRepositoryTest {
         // Skips the held connection's liveness probe and the fresh-UIDVALIDITY
         // check (both harmless nulls) so the induced error lands on the move itself.
         server.queueCallErrors(null, null, MailError.Protocol("boom"))
-        val result = runCatching { repo.move("INBOX", uid, "回收筒") }
+        val result = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) }
         assertTrue(result.exceptionOrNull() is MailError.Protocol)
         assertEquals(emptySet<Long>(), state.ownedDeleted("INBOX", server.uidValidity))
         assertEquals(listOf("a"), server.subjects("INBOX"))
@@ -798,7 +798,7 @@ class MailRepositoryTest {
         val repo = TestSetup(backgroundScope).signedIn()
         repo.loadPage("INBOX", null)
         server.failAfterFlag = true
-        val result = runCatching { repo.move("INBOX", uid, "回收筒") }
+        val result = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) }
         assertTrue(result.exceptionOrNull() is MailError.Network)
         assertEquals(setOf(uid), state.ownedDeleted("INBOX", server.uidValidity))
     }
@@ -810,7 +810,7 @@ class MailRepositoryTest {
         repo.loadPage("回收筒", null)
         repo.folders()
         server.queueCallErrors(null, null, MailError.Protocol("boom"))
-        val result = runCatching { repo.delete("回收筒", uid) }
+        val result = runCatching { repo.delete("回收筒", uid, uidValidity = null) }
         assertTrue(result.exceptionOrNull() is MailError.Protocol)
         assertEquals(emptySet<Long>(), state.ownedDeleted("回收筒", server.uidValidity))
         assertEquals(listOf("a"), server.subjects("回收筒"))
@@ -822,7 +822,7 @@ class MailRepositoryTest {
         val repo = TestSetup(backgroundScope).signedIn()
         repo.loadPage("INBOX", null)
         server.uidValidity = 2
-        val result = runCatching { repo.move("INBOX", uid, "回收筒") }
+        val result = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) }
         assertTrue(result.exceptionOrNull() is MailError.FolderChanged)
         assertEquals(null, repo.cachedPage("INBOX"))
         assertEquals(listOf("a"), server.subjects("INBOX"))
@@ -898,7 +898,7 @@ class MailRepositoryTest {
     fun `a draft saved in the demo reopens with its Bcc`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn("B10000099", "demo")
         val before = repo.loadPage("草稿匣", null).messages.map { it.uid }
-        repo.saveDraft(OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), listOf(MailAddress(null, "c@x.tw")), "d", "x"), replacingUid = null)
+        repo.saveDraft(OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), listOf(MailAddress(null, "c@x.tw")), "d", "x"), replacingUid = null, uidValidity = null)
         val uid = repo.loadPage("草稿匣", null).messages.map { it.uid }.single { it !in before }
 
         assertEquals(listOf("c@x.tw"), repo.draftRecipients("草稿匣", uid).bcc)
@@ -2355,16 +2355,16 @@ class MailRepositoryTest {
     fun `saving a draft replaces the old one`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
         val draft = OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft 1", "x")
-        repo.saveDraft(draft, replacingUid = null)
+        repo.saveDraft(draft, replacingUid = null, uidValidity = null)
         val first = server.folders.getValue("草稿匣").single().summary.uid
-        repo.saveDraft(draft.copy(subject = "draft 2"), replacingUid = first)
+        repo.saveDraft(draft.copy(subject = "draft 2"), replacingUid = first, uidValidity = null)
         assertEquals(listOf("draft 2"), server.subjects("草稿匣"))
     }
 
     @Test
     fun `a draft stored on the server names its Bcc there`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
-        repo.saveDraft(OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), listOf(MailAddress(null, "c@x.tw")), "draft", "x"), replacingUid = null)
+        repo.saveDraft(OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), listOf(MailAddress(null, "c@x.tw")), "draft", "x"), replacingUid = null, uidValidity = null)
 
         val kept = repo.draftRecipients("草稿匣", server.folders.getValue("草稿匣").single().summary.uid)
         assertEquals(listOf("a@x.tw"), kept.to)
@@ -2374,7 +2374,7 @@ class MailRepositoryTest {
     @Test
     fun `a draft's recipients are asked of the server, under the numbering its page was listed with`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
-        repo.saveDraft(OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x"), replacingUid = null)
+        repo.saveDraft(OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x"), replacingUid = null, uidValidity = null)
         val uid = server.folders.getValue("草稿匣").single().summary.uid
         server.draftHeaders[uid] = Triple("Team: a@x.tw, b@x.tw;", null, "c@x.tw")
         repo.loadPage("草稿匣", null)
@@ -2389,7 +2389,7 @@ class MailRepositoryTest {
     fun `a draft no longer wanted once the connection is free is neither stored nor taken away`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
         val draft = OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x")
-        repo.saveDraft(draft, replacingUid = null)
+        repo.saveDraft(draft, replacingUid = null, uidValidity = null)
         val uid = server.folders.getValue("草稿匣").single().summary.uid
 
         assertTrue(runCatching { repo.saveDraft(draft.copy(subject = "new"), uid, 1L) { false } }.exceptionOrNull() is MailError.Abandoned)
@@ -2401,9 +2401,9 @@ class MailRepositoryTest {
     fun `discardDraft permanently removes a sent draft`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
         val draft = OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x")
-        repo.saveDraft(draft, replacingUid = null)
+        repo.saveDraft(draft, replacingUid = null, uidValidity = null)
         val uid = server.folders.getValue("草稿匣").single().summary.uid
-        repo.discardDraft(uid)
+        repo.discardDraft(uid, uidValidity = null)
         assertTrue(server.subjects("草稿匣").isEmpty())
     }
 
@@ -2417,9 +2417,9 @@ class MailRepositoryTest {
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
         repo.loadPage("INBOX", null)
         repo.setSeen("INBOX", uid, true)
-        repo.delete("INBOX", uid)
+        repo.delete("INBOX", uid, uidValidity = null)
         val trashUid = server.folders.getValue("回收筒").single().summary.uid
-        repo.delete("回收筒", trashUid)
+        repo.delete("回收筒", trashUid, uidValidity = null)
         runCurrent()
         assertEquals(
             listOf(
@@ -2441,9 +2441,9 @@ class MailRepositoryTest {
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
         repo.send(OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "hi"), answered = null)
         val draft = OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x")
-        repo.saveDraft(draft, replacingUid = null)
+        repo.saveDraft(draft, replacingUid = null, uidValidity = null)
         val uid = server.folders.getValue("草稿匣").single().summary.uid
-        repo.discardDraft(uid)
+        repo.discardDraft(uid, uidValidity = null)
         runCurrent()
         assertEquals(
             listOf(
@@ -2565,7 +2565,7 @@ class MailRepositoryTest {
         setup = TestSetup(backgroundScope, interrupting)
         val repo = setup.signedIn()
 
-        repo.move("INBOX", uid, "回收筒")
+        repo.move("INBOX", uid, "回收筒", uidValidity = null)
         runCurrent()
 
         assertEquals(setOf(uid), setup.searchIndex.uids(other!!, "INBOX"))
@@ -2642,7 +2642,7 @@ class MailRepositoryTest {
         repo.updateSearchIndex()
 
         recreated.armed.set(true)
-        repo.move("INBOX", uid, "回收筒")
+        repo.move("INBOX", uid, "回收筒", uidValidity = null)
 
         assertEquals("新信", recreated.downloaded()?.subject)
     }
@@ -2655,7 +2655,7 @@ class MailRepositoryTest {
         val attachment = mail.body.attachments.first { it.contentType == "application/pdf" }
 
         val out = java.io.ByteArrayOutputStream()
-        repo.writeAttachment("INBOX", mail.summary.uid, attachment.partId, out)
+        repo.writeAttachment("INBOX", mail.summary.uid, attachment.partId, out, uidValidity = null)
 
         val bytes = out.toByteArray()
         assertTrue("starts with the PDF magic", String(bytes, 0, minOf(5, bytes.size), Charsets.ISO_8859_1) == "%PDF-")
@@ -2673,7 +2673,7 @@ class MailRepositoryTest {
         val mail = demo.box.messages.single()
 
         val out = java.io.ByteArrayOutputStream()
-        repo.writeAttachment("INBOX", mail.summary.uid, mail.body.attachments.single().partId, out)
+        repo.writeAttachment("INBOX", mail.summary.uid, mail.body.attachments.single().partId, out, uidValidity = null)
 
         assertEquals("TigerDuck demo attachment", out.toString())
     }
@@ -2683,7 +2683,7 @@ class MailRepositoryTest {
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn("B10000099", "demo")
         val opensBefore = server.opens
-        repo.discardDraft(1001)
+        repo.discardDraft(1001, uidValidity = null)
         assertEquals(opensBefore, server.opens)
     }
 
@@ -2691,17 +2691,17 @@ class MailRepositoryTest {
     fun `discardDraft returns quietly when there is no drafts folder`() = runTest {
         server.folders.remove("草稿匣")
         val repo = TestSetup(backgroundScope).signedIn()
-        repo.discardDraft(42) // must not throw
+        repo.discardDraft(42, uidValidity = null) // must not throw
     }
 
     @Test
     fun `discardDraft records the draft as ours when the expunge fails after flagging`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn()
         val draft = OutgoingMail(repo.selfAddress(), emptyList(), emptyList(), emptyList(), "draft", "x")
-        repo.saveDraft(draft, replacingUid = null)
+        repo.saveDraft(draft, replacingUid = null, uidValidity = null)
         val uid = server.folders.getValue("草稿匣").single().summary.uid
         server.failAfterFlag = true
-        val result = runCatching { repo.discardDraft(uid) }
+        val result = runCatching { repo.discardDraft(uid, uidValidity = null) }
         assertTrue(result.exceptionOrNull() is MailError.Network)
         assertEquals(setOf(uid), state.ownedDeleted("草稿匣", server.uidValidity))
     }
@@ -2757,7 +2757,7 @@ class MailRepositoryTest {
     fun `saving a demo draft replaces the one being edited, and reopening it under its new uid returns the saved content`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn("B10000099", "demo")
         val edited = OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "new@x.tw")), emptyList(), emptyList(), "edited subject", "edited body")
-        repo.saveDraft(edited, replacingUid = 1002)
+        repo.saveDraft(edited, replacingUid = 1002, uidValidity = null)
 
         val drafts = repo.cachedPage("草稿匣")!!.messages
         assertEquals(1, drafts.size) // the old draft (1002) is gone, replaced by the new save
@@ -2773,7 +2773,7 @@ class MailRepositoryTest {
     @Test
     fun `discarding a demo draft removes it from the demo mailbox`() = runTest {
         val repo = TestSetup(backgroundScope).signedIn("B10000099", "demo")
-        repo.discardDraft(1002)
+        repo.discardDraft(1002, uidValidity = null)
         assertTrue(repo.cachedPage("草稿匣")!!.messages.isEmpty())
         assertEquals(0, server.opens)
     }
@@ -2803,7 +2803,7 @@ class MailRepositoryTest {
         repo.loadPage("INBOX", null)
         val _ = runCatching { repo.body("INBOX", uid) }
         repo.search("INBOX", "a")
-        val _ = runCatching { repo.move("INBOX", uid, "回收筒") }
+        val _ = runCatching { repo.move("INBOX", uid, "回收筒", uidValidity = null) }
         repo.send(OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "b"), null)
         assertEquals(opensBefore, server.opens)
         assertTrue(sent.isEmpty())

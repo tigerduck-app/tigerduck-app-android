@@ -46,7 +46,8 @@ data class AttachmentDto(
     val contentId: String?,
 )
 
-data class InlineImageDto(val contentId: String?, val contentType: String?, val base64: String?)
+/** [partId] and [fileName] are null on one cached by 4.2.0 or earlier. */
+data class InlineImageDto(val contentId: String?, val contentType: String?, val base64: String?, val partId: String?, val fileName: String?)
 
 data class BodyCacheDto(
     val version: Int,
