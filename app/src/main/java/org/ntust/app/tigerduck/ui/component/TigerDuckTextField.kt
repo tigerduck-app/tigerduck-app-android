@@ -32,8 +32,10 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Density
@@ -104,7 +106,8 @@ fun TigerDuckTextField(
  * secure field, which never lets its text be copied or cut, revealed or not. [textObfuscationMode]
  * is [TextObfuscationMode.Hidden], every character a dot, the one just typed too, as the value-based
  * field's `PasswordVisualTransformation` drew it; a field with a show-password button passes
- * [TextObfuscationMode.Visible] while it is on. One line, always. The phone's autofill fills a
+ * [TextObfuscationMode.Visible] while it is on. An accessibility service is told what is drawn
+ * ([tellsDots]). One line, always. The phone's autofill fills a
  * saved password into it but is never asked to save one ([offersNoPasswordSave]).
  */
 @Composable
@@ -132,7 +135,10 @@ fun TigerDuckSecureTextField(
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicSecureTextField(
             state = held.state,
-            modifier = modifier.then(fieldFrame(label != null, isError)).offersNoPasswordSave(),
+            modifier = modifier
+                .then(fieldFrame(label != null, isError))
+                .then(if (textObfuscationMode == TextObfuscationMode.Visible) Modifier else Modifier.tellsDots(held.state))
+                .offersNoPasswordSave(),
             enabled = enabled,
             inputTransformation = held,
             textStyle = field.style,
@@ -148,6 +154,13 @@ fun TigerDuckSecureTextField(
         )
     }
 }
+
+/**
+ * Tells an accessibility service a dot for each character of [state], as Android's own password
+ * field does: Foundation's draws the dots, and tells the password itself.
+ */
+private fun Modifier.tellsDots(state: TextFieldState): Modifier =
+    semantics { editableText = AnnotatedString("•".repeat(state.text.length)) }
 
 /** What both fields share: their interactions, their text's style and how tall their outline is. */
 internal class FieldLook(val interactions: MutableInteractionSource, val style: TextStyle, private val height: FieldHeight) {
