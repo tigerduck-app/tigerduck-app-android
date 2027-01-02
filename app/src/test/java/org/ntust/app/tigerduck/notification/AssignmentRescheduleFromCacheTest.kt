@@ -2,6 +2,10 @@ package org.ntust.app.tigerduck.notification
 
 import android.app.AlarmManager
 import android.app.Application
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Looper
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -16,11 +20,15 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
+import org.ntust.app.tigerduck.util.bare
+import org.ntust.app.tigerduck.util.manifestReceiver
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.util.Date
 
 /**
@@ -134,25 +142,54 @@ class AssignmentRescheduleFromCacheTest {
         assertEquals(listOf("2"), armedIds())
     }
 
-    /** Exact alarms given back, or a reboot, whose cache read a sign-out overtook: the departing student's titles stay unarmed. */
-    @Test
-    fun `the receiver arms nothing it read for an account that signed out meanwhile`() = runBlocking {
-        val series = SignInSeries()
-        val signIn = series.current
-        dataCache.saveAssignments(listOf(dueInThreeDays("1")), signIn)
-        val receiver = BootReceiver().also {
-            it.scheduler = scheduler
-            it.dataCache = dataCache
-            it.appPreferences = prefs
+    /** Preferences that run [then] once as the reminders' offsets are read, between the cache and the alarms. */
+    private class Interrupted(context: Application, private var then: (() -> Unit)?) : ContextWrapper(context) {
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+            val stored = super.getSharedPreferences(name, mode)
+            return object : SharedPreferences by stored {
+                override fun getStringSet(key: String, fallback: Set<String>?): Set<String>? {
+                    if (key == "notifyAssignmentOffsets") then.also { then = null }?.invoke()
+                    return stored.getStringSet(key, fallback)
+                }
+            }
         }
-        receiver.armReminders(signIn)
-        assertTrue("armed while signed in", reminders().isNotEmpty())
+    }
 
-        scheduler.cancelAllTracked()
-        series.end()
-        receiver.armReminders(signIn)
+    @Test
+    fun `exact alarms given back arm nothing read for an account that signed out meanwhile`() {
+        val accounts = testSessions(context)
+        runBlocking { dataCache.saveAssignments(listOf(dueInThreeDays("1")), accounts.school.signIns.current) }
+        val interrupted = Interrupted(context) {
+            accounts.school.signIns.end()
+            accounts.school.signIns.open()
+            runBlocking { dataCache.saveAssignments(listOf(dueInThreeDays("2")), accounts.school.signIns.current) }
+        }
+        context.manifestReceiver<BootReceiver> {
+            sessions = accounts
+            scheduler = this@AssignmentRescheduleFromCacheTest.scheduler
+            dataCache = this@AssignmentRescheduleFromCacheTest.dataCache
+            appPreferences = AppPreferences(interrupted)
+            widgetUpdater = bare()
+            liveActivityManager = bare()
+        }
+        // School Mail's hears the same action, and Robolectric goes by that alone.
+        shadowOf(context).registeredReceivers.map { it.broadcastReceiver }.filter { it !is BootReceiver }.distinct()
+            .forEach(context::unregisterReceiver)
+        fun tell() {
+            ShadowLog.clear()
+            context.sendBroadcast(Intent(context, BootReceiver::class.java).setAction(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))
+            // The reminders come first; the widgets, which are not there, end it with a line in the log.
+            val deadline = System.nanoTime() + 10_000_000_000
+            while (ShadowLog.getLogsForTag("BootReceiver").isEmpty() && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+        }
 
-        assertTrue(reminders().isEmpty())
+        tell()
+        assertEquals("none of the one that left", emptyList<String>(), armedIds())
+        tell()
+        assertEquals(setOf("2"), armedIds().toSet())
     }
 
     @Test

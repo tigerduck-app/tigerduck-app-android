@@ -16,7 +16,6 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
-import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import org.ntust.app.tigerduck.widget.WidgetUpdater
 import javax.inject.Inject
@@ -57,7 +56,7 @@ class BootReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 withTimeout(10_000) {
-                    armReminders(signIn)
+                    scheduler.rescheduleFromCache(dataCache, appPreferences, signIn)
                     // AlarmManager alarms don't survive reboot; without this
                     // the widget's class-boundary refresh stays dead until the
                     // user opens the app or BackgroundSyncWorker fires. The
@@ -79,6 +78,4 @@ class BootReceiver : BroadcastReceiver() {
             }
         }
     }
-
-    internal suspend fun armReminders(signIn: SignIn) = scheduler.rescheduleFromCache(dataCache, appPreferences, signIn)
 }
