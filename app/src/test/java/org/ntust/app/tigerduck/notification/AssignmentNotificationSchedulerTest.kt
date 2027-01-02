@@ -6,6 +6,7 @@ import org.robolectric.shadows.ShadowNotificationManager
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import android.app.AlarmManager
 import android.app.Application
@@ -21,6 +22,8 @@ import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
@@ -164,25 +167,78 @@ class AssignmentNotificationSchedulerTest {
     }
 
     @Test
-    fun `a reminder in the shade goes with homework handed in or ignored, and one of a deadline that moved`() {
+    fun `a reminder in the shade goes with homework handed in or ignored, and one of a deadline that moved`() = runTest {
         allowReminders()
-        val (done, sooner, later, kept) = listOf("done", "sooner", "later", "kept").map { dueInDays(it, 2) }
-        listOf(done, sooner, later, kept).forEach(::remindOf)
+        val (done, sooner, later, ignored, kept) = listOf("done", "sooner", "later", "ignored", "kept").map { dueInDays(it, 2) }
+        listOf(done, sooner, later, ignored, kept).forEach(::remindOf)
         // The developer menu's preview is of no homework the app has.
         AssignmentNotificationReceiver.post(context, "en", "Task preview", "Course", "preview", AssignmentReminderOffset.HR2)
-        assertEquals(5, shade().size)
+        assertEquals(6, shade().size)
 
-        // Handed in, it is no longer among the outstanding ones the scheduler is given.
-        scheduler.scheduleAll(
+        cache.saveAssignments(
             listOf(
+                done.copy(isCompleted = true),
                 sooner.copy(dueDate = Date(AppClock.nowMillis() + 3_600_000)),
                 later.copy(dueDate = Date(AppClock.nowMillis() + 5 * 86_400_000L)),
+                ignored,
                 kept,
             ),
-            emptySet(),
+            testSignIn(),
         )
+        cache.saveIgnoredAssignments(setOf("ignored"), testSignIn())
+        scheduler.scheduleAll(cache.loadOutstandingAssignments(), emptySet())
 
         assertEquals(listOf("kept", "preview"), shade().map { it.substringAfter("Task ").substringBefore(" ").trim { c -> !c.isLetter() } }.sorted())
+    }
+
+    /** What the receiver does with a reminder whose check came out as still due; the homework of it. */
+    private fun postChecked(assignment: Assignment, signIn: SignIn = testSignIn()): Boolean =
+        scheduler.postIfStillDue(assignment.assignmentId, assignment.dueDate?.time, signIn) { remindOf(assignment) }
+
+    @Test
+    fun `homework handed in or moved between its reminder's check and the posting is not reminded of`() {
+        allowReminders()
+        val (done, moved, kept) = listOf("done", "moved", "kept").map { dueInDays(it, 2) }
+        scheduler.scheduleAll(listOf(done, moved, kept), setOf(AssignmentReminderOffset.HR2))
+        // All three are found still due here; then a sync writes its news and settles the shade.
+        scheduler.scheduleAll(listOf(moved.copy(dueDate = Date(AppClock.nowMillis() + 3_600_000)), kept), emptySet())
+
+        assertEquals(listOf(false, false, true), listOf(done, moved, kept).map(::postChecked))
+        assertEquals(1, shade().size)
+    }
+
+    @Test
+    fun `a reminder armed before the app's process started, with or without its deadline, is posted`() {
+        allowReminders()
+        val homework = dueInDays("1", 2)
+        assertTrue(postChecked(homework))
+        scheduler.scheduleAll(listOf(homework), emptySet())
+        assertTrue(scheduler.postIfStillDue("1", null, testSignIn()) { remindOf(homework) })
+        assertFalse(scheduler.postIfStillDue("2", null, testSignIn()) { remindOf(homework) })
+    }
+
+    @Test
+    fun `a reminder checked for a student who has signed out is not posted`() {
+        allowReminders()
+        val signIns = SignInSeries()
+        val signIn = signIns.current
+        signIns.end()
+
+        assertFalse(postChecked(dueInDays("1", 2), signIn))
+        assertEquals(emptyList<String>(), shade())
+    }
+
+    @Test
+    fun `a sign-out waits for the reminder being posted, and then takes it down`() {
+        allowReminders()
+        val signOut = Thread { scheduler.cancelAllTracked() }
+        scheduler.postIfStillDue("1", null, testSignIn()) {
+            signOut.start()
+            signOut.join(300)
+            assertTrue("it went by while the reminder was on its way", signOut.isAlive)
+        }
+        signOut.join(5_000)
+        assertFalse(signOut.isAlive)
     }
 
     /** The system takes a notification out of the shade a while after it is told to. */

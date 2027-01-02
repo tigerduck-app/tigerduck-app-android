@@ -44,6 +44,9 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
     lateinit var reminderCheck: AssignmentReminderCheck
 
     @Inject
+    lateinit var scheduler: AssignmentNotificationScheduler
+
+    @Inject
     lateinit var sessions: AccountSessions
 
     @Inject
@@ -81,8 +84,11 @@ class AssignmentNotificationReceiver : BroadcastReceiver() {
                     dueAtMs = armedDueAtMs,
                     verdict = { reminderCheck.verdict(assignmentId, armedDueAtMs, signIn) },
                 ) {
-                    notificationChannels.ensureRegistered()
-                    post(context, appPreferences.appLanguage, title, courseName, assignmentId, offset, armedDueAtMs)
+                    val isPosted = scheduler.postIfStillDue(assignmentId, armedDueAtMs, signIn) {
+                        notificationChannels.ensureRegistered()
+                        post(context, appPreferences.appLanguage, title, courseName, assignmentId, offset, armedDueAtMs)
+                    }
+                    if (!isPosted) Log.i(TAG, "reminder dropped: changed since its check")
                 }
             } catch (e: CancellationException) {
                 throw e
