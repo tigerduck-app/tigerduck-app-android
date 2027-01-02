@@ -10,10 +10,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 
 /**
- * Content made again from its saved state, as by a rotation, while an animation is under way and the
+ * Content made again from its saved state, as by a change of font size, while an animation is under way and the
  * clock stands still: Compose's own StateRestorationTester takes the content out and puts it back
  * within one frame then, which leaves it as it was. The states saved are the ones handed back, as in
- * the process a rotation stays in: what the old content sets on its way out, the new one finds.
+ * the process such a change stays in: what the old content sets on its way out, the new one finds.
  */
 internal class RestoreMidAnimation(private val rule: ComposeContentTestRule) {
     private var registry by mutableStateOf(SaveableStateRegistry(null) { true })

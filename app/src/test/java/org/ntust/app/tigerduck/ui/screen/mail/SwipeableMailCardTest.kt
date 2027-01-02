@@ -114,7 +114,7 @@ class SwipeableMailCardTest {
         return calls.toList()
     }
 
-    /** As a rotation during the hide, which a pick waits out. */
+    /** As a change of font size during the hide, which a pick waits out. */
     @Test
     fun `a pick made as the activity is made again still runs, once`() {
         val restoration = RestoreMidAnimation(composeRule)
