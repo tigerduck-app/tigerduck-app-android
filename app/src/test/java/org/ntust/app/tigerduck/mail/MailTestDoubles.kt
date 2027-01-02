@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -158,7 +159,8 @@ class RecordingSeenScheduler : PendingSeenScheduler {
 class RecordingNotifier : MailNotifier {
     val posted = mutableListOf<List<MailSummary>>()
     var authFailures = 0
-    val cancelledUids = mutableListOf<Long>()
+    /** Read by the test's thread while the one that cancels adds to it. */
+    val cancelledUids: MutableList<Long> = CopyOnWriteArrayList()
     var cancelledAll = 0
 
     /** Fires inside [postNewMail] -- lets a test act at the exact point the check notifies. */
