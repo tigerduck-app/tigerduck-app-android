@@ -2,10 +2,12 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +35,25 @@ class SubscriptionRuleEditorCancelTest {
             )
         }
         composeRule.onNodeWithContentDescription(text(R.string.action_back)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.action_cancel)).performClick()
+        assertEquals(listOf("cancel"), calls)
+    }
+
+    @Test
+    fun `Cancel asks before it drops a change, and not once the change is undone`() {
+        composeRule.setContent {
+            SubscriptionRuleEditorScreen(
+                initial = SubscriptionRule(name = "Lectures"), isNew = false, taxonomy = null,
+                onDone = { calls += "done" }, onDelete = null, onCancel = { calls += "cancel" },
+            )
+        }
+        val name = composeRule.onNode(hasSetTextAction())
+        name.performTextReplacement("Talks")
+        composeRule.onNodeWithText(text(R.string.action_cancel)).performClick()
+        assertEquals(emptyList<String>(), calls)
+        composeRule.onNodeWithText(text(R.string.action_keep_editing)).performClick()
+
+        name.performTextReplacement("Lectures ")
         composeRule.onNodeWithText(text(R.string.action_cancel)).performClick()
         assertEquals(listOf("cancel"), calls)
     }

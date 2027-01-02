@@ -90,36 +90,36 @@ fun TigerDuckDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Scrollable body. Cap height so a long body scrolls instead
-                // of pushing the buttons off-screen on short displays. Buttons
-                // live OUTSIDE this scroll so they're always reachable.
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = MAX_HEIGHT_DP.dp)
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    icon?.invoke()
+                if (icon != null || title != null || message != null || content != null) {
+                    // The body alone scrolls, its height capped, so the buttons stay in reach.
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = MAX_HEIGHT_DP.dp)
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        icon?.invoke()
 
-                    title?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.headlineSmall,
-                            textAlign = TextAlign.Center,
-                        )
+                        title?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.headlineSmall,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+
+                        message?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+
+                        content?.invoke(this)
                     }
-
-                    message?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-
-                    content?.invoke(this)
                 }
 
                 if (confirmText != null || dismissText != null) {

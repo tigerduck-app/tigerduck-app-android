@@ -95,10 +95,14 @@ internal fun NavGraphBuilder.settingsPages(navController: NavController, exportC
     }
 }
 
-/** The app's navigation for [content], with every page under it able to open its settings. */
+/**
+ * The app's navigation for [content], with every page under it able to open its settings, and one
+ * [LocalLeaveGuard] for them all, so no page with something to lose is left out of it.
+ */
 @Composable
 internal fun PageSettingsHost(content: @Composable (NavHostController) -> Unit) {
     val navController = rememberNavController()
     val open = remember(navController) { { page: PageSettings -> navController.navigate(page.route) } }
-    CompositionLocalProvider(LocalOpenPageSettings provides open) { content(navController) }
+    val leaveGuard = remember { LeaveGuard() }
+    CompositionLocalProvider(LocalOpenPageSettings provides open, LocalLeaveGuard provides leaveGuard) { content(navController) }
 }

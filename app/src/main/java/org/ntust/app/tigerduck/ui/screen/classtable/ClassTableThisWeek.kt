@@ -78,6 +78,10 @@ object ClassTableThisWeek {
         weekOf(today, feed, table.semester, currentSemester(), academic, calendar.optedInHolidayIds, ownTable = !table.isSomeoneElses)
     }
 
+    /** The minute the current-time line marks, at each of [ticks], while "Mark current time" is on ([marks]); null for no line. */
+    fun nowMinutes(ticks: Flow<ClassTableSelection.DayTime>, marks: Flow<Boolean>): Flow<Int?> =
+        combine(ticks, marks) { tick, on -> tick.minuteOfDay.takeIf { on } }
+
     /**
      * The date the [weekday] column (1 = Monday … 7 = Sunday) shows. The week runs from [today], so
      * on a Wednesday the Monday and Tuesday columns are next week's.

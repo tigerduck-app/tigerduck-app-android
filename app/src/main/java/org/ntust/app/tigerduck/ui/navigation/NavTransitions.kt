@@ -71,16 +71,20 @@ internal fun slidesBetween(
  * tab from a pushed screen as a pop — popUpTo removes the screens above the
  * tab and nothing is pushed — so this record is what tells that tap apart
  * from a back. No back can repeat a recorded move: the entry a tap leaves is
- * either popped by it or left beneath the entry it lands on.
+ * either popped by it or left beneath the entry it lands on. It went from every entry on
+ * screen at the tap: an editor whose changes are discarded for it is popped just before, and
+ * is still what its transition starts from.
  */
 internal class TabTap {
-    private var move: Pair<String, String>? = null
+    private var from: Set<String> = emptySet()
+    private var to: String? = null
 
-    fun record(fromId: String?, toId: String?) {
-        move = if (fromId != null && toId != null) fromId to toId else null
+    fun record(fromIds: Set<String>, toId: String?) {
+        from = fromIds
+        to = toId
     }
 
-    fun made(fromId: String, toId: String): Boolean = move == (fromId to toId)
+    fun made(fromId: String, toId: String): Boolean = fromId in from && toId == to
 }
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.slides(

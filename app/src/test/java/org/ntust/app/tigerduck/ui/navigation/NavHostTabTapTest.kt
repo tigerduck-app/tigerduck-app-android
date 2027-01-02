@@ -79,6 +79,18 @@ class NavHostTabTapTest {
         assertEquals(false, lastPopSlides)
     }
 
+    /** As an editor whose changes are discarded for the tab tapped does: it is the page on screen still. */
+    @Test
+    fun `tapping the first tab from a pushed screen that closes itself first swaps at once too`() {
+        openSettingsFromMore()
+        step {
+            popBackStack()
+            navigateToTab("home", firstTab = "home", tabTap)
+        }
+        assertEquals("home", navController.currentBackStackEntry?.destination?.route)
+        assertEquals(false, lastPopSlides)
+    }
+
     @Test
     fun `backing out of the same pushed screen slides`() {
         openSettingsFromMore()
