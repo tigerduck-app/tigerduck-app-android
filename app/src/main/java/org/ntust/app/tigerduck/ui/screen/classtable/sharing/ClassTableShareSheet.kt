@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
@@ -89,10 +92,20 @@ internal fun ClassTableShareSheet(
     onScan: () -> Unit,
 ) {
     val sheetState = rememberDetentSheetState()
-    // The scanner opens only once this sheet is gone, as on iOS.
-    var scanOnceClosed by remember { mutableStateOf(false) }
+    // The scanner opens only once this sheet is gone, as on iOS; kept across the activity being made
+    // again, which may come before that.
+    var scanOnceClosed by rememberSaveable { mutableStateOf(false) }
+    val closed = {
+        onDismiss()
+        if (scanOnceClosed) onScan()
+    }
+    // Made again on the way down, as a change of font size makes it: the close finishes at once.
+    if (remember { scanOnceClosed }) {
+        LaunchedEffect(Unit) { closed() }
+        return
+    }
     val scope = rememberCoroutineScope()
-    var state by remember(share) { mutableStateOf(share.initialState) }
+    var state by rememberSaveable(share, stateSaver = StateSaver) { mutableStateOf(share.initialState) }
     // One share time for the sheet, so the code stays put while it is open.
     val sharedAt = rememberSaveable { AppClock.instant().toEpochMilli() }
     val code = remember(share, state) { share.code(state, java.time.Instant.ofEpochMilli(sharedAt)) }
@@ -107,10 +120,7 @@ internal fun ClassTableShareSheet(
     DetentSheet(
         // Not for a sheet gone meanwhile, as a link closes it: it never comes to rest closed, and
         // the scanner would open over the link's page.
-        onDismissed = {
-            onDismiss()
-            if (scanOnceClosed) onScan()
-        },
+        onDismissed = closed,
         state = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
@@ -135,7 +145,8 @@ internal fun ClassTableShareSheet(
                                     sheetState.hide()
                                 } finally {
                                     // Caught on its way down and pulled back up: a later Done only closes it.
-                                    if (!sheetState.isClosed) scanOnceClosed = false
+                                    // One cut off with the activity still scans, once that is made again.
+                                    if (isActive && !sheetState.isClosed) scanOnceClosed = false
                                 }
                             }
                         },
@@ -154,35 +165,7 @@ internal fun ClassTableShareSheet(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = CODE_SIDE)
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        // White in dark mode too: a scanner wants dark modules on light.
-                        .background(Color.White),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (qr != null) {
-                        Image(
-                            bitmap = qr.asImageBitmap(),
-                            contentDescription = stringResource(R.string.a11y_class_table_share_qr),
-                            // Each module a crisp square, not a blur of its neighbours.
-                            filterQuality = FilterQuality.None,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.library_qr_generate_failed),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.DarkGray,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    }
-                }
+                CodeCard(qr)
                 Text(
                     text = "${share.studentId} · ${label(state.selection)}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -225,6 +208,46 @@ internal fun ClassTableShareSheet(
         }
     }
 }
+
+/** The code on its white card, or that none could be drawn. */
+@Composable
+private fun CodeCard(qr: Bitmap?) {
+    Box(
+        modifier = Modifier
+            .widthIn(max = CODE_SIDE)
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(8.dp))
+            // White in dark mode too: a scanner wants dark modules on light.
+            .background(Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (qr != null) {
+            Image(
+                bitmap = qr.asImageBitmap(),
+                contentDescription = stringResource(R.string.a11y_class_table_share_qr),
+                // Each module a crisp square, not a blur of its neighbours.
+                filterQuality = FilterQuality.None,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.library_qr_generate_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.DarkGray,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+/** What the sheet shows, as a term's code, empty for all of them, and the TAT switch. */
+private val StateSaver = listSaver<ClassTableShare.State, Any>(
+    save = { listOf((it.selection as? Selection.Semester)?.code.orEmpty(), it.tatCompatible) },
+    restore = { (code, tat) -> ClassTableShare.State((code as String).ifEmpty { null }?.let(Selection::Semester) ?: Selection.AllSemesters, tat as Boolean) },
+)
 
 /**
  * The user's own share sheet the import scanner handed over to ([share]), which the navigation

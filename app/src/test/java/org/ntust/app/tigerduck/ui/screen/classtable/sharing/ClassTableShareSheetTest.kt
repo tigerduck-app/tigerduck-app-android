@@ -3,6 +3,8 @@ package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 import android.app.Application
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,6 +23,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,6 +34,8 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.ui.component.RestoreMidAnimation
+import org.ntust.app.tigerduck.ui.navigation.ShownClassTableShare
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -146,6 +152,61 @@ class ClassTableShareSheetTest {
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
 
+        assertEquals(listOf("dismiss", "scan"), calls)
+    }
+
+    @Test
+    fun `a close to the scanner under way when the activity is made again still finishes, then opens it`() {
+        val calls = mutableListOf<String>()
+        val restoration = RestoreMidAnimation(composeRule)
+        restoration.setContent {
+            ClassTableShareSheet(share, labelFor = { it }, onDismiss = { calls += "dismiss" }, onScan = { calls += "scan" })
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithContentDescription(app.getString(R.string.action_scan)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the sheet is on its way down", emptyList<String>(), calls)
+
+        restoration.restore()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(listOf("dismiss", "scan"), calls)
+    }
+
+    /** With the code where the navigation holds it, in an activity really made again, as a change of font size does. */
+    @Test
+    fun `the sheet stays as the activity is made again, on the term picked, and its scanner still opens`() {
+        val calls = mutableListOf<String>()
+        val content = @Composable {
+            val shown: ShownClassTableShare = viewModel()
+            ScannerShareSheet(
+                shown.share, importOpen = false, signedIn = true, labelFor = { it },
+                onDismiss = { calls += "dismiss"; shown.share = null }, onScan = { calls += "scan" },
+            )
+        }
+        fun makeAgain() {
+            composeRule.activityRule.scenario.recreate()
+            composeRule.runOnUiThread { composeRule.activity.setContent(content = content) }
+        }
+        val all = "B00015999 · ${app.getString(R.string.class_table_share_all_semesters)}"
+        ViewModelProvider(composeRule.activity)[ShownClassTableShare::class.java].share = share
+        composeRule.setContent(content)
+        composeRule.onNodeWithText("B00015999 · 1151").assertExists()
+        composeRule.onNodeWithText("1151").performClick()
+        composeRule.onNodeWithText(app.getString(R.string.class_table_share_all_semesters)).performClick()
+        composeRule.onNodeWithText(all).assertExists()
+
+        makeAgain()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(all).assertExists()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithContentDescription(app.getString(R.string.action_scan)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        makeAgain()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
         assertEquals(listOf("dismiss", "scan"), calls)
     }
 

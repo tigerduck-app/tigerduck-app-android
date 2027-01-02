@@ -10,7 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -43,13 +45,14 @@ import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 internal class ClassTableSheets(
     private val classTable: ClassTableViewModel,
     val codes: PenPalCodeViewModel,
+    shown: ShownClassTableShare,
     private val scope: CoroutineScope,
 ) {
     /**
      * The user's own share sheet: from Settings' Export class table, and from Share on a build that
      * cannot pair, the scanner's QR button's included, shown once the scanner is gone.
      */
-    var shareCode: ClassTableShare? by mutableStateOf(null)
+    var shareCode: ClassTableShare? by shown::share
 
     private var exporting: Job? = null
 
@@ -142,11 +145,20 @@ internal class ClassTableSheets(
     }
 }
 
-/** The sheets of [classTable], with the pairing code's view model held at the activity. */
+/** The share sheet's code, kept as the activity is made again, as a change of font size makes it: the sheet stays, as the pairing code's does. */
+internal class ShownClassTableShare : ViewModel() {
+    var share: ClassTableShare? by mutableStateOf(null)
+}
+
+/** The sheets of [classTable], with the view models of what they show held at the activity. */
 @Composable
-internal fun rememberClassTableSheets(classTable: ClassTableViewModel, codes: PenPalCodeViewModel = hiltViewModel()): ClassTableSheets {
+internal fun rememberClassTableSheets(
+    classTable: ClassTableViewModel,
+    codes: PenPalCodeViewModel = hiltViewModel(),
+    shown: ShownClassTableShare = viewModel(),
+): ClassTableSheets {
     val scope = rememberCoroutineScope()
-    return remember(classTable, codes) { ClassTableSheets(classTable, codes, scope) }
+    return remember(classTable, codes, shown) { ClassTableSheets(classTable, codes, shown, scope) }
 }
 
 /**
