@@ -99,7 +99,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/files/Archives.kt",
     "kind": "long-file",
-    "count": 993
+    "count": 971
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/library/LibraryReturnSignIn.kt",
@@ -716,14 +716,9 @@
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/files/ArchiveViewer.kt",
-    "kind": "long-file",
-    "count": 421
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/files/ArchiveViewer.kt",
     "kind": "long-function",
     "name": "ArchiveViewer(ViewedFile, (reason:Int?,failure:ViewerFailure)->Unit, ()->Unit)",
-    "lines": 115
+    "lines": 108
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/AddSectionDialog.kt",
