@@ -199,4 +199,47 @@ class SchoolMailMessageOfflineReadTest {
         assertFalse(vm.state.value.closed)
         assertTrue("with the usual error", vm.state.value.actionError is MailError.Protocol)
     }
+
+    /**
+     * A mail no cached page holds, such as a search hit, whose body the network failed: its header
+     * was read from the server, which said the folder's version with it.
+     */
+    @Test
+    fun `a mail off the cached page whose body failed is still deleted, under the version its header was read in`() {
+        val cache = MailCache(tmp.newFolder("cache"))
+        val notifier = RecordingNotifier()
+        val account = MailAccount(InMemoryCredentialStore(), state, server.factory(), cache, FakeDemoGate(), schoolMailSite(),
+            RecordingScheduler(), notifier, appScope)
+        val repo = MailRepository(account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
+            MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope)
+        val uid = server.deliver("a", seen = true)
+        runBlocking {
+            account.signIn("b10000001", "pw")
+            repo.folders()
+        }
+        server.failBodyFetch = true
+        val vm = opened(uid, repo, account, notifier, cache)
+        vm.load()
+        waitFor { vm.state.value.content is Content.Failed }
+
+        // Made anew since: the UID could name another mail by now.
+        server.uidValidity++
+        vm.delete()
+        waitFor { vm.state.value.actionError != null }
+        assertTrue(vm.state.value.actionError is MailError.FolderChanged)
+        assertEquals(listOf("a"), server.subjects("INBOX"))
+
+        server.uidValidity--
+        vm.dismissActionError()
+        // A Retry with no network reads no header, and forgets none.
+        offline = true
+        vm.load()
+        waitFor { vm.state.value.content is Content.Failed }
+        offline = false
+        vm.delete()
+        waitFor { vm.state.value.closed || vm.state.value.actionError != null }
+        assertNull(vm.state.value.actionError)
+        assertEquals(emptyList<String>(), server.subjects("INBOX"))
+        assertEquals(listOf("a"), server.subjects("回收筒"))
+    }
 }
