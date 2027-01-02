@@ -383,7 +383,7 @@ private fun MoodlePostCard(
                         MoodleFileRow(
                             title = file.name, file = file,
                             state = state,
-                            onTap = { files.tap(ref, state) },
+                            onTap = { files.tap(ref, state, post.attachments.map { MoodleFileRef(it, ref.owner) }) },
                             onShare = { files.share(ref) },
                             onDelete = { files.delete(ref) },
                             onOpenInMoodle = {

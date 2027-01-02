@@ -31,10 +31,14 @@ class MoodleFileOpener internal constructor(
     private val context: Context,
     private val scope: CoroutineScope,
     private val browserPreference: () -> String,
-    /** Hands a copy to another app, or with share to the share sheet; tests stand in for it. */
-    private val present: (copy: File, file: MoodleFile, share: Boolean) -> Unit = { copy, file, share ->
+    /**
+     * Opens a copy, in the viewer with those beside it to swipe to or in another app, or with share
+     * hands it to the share sheet; tests stand in for it.
+     */
+    private val present: (copy: File, file: MoodleFile, share: Boolean, beside: List<Pair<File, MoodleFile>>) -> Unit = { copy, file, share, beside ->
+        fun typeOf(file: MoodleFile) = moodleFileType(file.mimeType, file.name)
         // The system's chooser tells the reader itself when no app takes the file.
-        launchMoodleFile(context, copy, moodleFileType(file.mimeType, file.name), share = share)
+        launchMoodleFile(context, copy, typeOf(file), share, beside.map { (other, its) -> other to typeOf(its) })
     },
 ) {
     internal var isOnScreen = false
@@ -44,14 +48,15 @@ class MoodleFileOpener internal constructor(
 
     /**
      * A tap on [ref]'s row: stops its download, opens its copy, or downloads it and then opens it.
-     * [opened] runs each time it opens, for its view on Moodle.
+     * [opened] runs each time it opens, for its view on Moodle. It opens with the copies already on
+     * the phone of the files listed [among] it, as on iOS, for the viewer to swipe between.
      */
-    fun tap(ref: MoodleFileRef, state: MoodleDownloadState, opened: () -> Unit = {}) {
+    fun tap(ref: MoodleFileRef, state: MoodleDownloadState, among: List<MoodleFileRef> = emptyList(), opened: () -> Unit = {}) {
         val action = ++latestAction
         when (state) {
             is MoodleDownloadState.Downloading -> store.cancelDownload(ref)
             is MoodleDownloadState.Downloaded -> {
-                present(state.file, ref.file, false)
+                present(state.file, ref.file, false, copies(among, ref, state.file))
                 opened()
             }
             else -> scope.launch {
@@ -59,7 +64,7 @@ class MoodleFileOpener internal constructor(
                 if (!isLatest(action)) return@launch
                 when (result) {
                     is MoodleAttachment.Local -> {
-                        present(result.file, ref.file, false)
+                        present(result.file, ref.file, false, copies(among, ref, result.file))
                         opened()
                     }
                     is MoodleAttachment.Link -> {
@@ -73,12 +78,21 @@ class MoodleFileOpener internal constructor(
         }
     }
 
+    /** The copies on the phone of [files], with [opened]'s own [copy] in its place among them. */
+    private fun copies(files: List<MoodleFileRef>, opened: MoodleFileRef, copy: File): List<Pair<File, MoodleFile>> {
+        val snapshot = store.downloads?.snapshot?.value ?: return emptyList()
+        return files.mapNotNull { ref ->
+            if (ref == opened) return@mapNotNull copy to ref.file
+            (store.downloadState(ref, snapshot) as? MoodleDownloadState.Downloaded)?.let { it.file to ref.file }
+        }
+    }
+
     /** [ref] in the share sheet, downloaded first when there is no copy: the copy, never a link. */
     fun share(ref: MoodleFileRef) {
         val action = ++latestAction
         scope.launch {
             when (val result = store.download(ref)) {
-                is MoodleAttachment.Local -> if (isLatest(action)) present(result.file, ref.file, true)
+                is MoodleAttachment.Local -> if (isLatest(action)) present(result.file, ref.file, true, emptyList())
                 is MoodleAttachment.Link -> if (isLatest(action)) shareMoodleLink(context, ref.file.name, result.url)
                 is MoodleAttachment.Failed -> if (isLatest(action)) toast(result.error)
                 MoodleAttachment.Dropped -> Unit

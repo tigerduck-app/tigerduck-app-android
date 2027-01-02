@@ -57,6 +57,8 @@ internal fun FileViewerScreen(
     onTextOptions: (TextFileOptions) -> Unit = {},
     /** A file only its bytes could say was text turned out not to be: another app has it instead. */
     onUnreadable: () -> Unit = onOpenElsewhere,
+    /** False while a swipe only passes the file by; see [FilePager]. */
+    isShown: Boolean = true,
 ) {
     var failed by rememberSaveable(file.uri) { mutableStateOf(false) }
     var reason by rememberSaveable(file.uri) { mutableStateOf<Int?>(null) }
@@ -92,7 +94,9 @@ internal fun FileViewerScreen(
         barWindowInsets = PageDefaults.systemBarWindowInsets,
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (failed) {
+            if (!isShown && file.kind.waitsToBeShown) {
+                Reading()
+            } else if (failed) {
                 CannotShow(reason, details?.let { ShownFailure(it, unsupportedEncoding) }, onOpenElsewhere)
             } else {
                 when (file.kind) {

@@ -230,7 +230,7 @@ private fun Attachments(store: MoodleCourseStore, discussion: MoodleDiscussion, 
                         title = file.name,
                         file = file,
                         state = state,
-                        onTap = { files.tap(ref, state) },
+                        onTap = { files.tap(ref, state, discussion.attachments.map { MoodleFileRef(it, ref.owner) }) },
                         onShare = { files.share(ref) },
                         onDelete = { files.delete(ref) },
                         onOpenInMoodle = {

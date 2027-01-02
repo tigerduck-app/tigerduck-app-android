@@ -79,6 +79,7 @@ internal fun PdfViewer(uri: Uri, onFailed: (ViewerFailure) -> Unit) {
     }
     val pdf = owner.value ?: return Reading()
     val zoom = remember(uri) { ZoomState() }
+    HoldFileSwipe(zoom.scale > ZoomState.MIN)
     val list = rememberLazyListState()
     val position by remember(pdf) { derivedStateOf { PdfPages.position(list.firstVisibleItemIndex, pdf.pageSizes.size) } }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
