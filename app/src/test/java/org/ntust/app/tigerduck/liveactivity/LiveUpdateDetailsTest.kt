@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.liveactivity
 
+import org.robolectric.RuntimeEnvironment
 import android.app.Application
 import android.text.Spanned
 import android.text.style.TtsSpan
@@ -83,5 +84,14 @@ class LiveUpdateDetailsTest {
             listOf("⇄ TR-412", "Debug Menu", "09:10\u202F–\u200910:00"),
             LiveUpdateDetails.lines(snapshot().copy(roomChanged = true)).map { it.toString() },
         )
+    }
+
+    @Test
+    fun `vivo's card, which shows no time of its own, names a time the school changed`() {
+        val context = RuntimeEnvironment.getApplication()
+        val usual = superXLine(snapshot(), context)
+        assertFalse(usual, "09:10" in usual)
+
+        assertEquals("$usual · ⇄ 09:10\u202F–\u200910:00", superXLine(snapshot().copy(timeChanged = true), context))
     }
 }

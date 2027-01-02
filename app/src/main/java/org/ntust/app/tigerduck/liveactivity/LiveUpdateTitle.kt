@@ -33,11 +33,12 @@ internal fun liveUpdateStatus(snapshot: LiveActivitySnapshot, localized: Context
 /**
  * The one line vivo's SuperX card shows under its countdown: what the countdown is for, and where.
  * Plain text, which drops the title's assessment underline, so an assessment is named after the
- * title instead.
+ * title instead. The card shows no time but the countdown, so one the school changed comes last.
  */
 internal fun superXLine(snapshot: LiveActivitySnapshot, localized: Context): String = listOfNotNull(
     liveUpdateStatus(snapshot, localized),
     snapshot.title,
     localized.getString(R.string.course_change_assessment).takeIf { snapshot.assessment },
     snapshot.locationText?.let { changeMarked(it, snapshot.roomChanged) },
+    snapshot.subtitle.takeIf { snapshot.timeChanged && it.isNotBlank() }?.let { changeMarked(it, changed = true) },
 ).joinToString(" · ")
