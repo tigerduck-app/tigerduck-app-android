@@ -1,8 +1,12 @@
 package org.ntust.app.tigerduck.widget
 
 import android.app.AlarmManager
-import android.app.Application
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.Looper
+import dagger.hilt.internal.GeneratedComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,10 +25,12 @@ import org.ntust.app.tigerduck.analytics.testAnalyticsLogger
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
+import org.ntust.app.tigerduck.notification.EntryPointApplication
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
 import org.ntust.app.tigerduck.util.testSignIn
+import org.ntust.app.tigerduck.widget.receivers.TodayLightWidgetReceiver
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -33,10 +39,10 @@ import java.time.ZonedDateTime
 
 /** The class widgets' alarms are there only while a class widget is, so that no class wakes the phone to draw nothing. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = EntryPointApplication::class)
 class WidgetAlarmsTest {
 
-    private val app: Application = RuntimeEnvironment.getApplication()
+    private val app = RuntimeEnvironment.getApplication() as EntryPointApplication
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val calendar = AcademicCalendarStore(app, OkHttpClient(), AppPreferences(app))
     private val scheduler = WidgetBoundaryScheduler(app, calendar)
@@ -83,6 +89,25 @@ class WidgetAlarmsTest {
 
         updater.armBoundaries()
 
+        assertEquals(0, alarms())
+    }
+
+    /** The system takes the widget off its list, then tells its receiver. */
+    @Test
+    fun `the last class widget's removal drops the alarms`() {
+        app.component = object : ClassWidgetEntryPoint, GeneratedComponent {
+            override fun widgetUpdater() = updater
+        }
+        scheduler.scheduleForToday(courses, ticking = true)
+        assertEquals(2, alarms())
+        val deleted = AppWidgetManager.ACTION_APPWIDGET_DELETED
+        app.registerReceiver(TodayLightWidgetReceiver(), IntentFilter(deleted))
+
+        app.sendBroadcast(Intent(deleted).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 41))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (alarms() > 0 && System.currentTimeMillis() < deadline) Thread.sleep(50)
         assertEquals(0, alarms())
     }
 
